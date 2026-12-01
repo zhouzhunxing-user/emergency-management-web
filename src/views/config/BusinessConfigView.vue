@@ -150,16 +150,6 @@ const ruleRules: FormRules<DutyAttendanceRuleSaveData> = {
       trigger: 'change',
     },
   ],
-  workHoursPerDay: [
-    {
-      required: true,
-      type: 'number',
-      min: 1,
-      max: 24,
-      message: '请输入1-24小时',
-      trigger: 'change',
-    },
-  ],
   overtimeMonthlyLimit: [
     {
       required: true,
@@ -212,10 +202,7 @@ function createRuleForm(): DutyAttendanceRuleSaveData {
   return {
     lateToleranceMinutes: 10,
     earlyToleranceMinutes: 10,
-    workHoursPerDay: 8,
     overtimeMonthlyLimit: 36,
-    checkinRequired: 1,
-    reminderEnabled: 1,
   }
 }
 
@@ -363,7 +350,8 @@ async function submitRule() {
   if (!valid) return
   ruleSubmitting.value = true
   try {
-    await saveDutyAttendanceRule({ ...ruleForm })
+    const { lateToleranceMinutes, earlyToleranceMinutes, overtimeMonthlyLimit } = ruleForm
+    await saveDutyAttendanceRule({ lateToleranceMinutes, earlyToleranceMinutes, overtimeMonthlyLimit })
     ElMessage.success('考勤规则保存成功')
     await loadRule()
   } catch {
@@ -705,16 +693,6 @@ function dateTypeLabel(type: string) {
               :disabled="!canEditRule"
             />
           </el-form-item>
-          <el-form-item label="每日工作时长（小时）" prop="workHoursPerDay">
-            <el-input-number
-              v-model="ruleForm.workHoursPerDay"
-              :min="1"
-              :max="24"
-              :precision="1"
-              controls-position="right"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
           <el-form-item label="月度加班上限（小时）" prop="overtimeMonthlyLimit">
             <el-input-number
               v-model="ruleForm.overtimeMonthlyLimit"
@@ -724,26 +702,10 @@ function dateTypeLabel(type: string) {
               :disabled="!canEditRule"
             />
           </el-form-item>
-          <el-form-item label="签到要求">
-            <el-switch
-              v-model="ruleForm.checkinRequired"
-              :active-value="1"
-              :inactive-value="0"
-              active-text="要求签到"
-              inactive-text="免签到"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
-          <el-form-item label="考勤提醒">
-            <el-switch
-              v-model="ruleForm.reminderEnabled"
-              :active-value="1"
-              :inactive-value="0"
-              active-text="开启提醒"
-              inactive-text="关闭提醒"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
+          <p class="rule-form-tip">
+            考勤机推送未带状态时，按应上下班时间与容忍分钟自动判定迟到、早退、缺勤；
+            加班申请提交时按本月已批累计校验上限，0 表示不限制。
+          </p>
         </el-form>
 
         <el-table
@@ -1293,6 +1255,14 @@ function dateTypeLabel(type: string) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-content: start;
   gap: 0 20px;
+}
+
+.rule-form-tip {
+  grid-column: 1 / -1;
+  margin: -6px 0 18px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .rule-form :deep(.el-form-item) {

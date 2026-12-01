@@ -28,6 +28,7 @@ export interface DutyAttendanceRule {
   orgId: number
   lateToleranceMinutes: number
   earlyToleranceMinutes: number
+  /** 以下三项后端保留字段，当前业务未消费，配置页不再展示 */
   workHoursPerDay: number
   overtimeMonthlyLimit: number
   checkinRequired: number
@@ -37,10 +38,7 @@ export interface DutyAttendanceRule {
 export interface DutyAttendanceRuleSaveData {
   lateToleranceMinutes: number
   earlyToleranceMinutes: number
-  workHoursPerDay: number
   overtimeMonthlyLimit: number
-  checkinRequired: number
-  reminderEnabled: number
 }
 
 export interface DutySpecialDate {
