@@ -1,0 +1,665 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Clock, Collection, Download, Refresh, Tickets } from '@element-plus/icons-vue'
+import {
+  generateAttendanceSamples,
+  getAttendanceDaily,
+  getAttendanceList,
+  getAttendanceSyncLogs,
+  handleAttendanceException,
+} from '@/api/dutyAttendance'
+import { useAuthStore } from '@/stores/auth'
+import type { AttendanceSyncLog, DutyAttendance, DutyAttendanceSummary } from '@/types/dutyAttendance'
+import {
+  attendanceDates,
+  attendanceLabels,
+  buildAttendanceMatrix,
+  formatAttendanceRate,
+  isAttendanceException,
+} from '@/utils/attendanceMatrix'
+import AttendanceApplications from './components/AttendanceApplications.vue'
+import AttendanceRegistry from './components/AttendanceRegistry.vue'
+
+const auth = useAuthStore()
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+const date = ref(today)
+const month = ref(today.slice(0, 7))
+const mode = ref('daily')
+const filter = ref('')
+const records = ref<DutyAttendance[]>([])
+const dailySummary = ref<DutyAttendanceSummary>()
+const loading = ref(false)
+const failed = ref(false)
+const samplesAllowed = ref(false)
+const fillingSamples = ref(false)
+const cell = ref<{ title: string; date: string; rows: DutyAttendance[] }>()
+const handling = ref<DutyAttendance>()
+const remark = ref('')
+const saving = ref(false)
+const showLogs = ref(false)
+const logsLoading = ref(false)
+const logs = ref<AttendanceSyncLog[]>([])
+const registry = ref<InstanceType<typeof AttendanceRegistry>>()
+const applications = ref<InstanceType<typeof AttendanceApplications>>()
+const canHandle = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:attendance:handle'))
+const canApply = computed(() => auth.hasPermission('emg:duty:attendance:apply'))
+const canSync = computed(
+  () =>
+    auth.hasPermission('emg:duty:attendance:sync-log') &&
+    auth.userInfo?.roles.includes('SYS_ADMIN'),
+)
+const selectedPeriod = computed(() => (mode.value === 'daily' ? date.value : month.value))
+const matches = (row: DutyAttendance) =>
+  !filter.value ||
+  (filter.value === 'EXCEPTION'
+    ? isAttendanceException(row)
+    : row.attendanceStatus === filter.value)
+const filtered = computed(() => records.value.filter(matches))
+const matrix = computed(() =>
+  buildAttendanceMatrix(records.value).filter((row) => row.records.some(matches)),
+)
+const dates = computed(() => attendanceDates(month.value))
+const summary = computed(() => {
+  const counts = dailySummary.value
+  const count = (status: DutyAttendance['attendanceStatus']) =>
+    records.value.filter((row) => row.attendanceStatus === status).length
+  if (mode.value === 'daily') {
+    return [
+      { label: '在岗', value: counts?.normal ?? count('NORMAL') },
+      { label: '迟到', value: counts?.late ?? count('LATE') },
+      { label: '早退', value: counts?.early ?? count('EARLY') },
+      { label: '缺勤', value: counts?.absent ?? count('ABSENT') },
+      { label: '请假中', value: counts?.leave ?? count('LEAVE') },
+    ]
+  }
+  return [
+    { label: '应考勤班次', value: records.value.filter((row) => row.attendanceStatus !== 'LEAVE').length },
+    { label: '正常出勤', value: count('NORMAL') },
+    { label: '迟到 / 早退', value: count('LATE') + count('EARLY') },
+    { label: '缺勤班次', value: count('ABSENT') },
+    { label: '出勤率', value: formatAttendanceRate(records.value) },
+  ]
+})
+
+let generation = 0
+async function load() {
+  const current = ++generation
+  loading.value = true
+  failed.value = false
+  records.value = []
+  samplesAllowed.value = false
+  try {
+    if (mode.value === 'daily') {
+      const day = await getAttendanceDaily(date.value)
+      if (current === generation) {
+        records.value = day.records
+        dailySummary.value = day
+        samplesAllowed.value = day.canGenerateDemo
+      }
+    } else {
+      const rows = await getAttendanceList(month.value)
+      if (current === generation) records.value = rows
+    }
+  } catch {
+    if (current === generation) failed.value = true
+  } finally {
+    if (current === generation) loading.value = false
+  }
+}
+watch(
+  [mode, selectedPeriod],
+  () => {
+    cell.value = undefined
+    void load()
+  },
+  { immediate: true },
+)
+watch(
+  () => auth.scopeVersion,
+  () => {
+    cell.value = undefined
+    handling.value = undefined
+    showLogs.value = false
+    logs.value = []
+    void load()
+  },
+)
+
+const sourceLabel = (row: DutyAttendance) =>
+  row.dataSource === 'DEMO' ? '初始化' : row.attendanceId == null ? '待同步' : '外部同步'
+
+async function fillSamples() {
+  if (!canHandle.value || !samplesAllowed.value) return
+  const selected = date.value
+  const scope = auth.scopeVersion
+  try {
+    await ElMessageBox.confirm(
+      `为 ${selected} 本级已发布、已结束且未同步的班次写入初始化打卡记录？现有记录不会被覆盖。`,
+      '补齐考勤数据',
+      { type: 'warning', confirmButtonText: '确认入库' },
+    )
+  } catch {
+    return
+  }
+  if (scope !== auth.scopeVersion || selected !== date.value || mode.value !== 'daily') return
+  fillingSamples.value = true
+  try {
+    const count = await generateAttendanceSamples(selected)
+    ElMessage.success(count ? `已写入 ${count} 条考勤` : '没有符合条件的未同步班次')
+    await load()
+  } finally {
+    fillingSamples.value = false
+  }
+}
+
+const dateTime = (value: string | null) => value?.replace('T', ' ').slice(0, 16) || '—'
+const clock = (value: string | null) => value?.slice(11, 16) || '—'
+const rowKey = (row: DutyAttendance) =>
+  row.attendanceId == null ? `plan:${row.plannedKey}` : `source:${row.attendanceId}`
+const statusType = (status: DutyAttendance['attendanceStatus']) =>
+  status === 'NORMAL'
+    ? 'success'
+    : status === 'ABSENT'
+      ? 'danger'
+      : ['LATE', 'EARLY'].includes(status)
+        ? 'warning'
+        : 'info'
+const mayAppeal = (row: DutyAttendance) =>
+  canApply.value &&
+  !auth.readOnly &&
+  row.attendanceId != null &&
+  row.userId === auth.userInfo?.user.userId &&
+  row.orgId === auth.userInfo?.user.orgId &&
+  isAttendanceException(row)
+
+function openHandle(row: DutyAttendance) {
+  handling.value = row
+  remark.value = ''
+}
+
+async function handle() {
+  const id = handling.value?.attendanceId
+  if (id == null || !canHandle.value || !remark.value.trim()) return
+  const scope = auth.scopeVersion
+  saving.value = true
+  try {
+    await handleAttendanceException(id, remark.value.trim())
+    if (scope !== auth.scopeVersion) return
+    ElMessage.success('考勤异常已处理')
+    handling.value = undefined
+    await load()
+    if (cell.value)
+      cell.value.rows = cell.value.rows.map(
+        (old) => records.value.find((row) => rowKey(row) === rowKey(old)) ?? old,
+      )
+  } catch {
+    /* Request interceptor displays the error. */
+  } finally {
+    saving.value = false
+  }
+}
+
+async function openLogs() {
+  const scope = auth.scopeVersion
+  showLogs.value = true
+  logsLoading.value = true
+  logs.value = []
+  try {
+    const result = await getAttendanceSyncLogs()
+    if (scope === auth.scopeVersion) logs.value = result
+  } catch {
+    /* Request interceptor displays the error. */
+  } finally {
+    if (scope === auth.scopeVersion) logsLoading.value = false
+  }
+}
+
+function exportCurrent() {
+  const rows = [
+    ['日期', '机构', '人员', '工号', '班次', '状态', '签到', '签退', '工时（分钟）', '数据来源'],
+    ...filtered.value.map((row) => [
+      row.attendanceDate,
+      row.orgName,
+      row.nickName,
+      row.externalEmployeeNo,
+      row.shiftName,
+      attendanceLabels[row.attendanceStatus],
+      dateTime(row.checkInTime),
+      dateTime(row.checkOutTime),
+      row.workMinutes,
+      sourceLabel(row),
+    ]),
+  ]
+  const csv = rows
+    .map((row) =>
+      row
+        .map((value) => {
+          const text = String(value ?? '')
+          return `"${(/^(\s*[=+\-@]|[\r\n\t])/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`
+        })
+        .join(','),
+    )
+    .join('\r\n')
+  const url = globalThis.URL.createObjectURL(
+    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
+  )
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = `考勤明细-${selectedPeriod.value}.csv`
+  link.click()
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+}
+</script>
+
+<template>
+  <section class="attendance-page">
+    <header class="page-header">
+      <div>
+        <h2>考勤管理</h2>
+        <span class="scope"
+          >{{ auth.currentOrg?.orgName }}{{ auth.includeChildren ? ' · 含下级（只读）' : '' }}</span
+        >
+      </div>
+      <div class="tools">
+        <el-button
+          v-if="auth.hasPermission('emg:duty:attendance:registry:list')"
+          :icon="Collection"
+          @click="registry?.open()"
+          >人员与设备</el-button
+        >
+        <el-button v-if="canSync" :icon="Clock" @click="openLogs">同步记录</el-button>
+        <el-button
+          v-if="auth.hasPermission('emg:duty:attendance:export')"
+          :disabled="!filtered.length"
+          :icon="Download"
+          @click="exportCurrent"
+          >导出明细</el-button
+        >
+        <el-button
+          v-if="canApply || auth.hasPermission('emg:duty:attendance:approve')"
+          type="primary"
+          :icon="Tickets"
+          @click="applications?.open()"
+          >申请中心</el-button
+        >
+      </div>
+    </header>
+
+    <div class="summary" aria-label="考勤汇总">
+      <div
+        v-for="stat in summary"
+        :key="stat.label"
+        class="summary-stat"
+        :class="{ 'summary-stat--attention': ['迟到', '早退', '缺勤'].includes(stat.label) && Number(stat.value) > 0 }"
+      >
+        <span>{{ stat.label }}</span><strong>{{ loading || failed ? '—' : stat.value }}</strong>
+      </div>
+    </div>
+
+    <main class="attendance-sheet">
+      <div class="sheet-toolbar">
+        <el-segmented
+          v-model="mode"
+          :options="[
+            { label: '日明细', value: 'daily' },
+            { label: '月度矩阵', value: 'month' },
+          ]"
+          aria-label="考勤视图"
+        />
+        <el-date-picker
+          v-if="mode === 'daily'"
+          v-model="date"
+          type="date"
+          value-format="YYYY-MM-DD"
+          :clearable="false"
+          aria-label="考勤日期"
+        />
+        <el-date-picker
+          v-else
+          v-model="month"
+          type="month"
+          format="YYYY 年 MM 月"
+          value-format="YYYY-MM"
+          :clearable="false"
+          aria-label="考勤月份"
+        />
+        <el-select v-model="filter" class="status-filter" aria-label="考勤状态">
+          <el-option label="全部状态" value="" />
+          <el-option label="仅看异常" value="EXCEPTION" />
+          <el-option
+            v-for="(label, value) in attendanceLabels"
+            :key="value"
+            :label="label"
+            :value="value"
+          />
+        </el-select>
+        <el-button
+          v-if="mode === 'daily' && canHandle && samplesAllowed && date <= today"
+          :loading="fillingSamples"
+          @click="fillSamples"
+          >补齐初始化考勤</el-button
+        >
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
+
+      <el-table
+        v-if="mode === 'daily'"
+        v-loading="loading"
+        :data="filtered"
+        :row-key="rowKey"
+        max-height="620"
+        :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
+      >
+        <el-table-column prop="nickName" label="人员" min-width="100" />
+        <el-table-column prop="orgName" label="机构" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="shiftName" label="班次" min-width="95" />
+        <el-table-column label="计划时间" width="135"
+          ><template #default="{ row }"
+            >{{ clock(row.scheduledStart) }} 至 {{ clock(row.scheduledEnd) }}</template
+          ></el-table-column
+        >
+        <el-table-column label="签到 / 签退" width="135"
+          ><template #default="{ row }"
+            >{{ clock(row.checkInTime) }} / {{ clock(row.checkOutTime) }}</template
+          ></el-table-column
+        >
+        <el-table-column label="状态" width="95"
+          ><template #default="{ row }"
+            ><el-tag :type="statusType(row.attendanceStatus)" size="small">{{
+              attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']]
+            }}</el-tag></template
+          ></el-table-column
+        >
+        <el-table-column label="来源" width="92">
+          <template #default="{ row }">{{ sourceLabel(row) }}</template>
+        </el-table-column>
+        <el-table-column label="异常处理" min-width="125">
+          <template #default="{ row }">
+            <span v-if="!isAttendanceException(row)" class="scope">—</span>
+            <el-tooltip
+              v-else-if="row.exceptionHandled === 1"
+              :content="row.exceptionRemark || '已处理'"
+              ><span>已处理</span></el-tooltip
+            >
+            <el-button v-else-if="canHandle" type="primary" link @click="openHandle(row)"
+              >处理</el-button
+            >
+            <span v-else>待处理</span>
+            <el-button v-if="mayAppeal(row)" type="primary" link @click="applications?.open(row)"
+              >申诉</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table
+        v-else
+        v-loading="loading"
+        :data="matrix"
+        row-key="key"
+        max-height="620"
+        :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
+      >
+        <el-table-column fixed label="人员 / 机构" width="176"
+          ><template #default="{ row }"
+            ><strong>{{ row.nickName }}</strong
+            ><span class="matrix-org">{{ row.orgName }}</span></template
+          ></el-table-column
+        >
+        <el-table-column fixed label="出勤率" width="85" align="center"
+          ><template #default="{ row }">{{
+            formatAttendanceRate(row.records)
+          }}</template></el-table-column
+        >
+        <el-table-column
+          v-for="day in dates"
+          :key="day"
+          :label="day.slice(-2)"
+          width="73"
+          align="center"
+        >
+          <template #default="{ row }">
+            <button
+              v-if="row.days[day]?.some(matches)"
+              type="button"
+              class="matrix-cell"
+              :aria-label="`${row.nickName} ${day} 明细`"
+              @click="cell = { title: row.nickName, date: day, rows: row.days[day] }"
+            >
+              <span
+                v-for="status in new Set<DutyAttendance['attendanceStatus']>(
+                  row.days[day]
+                    .filter(matches)
+                    .map((entry: DutyAttendance) => entry.attendanceStatus),
+                )"
+                :key="status"
+                :class="`tone-${statusType(status)}`"
+                >{{ attendanceLabels[status] }}</span
+              >
+              <small v-if="row.days[day].length > 1">{{ row.days[day].length }} 班</small>
+            </button>
+            <span v-else class="scope">·</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <footer class="sheet-footer">
+        <span>{{
+          mode === 'daily' ? `${filtered.length} 条明细` : `${matrix.length} 人`
+        }}</span><span>出勤率按已同步的非请假班次计算</span>
+      </footer>
+    </main>
+
+    <el-dialog
+      :model-value="!!cell"
+      :title="`考勤明细：${cell?.title || ''} · ${cell?.date || ''}`"
+      width="min(800px, 94vw)"
+      @close="cell = undefined"
+    >
+      <el-table :data="cell?.rows || []" :row-key="rowKey">
+        <el-table-column prop="shiftName" label="班次" min-width="100" />
+        <el-table-column label="签到" min-width="145"
+          ><template #default="{ row }">{{ dateTime(row.checkInTime) }}</template></el-table-column
+        >
+        <el-table-column label="签退" min-width="145"
+          ><template #default="{ row }">{{ dateTime(row.checkOutTime) }}</template></el-table-column
+        >
+        <el-table-column label="状态" width="90"
+          ><template #default="{ row }">{{
+            attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']]
+          }}</template></el-table-column
+        >
+        <el-table-column label="来源" width="92">
+          <template #default="{ row }">{{ sourceLabel(row) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="100"
+          ><template #default="{ row }">
+            <el-button
+              v-if="canHandle && row.exceptionHandled !== 1 && isAttendanceException(row)"
+              link
+              type="primary"
+              @click="openHandle(row)"
+              >处理</el-button
+            >
+            <el-button v-if="mayAppeal(row)" link type="primary" @click="applications?.open(row)"
+              >申诉</el-button
+            >
+          </template></el-table-column
+        >
+      </el-table>
+    </el-dialog>
+
+    <el-dialog
+      :model-value="!!handling"
+      title="处理考勤异常"
+      width="min(480px, 94vw)"
+      :close-on-click-modal="false"
+      @close="handling = undefined"
+    >
+      <el-form label-position="top"
+        ><el-form-item label="处理说明" required
+          ><el-input
+            v-model="remark"
+            type="textarea"
+            :rows="4"
+            maxlength="500"
+            show-word-limit /></el-form-item
+      ></el-form>
+      <template #footer
+        ><el-button @click="handling = undefined">取消</el-button
+        ><el-button
+          type="primary"
+          :disabled="!remark.trim() || !canHandle"
+          :loading="saving"
+          @click="handle"
+          >确认处理</el-button
+        ></template
+      >
+    </el-dialog>
+
+    <el-dialog v-model="showLogs" title="全局考勤同步记录" width="min(900px, 94vw)">
+      <el-table
+        v-loading="logsLoading"
+        :data="logs"
+        row-key="syncLogId"
+        max-height="440"
+        empty-text="暂无同步记录"
+      >
+        <el-table-column prop="batchNo" label="批次" min-width="150" show-overflow-tooltip />
+        <el-table-column label="来源" width="90">
+          <template #default="{ row }">{{
+            row.source === 'DEMO' ? '初始化' : '外部同步'
+          }}</template>
+        </el-table-column>
+        <el-table-column prop="successCount" label="成功" width="80" />
+        <el-table-column prop="failedCount" label="失败" width="80" />
+        <el-table-column label="同步时间" width="170"
+          ><template #default="{ row }">{{ dateTime(row.syncTime) }}</template></el-table-column
+        >
+        <el-table-column prop="message" label="同步说明" min-width="190" show-overflow-tooltip />
+      </el-table>
+    </el-dialog>
+
+    <AttendanceApplications ref="applications" />
+    <AttendanceRegistry ref="registry" />
+  </section>
+</template>
+
+<style scoped>
+.attendance-page {
+  display: grid;
+  gap: 16px;
+}
+.page-header,
+.tools,
+.sheet-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.page-header {
+  justify-content: space-between;
+}
+.page-header h2 {
+  margin: 0 0 4px;
+  font-size: 21px;
+}
+.scope,
+.sheet-footer,
+.matrix-org {
+  color: #62717b;
+  font-size: 12px;
+}
+.tools :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  background: #fff;
+  border: 1px solid var(--border-color, #dce3e7);
+  border-radius: 8px;
+}
+.summary-stat {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+}
+.summary-stat span {
+  color: #526370;
+  font-size: 13px;
+}
+.summary-stat strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.summary-stat--attention strong {
+  color: var(--el-color-danger, #d94b4b);
+}
+.attendance-sheet {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--border-color, #dce3e7);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.sheet-toolbar {
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf0f2;
+}
+.sheet-toolbar :deep(.el-date-editor) {
+  width: 158px;
+}
+.status-filter {
+  width: 123px;
+}
+.sheet-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 11px 14px;
+}
+.matrix-org {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.matrix-cell {
+  display: flex;
+  min-height: 26px;
+  flex-wrap: wrap;
+  gap: 2px;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.matrix-cell:hover,
+.matrix-cell:focus-visible {
+  background: #eaf2f5;
+}
+.matrix-cell small {
+  color: #62717b;
+  white-space: nowrap;
+}
+.tone-success {
+  color: #22664b;
+}
+.tone-warning {
+  color: #815916;
+}
+.tone-danger {
+  color: #a63032;
+}
+.tone-info {
+  color: #4e6173;
+}
+</style>

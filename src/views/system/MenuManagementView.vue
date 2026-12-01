@@ -1,0 +1,687 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { Edit, Plus, Refresh } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { addMenu, deleteMenu, editMenu, getMenu, getMenuOptions, getMenuTree } from '@/api/system'
+import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
+import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
+import type { MenuNode, MenuOptions, MenuSaveData } from '@/types/system'
+import {
+  findTree,
+  flattenTree,
+  statusLabel,
+  statusTagType,
+  type SystemTreeNode,
+} from '@/utils/system'
+
+interface MenuFormData {
+  parentId: number
+  menuName: string
+  menuType: 'D' | 'M' | 'F'
+  route: string
+  component: string
+  perms: string
+  icon: string
+  visible: number
+  sortOrder: number
+  status: number
+  isCache: boolean
+}
+
+const menus = ref<MenuNode[]>([])
+const menuOptions = ref<MenuOptions>({ components: [], icons: [] })
+const selectedId = ref<number>()
+const loading = ref(false)
+const formLoading = ref(false)
+const loadError = ref(false)
+const optionsError = ref(false)
+const formVisible = ref(false)
+const editingMenu = ref<MenuNode>()
+const parentMenu = ref<MenuNode>()
+const submitting = ref(false)
+const operatingId = ref<number>()
+const formRef = ref<FormInstance>()
+const formData = reactive<MenuFormData>(createDefaultForm())
+
+const rules: FormRules<MenuFormData> = {
+  menuName: [
+    { required: true, message: '请输入菜单名称', trigger: 'blur' },
+    { max: 50, message: '菜单名称不能超过 50 个字符', trigger: 'blur' },
+  ],
+  route: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if (formData.menuType === 'M' && !value.trim()) callback(new Error('页面菜单必须填写路由'))
+        else if (value && !value.startsWith('/')) callback(new Error('路由需以 / 开头'))
+        else callback()
+      },
+      trigger: 'blur',
+    },
+  ],
+  component: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if (formData.menuType === 'M' && !value) callback(new Error('页面菜单必须选择组件'))
+        else callback()
+      },
+      trigger: 'change',
+    },
+  ],
+  perms: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if ((formData.menuType === 'M' || formData.menuType === 'F') && !value.trim()) {
+          callback(new Error('页面或按钮菜单必须填写权限标识'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'blur',
+    },
+  ],
+  sortOrder: [
+    { required: true, type: 'number', min: 0, message: '排序不能小于 0', trigger: 'change' },
+  ],
+}
+const treeNodes = computed<SystemTreeNode[]>(() =>
+  menus.value.map((menu) => ({
+    id: menu.menuId,
+    label: menu.menuName,
+    status: menu.status,
+    raw: menu,
+    children: mapChildren(menu.children || []),
+  })),
+)
+const selectedMenu = computed(() =>
+  selectedId.value === undefined ? undefined : findTree(menus.value, selectedId.value, 'menuId'),
+)
+const displayedMenus = computed(() => selectedMenu.value?.children || menus.value)
+const parentOptions = computed(() =>
+  flattenTree(menus.value, 'children')
+    .filter(({ node }) => node.menuType !== 'F')
+    .map(({ node, depth }) => ({
+      menuId: node.menuId,
+      menuName: `${'　'.repeat(depth)}${node.menuName}`,
+    })),
+)
+const isEdit = computed(() => Boolean(editingMenu.value))
+const typeOptions = [
+  { value: 'D', label: '目录' },
+  { value: 'M', label: '页面' },
+  { value: 'F', label: '按钮' },
+] as const
+const typeLabel = (type: MenuNode['menuType']) =>
+  typeOptions.find((item) => item.value === type)?.label || type
+
+onMounted(() => {
+  void loadMenus()
+  void loadMenuOptions()
+})
+
+function createDefaultForm(): MenuFormData {
+  return {
+    parentId: 0,
+    menuName: '',
+    menuType: 'D',
+    route: '',
+    component: '',
+    perms: '',
+    icon: '',
+    visible: 1,
+    sortOrder: 0,
+    status: 1,
+    isCache: false,
+  }
+}
+
+function mapChildren(children: MenuNode[]): SystemTreeNode[] {
+  return children.map((menu) => ({
+    id: menu.menuId,
+    label: menu.menuName,
+    status: menu.status,
+    raw: menu,
+    children: mapChildren(menu.children || []),
+  }))
+}
+
+async function loadMenus() {
+  loading.value = true
+  loadError.value = false
+  try {
+    menus.value = await getMenuTree()
+    if (selectedId.value !== undefined && !selectedMenu.value) selectedId.value = undefined
+    selectedId.value ??= menus.value[0]?.menuId
+  } catch {
+    menus.value = []
+    selectedId.value = undefined
+    loadError.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadMenuOptions() {
+  optionsError.value = false
+  try {
+    menuOptions.value = await getMenuOptions()
+  } catch {
+    optionsError.value = true
+  }
+}
+
+function openCreate(type: MenuNode['menuType'], parent?: MenuNode) {
+  editingMenu.value = undefined
+  parentMenu.value = parent
+  Object.assign(formData, createDefaultForm(), { menuType: type, parentId: parent?.menuId || 0 })
+  formVisible.value = true
+  void nextTick(() => formRef.value?.clearValidate())
+}
+
+async function openEdit(menu: MenuNode) {
+  editingMenu.value = menu
+  parentMenu.value = menu.parentId ? findTree(menus.value, menu.parentId, 'menuId') : undefined
+  Object.assign(formData, toFormData(menu))
+  formVisible.value = true
+  formLoading.value = true
+  try {
+    const detail = await getMenu(menu.menuId)
+    if (editingMenu.value?.menuId === menu.menuId && formVisible.value) {
+      Object.assign(formData, toFormData(detail))
+    }
+  } catch {
+    return
+  } finally {
+    formLoading.value = false
+  }
+}
+
+function toFormData(menu: MenuNode): MenuFormData {
+  return {
+    parentId: menu.parentId,
+    menuName: menu.menuName,
+    menuType: menu.menuType,
+    route: menu.route || '',
+    component: menu.component || '',
+    perms: menu.perms || '',
+    icon: menu.icon || '',
+    visible: menu.visible,
+    sortOrder: menu.sortOrder,
+    status: menu.status,
+    isCache: Boolean(menu.isCache),
+  }
+}
+
+function handleTypeChange(type: MenuNode['menuType']) {
+  if (type === 'D' || type === 'F') {
+    formData.route = ''
+    formData.component = ''
+  }
+  if (type === 'D') {
+    formData.perms = ''
+    formData.icon = ''
+  }
+  if (type !== 'M') formData.isCache = false
+  void nextTick(() => formRef.value?.clearValidate(['route', 'component', 'perms']))
+}
+
+async function handleSubmit() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  const payload: MenuSaveData = {
+    parentId: formData.parentId,
+    menuName: formData.menuName.trim(),
+    menuType: formData.menuType,
+    route:
+      formData.menuType === 'F' || formData.menuType === 'D' ? null : formData.route.trim() || null,
+    component: formData.menuType === 'M' ? formData.component || null : null,
+    perms: formData.perms.trim() || null,
+    icon: formData.icon || null,
+    visible: formData.visible,
+    sortOrder: formData.sortOrder,
+    status: formData.status,
+    isCache: formData.menuType === 'M' && formData.isCache ? 1 : 0,
+  }
+  if (isEdit.value && editingMenu.value) payload.menuId = editingMenu.value.menuId
+  submitting.value = true
+  try {
+    if (isEdit.value) await editMenu(payload)
+    else await addMenu(payload)
+    ElMessage.success(isEdit.value ? '编辑菜单成功' : '新增菜单成功')
+    formVisible.value = false
+    await loadMenus()
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function toggleStatus(menu: MenuNode) {
+  const nextStatus = menu.status === 1 ? 0 : 1
+  const action = nextStatus === 1 ? '启用' : '停用'
+  try {
+    await ElMessageBox.confirm(
+      `确定${action}菜单“${menu.menuName}”吗？启用仅影响当前菜单，不会级联启用下级菜单。`,
+      `${action}确认`,
+      { type: 'warning', confirmButtonText: `确定${action}`, cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  operatingId.value = menu.menuId
+  try {
+    await editMenu({
+      menuId: menu.menuId,
+      parentId: menu.parentId,
+      menuName: menu.menuName,
+      menuType: menu.menuType,
+      route: menu.route,
+      component: menu.component,
+      perms: menu.perms,
+      icon: menu.icon,
+      visible: menu.visible,
+      sortOrder: menu.sortOrder,
+      status: nextStatus,
+      isCache: menu.isCache,
+    })
+    ElMessage.success(`${action}成功`)
+    await loadMenus()
+  } catch {
+    return
+  } finally {
+    operatingId.value = undefined
+  }
+}
+
+async function handleDelete(menu: MenuNode) {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除菜单“${menu.menuName}”吗？存在下级菜单时可能无法删除。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确定删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  operatingId.value = menu.menuId
+  try {
+    await deleteMenu(menu.menuId)
+    ElMessage.success('删除成功')
+    if (selectedId.value === menu.menuId) selectedId.value = undefined
+    await loadMenus()
+  } catch {
+    return
+  } finally {
+    operatingId.value = undefined
+  }
+}
+</script>
+
+<template>
+  <section class="system-page">
+    <SystemPageHeader
+      title="菜单管理"
+      description="维护目录、页面和按钮权限；其他业务模块保持原有停用状态。"
+    >
+      <template #default>
+        <el-button :icon="Refresh" :loading="loading" @click="loadMenus">刷新</el-button>
+        <el-button
+          v-permission="'sys:menu:create'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreate('D')"
+          >新增目录</el-button
+        >
+      </template>
+    </SystemPageHeader>
+
+    <div v-if="loadError || optionsError" class="page-error">
+      <el-alert
+        type="error"
+        :closable="false"
+        show-icon
+        :title="
+          loadError
+            ? '菜单树加载失败，请检查后端服务后重试。'
+            : '菜单组件或图标选项加载失败，请重试。'
+        "
+      />
+      <el-button @click="loadError ? loadMenus() : loadMenuOptions()">重新加载</el-button>
+    </div>
+
+    <div class="menu-layout">
+      <SystemTreePanel
+        :nodes="treeNodes"
+        :current-id="selectedId"
+        :loading="loading"
+        title="菜单树"
+        empty-text="暂无菜单"
+        @select="(id) => (selectedId = id)"
+      />
+
+      <section class="page-panel table-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>{{ selectedMenu ? `${selectedMenu.menuName} - 下级菜单` : '全部菜单' }}</h2>
+            <span class="panel-caption">共 {{ displayedMenus.length }} 条</span>
+          </div>
+          <div class="panel-actions">
+            <el-button v-permission="'sys:menu:create'" :icon="Plus" @click="openCreate('D')"
+              >新增目录</el-button
+            >
+            <el-button
+              v-permission="'sys:menu:create'"
+              :icon="Plus"
+              @click="openCreate('M', selectedMenu?.menuType !== 'F' ? selectedMenu : undefined)"
+              >新增页面</el-button
+            >
+            <el-button
+              v-if="selectedMenu?.menuType === 'M'"
+              v-permission="'sys:menu:create'"
+              type="primary"
+              :icon="Plus"
+              @click="openCreate('F', selectedMenu)"
+              >在页面下新增按钮</el-button
+            >
+          </div>
+        </div>
+        <el-table v-loading="loading" :data="displayedMenus" row-key="menuId" empty-text="暂无菜单">
+          <el-table-column prop="menuName" label="菜单名称" min-width="180" show-overflow-tooltip />
+          <el-table-column label="类型" width="90"
+            ><template #default="{ row }"
+              ><el-tag effect="plain">{{ typeLabel(row.menuType) }}</el-tag></template
+            ></el-table-column
+          >
+          <el-table-column prop="route" label="路由" min-width="180" show-overflow-tooltip
+            ><template #default="{ row }">{{ row.route || '-' }}</template></el-table-column
+          >
+          <el-table-column prop="component" label="组件" min-width="190" show-overflow-tooltip
+            ><template #default="{ row }">{{ row.component || '-' }}</template></el-table-column
+          >
+          <el-table-column prop="perms" label="权限标识" min-width="200" show-overflow-tooltip
+            ><template #default="{ row }">{{ row.perms || '-' }}</template></el-table-column
+          >
+          <el-table-column prop="sortOrder" label="排序" width="85" />
+          <el-table-column label="显示" width="85"
+            ><template #default="{ row }"
+              ><el-tag :type="row.visible === 1 ? 'success' : 'info'" effect="plain">{{
+                row.visible === 1 ? '显示' : '隐藏'
+              }}</el-tag></template
+            ></el-table-column
+          >
+          <el-table-column label="状态" width="90"
+            ><template #default="{ row }"
+              ><el-tag :type="statusTagType(row.status)" effect="light">{{
+                statusLabel(row.status)
+              }}</el-tag></template
+            ></el-table-column
+          >
+          <el-table-column label="操作" width="230" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.menuType !== 'F'"
+                v-permission="'sys:menu:create'"
+                link
+                type="primary"
+                @click="openCreate(row.menuType === 'D' ? 'M' : 'F', row)"
+                >{{ row.menuType === 'D' ? '新增页面' : '新增按钮' }}</el-button
+              >
+              <el-button
+                v-permission="'sys:menu:edit'"
+                link
+                type="primary"
+                :icon="Edit"
+                @click="openEdit(row)"
+                >编辑</el-button
+              >
+              <el-button
+                v-permission="'sys:menu:edit'"
+                link
+                :type="row.status === 1 ? 'warning' : 'success'"
+                :loading="operatingId === row.menuId"
+                @click="toggleStatus(row)"
+                >{{ row.status === 1 ? '停用' : '启用' }}</el-button
+              >
+              <el-button
+                v-permission="'sys:menu:delete'"
+                link
+                type="danger"
+                :loading="operatingId === row.menuId"
+                @click="handleDelete(row)"
+                >删除</el-button
+              >
+            </template>
+          </el-table-column>
+        </el-table>
+      </section>
+    </div>
+
+    <el-drawer
+      v-model="formVisible"
+      :title="
+        isEdit
+          ? '编辑菜单'
+          : parentMenu
+            ? `新增${formData.menuType === 'D' ? '目录' : formData.menuType === 'M' ? '页面' : '按钮'}`
+            : '新增目录'
+      "
+      size="560px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :before-close="(done: () => void) => !submitting && done()"
+    >
+      <div v-loading="formLoading" class="drawer-body">
+        <el-alert
+          v-if="isEdit"
+          class="form-tip"
+          type="info"
+          :closable="false"
+          show-icon
+          title="权限标识创建后只读，创建时必须保证全局唯一；编辑状态不会自动启用其他业务菜单。"
+        />
+        <el-form
+          ref="formRef"
+          :model="formData"
+          :rules="rules"
+          label-width="100px"
+          label-position="top"
+          :disabled="formLoading"
+        >
+          <el-form-item label="父菜单">
+            <el-select
+              v-model="formData.parentId"
+              :disabled="isEdit"
+              clearable
+              filterable
+              placeholder="顶级目录无父菜单"
+            >
+              <el-option
+                v-for="item in parentOptions"
+                :key="item.menuId"
+                :label="item.menuName"
+                :value="item.menuId"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="菜单类型">
+            <el-radio-group
+              v-model="formData.menuType"
+              :disabled="isEdit"
+              @change="handleTypeChange"
+            >
+              <el-radio-button value="D">目录</el-radio-button>
+              <el-radio-button value="M">页面</el-radio-button>
+              <el-radio-button value="F">按钮</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="菜单名称" prop="menuName"
+            ><el-input v-model="formData.menuName" maxlength="50" placeholder="请输入菜单名称"
+          /></el-form-item>
+          <el-form-item label="路由地址" prop="route"
+            ><el-input
+              v-model="formData.route"
+              :disabled="formData.menuType !== 'M'"
+              placeholder="如 /system/users"
+          /></el-form-item>
+          <el-form-item label="组件路径" prop="component">
+            <el-select
+              v-model="formData.component"
+              :disabled="formData.menuType !== 'M'"
+              filterable
+              clearable
+              placeholder="请选择页面组件"
+            >
+              <el-option
+                v-for="item in menuOptions.components"
+                :key="item"
+                :label="item"
+                :value="item"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="权限标识" prop="perms"
+            ><el-input
+              v-model="formData.perms"
+              :disabled="isEdit || formData.menuType === 'D'"
+              maxlength="100"
+              placeholder="如 sys:user:create，必须唯一"
+          /></el-form-item>
+          <el-form-item label="图标">
+            <el-select
+              v-model="formData.icon"
+              :disabled="formData.menuType === 'F'"
+              filterable
+              clearable
+              allow-create
+              default-first-option
+              placeholder="请选择或输入图标"
+            >
+              <el-option
+                v-for="item in menuOptions.icons"
+                :key="item"
+                :label="item"
+                :value="item"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="排序" prop="sortOrder"
+            ><el-input-number
+              v-model="formData.sortOrder"
+              :min="0"
+              :precision="0"
+              controls-position="right"
+          /></el-form-item>
+          <el-form-item label="显示状态"
+            ><el-radio-group v-model="formData.visible"
+              ><el-radio-button :value="1">显示</el-radio-button
+              ><el-radio-button :value="0">隐藏</el-radio-button></el-radio-group
+            ></el-form-item
+          >
+          <el-form-item label="菜单状态"
+            ><el-radio-group v-model="formData.status"
+              ><el-radio-button :value="1">启用</el-radio-button
+              ><el-radio-button :value="0">停用</el-radio-button></el-radio-group
+            ></el-form-item
+          >
+          <el-form-item label="页面缓存"
+            ><el-switch
+              v-model="formData.isCache"
+              :disabled="formData.menuType !== 'M'"
+              inline-prompt
+              active-text="缓存"
+              inactive-text="不缓存"
+          /></el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button :disabled="submitting" @click="formVisible = false">取消</el-button>
+        <el-button
+          v-permission="isEdit ? 'sys:menu:edit' : 'sys:menu:create'"
+          type="primary"
+          :loading="submitting"
+          @click="handleSubmit"
+          >保存</el-button
+        >
+      </template>
+    </el-drawer>
+  </section>
+</template>
+
+<style scoped>
+.system-page {
+  max-width: 1800px;
+  margin: 0 auto;
+}
+.page-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.menu-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.page-panel {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+}
+.table-panel {
+  min-width: 0;
+  padding: 16px 18px 0;
+}
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.panel-heading > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.panel-caption {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.drawer-body {
+  min-height: 340px;
+}
+.form-tip {
+  margin-bottom: 16px;
+}
+@media (max-width: 1100px) {
+  .menu-layout {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  .menu-layout {
+    grid-template-columns: 1fr;
+  }
+  .tree-panel {
+    min-height: 260px;
+  }
+  .panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+</style>

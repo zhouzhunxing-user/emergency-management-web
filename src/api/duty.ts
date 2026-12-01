@@ -1,0 +1,294 @@
+import request from '@/utils/request'
+import type { DutyTransferCandidate, DutyTransferDetail, DutyTransferTask } from '@/types/duty'
+import type { UserOption } from '@/types/system'
+import type {
+  DutyCall,
+  DutyCallRegisterRequest,
+  DutyVoiceGranularity,
+  DutyVoiceStatsRow,
+  DutyHandover,
+  DutyHandoverAssignRequest,
+  DutyHandoverConfirmRequest,
+  DutyHandoverItemAddRequest,
+  DutyHandoverPage,
+  DutyHandoverQueryRequest,
+  DutyHandoverSubmitRequest,
+  DutyHandoverTrack,
+  DutyHandoverAttachment,
+  DutyPatrolCamera,
+  DutyPatrolReviewAction,
+  DutyPatrolReviewEntry,
+  DutyVideoQuality,
+  DutyPatrolAssignRequest,
+  DutyPatrolCreateRequest,
+  DutyPatrolReportRequest,
+  DutyPatrolTask,
+  DutyRecord,
+  DutyRecordAddRequest,
+  DutyRecordAssignRequest,
+  DutyRecordAttachment,
+  DutyRecordEditRequest,
+  DutyRecordFocusRequest,
+  DutyRecordPage,
+  DutyRecordProcessRequest,
+  DutyRecordReviewRequest,
+  DutyRecordQueryRequest,
+  DutyRecordSummary,
+  DutyRecordTypeCount,
+} from '@/types/duty'
+
+export function addDutyRecord(data: DutyRecordAddRequest) {
+  return request.post<DutyRecord>('/emgDutyRecord', data)
+}
+
+export function editDutyRecord(data: DutyRecordEditRequest) {
+  return request.put<void>('/emgDutyRecord', data)
+}
+
+export function getDutyRecord(id: number) {
+  return request.get<DutyRecord>(`/emgDutyRecord/${id}`)
+}
+
+export function pageDutyRecords(data: DutyRecordQueryRequest) {
+  return request.post<DutyRecordPage>('/emgDutyRecord/page', data)
+}
+
+export function listDutyRecords(data: Omit<DutyRecordQueryRequest, 'pageNum' | 'pageSize'>) {
+  return request.post<DutyRecord[]>('/emgDutyRecord/list', data)
+}
+
+export function deleteDutyRecord(id: number) {
+  return request.delete<void>(`/emgDutyRecord/${id}`)
+}
+
+export function getDutyRecordSummary(date?: string) {
+  return request.get<DutyRecordSummary>(
+    `/emgDutyRecord/summary${date ? `?date=${encodeURIComponent(date)}` : ''}`,
+  )
+}
+
+export function getDutyRecordTypeCounts() {
+  return request.get<DutyRecordTypeCount>('/emgDutyRecord/type-counts')
+}
+
+export function getDutyAssigneeOptions() {
+  return request.get<UserOption[]>('/emgDutyRecord/assignee-options')
+}
+
+export function processDutyRecord(data: DutyRecordProcessRequest) {
+  return request.post<void>('/emgDutyRecord/process', data)
+}
+
+export function reviewDutyRecord(data: DutyRecordReviewRequest) {
+  return request.post<void>('/emgDutyRecord/review', data)
+}
+
+export function assignDutyRecord(data: DutyRecordAssignRequest) {
+  return request.post<void>('/emgDutyRecord/assign', data)
+}
+
+export function focusDutyRecord(data: DutyRecordFocusRequest) {
+  return request.post<void>('/emgDutyRecord/focus', data)
+}
+
+export function archiveDutyRecord(id: number) {
+  return request.post<void>(`/emgDutyRecord/${id}/archive`)
+}
+
+export function uploadDutyRecordAttachment(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.upload<DutyRecordAttachment>('/emgDutyRecord/attachment', formData)
+}
+
+export function downloadDutyRecordAttachment(id: number) {
+  return request.download(`/emgDutyRecord/attachment/${id}/download`)
+}
+
+export function listDutyCalls(params: {
+  channel?: string
+  date: string
+  endDate: string
+  callStatus?: string
+  keyword?: string
+  contactNumber?: string
+  missingNumber?: boolean
+  page: number
+  size: number
+}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, String(value))
+  return request.get<{ records: DutyCall[]; total: number }>(`/emgDutyCall/list?${query}`)
+}
+
+export function getDutyVoiceStats(params: {
+  date: string
+  endDate: string
+  granularity: DutyVoiceGranularity
+  byNumber: boolean
+  contactNumber?: string
+  page: number
+  size: number
+}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, String(value))
+  return request.get<{ records: DutyVoiceStatsRow[]; total: number }>(
+    `/emgDutyCall/voice-stats?${query}`,
+  )
+}
+
+export function recordManualDutyCall(data: {
+  channel: DutyCall['channel']
+  callTime: string
+  callerName?: string
+  contactNumber?: string
+  workOrderNo?: string
+  registration: DutyCallRegisterRequest
+}) {
+  return request.post<DutyRecord>('/emgDutyCall/manual', data)
+}
+
+export function registerDutyCall(callId: number, data: DutyCallRegisterRequest) {
+  return request.post<DutyRecord>(`/emgDutyCall/${callId}/register`, data)
+}
+
+export function listDutyPatrolTasks(params: { date?: string; taskStatus?: string }) {
+  const search = new URLSearchParams()
+  if (params.date) search.set('date', params.date)
+  if (params.taskStatus) search.set('taskStatus', params.taskStatus)
+  const query = search.toString()
+  return request.get<DutyPatrolTask[]>(`/emgDutyPatrol/list${query ? `?${query}` : ''}`)
+}
+
+export function listDutyPatrolCameras() {
+  return request.get<DutyPatrolCamera[]>('/emgDutyPatrol/cameras')
+}
+
+export function listDutyPatrolReviews(taskId: number) {
+  return request.get<DutyPatrolReviewEntry[]>(`/emgDutyPatrol/${taskId}/reviews`)
+}
+
+export function reviewDutyPatrolTask(
+  taskId: number,
+  action: DutyPatrolReviewAction,
+  remark: string,
+  revision?: DutyPatrolCreateRequest,
+) {
+  return request.post<DutyPatrolTask>(`/emgDutyPatrol/${taskId}/review`, {
+    action,
+    remark,
+    revision,
+  })
+}
+
+export function reportDutyPatrolException(taskId: number, data: DutyPatrolReportRequest) {
+  return request.post<DutyRecord>(`/emgDutyPatrol/${taskId}/report`, data)
+}
+
+export function createDutyPatrolTask(data: DutyPatrolCreateRequest) {
+  return request.post<DutyPatrolTask>('/emgDutyPatrol', data)
+}
+
+export function assignDutyPatrolTask(taskId: number, data: DutyPatrolAssignRequest) {
+  return request.post<DutyPatrolTask>(`/emgDutyPatrol/${taskId}/assign`, data)
+}
+
+export function pageDutyHandovers(data: DutyHandoverQueryRequest) {
+  return request.post<DutyHandoverPage>('/emgDutyHandover/page', data)
+}
+
+export function pageDutyHandoverTracking(params: {
+  status?: 'open' | 'closed'
+  keyword?: string
+  page: number
+  size: number
+}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  }
+  return request.get<{ records: DutyHandoverTrack[]; total: number }>(
+    `/emgDutyHandover/tracking?${query}`,
+  )
+}
+
+export function getDutyHandover(id: number) {
+  return request.get<DutyHandover>(`/emgDutyHandover/${id}`)
+}
+
+export function createDutyHandoverDraft() {
+  return request.post<DutyHandover>('/emgDutyHandover/draft')
+}
+
+export function addDutyHandoverItem(id: number, data: DutyHandoverItemAddRequest) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/items`, data)
+}
+
+export function resyncDutyHandover(id: number) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/resync`)
+}
+
+export function submitDutyHandover(id: number, data: DutyHandoverSubmitRequest) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/submit`, data)
+}
+
+export function decideDutyHandover(id: number, action: 'approve' | 'return', opinion: string) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/${action}`, { opinion })
+}
+
+export function confirmDutyHandover(id: number, data: DutyHandoverConfirmRequest) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/confirm`, data)
+}
+
+export function assignDutyHandoverItem(
+  id: number,
+  itemId: number,
+  data: DutyHandoverAssignRequest,
+) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/items/${itemId}/assign`, data)
+}
+
+export function uploadDutyHandoverAttachment(id: number, file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.upload<DutyHandoverAttachment>(`/emgDutyHandover/${id}/attachment`, formData)
+}
+
+export function downloadDutyHandoverAttachment(id: number) {
+  return request.download(`/emgDutyHandover/attachment/${id}/download`)
+}
+
+export function deleteDutyHandoverDraft(id: number) {
+  return request.delete<void>(`/emgDutyHandover/${id}`)
+}
+
+export function getDutyHandoverLeaderCandidates() {
+  return request.get<UserOption[]>('/emgDutyHandover/leader-candidates')
+}
+
+export function completeDutyPatrolTask(
+  taskId: number,
+  checkedItems: number[],
+  executionNote: string,
+  videoQuality?: DutyVideoQuality,
+) {
+  return request.post<DutyPatrolTask>(`/emgDutyPatrol/${taskId}/complete`, {
+    checkedItems,
+    executionNote,
+    videoQuality,
+  })
+}
+
+export function listDutyTransfers(params: { status?: string; keyword?: string; mine?: boolean; page: number; size: number }) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => { if (value !== undefined && value !== '') query.set(key, String(value)) })
+  return request.get<{ records: DutyTransferTask[]; total: number }>(`/emgDutyTransfer/list?${query}`)
+}
+export function getDutyTransfer(id: number) { return request.get<DutyTransferDetail>(`/emgDutyTransfer/${id}`) }
+export function getDutyTransferCandidates() { return request.get<DutyTransferCandidate[]>('/emgDutyTransfer/candidates') }
+export function createDutyTransfer(data: { callId?: number; taskType: string; title: string; description: string; priority: string; dueAt: string; assigneeId: number }) {
+  return request.post<DutyTransferDetail>('/emgDutyTransfer', data)
+}
+export function actDutyTransfer(id: number, data: { action: string; version: number; remark?: string; resolution?: string; customerFeedback?: string; satisfaction?: number; assigneeId?: number }) {
+  return request.post<DutyTransferDetail>(`/emgDutyTransfer/${id}/actions`, data)
+}

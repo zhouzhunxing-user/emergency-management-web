@@ -1,0 +1,1711 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import {
+  Delete,
+  Download,
+  Plus,
+  Printer,
+  Refresh,
+  Search,
+  Upload,
+  User,
+  View,
+} from '@element-plus/icons-vue'
+import {
+  addDutyHandoverItem,
+  assignDutyHandoverItem,
+  confirmDutyHandover,
+  createDutyHandoverDraft,
+  decideDutyHandover,
+  deleteDutyHandoverDraft,
+  downloadDutyHandoverAttachment,
+  getDutyAssigneeOptions,
+  getDutyHandover,
+  getDutyHandoverLeaderCandidates,
+  pageDutyHandovers,
+  pageDutyHandoverTracking,
+  resyncDutyHandover,
+  submitDutyHandover,
+  uploadDutyHandoverAttachment,
+} from '@/api/duty'
+import { formatDateTime, getSourceLabel, getStatusLabel } from '@/config/duty'
+import { useAuthStore } from '@/stores/auth'
+import { printDocument } from '@/utils/printDocument'
+import type { UserOption } from '@/types/system'
+import type {
+  DutyHandover,
+  DutyHandoverAttachment,
+  DutyHandoverItem,
+  DutyHandoverStatus,
+  DutyHandoverTrack,
+} from '@/types/duty'
+
+const authStore = useAuthStore()
+const router = useRouter()
+const route = useRoute()
+const loading = ref(false)
+const active = ref<DutyHandover>()
+const history = ref<DutyHandover[]>([])
+const notesDraft = ref('')
+const checkedIds = ref<number[]>([])
+const users = ref<UserOption[]>([])
+const leaders = ref<UserOption[]>([])
+const submitting = ref(false)
+const tab = ref<'desk' | 'track' | 'history'>('desk')
+const trackRows = ref<DutyHandoverTrack[]>([])
+const trackTotal = ref(0)
+const trackPage = ref(1)
+const trackSize = 20
+const trackStatus = ref<'open' | 'closed' | 'all'>('open')
+const trackKeyword = ref('')
+const trackLoading = ref(false)
+
+const manualVisible = ref(false)
+const submitVisible = ref(false)
+const confirmVisible = ref(false)
+const assignVisible = ref(false)
+const detailVisible = ref(false)
+const detailData = ref<DutyHandover>()
+const activeItem = ref<DutyHandoverItem>()
+const manualForm = reactive({ recordTitle: '', remark: '', focusFlag: false })
+const submitForm = reactive({ incomingLeaderId: undefined as number | undefined, notes: '' })
+const confirmForm = reactive({ signPassword: '', opinion: '', readNote: false })
+const decisionVisible = ref(false)
+const decisionForm = reactive({ action: 'approve' as 'approve' | 'return', opinion: '' })
+const eventLabels: Record<string, string> = {
+  CREATE: '发起交接',
+  SUBMIT: '提交审核',
+  RESUBMIT: '补正后重新提交',
+  APPROVE: '审核通过',
+  REVIEW_RETURN: '审核退回',
+  RECEIVE_RETURN: '接班退回',
+  CONFIRM: '账号密码确认',
+  RESYNC: '重新汇总未闭环事项',
+}
+const assignForm = reactive({ assigneeId: undefined as number | undefined })
+
+const statusMeta: Record<
+  DutyHandoverStatus,
+  { label: string; type: 'info' | 'warning' | 'success' }
+> = {
+  DRAFT: { label: '草稿', type: 'info' },
+  REVIEW: { label: '待审核', type: 'warning' },
+  RETURNED: { label: '待补正', type: 'warning' },
+  PENDING: { label: '待接班确认', type: 'warning' },
+  CONFIRMED: { label: '已签字', type: 'success' },
+}
+
+const canCreate = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:handover:create'),
+)
+const myId = computed(() => authStore.userInfo?.user.userId)
+const legacyContract = computed(() => !!active.value && !active.value.urgency)
+const canEdit = computed(
+  () =>
+    canCreate.value &&
+    !legacyContract.value &&
+    active.value?.outgoingLeaderId === myId.value &&
+    ['DRAFT', 'RETURNED'].includes(active.value?.handoverStatus ?? ''),
+)
+const canSign = computed(() => !authStore.readOnly && active.value?.pendingAction === 'SIGN')
+const canReview = computed(() => !authStore.readOnly && active.value?.pendingAction === 'REVIEW')
+const returnEvent = computed(() =>
+  active.value?.events?.find((event) => event.action.endsWith('_RETURN')),
+)
+const historyPage = ref(1)
+const historySize = 15
+const historyTotal = ref(0)
+function canAssignHandover(handover?: DutyHandover) {
+  return (
+    !!handover?.urgency &&
+    !authStore.readOnly &&
+    authStore.hasPermission('emg:duty:handover:assign') &&
+    (authStore.userInfo?.roles || []).some((role) =>
+      ['DUTY_LEADER', 'SYS_ADMIN', 'BUSINESS_ADMIN'].includes(role),
+    ) &&
+    handover.handoverStatus === 'CONFIRMED'
+  )
+}
+const canAssign = computed(() => canAssignHandover(active.value))
+const canDelete = computed(
+  () =>
+    !authStore.readOnly &&
+    canEdit.value &&
+    authStore.hasPermission('emg:duty:handover:delete') &&
+    active.value?.handoverStatus === 'DRAFT',
+)
+const canExport = computed(() => authStore.hasPermission('emg:duty:handover:export'))
+const stepActive = computed(() => {
+  if (active.value?.handoverStatus === 'CONFIRMED') return 4
+  if (active.value?.handoverStatus === 'PENDING') return 2
+  if (active.value?.handoverStatus === 'REVIEW') return 1
+  return 0
+})
+
+onMounted(() => {
+  void loadAll()
+  void loadUsers()
+  void loadLeaders()
+})
+
+async function loadUsers() {
+  try {
+    users.value = await getDutyAssigneeOptions()
+  } catch {
+    users.value = []
+  }
+}
+
+async function loadLeaders() {
+  try {
+    leaders.value = await getDutyHandoverLeaderCandidates()
+  } catch {
+    leaders.value = []
+  }
+}
+
+async function loadAll() {
+  loading.value = true
+  try {
+    await loadHistory()
+    const requested = Number(route.query.handoverId)
+    const page =
+      !authStore.readOnly && Number.isSafeInteger(requested) && requested > 0
+        ? undefined
+        : await pageDutyHandovers({ myPending: true, pageNum: 1, pageSize: 20 })
+    const current =
+      page?.records.find((item) => item.pendingAction) ??
+      page?.records.find(
+        (item) => item.incomingLeaderId === myId.value && item.handoverStatus === 'REVIEW',
+      ) ??
+      history.value.find(
+        (item) => item.outgoingLeaderId === myId.value && item.handoverStatus === 'DRAFT',
+      )
+    const id = Number.isSafeInteger(requested) && requested > 0 ? requested : current?.handoverId
+    if (id) {
+      await selectActive(id)
+    } else {
+      active.value = undefined
+      notesDraft.value = ''
+      checkedIds.value = []
+    }
+  } catch {
+    active.value = undefined
+  } finally {
+    loading.value = false
+  }
+}
+
+async function selectActive(id: number) {
+  active.value = await getDutyHandover(id)
+  notesDraft.value = active.value.notes || ''
+  checkedIds.value = active.value.items
+    .filter((item) => item.checkedFlag)
+    .map((item) => item.itemId)
+}
+
+async function loadHistory() {
+  const page = await pageDutyHandovers({
+    includeChildren: authStore.includeChildren,
+    pageNum: historyPage.value,
+    pageSize: historySize,
+  })
+  history.value = page.records
+  historyTotal.value = page.total
+}
+
+async function loadTracking() {
+  trackLoading.value = true
+  try {
+    const page = await pageDutyHandoverTracking({
+      status: trackStatus.value === 'all' ? undefined : trackStatus.value,
+      keyword: trackKeyword.value.trim() || undefined,
+      page: trackPage.value,
+      size: trackSize,
+    })
+    trackRows.value = page.records
+    trackTotal.value = page.total
+  } catch {
+    trackRows.value = []
+    trackTotal.value = 0
+  } finally {
+    trackLoading.value = false
+  }
+}
+
+function switchTab(name: string | number) {
+  if (name === 'track') {
+    void loadTracking()
+  }
+}
+
+function changeTrackStatus() {
+  trackPage.value = 1
+  void loadTracking()
+}
+
+function searchTracking() {
+  trackPage.value = 1
+  void loadTracking()
+}
+
+function openTrackRecord(row: DutyHandoverTrack) {
+  if (row.recordId) {
+    void router.push({ path: '/duty/records', query: { recordId: String(row.recordId) } })
+  }
+}
+
+async function createDraft() {
+  try {
+    const draft = await createDutyHandoverDraft()
+    await selectActive(draft.handoverId)
+    await loadHistory()
+    ElMessage.success(`已汇总未闭环事项，交接单 ${draft.handoverNo} 已生成`)
+  } catch {
+    return
+  }
+}
+
+function openManual() {
+  manualForm.recordTitle = ''
+  manualForm.remark = ''
+  manualForm.focusFlag = false
+  manualVisible.value = true
+}
+
+async function addManual() {
+  if (!active.value) return
+  if (!manualForm.recordTitle.trim()) {
+    ElMessage.warning('请填写事项标题')
+    return
+  }
+  submitting.value = true
+  try {
+    active.value = await addDutyHandoverItem(active.value.handoverId, {
+      recordTitle: manualForm.recordTitle.trim(),
+      remark: manualForm.remark.trim() || undefined,
+      focusFlag: manualForm.focusFlag,
+    })
+    notesDraft.value = active.value.notes || notesDraft.value
+    manualVisible.value = false
+    await loadHistory()
+    ElMessage.success('手工事项已补充')
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function resyncItems() {
+  if (!active.value) return
+  submitting.value = true
+  try {
+    active.value = await resyncDutyHandover(active.value.handoverId)
+    checkedIds.value = []
+    await loadHistory()
+    ElMessage.success(`已重新汇总未闭环事项，共 ${active.value.items.length} 项`)
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openSubmit() {
+  submitForm.incomingLeaderId = active.value?.incomingLeaderId ?? undefined
+  submitForm.notes = notesDraft.value
+  submitVisible.value = true
+}
+
+async function saveSubmit() {
+  if (!active.value) return
+  if (!submitForm.incomingLeaderId) {
+    ElMessage.warning('请选择接班值班长')
+    return
+  }
+  if (!active.value.items.length && !submitForm.notes.trim()) {
+    ElMessage.warning('没有未闭环事项时，请填写值班记事后再提交')
+    return
+  }
+  submitting.value = true
+  try {
+    active.value = await submitDutyHandover(active.value.handoverId, {
+      incomingLeaderId: submitForm.incomingLeaderId,
+      notes: submitForm.notes.trim() || undefined,
+    })
+    notesDraft.value = active.value.notes || ''
+    submitVisible.value = false
+    await loadHistory()
+    checkedIds.value = []
+    ElMessage.success(
+      active.value.handoverStatus === 'REVIEW' ? '交接单已提交，等待审核' : '交接单已提交',
+    )
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openConfirm() {
+  confirmForm.signPassword = ''
+  confirmForm.opinion = ''
+  confirmForm.readNote = false
+  confirmVisible.value = true
+}
+
+async function saveConfirm() {
+  if (!active.value) return
+  if (!active.value.items.length && !confirmForm.readNote) {
+    ElMessage.warning('请先阅读值班记事并勾选确认')
+    return
+  }
+  if (!active.value.items.every((item) => checkedIds.value.includes(item.itemId))) {
+    ElMessage.warning('请逐项核对全部交接事项')
+    return
+  }
+  if (!confirmForm.signPassword) {
+    ElMessage.warning('请输入签字密码')
+    return
+  }
+  submitting.value = true
+  try {
+    active.value = await confirmDutyHandover(active.value.handoverId, {
+      signPassword: confirmForm.signPassword,
+      opinion: confirmForm.opinion.trim() || undefined,
+      checkedItemIds: checkedIds.value,
+    })
+    confirmVisible.value = false
+    confirmForm.signPassword = ''
+    await loadHistory()
+    ElMessage.success('交接单已签字归档，可开始接班指派')
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openDecision(action: 'approve' | 'return') {
+  decisionForm.action = action
+  decisionForm.opinion = ''
+  decisionVisible.value = true
+}
+
+async function saveDecision() {
+  if (!active.value) return
+  const returning = decisionForm.action === 'return'
+  const opinion = decisionForm.opinion.trim()
+  if (returning && !opinion) {
+    ElMessage.warning('请填写退回原因')
+    return
+  }
+  submitting.value = true
+  try {
+    active.value = await decideDutyHandover(active.value.handoverId, decisionForm.action, opinion)
+    notesDraft.value = active.value.notes || ''
+    decisionVisible.value = false
+    await loadHistory()
+    ElMessage.success(returning ? '已退回交班人补正' : '审核通过，等待接班人确认')
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openAssign(item: DutyHandoverItem) {
+  activeItem.value = item
+  assignForm.assigneeId = item.assignedToId ?? undefined
+  assignVisible.value = true
+}
+
+async function saveAssign() {
+  if (!active.value || !activeItem.value || !assignForm.assigneeId) {
+    ElMessage.warning('请选择值班员')
+    return
+  }
+  submitting.value = true
+  try {
+    active.value = await assignDutyHandoverItem(active.value.handoverId, activeItem.value.itemId, {
+      assigneeId: assignForm.assigneeId,
+    })
+    assignVisible.value = false
+    activeItem.value = undefined
+    await loadHistory()
+    ElMessage.success('已指派给值班员，事项同步更新责任人')
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handleDelete() {
+  if (!active.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除交接单 ${active.value.handoverNo} 吗？草稿删除后无法恢复。`,
+      '删除草稿',
+      { type: 'warning', confirmButtonText: '确定删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  await deleteDutyHandoverDraft(active.value.handoverId)
+  ElMessage.success('交接草稿已删除')
+  active.value = undefined
+  if (route.query.handoverId) await router.replace({ query: {} })
+  else await loadAll()
+}
+
+async function handleUpload(options: UploadRequestOptions) {
+  if (!active.value) return
+  try {
+    const attachment = await uploadDutyHandoverAttachment(
+      active.value.handoverId,
+      options.file as globalThis.File,
+    )
+    active.value.attachments.push(attachment)
+    ElMessage.success('附件已上传')
+  } catch {
+    return
+  }
+}
+
+async function downloadAttachment(attachment: DutyHandoverAttachment) {
+  const blob = await downloadDutyHandoverAttachment(attachment.attachmentId)
+  const url = globalThis.URL.createObjectURL(blob)
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = attachment.fileName
+  link.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
+async function openDetail(id: number) {
+  detailData.value = await getDutyHandover(id)
+  detailVisible.value = true
+}
+
+function currentStatusText(item: DutyHandoverItem) {
+  if (!item.recordId) return '手工补充，无关联台账'
+  if (!item.currentRecordStatus) return '关联台账不可用'
+  return item.currentReviewStatus === 'RETURNED'
+    ? '退回整改'
+    : getStatusLabel(item.currentRecordStatus)
+}
+
+function isAssignable(item: DutyHandoverItem) {
+  return (
+    !item.recordId ||
+    item.currentRecordStatus === 'PENDING' ||
+    item.currentRecordStatus === 'PROCESSING'
+  )
+}
+
+function openRecord(item: DutyHandoverItem) {
+  if (item.recordId && item.currentRecordStatus) {
+    void router.push({ path: '/duty/records', query: { recordId: String(item.recordId) } })
+  }
+}
+
+function printHandover(handover: DutyHandover) {
+  const printed = printDocument(`交接班单 · ${handover.handoverNo}`, [
+    {
+      heading: '交接与签字',
+      rows: [
+        [
+          '交出班次',
+          `${handover.handoverDate} ${handover.shiftName || ''}`,
+          '交接状态',
+          statusMeta[handover.handoverStatus].label,
+        ],
+        [
+          '交班值班长',
+          handover.outgoingLeaderName || '—',
+          '接班值班长',
+          handover.incomingLeaderName || '—',
+        ],
+        [
+          '提交时间',
+          formatDateTime(handover.submittedAt),
+          '接班签字时间',
+          formatDateTime(handover.confirmedAt),
+        ],
+        [
+          '核对事项',
+          `${handover.checkedTotal ?? 0} / ${handover.itemTotal}`,
+          '重点关注',
+          String(handover.focusTotal),
+        ],
+      ],
+    },
+    {
+      heading: '交接事项（快照）',
+      text: handover.items.length ? undefined : '无交接事项',
+      columns: ['编号 / 分组', '事项 / 来源', '交接时状态', '记录人 / 责任人', '核对', '备注'],
+      rows: handover.items.map((item) => [
+        `${item.recordNo || '—'}\n${item.itemGroup === 'FOCUS' ? '重点关注' : item.manualFlag ? '手工补充' : '未闭环'}`,
+        `${item.recordTitle || '—'}\n${item.manualFlag ? '手工补充' : getSourceLabel(item.source)}`,
+        getStatusLabel(item.recordStatus),
+        `${item.ownerName || '—'} / ${item.assigneeName || '未指派'}`,
+        item.checkedFlag ? '已核对' : '未核对',
+        item.remark || '—',
+      ]),
+    },
+    { heading: '值班记事', text: handover.notes || '无' },
+    {
+      heading: '附件目录',
+      text: handover.attachments.map((attachment) => attachment.fileName).join('\n') || '无',
+    },
+  ])
+  if (!printed) ElMessage.warning('浏览器阻止了打印窗口，请允许弹窗后重试')
+}
+
+function toggleChecked(item: DutyHandoverItem) {
+  if (!active.value) return
+  const index = checkedIds.value.indexOf(item.itemId)
+  if (index >= 0) {
+    checkedIds.value.splice(index, 1)
+  } else {
+    checkedIds.value.push(item.itemId)
+  }
+}
+
+function exportActive() {
+  if (!active.value) return
+  const rows = [
+    ['交接单号', active.value.handoverNo],
+    ['交出班次', `${active.value.handoverDate} ${active.value.shiftName || ''}`],
+    ['交班值班长', active.value.outgoingLeaderName || ''],
+    ['接班值班长', active.value.incomingLeaderName || ''],
+    ['状态', statusMeta[active.value.handoverStatus].label],
+    [],
+    ['分组', '事项编号', '事项标题', '来源', '状态', '记录人', '责任人', '接班指派'],
+    ...active.value.items.map((item) => [
+      item.itemGroup === 'FOCUS' ? '重点关注' : item.manualFlag ? '手工补充' : '未闭环',
+      item.recordNo || '',
+      item.recordTitle || '',
+      item.manualFlag ? '手工' : getSourceLabel(item.source),
+      item.recordStatus ? getStatusLabel(item.recordStatus) : '',
+      item.ownerName || '',
+      item.assigneeName || '',
+      item.assignedToName || '',
+    ]),
+  ]
+  const csv = rows
+    .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
+    .join('\n')
+  const blob = new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' })
+  const url = globalThis.URL.createObjectURL(blob)
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = `交接班-${active.value.handoverNo}.csv`
+  link.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
+</script>
+
+<template>
+  <section v-loading="loading" class="handover-page">
+    <header class="page-header">
+      <div>
+        <h2>交接班</h2>
+        <p>汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" @click="loadAll">刷新</el-button>
+        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
+          >发起交接</el-button
+        >
+      </div>
+    </header>
+
+    <el-tabs v-model="tab" class="handover-tabs" @tab-change="switchTab">
+      <el-tab-pane label="交接办理" name="desk">
+    <div v-if="active" class="page-card active-card">
+      <div class="handover-head">
+        <div>
+          <div class="handover-no">{{ active.handoverNo }}</div>
+          <div class="handover-meta">
+            {{ active.handoverDate }} · {{ active.shiftName || '-' }} ·
+            {{ active.outgoingLeaderName || '-' }} → {{ active.incomingLeaderName || '待选择' }}
+          </div>
+        </div>
+        <el-tag :type="statusMeta[active.handoverStatus].type" effect="light">
+          {{ statusMeta[active.handoverStatus].label }}
+        </el-tag>
+      </div>
+
+      <el-steps :active="stepActive" simple class="handover-steps">
+        <el-step title="交班提交" />
+        <el-step title="主管审核" />
+        <el-step title="接班核对" />
+        <el-step title="归档与指派" />
+      </el-steps>
+      <el-alert
+        v-if="active.handoverStatus === 'RETURNED' && returnEvent"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="workflow-alert"
+        title="已退回交班人补正"
+        :description="returnEvent.opinion || ''"
+      />
+      <el-alert
+        v-else-if="active.dueAt && ['REVIEW', 'PENDING'].includes(active.handoverStatus)"
+        :type="
+          active.urgency === 'OVERDUE'
+            ? 'error'
+            : active.urgency === 'DUE_SOON'
+              ? 'warning'
+              : 'info'
+        "
+        :closable="false"
+        show-icon
+        class="workflow-alert"
+        :title="`${active.urgency === 'OVERDUE' ? '已逾期 · ' : active.urgency === 'DUE_SOON' ? '即将到期 · ' : ''}确认截止：${formatDateTime(active.dueAt)}（北京时间）`"
+      />
+
+      <div class="handover-grid">
+        <section class="items-panel">
+          <div class="panel-toolbar">
+            <div class="panel-title">
+              交接事项
+              <span class="counts"
+                >共 {{ active.itemTotal }} 项 · 重点关注 {{ active.focusTotal }} 项</span
+              >
+            </div>
+            <div class="toolbar-actions">
+              <el-button v-if="canEdit" size="small" :icon="Plus" @click="openManual"
+                >手工补充</el-button
+              >
+              <el-button v-if="canExport" size="small" :icon="Download" @click="exportActive"
+                >导出</el-button
+              >
+            </div>
+          </div>
+
+          <el-table :data="active.items" row-key="itemId" empty-text="当前没有未闭环事项">
+            <el-table-column label="分组" width="110">
+              <template #default="{ row }">
+                <el-tag :type="row.itemGroup === 'FOCUS' ? 'warning' : 'info'" effect="plain">
+                  {{ row.itemGroup === 'FOCUS' ? '重点关注' : '未闭环' }}
+                </el-tag>
+                <el-tag v-if="row.manualFlag" size="small" effect="plain" class="manual-tag"
+                  >手工</el-tag
+                >
+              </template>
+            </el-table-column>
+            <el-table-column label="事项" min-width="230">
+              <template #default="{ row }">
+                <div class="item-title">
+                  <strong>{{ row.recordTitle }}</strong>
+                  <span>
+                    {{ row.recordNo || '手工补充' }}
+                    <template v-if="row.recordStatus">
+                      · {{ getStatusLabel(row.recordStatus) }}
+                    </template>
+                    <template v-if="row.source"> · {{ getSourceLabel(row.source) }}</template>
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="记录 / 责任人" width="140">
+              <template #default="{ row }">
+                {{ row.ownerName || '-' }} / {{ row.assigneeName || '未指派' }}
+              </template>
+            </el-table-column>
+            <el-table-column v-if="canSign" label="核对" width="70" align="center">
+              <template #default="{ row }">
+                <el-checkbox
+                  :model-value="checkedIds.includes(row.itemId)"
+                  @change="toggleChecked(row)"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-if="active.handoverStatus === 'CONFIRMED'"
+              label="接班指派"
+              width="170"
+            >
+              <template #default="{ row }">
+                <div v-if="row.assignedToName" class="assigned">
+                  <strong>{{ row.assignedToName }}</strong>
+                  <small>{{ formatDateTime(row.assignedAt) }}</small>
+                </div>
+                <el-button
+                  v-else-if="canAssign && isAssignable(row)"
+                  link
+                  type="primary"
+                  :icon="User"
+                  @click="openAssign(row)"
+                  >指派</el-button
+                >
+                <span v-else class="muted">{{
+                  isAssignable(row) ? '未指派' : currentStatusText(row)
+                }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </section>
+
+        <aside class="side-panel">
+          <section class="side-section">
+            <h4>值班记事</h4>
+            <el-input
+              v-if="canEdit"
+              v-model="notesDraft"
+              type="textarea"
+              :rows="6"
+              maxlength="1000"
+              show-word-limit
+              placeholder="当班整体情况、系统运行、设备状况等"
+            />
+            <p v-else class="notes-text">{{ active.notes || '无值班记事' }}</p>
+          </section>
+
+          <section class="side-section">
+            <div class="section-title">
+              <h4>附件</h4>
+              <el-upload v-if="canEdit" :show-file-list="false" :http-request="handleUpload">
+                <el-button link type="primary" :icon="Upload">上传</el-button>
+              </el-upload>
+            </div>
+            <div v-if="active.attachments.length" class="attachment-list">
+              <div
+                v-for="attachment in active.attachments"
+                :key="attachment.attachmentId"
+                class="attachment-item"
+              >
+                <span>{{ attachment.fileName }}</span>
+                <small>{{ formatFileSize(attachment.fileSize) }}</small>
+                <el-button link type="primary" size="small" @click="downloadAttachment(attachment)"
+                  >下载</el-button
+                >
+              </div>
+            </div>
+            <p v-else class="muted">暂无附件</p>
+          </section>
+
+          <section class="side-actions">
+            <el-text v-if="legacyContract" type="warning">
+              当前服务仅支持查看旧版交接单，待升级后可办理。
+            </el-text>
+            <template v-else-if="canEdit">
+              <el-button v-if="canDelete" :icon="Delete" @click="handleDelete">删除草稿</el-button>
+              <el-button :icon="Refresh" :loading="submitting" @click="resyncItems"
+                >重新汇总</el-button
+              >
+              <el-button type="primary" @click="openSubmit">
+                {{ active.handoverStatus === 'RETURNED' ? '重新提交' : '提交审核' }}
+              </el-button>
+            </template>
+            <template v-else-if="canReview || canSign">
+              <el-button @click="openDecision('return')">{{
+                canSign ? '接班退回' : '退回补正'
+              }}</el-button>
+              <el-button v-if="canReview" type="primary" @click="openDecision('approve')"
+                >审核通过</el-button
+              >
+              <el-button v-else type="primary" @click="openConfirm">确认并归档</el-button>
+            </template>
+            <p v-else-if="active.handoverStatus === 'REVIEW'" class="muted">等待授权主管审核。</p>
+            <p v-else-if="active.handoverStatus === 'PENDING'" class="muted">
+              等待指定接班人核对确认。
+            </p>
+            <p v-else-if="active.handoverStatus === 'CONFIRMED'" class="muted">
+              已确认归档，可继续指派未闭环事项。
+            </p>
+          </section>
+        </aside>
+      </div>
+      <el-collapse v-if="active.events?.length" class="workflow-history">
+        <el-collapse-item title="办理记录" name="events">
+          <div v-for="event in active.events" :key="event.eventId" class="workflow-event">
+            <strong>{{ eventLabels[event.action] || event.action }}</strong>
+            <span>{{ event.actorName || '系统' }} · {{ formatDateTime(event.occurredAt) }}</span>
+            <p v-if="event.opinion">{{ event.opinion }}</p>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+    </div>
+
+    <div v-else class="page-card empty-card">
+      <h3>当前没有需要你办理的交接单</h3>
+      <p>发起交接后，系统会自动汇总本单位全部未闭环事项；已办结、已归档事项不会进入交接。</p>
+      <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
+        >发起交接</el-button
+      >
+    </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="事项跟踪" name="track">
+        <div class="page-card track-card">
+          <div class="panel-toolbar track-toolbar">
+            <div class="panel-title">
+              交接事项跟踪
+              <span class="counts">已签字交接单的事项 · 状态以台账当前值为准</span>
+            </div>
+            <div class="track-filters">
+              <el-input
+                v-model="trackKeyword"
+                clearable
+                placeholder="搜索事项编号 / 标题"
+                style="width: 220px"
+                @keyup.enter="searchTracking"
+              />
+              <el-select v-model="trackStatus" style="width: 118px" @change="changeTrackStatus">
+                <el-option label="未闭环" value="open" />
+                <el-option label="已闭环" value="closed" />
+                <el-option label="全部" value="all" />
+              </el-select>
+              <el-button :icon="Search" @click="searchTracking">查询</el-button>
+              <el-button :icon="Refresh" @click="loadTracking">刷新</el-button>
+            </div>
+          </div>
+          <el-table
+            v-loading="trackLoading"
+            :data="trackRows"
+            row-key="itemId"
+            empty-text="暂无交接事项"
+          >
+            <el-table-column label="事项" min-width="280">
+              <template #default="{ row }">
+                <div class="item-title">
+                  <strong>{{ row.recordTitle }}</strong>
+                  <span>
+                    {{ row.recordNo || '手工补充' }} · {{ row.handoverNo }} ·
+                    {{ row.shiftName || '-' }}
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="来源 / 分组" width="160">
+              <template #default="{ row }">
+                <el-tag size="small" effect="plain">{{
+                  row.source ? getSourceLabel(row.source) : '手工'
+                }}</el-tag>
+                <el-tag
+                  v-if="row.itemGroup === 'FOCUS'"
+                  size="small"
+                  type="warning"
+                  effect="plain"
+                  style="margin-left: 4px"
+                  >关注</el-tag
+                >
+              </template>
+            </el-table-column>
+            <el-table-column label="责任人" width="150">
+              <template #default="{ row }">
+                <div class="track-person">
+                  <span>{{
+                    row.currentAssigneeName || row.assignedToName || row.assigneeName || '未指派'
+                  }}</span>
+                  <small v-if="row.assignedToName">接班指派</small>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="整改时限" width="170">
+              <template #default="{ row }">
+                <span :class="{ 'track-overdue': row.overdue }">
+                  {{ row.correctionDeadline ? formatDateTime(row.correctionDeadline) : '—' }}
+                </span>
+                <el-tag v-if="row.overdue" size="small" type="danger" style="margin-left: 4px"
+                  >超时</el-tag
+                >
+              </template>
+            </el-table-column>
+            <el-table-column label="当前状态" width="110">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.closed ? 'success' : 'warning'" effect="light">
+                  {{ row.closed ? '已闭环' : getStatusLabel(row.currentStatus || row.snapshotStatus) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="签字时间" width="160">
+              <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="90" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="row.recordId" link type="primary" @click="openTrackRecord(row)"
+                  >查看台账</el-button
+                >
+                <span v-else class="muted">手工事项</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-if="trackTotal > trackSize"
+            v-model:current-page="trackPage"
+            class="history-pagination"
+            :page-size="trackSize"
+            :total="trackTotal"
+            layout="total, prev, pager, next"
+            @current-change="loadTracking"
+          />
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="任务归档" name="history">
+    <div class="page-card history-card">
+      <div class="panel-toolbar">
+        <div class="panel-title">交接记录</div>
+      </div>
+      <el-table :data="history" row-key="handoverId" empty-text="暂无交接记录">
+        <el-table-column prop="handoverNo" label="交接单号" width="160" />
+        <el-table-column label="交接日期" width="110">
+          <template #default="{ row }">{{ row.handoverDate }}</template>
+        </el-table-column>
+        <el-table-column label="班次" width="100">
+          <template #default="{ row }">{{ row.shiftName || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="交班 → 接班" min-width="190">
+          <template #default="{ row }">
+            {{ row.outgoingLeaderName || '-' }} → {{ row.incomingLeaderName || '待选择' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="事项" width="120">
+          <template #default="{ row }">
+            {{ row.itemTotal }} 项 / 关注 {{ row.focusTotal }}
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag
+              :type="statusMeta[row.handoverStatus as DutyHandoverStatus].type"
+              effect="light"
+            >
+              {{ statusMeta[row.handoverStatus as DutyHandoverStatus].label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="签字时间" width="170">
+          <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="108" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="
+                row.pendingAction ||
+                canAssignHandover(row) ||
+                (row.handoverStatus === 'DRAFT' &&
+                  row.urgency &&
+                  row.outgoingLeaderId === myId &&
+                  !authStore.readOnly)
+              "
+              link
+              type="primary"
+              @click="selectActive(row.handoverId)"
+              >{{ row.handoverStatus === 'CONFIRMED' ? '查看指派' : '办理' }}</el-button
+            >
+            <el-button v-else link type="primary" :icon="View" @click="openDetail(row.handoverId)"
+              >查看</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        v-if="historyTotal > historySize"
+        v-model:current-page="historyPage"
+        class="history-pagination"
+        :page-size="historySize"
+        :total="historyTotal"
+        layout="total, prev, pager, next"
+        @current-change="loadHistory"
+      />
+    </div>
+      </el-tab-pane>
+    </el-tabs>
+
+    <el-dialog v-model="manualVisible" title="手工补充交接事项" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="事项标题" required>
+          <el-input v-model="manualForm.recordTitle" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="交接说明">
+          <el-input v-model="manualForm.remark" type="textarea" :rows="3" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="重点关注">
+          <el-switch v-model="manualForm.focusFlag" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="manualVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="addManual">保存补充</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="submitVisible" title="提交交接审核" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="接班值班长" required>
+          <el-select
+            v-model="submitForm.incomingLeaderId"
+            class="full-width"
+            placeholder="选择接班值班长"
+          >
+            <el-option
+              v-for="leader in leaders"
+              :key="leader.userId"
+              :label="leader.nickName"
+              :value="leader.userId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="值班记事（交班说明）" :required="!active?.items.length">
+          <el-input
+            v-model="submitForm.notes"
+            type="textarea"
+            :rows="5"
+            maxlength="1000"
+            show-word-limit
+            placeholder="当班运行情况、遗留问题、需接班人关注的事项"
+          />
+          <div v-if="!active?.items.length" class="dialog-hint">
+            当前没有未闭环事项，请填写值班记事后再提交。
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="submitVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveSubmit">提交审核</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="decisionVisible"
+      :title="decisionForm.action === 'return' ? '退回交接单' : '批准交接单'"
+      width="520px"
+    >
+      <el-form label-position="top">
+        <el-form-item
+          :label="decisionForm.action === 'return' ? '退回原因' : '审核意见'"
+          :required="decisionForm.action === 'return'"
+        >
+          <el-input
+            v-model="decisionForm.opinion"
+            type="textarea"
+            :rows="4"
+            maxlength="500"
+            show-word-limit
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="decisionVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveDecision">
+          {{ decisionForm.action === 'return' ? '确认退回' : '确认批准' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="confirmVisible"
+      title="接班确认"
+      width="520px"
+      @closed="confirmForm.signPassword = ''"
+    >
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="请逐项核对交接事项，再用当前账号密码确认。"
+        class="dialog-alert"
+      />
+      <div class="confirm-summary">
+        <p><span>交班人</span><strong>{{ active?.outgoingLeaderName || '-' }}</strong></p>
+        <p><span>交接事项</span><strong>{{ active?.items.length || 0 }} 项</strong></p>
+        <p class="confirm-notes">
+          <span>值班记事</span><em>{{ active?.notes || '无' }}</em>
+        </p>
+      </div>
+      <el-checkbox v-if="!active?.items.length" v-model="confirmForm.readNote" class="confirm-check">
+        已阅读值班记事，确认接班
+      </el-checkbox>
+      <el-form label-position="top">
+        <el-form-item label="账号密码" required>
+          <el-input
+            v-model="confirmForm.signPassword"
+            type="password"
+            show-password
+            placeholder="请输入当前账号登录密码"
+          />
+        </el-form-item>
+        <el-form-item label="接班反馈（选填）">
+          <el-input
+            v-model="confirmForm.opinion"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+          />
+        </el-form-item>
+        <p class="confirm-tip">
+          已核对 {{ checkedIds.length }} / {{ active?.items.length || 0 }} 项
+        </p>
+      </el-form>
+      <template #footer>
+        <el-button @click="confirmVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveConfirm">签字归档</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="assignVisible" title="接班指派" width="480px">
+      <div v-if="activeItem">
+        <div class="assign-card">
+          <strong>{{ activeItem.recordTitle }}</strong>
+          <span>{{ activeItem.recordNo || '手工补充' }}</span>
+        </div>
+        <el-form label-position="top">
+          <el-form-item label="指派给值班员" required>
+            <el-select v-model="assignForm.assigneeId" class="full-width" placeholder="选择值班员">
+              <el-option
+                v-for="user in users"
+                :key="user.userId"
+                :label="user.nickName"
+                :value="user.userId"
+              />
+            </el-select>
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="assignVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveAssign">确定指派</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="detailVisible" title="交接单详情" size="min(860px, 100%)">
+      <div v-if="detailData" class="detail-panel">
+        <div class="handover-head">
+          <div>
+            <div class="handover-no">{{ detailData.handoverNo }}</div>
+            <div class="handover-meta">
+              {{ detailData.handoverDate }} · {{ detailData.shiftName || '-' }} ·
+              {{ detailData.outgoingLeaderName || '-' }} →
+              {{ detailData.incomingLeaderName || '-' }}
+            </div>
+          </div>
+          <el-tag :type="statusMeta[detailData.handoverStatus].type" effect="light">
+            {{ statusMeta[detailData.handoverStatus].label }}
+          </el-tag>
+        </div>
+        <el-descriptions :column="2" border class="detail-desc">
+          <el-descriptions-item label="交接项">{{ detailData.itemTotal }} 项</el-descriptions-item>
+          <el-descriptions-item label="重点关注"
+            >{{ detailData.focusTotal }} 项</el-descriptions-item
+          >
+          <el-descriptions-item label="核对情况"
+            >{{ detailData.checkedTotal ?? 0 }} /
+            {{ detailData.itemTotal }} 项</el-descriptions-item
+          >
+          <el-descriptions-item label="生成时间">{{
+            formatDateTime(detailData.submittedAt)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="签字时间">{{
+            formatDateTime(detailData.confirmedAt)
+          }}</el-descriptions-item>
+        </el-descriptions>
+        <section class="detail-section">
+          <h4>值班记事</h4>
+          <p class="notes-text">{{ detailData.notes || '无值班记事' }}</p>
+        </section>
+        <section class="detail-section">
+          <h4>{{ detailData.handoverStatus === 'CONFIRMED' ? '交接底账' : '交接事项' }}</h4>
+          <el-table :data="detailData.items" size="small">
+            <el-table-column label="分组" width="100">
+              <template #default="{ row }">
+                {{ row.itemGroup === 'FOCUS' ? '重点关注' : '未闭环' }}
+              </template>
+            </el-table-column>
+            <el-table-column label="事项" min-width="175">
+              <template #default="{ row }">
+                <div class="item-title">
+                  <strong>{{ row.recordTitle }}</strong><span>{{
+                    row.recordNo || '手工补充'
+                  }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="交接时 状态 / 责任人" min-width="145">
+              <template #default="{ row }"
+                >{{ getStatusLabel(row.recordStatus) }} /
+                {{ row.assigneeName || '未指派' }}</template
+              >
+            </el-table-column>
+            <el-table-column
+              v-if="detailData.handoverStatus === 'CONFIRMED'"
+              label="当前 状态 / 责任人"
+              min-width="162"
+            >
+              <template #default="{ row }">
+                <div>
+                  {{ currentStatusText(row)
+                  }}<template v-if="row.currentRecordStatus">
+                    / {{ row.currentAssigneeName || '未指派' }}</template
+                  >
+                </div>
+                <el-button
+                  v-if="
+                    row.recordId &&
+                    row.currentRecordStatus &&
+                    authStore.hasPermission('emg:duty:record:list') &&
+                    authStore.hasPermission('emg:duty:record:view')
+                  "
+                  link
+                  type="primary"
+                  @click="openRecord(row)"
+                  >查看台账</el-button
+                >
+              </template>
+            </el-table-column>
+            <el-table-column label="核对" width="78">
+              <template #default="{ row }">{{ row.checkedFlag ? '已核对' : '未核对' }}</template>
+            </el-table-column>
+          </el-table>
+        </section>
+        <section v-if="detailData.events?.length" class="detail-section">
+          <h4>办理记录</h4>
+          <div v-for="event in detailData.events" :key="event.eventId" class="workflow-event">
+            <strong>{{ eventLabels[event.action] || event.action }}</strong>
+            <span>{{ event.actorName || '系统' }} · {{ formatDateTime(event.occurredAt) }}</span>
+            <p v-if="event.opinion">{{ event.opinion }}</p>
+          </div>
+        </section>
+        <section v-if="detailData.attachments.length" class="detail-section">
+          <h4>附件</h4>
+          <div class="attachment-list">
+            <div
+              v-for="attachment in detailData.attachments"
+              :key="attachment.attachmentId"
+              class="attachment-item"
+            >
+              <span>{{ attachment.fileName }}</span>
+              <small>{{ formatFileSize(attachment.fileSize) }}</small>
+              <el-button link type="primary" size="small" @click="downloadAttachment(attachment)"
+                >下载</el-button
+              >
+            </div>
+          </div>
+        </section>
+      </div>
+      <template #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button
+          v-if="canExport && detailData?.handoverStatus === 'CONFIRMED'"
+          type="primary"
+          :icon="Printer"
+          @click="printHandover(detailData)"
+          >打印整单</el-button
+        >
+      </template>
+    </el-drawer>
+  </section>
+</template>
+
+<style scoped>
+.workflow-alert {
+  margin-bottom: 16px;
+}
+.workflow-history {
+  margin-top: 20px;
+}
+.workflow-event {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.workflow-event span {
+  margin-left: 10px;
+  color: var(--el-text-color-secondary);
+}
+.workflow-event p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+.history-pagination {
+  margin-top: 14px;
+  justify-content: flex-end;
+}
+.handover-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.page-header h2 {
+  margin: 0 0 6px;
+  color: #243247;
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.page-header p {
+  margin: 0;
+  color: #7a8791;
+  font-size: 13px;
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.page-card {
+  border: 1px solid #e3e8ec;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+}
+
+.active-card {
+  padding: 16px 18px;
+}
+
+.handover-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.handover-no {
+  color: #176b87;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.handover-meta {
+  margin-top: 4px;
+  color: #7a8791;
+  font-size: 13px;
+}
+
+.handover-steps {
+  margin: 14px 0 16px;
+}
+
+.handover-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+}
+
+.items-panel {
+  min-width: 0;
+  border: 1px solid #eef1f3;
+  border-radius: 7px;
+}
+
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-bottom: 1px solid #eef1f3;
+}
+
+.panel-title {
+  color: #22313a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.counts {
+  margin-left: 8px;
+  color: #8a969e;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.item-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.item-title strong {
+  color: #35424b;
+  font-size: 13px;
+}
+
+.item-title span {
+  color: #8a969e;
+  font-size: 11px;
+}
+
+.manual-tag {
+  margin-left: 4px;
+}
+
+.assigned {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assigned strong {
+  color: #176b87;
+  font-size: 12px;
+}
+
+.assigned small {
+  color: #8a969e;
+  font-size: 11px;
+}
+
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.side-section {
+  border: 1px solid #eef1f3;
+  border-radius: 7px;
+  padding: 12px;
+}
+
+.side-section h4 {
+  margin: 0 0 9px;
+  color: #35424b;
+  font-size: 13px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.notes-text {
+  margin: 0;
+  color: #5b6673;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attachment-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid #eef1f3;
+  border-radius: 6px;
+  background: #fbfcfc;
+  font-size: 12px;
+}
+
+.attachment-item span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-item small {
+  color: #8a969e;
+}
+
+.side-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.side-actions p {
+  margin: 0;
+  color: #8a969e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.empty-card {
+  padding: 36px 20px;
+  text-align: center;
+}
+
+.empty-card h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.empty-card p {
+  margin: 0 0 16px;
+  color: #8a969e;
+  font-size: 13px;
+}
+
+.history-card {
+  padding: 4px 18px 10px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.muted {
+  color: #9aa6ae;
+  font-size: 12px;
+}
+
+.dialog-alert {
+  margin-bottom: 12px;
+}
+
+.confirm-tip {
+  margin: 0;
+  color: #8a969e;
+  font-size: 12px;
+}
+
+.dialog-hint {
+  margin-top: 6px;
+  color: #b26a00;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.confirm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #eef1f3;
+  border-radius: 7px;
+  background: #f7fafb;
+  font-size: 13px;
+}
+
+.confirm-summary p {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.confirm-summary span {
+  flex: 0 0 64px;
+  color: #8a969e;
+}
+
+.confirm-notes em {
+  color: #35424b;
+  font-style: normal;
+  white-space: pre-wrap;
+}
+
+.confirm-check {
+  margin-bottom: 12px;
+}
+
+.assign-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #eef1f3;
+  border-radius: 7px;
+  background: #f7fafb;
+}
+
+.assign-card strong {
+  color: #35424b;
+}
+
+.assign-card span {
+  color: #8a969e;
+  font-size: 12px;
+}
+
+.detail-desc {
+  margin-bottom: 18px;
+}
+
+.detail-section {
+  margin-top: 18px;
+}
+
+.detail-section h4 {
+  margin: 0 0 9px;
+  font-size: 14px;
+}
+
+.handover-tabs :deep(.el-tabs__header) {
+  margin-bottom: 12px;
+}
+
+.track-toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.track-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.track-person {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.track-person small {
+  color: #8a969e;
+  font-size: 10.5px;
+}
+
+.track-overdue {
+  color: #b23a3a;
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .handover-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 800px) {
+  .page-header {
+    flex-direction: column;
+  }
+}
+</style>

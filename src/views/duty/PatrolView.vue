@@ -1,0 +1,1280 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Plus, Refresh, User, View } from '@element-plus/icons-vue'
+import {
+  assignDutyPatrolTask,
+  completeDutyPatrolTask,
+  createDutyPatrolTask,
+  getDutyAssigneeOptions,
+  listDutyPatrolTasks,
+  listDutyPatrolCameras,
+  listDutyPatrolReviews,
+  reviewDutyPatrolTask,
+  reportDutyPatrolException,
+} from '@/api/duty'
+import { formatDateTime } from '@/config/duty'
+import { useAuthStore } from '@/stores/auth'
+import { useCompactViewport } from '@/composables/useCompactViewport'
+import type {
+  DutyPatrolCamera,
+  DutyPatrolReviewAction,
+  DutyPatrolReviewEntry,
+  DutyPatrolStatus,
+  DutyPatrolTask,
+  DutyRecordType,
+  DutyVideoIssue,
+  DutyVideoQuality,
+} from '@/types/duty'
+import type { UserOption } from '@/types/system'
+
+const router = useRouter()
+const authStore = useAuthStore()
+const compact = useCompactViewport()
+const loading = ref(false)
+const date = ref(todayString())
+const tasks = ref<DutyPatrolTask[]>([])
+const users = ref<UserOption[]>([])
+const cameras = ref<DutyPatrolCamera[]>([])
+const sourceView = ref<'tasks' | 'cameras'>('tasks')
+const previewCamera = ref<DutyPatrolCamera>()
+const previewVisible = ref(false)
+const history = ref<DutyPatrolReviewEntry[]>([])
+const historyLoading = ref(false)
+let historySequence = 0
+const reviewRemark = ref('')
+const revisingTask = ref<DutyPatrolTask>()
+const videoQuality = ref<DutyVideoQuality>()
+const qualityLabels: Record<DutyVideoQuality, string> = {
+  CLEAR: '清晰',
+  BLURRY: '模糊',
+  STUTTER: '卡顿',
+  OFFLINE: '离线／无法查看',
+}
+const issueLabels: Record<DutyVideoIssue, string> = {
+  TRAFFIC: '交通异常',
+  CONGESTION: '拥堵',
+  ACCIDENT: '事故迹象',
+  CAMERA: '摄像机故障',
+  OTHER: '其他异常',
+}
+const reviewLabels: Record<DutyPatrolReviewAction, string> = {
+  SUBMIT: '提交审批',
+  APPROVED: '审批通过',
+  RETURNED: '退回修改',
+}
+const planStatus = { PENDING: '待审批', APPROVED: '审批通过', RETURNED: '待修改' } as const
+const currentCameraOptions = computed(() =>
+  cameras.value.filter((item) => item.orgId === authStore.userInfo?.currentOrgId),
+)
+
+const reportVisible = ref(false)
+const resultVisible = ref(false)
+const detailTask = ref<DutyPatrolTask>()
+const checkedItems = ref<number[]>([])
+const executionNote = ref('')
+let loadSequence = 0
+const activeTask = ref<DutyPatrolTask>()
+const submitting = ref(false)
+const createVisible = ref(false)
+const assignVisible = ref(false)
+const createForm = reactive({
+  cameraId: undefined as number | undefined,
+  pointName: '',
+  patrolItem: '',
+  planTime: '',
+  ownerId: undefined as number | undefined,
+})
+const assignForm = reactive({
+  ownerId: undefined as number | undefined,
+})
+const form = reactive({
+  issueType: 'EQUIPMENT' as DutyRecordType,
+  videoIssueType: undefined as DutyVideoIssue | undefined,
+  issueDesc: '',
+  assigneeId: undefined as number | undefined,
+  deadline: '',
+  focusFlag: false,
+})
+
+const statusMeta: Record<
+  DutyPatrolStatus,
+  { label: string; type: 'info' | 'warning' | 'success' | 'danger' }
+> = {
+  TODO: { label: '待巡查', type: 'info' },
+  NORMAL: { label: '巡查正常', type: 'success' },
+  RECTIFYING: { label: '整改中', type: 'warning' },
+  PENDING_REVIEW: { label: '待复核', type: 'warning' },
+  RETURNED: { label: '退回整改', type: 'danger' },
+  ACCEPTED: { label: '已验收', type: 'success' },
+  UNAVAILABLE: { label: '台账不可用', type: 'info' },
+}
+const statusFilter = ref<DutyPatrolStatus | 'PLAN_PENDING' | 'PLAN_RETURNED'>()
+function displayStatus(task: DutyPatrolTask) {
+  if (task.planReviewStatus === 'PENDING')
+    return { label: planStatus.PENDING, type: 'warning' as const }
+  if (task.planReviewStatus === 'RETURNED')
+    return { label: planStatus.RETURNED, type: 'danger' as const }
+  return statusMeta[task.taskStatus]
+}
+const visibleTasks = computed(() =>
+  tasks.value.filter((task) => {
+    if (!statusFilter.value) return true
+    if (task.planReviewStatus === 'PENDING') return statusFilter.value === 'PLAN_PENDING'
+    if (task.planReviewStatus === 'RETURNED') return statusFilter.value === 'PLAN_RETURNED'
+    return task.taskStatus === statusFilter.value
+  }),
+)
+const summary = computed(() => ({
+  total: tasks.value.length,
+  approval: tasks.value.filter((task) => task.planReviewStatus === 'PENDING').length,
+  todo: tasks.value.filter(
+    (task) =>
+      task.taskStatus === 'TODO' && !['PENDING', 'RETURNED'].includes(task.planReviewStatus ?? ''),
+  ).length,
+  rectifying: tasks.value.filter((task) => ['RECTIFYING', 'RETURNED'].includes(task.taskStatus))
+    .length,
+  pendingReview: tasks.value.filter((task) => task.taskStatus === 'PENDING_REVIEW').length,
+  accepted: tasks.value.filter((task) => task.taskStatus === 'ACCEPTED').length,
+  normal: tasks.value.filter((task) => task.taskStatus === 'NORMAL').length,
+}))
+const canReport = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:report'),
+)
+const canCreate = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:create'),
+)
+const canAssign = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:assign'),
+)
+
+const canReview = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:review'),
+)
+
+onMounted(() => {
+  void loadCameras()
+  void loadTasks()
+  void loadUsers()
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    tasks.value = []
+    cameras.value = []
+    previewVisible.value = false
+    previewCamera.value = undefined
+    revisingTask.value = undefined
+    historySequence++
+    history.value = []
+    users.value = []
+    reportVisible.value = false
+    resultVisible.value = false
+    detailTask.value = undefined
+    createVisible.value = false
+    assignVisible.value = false
+    activeTask.value = undefined
+    void loadCameras()
+    void loadTasks()
+    void loadUsers()
+  },
+)
+
+function todayString() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+function orgName(orgId: number) {
+  return authStore.userInfo?.orgOptions.find((org) => org.orgId === orgId)?.orgName ?? '—'
+}
+
+async function loadUsers() {
+  const scope = authStore.scopeVersion
+  try {
+    const options = await getDutyAssigneeOptions()
+    if (scope === authStore.scopeVersion) users.value = options
+  } catch {
+    if (scope === authStore.scopeVersion) users.value = []
+  }
+}
+
+async function loadTasks() {
+  const sequence = ++loadSequence
+  loading.value = true
+  try {
+    const data = await listDutyPatrolTasks({ date: date.value })
+    if (sequence === loadSequence) tasks.value = data
+  } catch {
+    if (sequence === loadSequence) tasks.value = []
+  } finally {
+    if (sequence === loadSequence) loading.value = false
+  }
+}
+
+async function loadCameras() {
+  const scope = authStore.scopeVersion
+  try {
+    const data = await listDutyPatrolCameras()
+    if (scope === authStore.scopeVersion) cameras.value = data
+  } catch {
+    /* request 层统一提示 */
+  }
+}
+
+function selectCamera(id: number | undefined) {
+  const camera = currentCameraOptions.value.find((item) => item.cameraId === id)
+  if (camera) createForm.pointName = camera.pointName
+}
+
+function openPreview(camera: DutyPatrolCamera) {
+  previewCamera.value = camera
+  previewVisible.value = true
+}
+
+function cameraState(camera: DutyPatrolCamera) {
+  if (camera.videoSource === 'DEMO') return camera.playbackPath ? '样片可预览' : '样片离线'
+  return { ONLINE: '已连接', OFFLINE: '离线', UNKNOWN: '状态未同步' }[camera.connectionStatus]
+}
+
+function refresh() {
+  void loadTasks()
+  void loadCameras()
+}
+
+async function loadHistory(taskId: number) {
+  const sequence = ++historySequence
+  historyLoading.value = true
+  try {
+    const data = await listDutyPatrolReviews(taskId)
+    if (sequence === historySequence) history.value = data
+  } catch {
+    /* request 层统一提示 */
+  } finally {
+    if (sequence === historySequence) historyLoading.value = false
+  }
+}
+
+async function decide(action: 'APPROVED' | 'RETURNED') {
+  if (!detailTask.value || !detailTask.value.reviewable || !canReview.value || submitting.value)
+    return
+  if (action === 'RETURNED' && !reviewRemark.value.trim()) {
+    ElMessage.warning('请填写退回原因')
+    return
+  }
+  submitting.value = true
+  try {
+    await reviewDutyPatrolTask(detailTask.value.taskId, action, reviewRemark.value.trim())
+    resultVisible.value = false
+    ElMessage.success(reviewLabels[action])
+    await loadTasks()
+  } catch {
+    /* request 层统一提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openResult(task: DutyPatrolTask) {
+  detailTask.value = task
+  checkedItems.value = []
+  executionNote.value = ''
+  reviewRemark.value = ''
+  videoQuality.value =
+    task.videoQuality ?? (task.cameraCode && !task.playbackPath ? 'OFFLINE' : undefined)
+  history.value = []
+  historySequence++
+  historyLoading.value = false
+  if (task.planReviewStatus) void loadHistory(task.taskId)
+  resultVisible.value = true
+}
+
+async function completeNormal() {
+  const task = detailTask.value
+  if (!task || !canReport.value || !task.executable || submitting.value) return
+  if (task.cameraCode && (!videoQuality.value || videoQuality.value === 'OFFLINE')) {
+    ElMessage.warning('请选择画质；离线时请走异常上报')
+    return
+  }
+  if (checkedItems.value.length !== task.checklist.length) {
+    ElMessage.warning('请逐项确认检查标准；有异常时请选择发现异常')
+    return
+  }
+  submitting.value = true
+  try {
+    await completeDutyPatrolTask(
+      task.taskId,
+      checkedItems.value,
+      executionNote.value.trim(),
+      videoQuality.value,
+    )
+    resultVisible.value = false
+    ElMessage.success('已记录正常巡查结果')
+    await loadTasks()
+  } catch {
+    /* request 层统一提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function reportFromResult() {
+  const task = detailTask.value
+  if (!task || !canReport.value || !task.executable) return
+  resultVisible.value = false
+  openReport(task)
+}
+
+function openCreate(camera?: DutyPatrolCamera) {
+  revisingTask.value = undefined
+  reviewRemark.value = ''
+  createForm.cameraId = camera?.cameraId
+  createForm.pointName = camera?.pointName ?? ''
+  createForm.patrolItem = ''
+  createForm.planTime = `${date.value} 08:30:00`
+  createForm.ownerId = undefined
+  createVisible.value = true
+}
+
+function openRevision(task: DutyPatrolTask) {
+  const camera = currentCameraOptions.value.find((item) => item.cameraCode === task.cameraCode)
+  openCreate(camera)
+  revisingTask.value = task
+  createForm.pointName = task.pointName
+  createForm.patrolItem = task.patrolItem ?? ''
+  createForm.planTime = task.planTime
+  createForm.ownerId = task.ownerId ?? undefined
+  resultVisible.value = false
+}
+
+async function saveCreate() {
+  if (submitting.value) return
+  if (!createForm.pointName.trim()) {
+    ElMessage.warning('请填写巡查点位')
+    return
+  }
+  if (!createForm.planTime) {
+    ElMessage.warning('请选择计划时间')
+    return
+  }
+  if (!createForm.ownerId) {
+    ElMessage.warning('请选择责任人')
+    return
+  }
+  submitting.value = true
+  try {
+    const payload = {
+      cameraId: createForm.cameraId,
+      pointName: createForm.pointName.trim(),
+      patrolItem: createForm.patrolItem.trim() || undefined,
+      planTime: createForm.planTime,
+      ownerId: createForm.ownerId,
+    }
+    if (revisingTask.value) {
+      await reviewDutyPatrolTask(
+        revisingTask.value.taskId,
+        'SUBMIT',
+        reviewRemark.value.trim(),
+        payload,
+      )
+    } else {
+      await createDutyPatrolTask(payload)
+    }
+    sourceView.value = 'tasks'
+    statusFilter.value = undefined
+    ElMessage.success('任务已提交，审批通过后方可执行')
+    const planDate = createForm.planTime.slice(0, 10)
+    if (planDate !== date.value) {
+      date.value = planDate
+    }
+    createVisible.value = false
+    await loadTasks()
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openAssign(task: DutyPatrolTask) {
+  activeTask.value = task
+  assignForm.ownerId = task.ownerId ?? undefined
+  assignVisible.value = true
+}
+
+async function saveAssign() {
+  if (!activeTask.value || !assignForm.ownerId) {
+    ElMessage.warning('请选择责任人')
+    return
+  }
+  submitting.value = true
+  try {
+    await assignDutyPatrolTask(activeTask.value.taskId, { ownerId: assignForm.ownerId })
+    ElMessage.success('巡查任务已分配')
+    assignVisible.value = false
+    activeTask.value = undefined
+    await loadTasks()
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openReport(task: DutyPatrolTask) {
+  activeTask.value = task
+  form.issueType = 'EQUIPMENT'
+  form.videoIssueType = videoQuality.value === 'OFFLINE' ? 'CAMERA' : undefined
+  form.issueDesc = ''
+  form.assigneeId = undefined
+  form.deadline = ''
+  form.focusFlag = false
+  reportVisible.value = true
+}
+
+function closeReport() {
+  reportVisible.value = false
+  activeTask.value = undefined
+}
+
+async function saveReport() {
+  if (!activeTask.value || submitting.value) return
+  if (activeTask.value.cameraCode && (!videoQuality.value || !form.videoIssueType)) {
+    ElMessage.warning('请选择视频画质和视频异常类型')
+    return
+  }
+  if (!form.issueDesc.trim()) {
+    ElMessage.warning('请填写发现的问题')
+    return
+  }
+  if (!form.assigneeId) {
+    ElMessage.warning('请选择整改责任人')
+    return
+  }
+  if (!form.deadline) {
+    ElMessage.warning('请选择整改时限')
+    return
+  }
+  submitting.value = true
+  try {
+    const record = await reportDutyPatrolException(activeTask.value.taskId, {
+      issueType: form.issueType,
+      videoQuality: activeTask.value.cameraCode ? videoQuality.value : undefined,
+      videoIssueType: activeTask.value.cameraCode ? form.videoIssueType : undefined,
+      issueDesc: form.issueDesc.trim(),
+      assigneeId: form.assigneeId,
+      deadline: form.deadline,
+      focusFlag: form.focusFlag,
+    })
+    ElMessage.success(`异常已上报并同步至信息记录（${record.recordNo}）`)
+    closeReport()
+    await loadTasks()
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+function viewRecord(recordId: number | null) {
+  if (!recordId) return
+  void router.push({ path: '/duty/records', query: { recordId: String(recordId) } })
+}
+</script>
+
+<template>
+  <section class="patrol-page">
+    <header class="page-header">
+      <div>
+        <h2>日常巡查</h2>
+        <p>在这里执行一次性和周期巡查。正常结果留在巡查记录；异常自动生成信息台账并跟踪整改。</p>
+      </div>
+      <div class="header-actions">
+        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate()"
+          >新建任务</el-button
+        >
+        <el-date-picker
+          v-model="date"
+          type="date"
+          value-format="YYYY-MM-DD"
+          :clearable="false"
+          class="date-filter"
+          @change="loadTasks"
+        />
+        <el-button :icon="Refresh" @click="refresh">刷新</el-button>
+      </div>
+    </header>
+
+    <el-radio-group v-model="sourceView" aria-label="日常巡查工作区" class="patrol-tabs">
+      <el-radio-button value="tasks">巡查任务</el-radio-button>
+      <el-radio-button value="cameras">视频点位</el-radio-button>
+    </el-radio-group>
+
+    <div v-if="sourceView === 'cameras'" class="page-card camera-card">
+      <div class="card-head">
+        <span class="card-title">视频点位目录</span
+        ><small class="muted">样片仅用于演练，不代表现场实时画面</small>
+      </div>
+      <el-table :data="cameras" row-key="cameraId" empty-text="当前范围尚无视频点位" stripe>
+        <el-table-column v-if="authStore.includeChildren" label="机构" width="130"
+          ><template #default="{ row }">{{ orgName(row.orgId) }}</template></el-table-column
+        >
+        <el-table-column prop="cameraName" label="摄像机" min-width="140" />
+        <el-table-column prop="pointName" label="点位" min-width="180" />
+        <el-table-column prop="cameraCode" label="编号" min-width="135" />
+        <el-table-column label="来源 / 状态" min-width="170">
+          <template #default="{ row }"
+            ><el-tag :type="row.videoSource === 'DEMO' ? 'info' : 'success'" effect="light">{{
+              row.videoSource === 'DEMO' ? '演练' : '外部接入'
+            }}</el-tag
+            >&nbsp;{{ cameraState(row) }}</template
+          >
+        </el-table-column>
+        <el-table-column label="操作" width="155">
+          <template #default="{ row }">
+            <el-button v-if="row.playbackPath" link type="primary" @click="openPreview(row)"
+              >预览</el-button
+            >
+            <el-button v-if="canCreate" link type="primary" @click="openCreate(row)"
+              >新建任务</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <div v-if="sourceView === 'tasks'" class="summary-strip">
+      <div class="summary-item">
+        <span>待审批</span><strong class="warning">{{ summary.approval }}</strong>
+      </div>
+      <div class="summary-item">
+        <span>所选日期任务</span><strong>{{ summary.total }}</strong>
+      </div>
+      <div class="summary-item">
+        <span>待巡查</span><strong class="warning">{{ summary.todo }}</strong>
+      </div>
+      <div class="summary-item">
+        <span>整改中</span><strong>{{ summary.rectifying }}</strong>
+      </div>
+      <div class="summary-item">
+        <span>待复核</span><strong>{{ summary.pendingReview }}</strong>
+      </div>
+      <div class="summary-item">
+        <span>已验收</span><strong>{{ summary.accepted }}</strong>
+      </div>
+      <div class="summary-item">
+        <span>巡查正常</span><strong>{{ summary.normal }}</strong>
+      </div>
+    </div>
+
+    <div v-if="sourceView === 'tasks'" class="page-card">
+      <div class="card-head">
+        <span class="card-title">巡查任务</span>
+        <el-select
+          v-model="statusFilter"
+          clearable
+          placeholder="全部状态"
+          aria-label="巡查状态"
+          style="width: 138px"
+        >
+          <el-option label="待审批" value="PLAN_PENDING" />
+          <el-option label="待修改" value="PLAN_RETURNED" />
+          <el-option
+            v-for="(status, code) in statusMeta"
+            :key="code"
+            :label="status.label"
+            :value="code"
+          />
+        </el-select>
+      </div>
+      <div class="table-body">
+        <el-table v-loading="loading" :data="visibleTasks" row-key="taskId" height="100%" stripe>
+          <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
+            <template #default="{ row }">{{ orgName(row.orgId) }}</template>
+          </el-table-column>
+          <el-table-column label="巡查点位" min-width="160" show-overflow-tooltip>
+            <template #default="{ row }">
+              <div>{{ row.pointName }}</div>
+              <small v-if="row.cameraName || row.planName" class="muted">{{
+                row.cameraName || row.planName
+              }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column
+            prop="patrolItem"
+            label="巡查内容"
+            min-width="140"
+            show-overflow-tooltip
+          />
+          <el-table-column v-if="!compact" label="计划时间" width="120">
+            <template #default="{ row }">{{ formatDateTime(row.planTime) }}</template>
+          </el-table-column>
+          <el-table-column label="巡查责任人" width="100">
+            <template #default="{ row }">{{ row.ownerName || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="105">
+            <template #default="{ row }">
+              <el-tag :type="displayStatus(row).type" effect="light">
+                {{ displayStatus(row).label }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="整改跟踪" min-width="142">
+            <template #default="{ row }">
+              <div>{{ row.rectificationAssigneeName || '—' }}</div>
+              <small v-if="row.deadline" class="muted"
+                >截至 {{ formatDateTime(row.deadline) }}</small
+              >
+              <small v-else-if="row.acceptedAt" class="muted"
+                >验收 {{ formatDateTime(row.acceptedAt) }}</small
+              >
+            </template>
+          </el-table-column>
+          <el-table-column v-if="!compact" label="关联记录" width="140">
+            <template #default="{ row }">{{ row.recordNo || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="210" fixed="right" align="center">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.taskStatus === 'TODO' && !row.planReviewStatus && canAssign"
+                link
+                type="warning"
+                size="small"
+                :icon="User"
+                @click="openAssign(row)"
+                >分配</el-button
+              >
+              <el-button link type="primary" size="small" @click="openResult(row)">{{
+                row.reviewable && canReview
+                  ? '审批'
+                  : row.executable && canReport
+                    ? '执行巡查'
+                    : '任务详情'
+              }}</el-button>
+              <el-button
+                v-if="row.recordId && row.taskStatus !== 'UNAVAILABLE'"
+                link
+                type="primary"
+                size="small"
+                :icon="View"
+                @click="viewRecord(row.recordId)"
+                >查看记录</el-button
+              >
+              <span v-if="row.taskStatus === 'ACCEPTED' && !row.recordId" class="muted"
+                >已验收</span
+              >
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <div class="card-footer">
+        <span>共 {{ tasks.length }} 个任务</span>
+        <span>异常处理在信息记录中办结</span>
+      </div>
+    </div>
+
+    <el-dialog
+      v-model="previewVisible"
+      :title="previewCamera?.cameraName || '视频预览'"
+      width="min(720px, 94vw)"
+      destroy-on-close
+    >
+      <p v-if="previewCamera?.videoSource === 'DEMO'" class="muted">本地演练样片 · 非实时画面</p>
+      <video
+        v-if="previewCamera?.playbackPath"
+        class="patrol-video"
+        :src="previewCamera.playbackPath"
+        controls
+        playsinline
+        preload="metadata"
+      />
+    </el-dialog>
+
+    <el-dialog
+      v-model="resultVisible"
+      :title="detailTask?.executable && canReport ? '执行巡查' : '巡查任务详情'"
+      width="min(680px, 94vw)"
+      destroy-on-close
+    >
+      <template v-if="detailTask">
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="巡查点位">{{ detailTask.pointName }}</el-descriptions-item>
+          <el-descriptions-item v-if="detailTask.planName" label="周期计划">{{
+            detailTask.planName
+          }}</el-descriptions-item>
+          <el-descriptions-item v-if="detailTask.patrolItem" label="巡查内容">{{
+            detailTask.patrolItem
+          }}</el-descriptions-item>
+          <el-descriptions-item label="当前状态">{{
+            displayStatus(detailTask).label
+          }}</el-descriptions-item>
+          <el-descriptions-item v-if="detailTask.executedAt" label="提交信息"
+            >{{ detailTask.executorName || '—' }} ·
+            {{ formatDateTime(detailTask.executedAt) }}</el-descriptions-item
+          >
+          <el-descriptions-item v-if="detailTask.executionNote" label="巡查备注">{{
+            detailTask.executionNote
+          }}</el-descriptions-item>
+        </el-descriptions>
+        <section v-if="detailTask.cameraCode" class="video-section">
+          <div class="video-heading">
+            <strong>{{ detailTask.cameraName }}</strong><el-tag
+              v-if="detailTask.videoSource === 'DEMO'"
+              type="info"
+              >演练 · 非实时画面</el-tag
+            >
+          </div>
+          <video
+            v-if="detailTask.playbackPath"
+            class="patrol-video"
+            :src="detailTask.playbackPath"
+            controls
+            playsinline
+            preload="metadata"
+          />
+          <el-alert v-else title="当前没有可播放画面" type="warning" :closable="false" />
+          <el-form v-if="detailTask.executable && canReport" label-position="top">
+            <el-form-item label="视频画质" required>
+              <el-select v-model="videoQuality" placeholder="选择画质">
+                <el-option
+                  v-for="(label, value) in qualityLabels"
+                  :key="value"
+                  :label="label"
+                  :value="value"
+                />
+              </el-select>
+            </el-form-item>
+          </el-form>
+          <p v-else-if="detailTask.videoQuality" class="muted">
+            画质：{{ qualityLabels[detailTask.videoQuality] }}
+          </p>
+        </section>
+        <section
+          v-if="detailTask.planReviewStatus"
+          v-loading="historyLoading"
+          class="video-section"
+        >
+          <div class="video-heading">
+            <strong>审批记录</strong
+            ><span class="muted">{{ planStatus[detailTask.planReviewStatus] }}</span>
+          </div>
+          <el-timeline v-if="history.length">
+            <el-timeline-item
+              v-for="entry in history"
+              :key="entry.logId"
+              :timestamp="formatDateTime(entry.createTime)"
+            >
+              {{ entry.actorName }} · {{ reviewLabels[entry.action] }}
+              <div v-if="entry.remark" class="review-note">{{ entry.remark }}</div>
+            </el-timeline-item>
+          </el-timeline>
+          <p
+            v-if="
+              detailTask.planReviewStatus === 'PENDING' &&
+              !detailTask.reviewable &&
+              !authStore.readOnly
+            "
+            class="muted"
+          >
+            请由其他有审批权限的同事审核。
+          </p>
+          <el-input
+            v-if="detailTask.reviewable && canReview"
+            v-model="reviewRemark"
+            type="textarea"
+            :rows="2"
+            maxlength="500"
+            aria-label="审批意见"
+            placeholder="审批意见（退回时必填）"
+          />
+        </section>
+        <div v-if="detailTask.checklist.length" class="checklist">
+          <strong>检查标准</strong>
+          <el-checkbox-group
+            v-if="detailTask.executable && canReport"
+            v-model="checkedItems"
+            class="checklist"
+          >
+            <el-checkbox
+              v-for="(item, index) in detailTask.checklist"
+              :key="index"
+              :value="index"
+              >{{ item }}</el-checkbox
+            >
+          </el-checkbox-group>
+          <ol v-else>
+            <li v-for="item in detailTask.checklist" :key="item">{{ item }}</li>
+          </ol>
+        </div>
+        <el-form v-if="detailTask.executable && canReport" label-position="top" class="checklist">
+          <el-form-item label="正常巡查备注（选填）">
+            <el-input
+              v-model="executionNote"
+              type="textarea"
+              maxlength="1000"
+              :rows="3"
+              placeholder="可记录现场情况，发现问题请走异常上报"
+            />
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button @click="resultVisible = false">关闭</el-button>
+        <template v-if="detailTask?.reviewable && canReview">
+          <el-button type="warning" plain :disabled="submitting" @click="decide('RETURNED')"
+            >退回修改</el-button
+          >
+          <el-button type="primary" :loading="submitting" @click="decide('APPROVED')"
+            >审批通过</el-button
+          >
+        </template>
+        <el-button
+          v-if="detailTask?.planReviewStatus === 'RETURNED' && canCreate"
+          type="primary"
+          @click="openRevision(detailTask)"
+          >修改并重提</el-button
+        >
+        <template v-if="detailTask?.executable && canReport">
+          <el-button type="warning" plain :disabled="submitting" @click="reportFromResult"
+            >发现异常</el-button
+          >
+          <el-button type="primary" :loading="submitting" @click="completeNormal"
+            >确认正常</el-button
+          >
+        </template>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="reportVisible" title="上报巡查异常" width="560px" @closed="closeReport">
+      <div v-if="activeTask" class="dialog-body">
+        <div class="task-card">
+          <div>
+            <strong>{{ activeTask.pointName }}</strong>
+            <span>{{ activeTask.patrolItem || '-' }}</span>
+          </div>
+          <small
+            >{{ formatDateTime(activeTask.planTime) }} · 责任人
+            {{ activeTask.ownerName || '-' }}</small
+          >
+        </div>
+        <el-form label-position="top">
+          <div v-if="activeTask.cameraCode" class="form-grid">
+            <el-form-item label="视频画质" required>
+              <el-select v-model="videoQuality" class="full-width" placeholder="选择画质">
+                <el-option
+                  v-for="(label, value) in qualityLabels"
+                  :key="value"
+                  :label="label"
+                  :value="value"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="视频异常类型" required>
+              <el-select
+                v-model="form.videoIssueType"
+                class="full-width"
+                placeholder="选择异常类型"
+              >
+                <el-option
+                  v-for="(label, value) in issueLabels"
+                  :key="value"
+                  :label="label"
+                  :value="value"
+                />
+              </el-select>
+            </el-form-item>
+          </div>
+          <div class="form-grid">
+            <el-form-item label="问题类别" required>
+              <el-select v-model="form.issueType" class="full-width">
+                <el-option label="机电维护" value="EQUIPMENT" />
+                <el-option label="路段养护" value="ROAD" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="整改时限" required>
+              <el-date-picker
+                v-model="form.deadline"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                class="full-width"
+                placeholder="选择整改时限"
+              />
+            </el-form-item>
+          </div>
+          <el-form-item label="发现的问题" required>
+            <el-input
+              v-model="form.issueDesc"
+              type="textarea"
+              :rows="4"
+              maxlength="1000"
+              show-word-limit
+              placeholder="现场情况、异常位置和影响范围"
+            />
+          </el-form-item>
+          <div class="form-grid">
+            <el-form-item label="整改责任人" required>
+              <el-select v-model="form.assigneeId" class="full-width" placeholder="选择责任人">
+                <el-option
+                  v-for="user in users"
+                  :key="user.userId"
+                  :label="user.nickName"
+                  :value="user.userId"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="重点关注">
+              <el-switch v-model="form.focusFlag" />
+            </el-form-item>
+          </div>
+        </el-form>
+        <p class="auto-fill">记录人和所属班次由系统自动填写，上报后同步生成信息记录。</p>
+      </div>
+      <template #footer>
+        <el-button @click="closeReport">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveReport">上报并同步</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="createVisible"
+      :title="revisingTask ? '修改巡查任务' : '新建巡查任务'"
+      width="560px"
+    >
+      <el-form label-position="top">
+        <el-alert
+          v-if="revisingTask?.planReviewRemark"
+          :title="`退回原因：${revisingTask.planReviewRemark}`"
+          type="warning"
+          :closable="false"
+        />
+        <el-form-item label="关联摄像机（选填）">
+          <el-select
+            v-model="createForm.cameraId"
+            clearable
+            filterable
+            class="full-width"
+            placeholder="选择视频点位；留空为现场巡查"
+            @change="selectCamera"
+          >
+            <el-option
+              v-for="camera in currentCameraOptions"
+              :key="camera.cameraId"
+              :value="camera.cameraId"
+              :label="`${camera.cameraName} · ${cameraState(camera)}`"
+            />
+          </el-select>
+        </el-form-item>
+        <div class="form-grid">
+          <el-form-item label="巡查点位" required>
+            <el-input
+              v-model="createForm.pointName"
+              :disabled="!!createForm.cameraId"
+              maxlength="200"
+              placeholder="如 省路网中心机房"
+            />
+          </el-form-item>
+          <el-form-item label="责任人" required>
+            <el-select v-model="createForm.ownerId" class="full-width" placeholder="选择责任人">
+              <el-option
+                v-for="user in users"
+                :key="user.userId"
+                :label="user.nickName"
+                :value="user.userId"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+        <el-form-item v-if="revisingTask" label="重提说明（选填）">
+          <el-input v-model="reviewRemark" type="textarea" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="巡查内容">
+          <el-input
+            v-model="createForm.patrolItem"
+            maxlength="300"
+            placeholder="如 UPS、空调和消防设备"
+          />
+        </el-form-item>
+        <el-form-item label="计划时间" required>
+          <el-date-picker
+            v-model="createForm.planTime"
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            class="full-width"
+            placeholder="选择计划时间"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveCreate">提交审批</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="assignVisible" title="分配巡查任务" width="480px">
+      <div v-if="activeTask">
+        <div class="task-card">
+          <div>
+            <strong>{{ activeTask.pointName }}</strong>
+            <span>{{ activeTask.patrolItem || '-' }}</span>
+          </div>
+          <small>{{ formatDateTime(activeTask.planTime) }}</small>
+        </div>
+        <el-form label-position="top">
+          <el-form-item label="责任人" required>
+            <el-select v-model="assignForm.ownerId" class="full-width" placeholder="选择责任人">
+              <el-option
+                v-for="user in users"
+                :key="user.userId"
+                :label="user.nickName"
+                :value="user.userId"
+              />
+            </el-select>
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="assignVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveAssign">确定分配</el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.checklist {
+  display: grid;
+  margin-top: 14px;
+  gap: 3px;
+}
+.checklist :deep(.el-checkbox) {
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+  margin-right: 0;
+}
+.patrol-tabs {
+  flex: 0 0 auto;
+}
+.camera-card {
+  overflow: auto;
+}
+.card-head {
+  gap: 16px;
+}
+.video-section {
+  margin-top: 16px;
+}
+.video-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  gap: 10px;
+}
+.patrol-video {
+  display: block;
+  width: 100%;
+  max-height: 290px;
+  background: #152435;
+  border-radius: 8px;
+}
+.review-note {
+  white-space: pre-wrap;
+  color: #65737d;
+  margin-top: 4px;
+}
+.summary-strip {
+  flex-wrap: wrap;
+}
+.patrol-page {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.page-header h2 {
+  margin: 0 0 6px;
+  color: #243247;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.page-header p {
+  margin: 0;
+  color: #7a8791;
+  font-size: 13px;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.date-filter {
+  width: 150px;
+}
+
+.summary-strip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 26px;
+  padding: 13px 18px;
+  border: 1px solid #e3e8ec;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.summary-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #7a8791;
+  font-size: 13px;
+}
+
+.summary-item strong {
+  color: #22313a;
+  font-size: 21px;
+}
+
+.summary-item strong.warning {
+  color: #c2410c;
+}
+
+.summary-note {
+  margin-left: auto;
+  color: #8a969e;
+  font-size: 12px;
+}
+
+.page-card {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  border: 1px solid #e3e8ec;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+}
+
+.card-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid #eef1f3;
+}
+
+.card-title {
+  color: #22313a;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.table-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
+}
+
+.table-body :deep(.el-table th.el-table__cell) {
+  height: 42px;
+  color: #65737d;
+  font-size: 12px;
+}
+
+.muted {
+  color: #9aa6ae;
+  font-size: 13px;
+}
+
+.card-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid #eef1f3;
+  color: #8a969e;
+  font-size: 12px;
+}
+
+.task-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #eef1f3;
+  border-radius: 7px;
+  background: #f7fafb;
+}
+
+.task-card div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.task-card span,
+.task-card small {
+  color: #8a969e;
+  font-size: 12px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.auto-fill {
+  margin: 0;
+  color: #8a969e;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .patrol-page {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .page-header,
+  .summary-strip {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .summary-strip {
+    gap: 10px;
+  }
+
+  .summary-note {
+    margin-left: 0;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

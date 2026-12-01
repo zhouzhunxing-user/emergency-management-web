@@ -1,0 +1,431 @@
+import type { PageData } from '@/types/api'
+
+export type DutyRecordType =
+  | 'PHONE'
+  | 'VISITOR'
+  | 'POWER'
+  | 'ROAD'
+  | 'EQUIPMENT'
+  | 'ZERO'
+  | 'WEATHER'
+  | 'SHIFT_LOG'
+  | 'ASSURANCE_TASK'
+export type DutySourceType = 'MANUAL' | 'VOICE' | 'CUSTOMER' | 'PATROL' | 'SYSTEM'
+export type DutyRecordStatus =
+  'PENDING' | 'PROCESSING' | 'PENDING_REVIEW' | 'COMPLETED' | 'ARCHIVED'
+export type DutyRecordReviewStatus = 'NOT_REQUIRED' | 'PENDING' | 'APPROVED' | 'RETURNED'
+
+export interface DutyRecordAttachment {
+  attachmentId: number
+  fileName: string
+  fileSize: number
+  contentType: string | null
+}
+
+export interface DutyRecordLog {
+  logId: number
+  action: string
+  operatorName: string | null
+  remark: string | null
+  createTime: string
+}
+
+export interface DutyRecord {
+  recordId: number
+  recordNo: string
+  orgId: number
+  shiftId: number | null
+  shiftDate: string | null
+  shiftName: string | null
+  recordTitle: string
+  recordType: DutyRecordType | null
+  recordContent: string | null
+  source: DutySourceType | null
+  sourceNo: string | null
+  sourceSummary: string | null
+  sourceRefId: number | null
+  ownerId: number
+  ownerName: string | null
+  assigneeId: number | null
+  assigneeName: string | null
+  recordStatus: DutyRecordStatus | null
+  focusFlag: boolean
+  happenTime: string | null
+  location: string | null
+  involvedUnit: string | null
+  contactName: string | null
+  contactPhone: string | null
+  extraFields: Record<string, string>
+  remark: string | null
+  processResult: string | null
+  processFollowUp: string | null
+  completedAt: string | null
+  reviewStatus: DutyRecordReviewStatus | null
+  reviewComment: string | null
+  reviewerId: number | null
+  lastSubmitterId: number | null
+  reviewedAt: string | null
+  correctionDeadline: string | null
+  archivedAt: string | null
+  attachments: DutyRecordAttachment[]
+  timeline: DutyRecordLog[]
+  createTime: string
+  updateTime: string
+}
+
+export interface DutyRecordAddRequest {
+  recordTitle: string
+  recordType: DutyRecordType
+  recordContent?: string
+  assigneeId?: number
+  shiftId?: number
+  happenTime?: string
+  location?: string
+  involvedUnit?: string
+  contactName?: string
+  contactPhone?: string
+  focusFlag?: boolean
+  extraFields?: Record<string, string>
+  attachmentIds?: number[]
+  remark?: string
+}
+
+export interface DutyRecordEditRequest extends DutyRecordAddRequest {
+  recordId: number
+}
+
+export interface DutyRecordQueryRequest {
+  keyword?: string
+  recordType?: DutyRecordType
+  source?: DutySourceType
+  recordStatus?: DutyRecordStatus
+  reviewStatus?: DutyRecordReviewStatus
+  openOnly?: boolean
+  shiftDate?: string
+  focusFlag?: boolean
+  ownerId?: number
+  assigneeId?: number
+  mine?: boolean
+  todo?: boolean
+  groupView?: boolean
+  exportFlag?: boolean
+  includeChildren?: boolean
+  pageNum: number
+  pageSize: number
+}
+
+export interface DutyRecordTypeCount {
+  total: number
+  open: number
+  focus: number
+  reviewPending: number
+  counts: Record<string, number>
+}
+
+export interface DutyRecordSummary {
+  today: number
+  pending: number
+  mine: number
+  unclosed: number
+  focus: number
+}
+
+export interface DutyRecordProcessRequest {
+  recordId: number
+  processResult: string
+  processFollowUp?: string
+  complete: boolean
+}
+
+export interface DutyRecordReviewRequest {
+  recordId: number
+  approved: boolean
+  comment?: string
+  correctionDeadline?: string
+}
+
+export interface DutyRecordAssignRequest {
+  recordId: number
+  assigneeId: number
+  remark?: string
+}
+
+export interface DutyRecordFocusRequest {
+  recordId: number
+  focusFlag: boolean
+}
+
+export type DutyRecordPage = PageData<DutyRecord>
+
+export type DutyCallChannel = 'VOICE' | 'CUSTOMER'
+export type DutyCallStatus = 'WAITING' | 'REGISTERED'
+
+export const dutyCallCategories = {
+  CONSULTATION: '咨询',
+  COMPLAINT: '投诉',
+  ALERT: '事件报告',
+  COORDINATION: '工作协调',
+  FAX: '传真',
+  OTHER: '其他',
+} as const
+export type DutyCallCategory = keyof typeof dutyCallCategories
+
+export interface DutyCall {
+  orgId: number
+  intakeMode: 'MANUAL' | 'LEGACY' | 'DEMO'
+  eventCategory: DutyCallCategory | null
+  callId: number
+  channel: DutyCallChannel
+  callTime: string
+  contactNumber: string | null
+  callerName: string | null
+  receiverId: number | null
+  receiverName: string | null
+  callSummary: string | null
+  durationSeconds: number
+  workOrderNo: string | null
+  callStatus: DutyCallStatus
+  recordId: number | null
+  recordNo: string | null
+  recordStatus: DutyRecordStatus | null
+}
+
+export type DutyVoiceGranularity = 'DAY' | 'MONTH' | 'YEAR'
+
+export interface DutyVoiceStatsRow {
+  periodStart: string
+  contactNumber?: string | null
+  callCount: number
+  waitingCount: number
+  registeredCount: number
+  manualCount: number
+  demoCount: number
+}
+
+export interface DutyVoiceDrilldown {
+  range: [string, string]
+  contactNumber?: string
+  missingNumber?: boolean
+}
+
+export interface DutyCallRegisterRequest {
+  eventCategory?: DutyCallCategory
+  callSummary: string
+  assigneeId?: number
+  focusFlag?: boolean
+}
+
+export type DutyPatrolStatus =
+  'TODO' | 'NORMAL' | 'RECTIFYING' | 'PENDING_REVIEW' | 'RETURNED' | 'ACCEPTED' | 'UNAVAILABLE'
+
+export type DutyVideoQuality = 'CLEAR' | 'BLURRY' | 'STUTTER' | 'OFFLINE'
+export type DutyPatrolReviewAction = 'SUBMIT' | 'APPROVED' | 'RETURNED'
+export type DutyVideoIssue = 'TRAFFIC' | 'CONGESTION' | 'ACCIDENT' | 'CAMERA' | 'OTHER'
+
+export interface DutyPatrolCamera {
+  cameraId: number
+  orgId: number
+  cameraCode: string
+  cameraName: string
+  pointName: string
+  videoSource: string
+  playbackPath: string | null
+  connectionStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN'
+}
+
+export interface DutyPatrolReviewEntry {
+  logId: number
+  action: DutyPatrolReviewAction
+  actorName: string
+  remark: string | null
+  createTime: string
+}
+
+export interface DutyPatrolTask {
+  taskId: number
+  orgId: number
+  planName: string | null
+  checklist: string[]
+  executionNote: string | null
+  executedAt: string | null
+  executorName: string | null
+  executable: boolean
+  reviewable: boolean
+  cameraCode: string | null
+  cameraName: string | null
+  videoSource: string | null
+  playbackPath: string | null
+  videoQuality: DutyVideoQuality | null
+  planReviewStatus: 'PENDING' | 'APPROVED' | 'RETURNED' | null
+  planReviewRemark: string | null
+  pointName: string
+  patrolItem: string | null
+  planTime: string
+  ownerId: number | null
+  ownerName: string | null
+  taskStatus: DutyPatrolStatus
+  issueType: string | null
+  issueDesc: string | null
+  deadline: string | null
+  recordId: number | null
+  recordNo: string | null
+  recordStatus: DutyRecordStatus | null
+  acceptedAt: string | null
+  rectificationAssigneeName: string | null
+}
+
+export interface DutyPatrolReportRequest {
+  issueType: DutyRecordType
+  videoQuality?: DutyVideoQuality
+  videoIssueType?: DutyVideoIssue
+  issueDesc: string
+  assigneeId: number
+  deadline?: string
+  focusFlag?: boolean
+}
+
+export interface DutyPatrolCreateRequest {
+  cameraId?: number
+  pointName: string
+  patrolItem?: string
+  planTime: string
+  ownerId: number
+}
+
+export interface DutyPatrolAssignRequest {
+  ownerId: number
+}
+
+export type DutyHandoverStatus = 'DRAFT' | 'REVIEW' | 'RETURNED' | 'PENDING' | 'CONFIRMED'
+
+export interface DutyHandoverEvent {
+  eventId: number
+  action: string
+  actorName: string | null
+  opinion: string | null
+  occurredAt: string
+}
+
+export interface DutyHandoverAttachment {
+  attachmentId: number
+  fileName: string
+  fileSize: number
+  contentType: string | null
+}
+
+export interface DutyHandoverItem {
+  itemId: number
+  recordId: number | null
+  itemGroup: 'UNCLOSED' | 'FOCUS' | 'MANUAL'
+  manualFlag: boolean
+  recordNo: string | null
+  recordTitle: string | null
+  recordStatus: DutyRecordStatus | null
+  source: DutySourceType | null
+  ownerName: string | null
+  assigneeName: string | null
+  focusFlag: boolean
+  remark: string | null
+  checkedFlag: boolean
+  assignedToId: number | null
+  assignedToName: string | null
+  assignedAt: string | null
+  currentRecordStatus: DutyRecordStatus | null
+  currentAssigneeName: string | null
+  currentReviewStatus: DutyRecord['reviewStatus']
+}
+
+export interface DutyHandover {
+  handoverId: number
+  handoverNo: string
+  handoverDate: string
+  shiftId: number | null
+  shiftName: string | null
+  outgoingLeaderId: number | null
+  outgoingLeaderName: string | null
+  incomingLeaderId: number | null
+  incomingLeaderName: string | null
+  handoverStatus: DutyHandoverStatus
+  notes: string | null
+  itemTotal: number
+  focusTotal: number
+  checkedTotal: number
+  confirmationMethod?: 'PASSWORD' | 'LEGACY_PASSWORD' | null
+  dueAt?: string | null
+  urgency?: 'NONE' | 'DUE_SOON' | 'OVERDUE'
+  pendingAction?: 'REVIEW' | 'SIGN' | 'REVISE' | null
+  events?: DutyHandoverEvent[]
+  submittedAt: string | null
+  confirmedAt: string | null
+  createTime: string
+  items: DutyHandoverItem[]
+  attachments: DutyHandoverAttachment[]
+}
+
+export interface DutyHandoverQueryRequest {
+  handoverStatus?: DutyHandoverStatus
+  myPending?: boolean
+  includeChildren?: boolean
+  pageNum: number
+  pageSize: number
+}
+
+export interface DutyHandoverTrack {
+  itemId: number
+  handoverId: number
+  handoverNo: string
+  handoverDate: string
+  shiftName: string | null
+  confirmedAt: string | null
+  recordId: number | null
+  recordNo: string | null
+  recordTitle: string
+  source: DutySourceType | null
+  ownerName: string | null
+  assigneeName: string | null
+  assignedToName: string | null
+  itemGroup: 'UNCLOSED' | 'FOCUS' | 'MANUAL'
+  manualFlag: boolean
+  snapshotStatus: DutyRecordStatus | null
+  currentStatus: DutyRecordStatus | null
+  currentReviewStatus: DutyRecord['reviewStatus']
+  currentAssigneeName: string | null
+  correctionDeadline: string | null
+  happenTime: string | null
+  closed: boolean
+  overdue: boolean
+}
+
+export interface DutyHandoverSubmitRequest {
+  incomingLeaderId: number
+  notes?: string
+}
+
+export interface DutyHandoverConfirmRequest {
+  signPassword: string
+  opinion?: string
+  checkedItemIds: number[]
+}
+
+export interface DutyHandoverItemAddRequest {
+  recordTitle: string
+  remark?: string
+  focusFlag?: boolean
+}
+
+export interface DutyHandoverAssignRequest {
+  assigneeId: number
+}
+
+export type DutyHandoverPage = PageData<DutyHandover>
+export type DutyTransferStatus = 'PENDING_APPROVAL' | 'RETURNED' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'CANCELLED'
+export type DutyTransferPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
+export interface DutyTransferLog { logId: number; action: string; actorName: string; remark: string | null; fromStatus: DutyTransferStatus | null; toStatus: DutyTransferStatus | null; createTime: string }
+export interface DutyTransferTask {
+  taskId: number; taskNo: string; orgId: number; callId: number | null; recordId: number | null; channel: string | null
+  taskType: 'CONSULTATION' | 'COORDINATION' | 'TRANSFER'; title: string; description: string; priority: DutyTransferPriority
+  dueAt: string; assigneeId: number; assigneeName: string; status: DutyTransferStatus; approvalOpinion: string | null
+  resolution: string | null; customerFeedback: string | null; satisfaction: number | null; version: number; requesterId: number | null; createTime: string
+}
+export interface DutyTransferDetail { task: DutyTransferTask; timeline: DutyTransferLog[] }
+export interface DutyTransferCandidate { userId: number; nickName: string }

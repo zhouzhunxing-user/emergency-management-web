@@ -1,0 +1,132 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import MainLayout from '@/layouts/MainLayout.vue'
+import { useAuthStore } from '@/stores/auth'
+import { flattenMenus } from '@/utils/menu'
+import { resolveView } from '@/utils/view'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/',
+      name: 'RootLayout',
+      component: MainLayout,
+      redirect: '/dashboard',
+      children: [
+        {
+          path: 'preview/duty-schedule',
+          name: 'DutySchedulePreview',
+          component: () => import('@/views/preview/DutySchedulePreview.vue'),
+          meta: { title: '值班安排预览', module: '设计预览' },
+        },
+        {
+          path: 'preview/duty-records',
+          name: 'DutyRecordPreview',
+          component: () => import('@/views/preview/DutyRecordPreview.vue'),
+          meta: { title: '信息记录预览', module: '设计预览' },
+        },
+        {
+          path: 'preview/duty-communications',
+          name: 'DutyCommunicationPreview',
+          component: () => import('@/views/preview/DutyCommunicationPreview.vue'),
+          meta: { title: '通信受理预览', module: '设计预览' },
+        },
+        {
+          path: 'preview/duty-patrols',
+          name: 'DutyPatrolPreview',
+          component: () => import('@/views/preview/DutyPatrolPreview.vue'),
+          meta: { title: '日常巡查预览', module: '设计预览' },
+        },
+      ],
+    },
+    { path: '/login', name: 'Login', component: () => import('@/views/auth/LoginView.vue') },
+    {
+      path: '/complaints/progress',
+      name: 'ComplaintProgress',
+      component: () => import('@/views/duty/ComplaintProgressView.vue'),
+    },
+    { path: '/403', name: 'Forbidden', component: () => import('@/views/error/ForbiddenView.vue') },
+    { path: '/404', name: 'NotFound', component: () => import('@/views/error/NotFound.vue') },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'GlobalNotFound',
+      component: () => import('@/views/error/NotFound.vue'),
+    },
+  ],
+})
+
+let dynamicRoutesReady = false
+
+function registerDynamicRoutes() {
+  if (dynamicRoutesReady) {
+    return
+  }
+  const authStore = useAuthStore()
+  const menus = authStore.userInfo?.menus || []
+  const pages = flattenMenus(menus)
+  pages.forEach(({ node, parentName }) => {
+    if (!node.route) {
+      return
+    }
+    router.addRoute('RootLayout', {
+      path: node.route.replace(/^\//, ''),
+      name: `Menu_${node.menuId}`,
+      component: resolveView(node.component),
+      meta: {
+        title: node.menuName,
+        module: parentName,
+        permission: node.perms || undefined,
+        menuId: node.menuId,
+      },
+    })
+  })
+  dynamicRoutesReady = true
+}
+
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore()
+
+  if (to.name === 'ComplaintProgress') return true
+  if (to.path === '/login') {
+    return authStore.token ? '/dashboard' : true
+  }
+  if (!authStore.token) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+
+  if (!authStore.userInfo) {
+    try {
+      authStore.loading = true
+      await authStore.fetchUserInfo()
+    } catch {
+      authStore.clearSession()
+      return { path: '/login', query: { redirect: to.fullPath } }
+    } finally {
+      authStore.loading = false
+    }
+  }
+
+  const wasReady = dynamicRoutesReady
+  registerDynamicRoutes()
+
+  if (!wasReady && to.name === 'GlobalNotFound') {
+    return { path: to.path, query: to.query, hash: to.hash, replace: true }
+  }
+
+  if (to.path === '/') {
+    return '/dashboard'
+  }
+  if (
+    to.name === 'GlobalNotFound' &&
+    /^\/(dashboard|duty|resource|plan|evaluation|visualization|system)(\/|$)/.test(to.path)
+  ) {
+    return '/403'
+  }
+  const permission = to.meta.permission as string | undefined
+  if (permission && !authStore.hasPermission(permission)) {
+    return '/403'
+  }
+  return true
+})
+
+export default router

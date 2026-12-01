@@ -1,0 +1,834 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ArrowRight,
+  Bell,
+  Calendar,
+  Clock,
+  Connection,
+  Document,
+  Phone,
+  Plus,
+  Refresh,
+  View,
+  Warning,
+} from '@element-plus/icons-vue'
+import { getWorkbench } from '@/api/dashboard'
+import { useAuthStore } from '@/stores/auth'
+import type { Workbench, WorkbenchRecord } from '@/types/dashboard'
+
+const router = useRouter()
+const authStore = useAuthStore()
+const loading = ref(false)
+const loadError = ref(false)
+const data = ref<Workbench>()
+const itemTab = ref<'mine' | 'unclosed'>('mine')
+
+const canCreate = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:record:create'),
+)
+const items = computed(() =>
+  itemTab.value === 'mine' ? data.value?.myItems || [] : data.value?.unclosedItems || [],
+)
+const todoTotal = computed(() =>
+  (data.value?.todos || []).reduce((sum, item) => sum + item.count, 0),
+)
+const shift = computed(() => data.value?.shift || null)
+const noticeTone = (tone: string): 'danger' | 'warning' | 'info' =>
+  tone === 'danger' ? 'danger' : tone === 'warn' ? 'warning' : 'info'
+const statusTone = (
+  status: string | null,
+): 'primary' | 'success' | 'info' | 'warning' | 'danger' => {
+  if (status === 'PENDING_REVIEW') return 'warning'
+  if (status === 'PENDING') return 'danger'
+  if (status === 'PROCESSING') return 'primary'
+  return 'info'
+}
+
+onMounted(() => {
+  void load()
+})
+
+async function load() {
+  loading.value = true
+  loadError.value = false
+  try {
+    data.value = await getWorkbench()
+    if (data.value.roleLabel !== '值班员') {
+      itemTab.value = 'unclosed'
+    }
+  } catch {
+    loadError.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+function go(path: string) {
+  void router.push(path)
+}
+
+function openRecord(record: WorkbenchRecord) {
+  void router.push({ path: '/duty/records', query: { recordId: String(record.recordId) } })
+}
+
+function openCreate() {
+  void router.push({ path: '/duty/records', query: { action: 'create' } })
+}
+</script>
+
+<template>
+  <section v-loading="loading" class="workbench">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">{{ data?.date || '' }} {{ data?.weekday || '' }}</div>
+        <h1>值守工作台</h1>
+        <p>
+          {{ data?.orgName || authStore.currentOrg?.orgName || '' }}
+          <template v-if="data?.roleLabel"> · 当前为「{{ data.roleLabel }}」视角</template>
+        </p>
+      </div>
+      <div class="head-actions">
+        <el-button :icon="Refresh" @click="load">刷新</el-button>
+        <el-button :icon="Document" @click="go('/duty/records')">信息记录</el-button>
+        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate">
+          新增记录
+        </el-button>
+      </div>
+    </header>
+
+    <el-alert
+      v-if="loadError"
+      type="error"
+      :closable="false"
+      show-icon
+      title="工作台数据加载失败：请重启后端服务后再刷新（新接口需重启生效）。"
+      class="load-error"
+    >
+      <el-button size="small" @click="load">重新加载</el-button>
+    </el-alert>
+
+    <section class="shift-strip">
+      <template v-if="shift">
+        <div class="ss-main">
+          <div class="ss-eyebrow">
+            <span class="live-dot"></span>当前班次 · {{ shift.name }} · {{ shift.groupName }}
+            <span class="ss-sep">|</span>值班长
+            <b>{{ shift.leaderName || '—' }}</b>
+          </div>
+          <div class="ss-time">
+            <b>{{ shift.start }}</b><span>—</span><b>{{ shift.end }}</b>
+            <em>已运行 {{ shift.elapsedText }}</em>
+          </div>
+          <div class="ss-track"><span :style="{ width: `${shift.progress}%` }"></span></div>
+          <div class="ss-meta">
+            <span>距交接 <b>{{ shift.remainText }}</b></span>
+            <span>在岗 {{ shift.staff.length }} 人</span>
+          </div>
+        </div>
+        <div class="ss-team">
+          <div class="ss-team-h">值班力量</div>
+          <div class="ss-team-list">
+            <span v-for="person in shift.staff" :key="person.name" class="ss-person">
+              <i :class="{ lead: person.role === '值班长' }">{{ person.name.slice(0, 1) }}</i>
+              <span>{{ person.name }}</span>
+              <em>{{ person.role }}</em>
+            </span>
+            <span v-if="!shift.staff.length" class="ss-empty-text">班组未配置人员</span>
+          </div>
+        </div>
+      </template>
+      <div v-else class="ss-main ss-empty">
+        <div class="ss-eyebrow"><span class="live-dot off"></span>当前班次未就绪</div>
+        <p>{{ data?.shiftHint || '本月排班尚未发布' }}</p>
+        <el-button link type="primary" @click="go('/duty/schedule')">
+          去值班安排<el-icon><ArrowRight /></el-icon>
+        </el-button>
+      </div>
+      <div class="ss-metrics">
+        <div v-for="metric in data?.metrics || []" :key="metric.label" class="ss-metric">
+          <span>{{ metric.label }}</span>
+          <b :class="metric.tone">{{ metric.value }}<small>{{ metric.unit }}</small></b>
+        </div>
+      </div>
+    </section>
+
+    <div class="wb-grid">
+      <section class="card items-card">
+        <header class="card-head">
+          <div>
+            <h2>事项工作区</h2>
+            <p>未闭环事项会随交接单自动结转下一班</p>
+          </div>
+          <el-radio-group v-model="itemTab" size="small">
+            <el-radio-button value="mine">我的事项</el-radio-button>
+            <el-radio-button value="unclosed">未闭环</el-radio-button>
+          </el-radio-group>
+        </header>
+        <div class="feed">
+          <article
+            v-for="item in items"
+            :key="item.recordId"
+            class="feed-row"
+            :class="{ focus: item.focus, overdue: item.overdue }"
+            @click="openRecord(item)"
+          >
+            <div class="fr-time">{{ item.happenAt || '—' }}</div>
+            <div class="fr-body">
+              <div class="fr-top">
+                <el-tag size="small" effect="plain">{{ item.typeLabel || item.type }}</el-tag>
+                <el-tag size="small" effect="plain" type="info">
+                  {{ item.sourceLabel || item.source }}
+                </el-tag>
+                <el-tag size="small" :type="statusTone(item.status)">
+                  {{ item.statusLabel || item.status }}
+                </el-tag>
+                <el-tag v-if="item.focus" size="small" type="warning" effect="dark">关注</el-tag>
+                <el-tag v-if="item.overdue" size="small" type="danger" effect="dark">逾期</el-tag>
+              </div>
+              <h3>{{ item.title }}</h3>
+              <div class="fr-meta">
+                <span>{{ item.recordNo }}</span>
+                <span>记录人 {{ item.ownerName || '—' }}</span>
+                <span v-if="item.assigneeName && item.assigneeName !== item.ownerName">
+                  责任人 {{ item.assigneeName }}
+                </span>
+              </div>
+            </div>
+            <span class="fr-action">查看<el-icon><ArrowRight /></el-icon></span>
+          </article>
+          <el-empty
+            v-if="!items.length"
+            :description="itemTab === 'mine' ? '我的未闭环事项已全部处理' : '当前没有未闭环事项'"
+            :image-size="60"
+          />
+        </div>
+      </section>
+
+      <aside class="wb-side">
+        <section class="card todo-card">
+          <header class="card-head">
+            <div>
+              <h2>我的待办</h2>
+              <p>需要我审核、签字或补正的事项</p>
+            </div>
+            <span class="count-chip">{{ todoTotal }} 项</span>
+          </header>
+          <div class="todo-list">
+            <button
+              v-for="todo in data?.todos || []"
+              :key="todo.key"
+              type="button"
+              class="todo-row"
+              @click="go(todo.path)"
+            >
+              <span class="todo-count">{{ todo.count }}</span>
+              <span class="todo-main">
+                <b>{{ todo.title }}</b>
+                <em>{{ todo.sub }}</em>
+              </span>
+              <el-icon><ArrowRight /></el-icon>
+            </button>
+            <el-empty v-if="!data?.todos?.length" description="当前没有待办" :image-size="52" />
+          </div>
+        </section>
+
+        <section class="card notice-card">
+          <header class="card-head">
+            <div>
+              <h2>通知中心</h2>
+              <p>预警、漏登与交接提醒</p>
+            </div>
+            <el-icon class="head-icon"><Bell /></el-icon>
+          </header>
+          <div class="notice-list">
+            <button
+              v-for="notice in data?.notices || []"
+              :key="notice.title"
+              type="button"
+              class="notice-row"
+              @click="go(notice.path)"
+            >
+              <el-tag :type="noticeTone(notice.tone)" size="small" effect="dark">
+                {{ notice.tone === 'danger' ? '紧急' : notice.tone === 'warn' ? '提醒' : '提示' }}
+              </el-tag>
+              <span class="notice-main">
+                <b>{{ notice.title }}</b>
+                <em>{{ notice.sub }}</em>
+              </span>
+            </button>
+            <el-empty v-if="!data?.notices?.length" description="暂无通知" :image-size="52" />
+          </div>
+        </section>
+
+        <section v-if="data?.monthPlan" class="card plan-card">
+          <header class="card-head">
+            <div>
+              <h2>本月排班</h2>
+              <p>{{ data.monthPlan.text }}</p>
+            </div>
+            <el-tag
+              size="small"
+              :type="data.monthPlan.status === 'PUBLISHED' ? 'success' : 'warning'"
+              effect="plain"
+            >
+              {{ data.monthPlan.statusLabel }}
+            </el-tag>
+          </header>
+          <div class="plan-grid">
+            <div><b>{{ data.monthPlan.days }}</b><span>覆盖天数</span></div>
+            <div><b>{{ data.monthPlan.shifts }}</b><span>班次数</span></div>
+            <div><b>{{ data.monthPlan.groups }}</b><span>参与班组</span></div>
+          </div>
+          <el-button link type="primary" @click="go('/duty/schedule')">
+            进入值班安排<el-icon><ArrowRight /></el-icon>
+          </el-button>
+        </section>
+      </aside>
+    </div>
+
+    <section class="quick-row">
+      <button type="button" class="quick" @click="go('/duty/records')">
+        <el-icon><Document /></el-icon><span>信息记录</span>
+      </button>
+      <button type="button" class="quick" @click="go('/duty/communications')">
+        <el-icon><Phone /></el-icon><span>通信受理</span>
+      </button>
+      <button type="button" class="quick" @click="go('/duty/patrols')">
+        <el-icon><View /></el-icon><span>日常巡查</span>
+      </button>
+      <button type="button" class="quick" @click="go('/duty/schedule')">
+        <el-icon><Calendar /></el-icon><span>值班安排</span>
+      </button>
+      <button type="button" class="quick" @click="go('/duty/attendance')">
+        <el-icon><Clock /></el-icon><span>考勤管理</span>
+      </button>
+      <button type="button" class="quick" @click="go('/duty/handovers')">
+        <el-icon><Connection /></el-icon><span>交接班</span>
+      </button>
+      <span class="quick-tip">
+        <el-icon><Warning /></el-icon>
+        办理结果统一回写信息台账，不重复建账
+      </span>
+    </section>
+  </section>
+</template>
+
+<style scoped>
+.workbench {
+  max-width: 1800px;
+  margin: 0 auto;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+
+.eyebrow {
+  margin-bottom: 6px;
+  color: #176b87;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+}
+
+.page-head p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.head-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.load-error {
+  margin-bottom: 14px;
+}
+
+.shift-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.8fr) minmax(300px, 0.9fr);
+  gap: 20px;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  border: 1px solid #dbe6f0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #ffffff 0%, #f4f9fd 100%);
+}
+
+.ss-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #42536b;
+  font-size: 12px;
+}
+
+.ss-eyebrow b {
+  color: #243247;
+}
+
+.ss-sep {
+  color: #c3cedd;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #17a05e;
+  box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.15);
+}
+
+.live-dot.off {
+  background: #b6c1d0;
+  box-shadow: 0 0 0 3px rgba(182, 193, 208, 0.2);
+}
+
+.ss-time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.ss-time b {
+  font-size: 30px;
+  line-height: 1;
+  color: #1b2b44;
+}
+
+.ss-time span {
+  color: #9aa8bb;
+}
+
+.ss-time em {
+  margin-left: 10px;
+  color: #176b87;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.ss-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #e3edf6;
+  overflow: hidden;
+}
+
+.ss-track span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7fb4ff, #176b87);
+  transition: width 0.4s ease;
+}
+
+.ss-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ss-meta b {
+  color: #243247;
+}
+
+.ss-team-h {
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ss-team-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ss-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 4px;
+  border: 1px solid #e2ebf5;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  color: #33445c;
+}
+
+.ss-person i {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8f1fa;
+  color: #176b87;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.ss-person i.lead {
+  background: #176b87;
+  color: #fff;
+}
+
+.ss-person em {
+  color: #8a97a8;
+  font-size: 10px;
+  font-style: normal;
+}
+
+.ss-empty-text {
+  color: #9aa8bb;
+  font-size: 12px;
+}
+
+.ss-empty {
+  grid-column: span 2;
+}
+
+.ss-empty p {
+  margin: 8px 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ss-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ss-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #e4ecf5;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.ss-metric span {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.ss-metric b {
+  font-size: 22px;
+  color: #1b2b44;
+}
+
+.ss-metric b small {
+  margin-left: 3px;
+  color: #8a97a8;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.ss-metric b.warn {
+  color: #b97a12;
+}
+
+.ss-metric b.danger {
+  color: #b23a3a;
+}
+
+.wb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.75fr);
+  gap: 16px;
+}
+
+.card {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.card-head h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.card-head p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.head-icon {
+  color: #9aa8bb;
+}
+
+.count-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fff6e6;
+  color: #9a6409;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.feed {
+  padding: 6px 16px 14px;
+}
+
+.feed-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px dashed #e8eef6;
+  cursor: pointer;
+}
+
+.feed-row:last-child {
+  border-bottom: 0;
+}
+
+.feed-row:hover h3 {
+  color: #176b87;
+}
+
+.feed-row.focus {
+  position: relative;
+}
+
+.feed-row.focus::before {
+  position: absolute;
+  left: -16px;
+  width: 3px;
+  height: 28px;
+  border-radius: 3px;
+  background: #d9962b;
+  content: '';
+}
+
+.fr-time {
+  color: #6b7789;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fr-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.fr-body h3 {
+  margin: 0 0 5px;
+  color: #1b2b44;
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+.fr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #8a97a8;
+  font-size: 11.5px;
+}
+
+.fr-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #176b87;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.todo-list,
+.notice-list {
+  padding: 8px 16px 12px;
+}
+
+.todo-row,
+.notice-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px dashed #e8eef6;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.todo-row:last-child,
+.notice-row:last-child {
+  border-bottom: 0;
+}
+
+.todo-count {
+  display: grid;
+  min-width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+  background: #fff3e0;
+  color: #9a6409;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.todo-main,
+.notice-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.todo-main b,
+.notice-main b {
+  color: #243247;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.todo-main em,
+.notice-main em {
+  overflow: hidden;
+  color: #8a97a8;
+  font-size: 11px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-card {
+  padding-bottom: 12px;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 16px 8px;
+}
+
+.plan-grid div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f6f9fc;
+  text-align: center;
+}
+
+.plan-grid b {
+  color: #1b2b44;
+  font-size: 18px;
+}
+
+.plan-grid span {
+  color: #8a97a8;
+  font-size: 10.5px;
+}
+
+.plan-card .el-button {
+  margin-left: 16px;
+}
+
+.quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0 6px;
+}
+
+.quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #fff;
+  color: #42536b;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.quick:hover {
+  border-color: #bcd4e6;
+  color: #176b87;
+}
+
+.quick-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: #9aa8bb;
+  font-size: 11px;
+}
+
+@media (max-width: 1180px) {
+  .shift-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .ss-empty {
+    grid-column: auto;
+  }
+
+  .wb-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .page-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .feed-row {
+    grid-template-columns: 1fr;
+  }
+
+  .fr-time {
+    order: -1;
+  }
+}
+</style>
