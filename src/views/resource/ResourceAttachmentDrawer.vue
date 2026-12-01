@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessage, type UploadRequestOptions } from 'element-plus'
+import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { Download, Upload } from '@element-plus/icons-vue'
 import {
+  deleteResourceAttachment,
   downloadResourceAttachment,
   listResourceAttachments,
   uploadResourceAttachment,
@@ -73,6 +74,20 @@ async function download(row: ResourceAttachment) {
   }
 }
 
+async function remove(row: ResourceAttachment) {
+  const confirmed = await ElMessageBox.confirm(`确认删除附件「${row.fileName}」？`, '删除附件', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteResourceAttachment(row.attachmentId)
+    ElMessage.success('附件已删除')
+    await load()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 function sizeText(size: number) {
   return size >= 1024 * 1024
     ? `${(size / 1024 / 1024).toFixed(1)} MB`
@@ -100,9 +115,10 @@ function sizeText(size: number) {
       </el-table-column>
       <el-table-column prop="uploaderName" label="上传人" width="90" />
       <el-table-column prop="createTime" label="上传时间" width="160" />
-      <el-table-column label="操作" width="80" fixed="right">
+      <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
+          <el-button v-if="canUpload" link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

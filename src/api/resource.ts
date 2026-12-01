@@ -504,6 +504,10 @@ export function downloadResourceAttachment(id: number) {
   return request.download(`/emgResourceAttachment/${id}/download`)
 }
 
+export function deleteResourceAttachment(id: number) {
+  return request.delete<void>(`/emgResourceAttachment/${id}`)
+}
+
 // ------------------------------------------------------------------ 知识文献与共享
 
 export function listKnowledgeDocs(params: {

@@ -604,6 +604,7 @@ const TRANSFER_ACTIONS: Record<string, string> = {
   SIGN: '调入签收',
   RETURN: '物资归还',
   EXCEPTION: '异常登记',
+  NOTE: '历史状态',
 }
 
 function transferActionLabel(action: string) {
