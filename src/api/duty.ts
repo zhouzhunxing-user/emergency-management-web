@@ -35,6 +35,7 @@ import type {
   DutyRecordQueryRequest,
   DutyRecordSummary,
   DutyRecordTypeCount,
+  DutyShiftContext,
 } from '@/types/duty'
 
 export function addDutyRecord(data: DutyRecordAddRequest) {
@@ -216,8 +217,12 @@ export function getDutyHandover(id: number) {
   return request.get<DutyHandover>(`/emgDutyHandover/${id}`)
 }
 
-export function createDutyHandoverDraft() {
-  return request.post<DutyHandover>('/emgDutyHandover/draft')
+export function createDutyHandoverDraft(data?: { proxy?: boolean }) {
+  return request.post<DutyHandover>('/emgDutyHandover/draft', data)
+}
+
+export function getDutyHandoverShiftContext() {
+  return request.get<DutyShiftContext>('/emgDutyHandover/shift-context')
 }
 
 export function addDutyHandoverItem(id: number, data: DutyHandoverItemAddRequest) {
@@ -234,6 +239,10 @@ export function submitDutyHandover(id: number, data: DutyHandoverSubmitRequest) 
 
 export function decideDutyHandover(id: number, action: 'approve' | 'return', opinion: string) {
   return request.post<DutyHandover>(`/emgDutyHandover/${id}/${action}`, { opinion })
+}
+
+export function withdrawDutyHandover(id: number) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/withdraw`)
 }
 
 export function confirmDutyHandover(id: number, data: DutyHandoverConfirmRequest) {
@@ -262,8 +271,9 @@ export function deleteDutyHandoverDraft(id: number) {
   return request.delete<void>(`/emgDutyHandover/${id}`)
 }
 
-export function getDutyHandoverLeaderCandidates() {
-  return request.get<UserOption[]>('/emgDutyHandover/leader-candidates')
+export function getDutyHandoverLeaderCandidates(handoverId?: number) {
+  const query = handoverId ? `?handoverId=${handoverId}` : ''
+  return request.get<UserOption[]>(`/emgDutyHandover/leader-candidates${query}`)
 }
 
 export function completeDutyPatrolTask(

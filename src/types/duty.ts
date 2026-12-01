@@ -316,11 +316,13 @@ export interface DutyHandoverAttachment {
 export interface DutyHandoverItem {
   itemId: number
   recordId: number | null
+  /** 待办巡查任务ID；台账记录与手工事项为空 */
+  sourceRefId: number | null
   itemGroup: 'UNCLOSED' | 'FOCUS' | 'MANUAL'
   manualFlag: boolean
   recordNo: string | null
   recordTitle: string | null
-  recordStatus: DutyRecordStatus | null
+  recordStatus: DutyRecordStatus | 'TODO' | null
   source: DutySourceType | null
   ownerName: string | null
   assigneeName: string | null
@@ -330,7 +332,7 @@ export interface DutyHandoverItem {
   assignedToId: number | null
   assignedToName: string | null
   assignedAt: string | null
-  currentRecordStatus: DutyRecordStatus | null
+  currentRecordStatus: DutyRecordStatus | 'TODO' | 'NORMAL' | 'RECTIFYING' | 'ACCEPTED' | null
   currentAssigneeName: string | null
   currentReviewStatus: DutyRecord['reviewStatus']
 }
@@ -360,6 +362,25 @@ export interface DutyHandover {
   createTime: string
   items: DutyHandoverItem[]
   attachments: DutyHandoverAttachment[]
+}
+
+/** 交接用班次上下文：当班与下一班及其班组值班长 */
+export interface DutyShiftContext {
+  ready: boolean
+  hint: string | null
+  shiftId: number | null
+  shiftName: string | null
+  shiftTime: string | null
+  dutyDate: string | null
+  leaderId: number | null
+  leaderName: string | null
+  nextShiftId: number | null
+  nextShiftName: string | null
+  nextShiftTime: string | null
+  nextDutyDate: string | null
+  nextLeaderId: number | null
+  nextLeaderName: string | null
+  nextHint: string | null
 }
 
 export interface DutyHandoverQueryRequest {

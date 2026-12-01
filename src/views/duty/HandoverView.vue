@@ -8,6 +8,7 @@ import {
   Plus,
   Printer,
   Refresh,
+  RefreshLeft,
   Search,
   Upload,
   User,
@@ -24,13 +25,43 @@ import {
   getDutyAssigneeOptions,
   getDutyHandover,
   getDutyHandoverLeaderCandidates,
+  getDutyHandoverShiftContext,
   pageDutyHandovers,
   pageDutyHandoverTracking,
   resyncDutyHandover,
   submitDutyHandover,
   uploadDutyHandoverAttachment,
+  withdrawDutyHandover,
 } from '@/api/duty'
 import { formatDateTime, getSourceLabel, getStatusLabel } from '@/config/duty'
+
+type HandoverItemLike = Pick<
+  DutyHandoverItem,
+  'source' | 'recordId' | 'sourceRefId' | 'manualFlag' | 'recordStatus'
+>
+
+const PATROL_TODO_STATUS: Record<string, string> = {
+  TODO: '待执行',
+  NORMAL: '已执行',
+  RECTIFYING: '整改中',
+  ACCEPTED: '已验收',
+}
+
+/** 已到时未执行的巡查任务也会进交接单：来源是巡查且没有台账记录，用任务ID回指。 */
+function isPatrolTodo(item: HandoverItemLike) {
+  return item.source === 'PATROL' && !item.recordId && !!item.sourceRefId
+}
+
+function itemSourceLabel(item: HandoverItemLike) {
+  if (item.manualFlag) return '手工补充'
+  return isPatrolTodo(item) ? '待巡查' : getSourceLabel(item.source)
+}
+
+function itemStatusLabel(item: HandoverItemLike) {
+  return isPatrolTodo(item)
+    ? (PATROL_TODO_STATUS[item.recordStatus ?? ''] ?? item.recordStatus ?? '-')
+    : getStatusLabel(item.recordStatus)
+}
 import { useAuthStore } from '@/stores/auth'
 import { printDocument } from '@/utils/printDocument'
 import type { UserOption } from '@/types/system'
@@ -40,6 +71,7 @@ import type {
   DutyHandoverItem,
   DutyHandoverStatus,
   DutyHandoverTrack,
+  DutyShiftContext,
 } from '@/types/duty'
 
 const authStore = useAuthStore()
@@ -52,6 +84,7 @@ const notesDraft = ref('')
 const checkedIds = ref<number[]>([])
 const users = ref<UserOption[]>([])
 const leaders = ref<UserOption[]>([])
+const shiftContext = ref<DutyShiftContext>()
 const submitting = ref(false)
 const tab = ref<'desk' | 'track' | 'history'>('desk')
 const trackRows = ref<DutyHandoverTrack[]>([])
@@ -81,6 +114,7 @@ const eventLabels: Record<string, string> = {
   APPROVE: '审核通过',
   REVIEW_RETURN: '审核退回',
   RECEIVE_RETURN: '接班退回',
+  WITHDRAW: '交班人撤回',
   CONFIRM: '账号密码确认',
   RESYNC: '重新汇总未闭环事项',
 }
@@ -111,6 +145,13 @@ const canEdit = computed(
 )
 const canSign = computed(() => !authStore.readOnly && active.value?.pendingAction === 'SIGN')
 const canReview = computed(() => !authStore.readOnly && active.value?.pendingAction === 'REVIEW')
+const canWithdraw = computed(
+  () =>
+    canCreate.value &&
+    !legacyContract.value &&
+    active.value?.outgoingLeaderId === myId.value &&
+    active.value?.handoverStatus === 'REVIEW',
+)
 const returnEvent = computed(() =>
   active.value?.events?.find((event) => event.action.endsWith('_RETURN')),
 )
@@ -137,6 +178,18 @@ const canDelete = computed(
     active.value?.handoverStatus === 'DRAFT',
 )
 const canExport = computed(() => authStore.hasPermission('emg:duty:handover:export'))
+const shiftContextTitle = computed(() => {
+  const context = shiftContext.value
+  if (!context) return ''
+  if (!context.ready) return context.hint || '排班未就绪'
+  const next = context.nextLeaderName || context.nextHint || '未排班'
+  return `当班 ${context.shiftName} ${context.shiftTime} · 值班长 ${context.leaderName || '未设置'}  →  下一班 ${context.nextShiftName} ${context.nextShiftTime} · ${next}`
+})
+/** 登录人不是当班值班长（或排班未就绪）时，发起交接属于代为发起，需要二次确认。 */
+const needsProxyConfirm = computed(() => {
+  const context = shiftContext.value
+  return !!context && (!context.ready || context.leaderId !== myId.value)
+})
 const stepActive = computed(() => {
   if (active.value?.handoverStatus === 'CONFIRMED') return 4
   if (active.value?.handoverStatus === 'PENDING') return 2
@@ -147,8 +200,16 @@ const stepActive = computed(() => {
 onMounted(() => {
   void loadAll()
   void loadUsers()
-  void loadLeaders()
+  void loadShiftContext()
 })
+
+async function loadShiftContext() {
+  try {
+    shiftContext.value = await getDutyHandoverShiftContext()
+  } catch {
+    shiftContext.value = undefined
+  }
+}
 
 async function loadUsers() {
   try {
@@ -158,9 +219,9 @@ async function loadUsers() {
   }
 }
 
-async function loadLeaders() {
+async function loadLeaders(handoverId?: number) {
   try {
-    leaders.value = await getDutyHandoverLeaderCandidates()
+    leaders.value = await getDutyHandoverLeaderCandidates(handoverId)
   } catch {
     leaders.value = []
   }
@@ -258,8 +319,23 @@ function openTrackRecord(row: DutyHandoverTrack) {
 }
 
 async function createDraft() {
+  const context = shiftContext.value
+  if (needsProxyConfirm.value && context) {
+    const message = context.ready
+      ? `当前班次（${context.shiftName} ${context.shiftTime}）值班长为 ${context.leaderName || '未设置'}，你不在当班。确认由你代为发起交接？`
+      : `${context.hint || '排班未就绪'}。确认不按排班代为发起交接？`
+    try {
+      await ElMessageBox.confirm(message, '代为发起交接', {
+        type: 'warning',
+        confirmButtonText: '确认代为发起',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  }
   try {
-    const draft = await createDutyHandoverDraft()
+    const draft = await createDutyHandoverDraft(needsProxyConfirm.value ? { proxy: true } : undefined)
     await selectActive(draft.handoverId)
     await loadHistory()
     ElMessage.success(`已汇总未闭环事项，交接单 ${draft.handoverNo} 已生成`)
@@ -314,10 +390,16 @@ async function resyncItems() {
   }
 }
 
-function openSubmit() {
-  submitForm.incomingLeaderId = active.value?.incomingLeaderId ?? undefined
+async function openSubmit() {
+  if (!active.value) return
+  submitForm.incomingLeaderId = active.value.incomingLeaderId ?? undefined
   submitForm.notes = notesDraft.value
+  leaders.value = []
   submitVisible.value = true
+  await loadLeaders(active.value.handoverId)
+  if (!submitForm.incomingLeaderId && leaders.value.length === 1) {
+    submitForm.incomingLeaderId = leaders.value[0].userId
+  }
 }
 
 async function saveSubmit() {
@@ -410,6 +492,30 @@ async function saveDecision() {
     decisionVisible.value = false
     await loadHistory()
     ElMessage.success(returning ? '已退回交班人补正' : '审核通过，等待接班人确认')
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handleWithdraw() {
+  if (!active.value) return
+  try {
+    await ElMessageBox.confirm(
+      `撤回后交接单 ${active.value.handoverNo} 回到草稿状态，可修改接班人或值班记事后重新提交。审核人已处理的交接单不能撤回。`,
+      '撤回交接单',
+      { type: 'warning', confirmButtonText: '确认撤回', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  submitting.value = true
+  try {
+    active.value = await withdrawDutyHandover(active.value.handoverId)
+    notesDraft.value = active.value.notes || notesDraft.value
+    await loadHistory()
+    ElMessage.success('交接单已撤回，可修改后重新提交审核')
   } catch {
     return
   } finally {
@@ -550,8 +656,8 @@ function printHandover(handover: DutyHandover) {
       columns: ['编号 / 分组', '事项 / 来源', '交接时状态', '记录人 / 责任人', '核对', '备注'],
       rows: handover.items.map((item) => [
         `${item.recordNo || '—'}\n${item.itemGroup === 'FOCUS' ? '重点关注' : item.manualFlag ? '手工补充' : '未闭环'}`,
-        `${item.recordTitle || '—'}\n${item.manualFlag ? '手工补充' : getSourceLabel(item.source)}`,
-        getStatusLabel(item.recordStatus),
+        `${item.recordTitle || '—'}\n${itemSourceLabel(item)}`,
+        itemStatusLabel(item),
         `${item.ownerName || '—'} / ${item.assigneeName || '未指派'}`,
         item.checkedFlag ? '已核对' : '未核对',
         item.remark || '—',
@@ -590,8 +696,8 @@ function exportActive() {
       item.itemGroup === 'FOCUS' ? '重点关注' : item.manualFlag ? '手工补充' : '未闭环',
       item.recordNo || '',
       item.recordTitle || '',
-      item.manualFlag ? '手工' : getSourceLabel(item.source),
-      item.recordStatus ? getStatusLabel(item.recordStatus) : '',
+      item.manualFlag ? '手工' : itemSourceLabel(item),
+      item.recordStatus ? itemStatusLabel(item) : '',
       item.ownerName || '',
       item.assigneeName || '',
       item.assignedToName || '',
@@ -633,6 +739,14 @@ function formatFileSize(size: number) {
 
     <el-tabs v-model="tab" class="handover-tabs" @tab-change="switchTab">
       <el-tab-pane label="交接办理" name="desk">
+    <el-alert
+      v-if="shiftContext && shiftContextTitle"
+      :type="shiftContext.ready ? 'info' : 'warning'"
+      :closable="false"
+      show-icon
+      class="workflow-alert shift-context-alert"
+      :title="shiftContextTitle"
+    />
     <div v-if="active" class="page-card active-card">
       <div class="handover-head">
         <div>
@@ -714,9 +828,9 @@ function formatFileSize(size: number) {
                   <span>
                     {{ row.recordNo || '手工补充' }}
                     <template v-if="row.recordStatus">
-                      · {{ getStatusLabel(row.recordStatus) }}
+                      · {{ itemStatusLabel(row) }}
                     </template>
-                    <template v-if="row.source"> · {{ getSourceLabel(row.source) }}</template>
+                    <template v-if="row.source"> · {{ itemSourceLabel(row) }}</template>
                   </span>
                 </div>
               </template>
@@ -820,6 +934,12 @@ function formatFileSize(size: number) {
               >
               <el-button v-else type="primary" @click="openConfirm">确认并归档</el-button>
             </template>
+            <div v-else-if="canWithdraw" class="withdraw-actions">
+              <p class="muted">等待授权主管审核。</p>
+              <el-button :icon="RefreshLeft" :loading="submitting" @click="handleWithdraw"
+                >撤回修改</el-button
+              >
+            </div>
             <p v-else-if="active.handoverStatus === 'REVIEW'" class="muted">等待授权主管审核。</p>
             <p v-else-if="active.handoverStatus === 'PENDING'" class="muted">
               等待指定接班人核对确认。
@@ -894,7 +1014,7 @@ function formatFileSize(size: number) {
             <el-table-column label="来源 / 分组" width="160">
               <template #default="{ row }">
                 <el-tag size="small" effect="plain">{{
-                  row.source ? getSourceLabel(row.source) : '手工'
+                  row.source ? itemSourceLabel(row) : '手工'
                 }}</el-tag>
                 <el-tag
                   v-if="row.itemGroup === 'FOCUS'"
@@ -999,7 +1119,7 @@ function formatFileSize(size: number) {
               v-if="
                 row.pendingAction ||
                 canAssignHandover(row) ||
-                (row.handoverStatus === 'DRAFT' &&
+                (['DRAFT', 'REVIEW'].includes(row.handoverStatus) &&
                   row.urgency &&
                   row.outgoingLeaderId === myId &&
                   !authStore.readOnly)
@@ -1061,6 +1181,9 @@ function formatFileSize(size: number) {
               :value="leader.userId"
             />
           </el-select>
+          <div class="dialog-hint">
+            接班值班长按已发布排班默认带出下一班次值班长；排班未就绪时列出全部可签字值班长。
+          </div>
         </el-form-item>
         <el-form-item label="值班记事（交班说明）" :required="!active?.items.length">
           <el-input
@@ -1239,7 +1362,7 @@ function formatFileSize(size: number) {
             </el-table-column>
             <el-table-column label="交接时 状态 / 责任人" min-width="145">
               <template #default="{ row }"
-                >{{ getStatusLabel(row.recordStatus) }} /
+                >{{ itemStatusLabel(row) }} /
                 {{ row.assigneeName || '未指派' }}</template
               >
             </el-table-column>
@@ -1316,6 +1439,10 @@ function formatFileSize(size: number) {
 <style scoped>
 .workflow-alert {
   margin-bottom: 16px;
+}
+.shift-context-alert :deep(.el-alert__title) {
+  font-size: 13px;
+  letter-spacing: 0.2px;
 }
 .workflow-history {
   margin-top: 20px;
@@ -1551,6 +1678,13 @@ function formatFileSize(size: number) {
   color: #8a969e;
   font-size: 12px;
   line-height: 1.6;
+}
+
+.withdraw-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
 }
 
 .empty-card {
