@@ -13,6 +13,7 @@ import type {
   DutyHandoverPage,
   DutyHandoverQueryRequest,
   DutyHandoverSubmitRequest,
+  DutyHandoverStats,
   DutyHandoverTrack,
   DutyHandoverAttachment,
   DutyPendingShift,
@@ -24,6 +25,7 @@ import type {
   DutyPatrolCreateRequest,
   DutyPatrolReportRequest,
   DutyPatrolTask,
+  DutyPatrolStats,
   DutyRecord,
   DutyRecordAddRequest,
   DutyRecordAssignRequest,
@@ -195,6 +197,10 @@ export function assignDutyPatrolTask(taskId: number, data: DutyPatrolAssignReque
   return request.post<DutyPatrolTask>(`/emgDutyPatrol/${taskId}/assign`, data)
 }
 
+export function getDutyPatrolStats() {
+  return request.get<DutyPatrolStats>('/emgDutyPatrol/stats')
+}
+
 export function pageDutyHandovers(data: DutyHandoverQueryRequest) {
   return request.post<DutyHandoverPage>('/emgDutyHandover/page', data)
 }
@@ -256,6 +262,14 @@ export function withdrawDutyHandover(id: number) {
 
 export function confirmDutyHandover(id: number, data: DutyHandoverConfirmRequest) {
   return request.post<DutyHandover>(`/emgDutyHandover/${id}/confirm`, data)
+}
+
+export function getDutyHandoverStats() {
+  return request.get<DutyHandoverStats>('/emgDutyHandover/stats')
+}
+
+export function submitDutyHandoverFeedback(id: number, remark: string) {
+  return request.post<DutyHandover>(`/emgDutyHandover/${id}/feedback`, { remark })
 }
 
 export function assignDutyHandoverItem(

@@ -264,6 +264,7 @@ export interface DutyPatrolTask {
   ownerId: number | null
   ownerName: string | null
   taskStatus: DutyPatrolStatus
+  priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' | null
   issueType: string | null
   issueDesc: string | null
   deadline: string | null
@@ -290,6 +291,22 @@ export interface DutyPatrolCreateRequest {
   patrolItem?: string
   planTime: string
   ownerId: number
+  priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
+}
+
+export interface DutyPatrolStats {
+  total: number
+  todo: number
+  normal: number
+  rectifying: number
+  accepted: number
+  pendingReview: number
+  overdue: number
+  highPriority: number
+  completionRate: number
+  issueRate: number
+  avgRectifyHours: number
+  monthly: { month: string; total: number; accepted: number }[]
 }
 
 export interface DutyPatrolAssignRequest {
@@ -402,6 +419,16 @@ export interface DutyPendingShift {
   nextHint: string | null
   handoverId: number | null
   handoverStatus: DutyHandoverStatus | null
+}
+
+export interface DutyHandoverStats {
+  total: number
+  confirmed: number
+  pendingReview: number
+  returned: number
+  overdue: number
+  avgConfirmHours: number
+  monthly: { month: string; total: number; confirmed: number }[]
 }
 
 export interface DutyHandoverTrack {

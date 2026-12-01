@@ -20,8 +20,25 @@ export interface DutyAttendance {
   workMinutes: number | null
   exceptionHandled: number | null
   exceptionRemark: string | null
+  makeupFlag?: number | null
+  makeupTime?: string | null
   handlerName: string | null
   handledTime: string | null
+}
+
+export interface AttendanceAssessment {
+  userId: number
+  nickName: string
+  orgName: string
+  expected: number
+  normal: number
+  late: number
+  early: number
+  absent: number
+  leave: number
+  exceptionCount: number
+  attendanceRate: number
+  pass: boolean
 }
 
 export interface DutyAttendanceSummary {

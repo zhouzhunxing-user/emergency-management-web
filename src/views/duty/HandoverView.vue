@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import {
+  ChatDotRound,
   Delete,
   Download,
   Plus,
@@ -10,6 +11,7 @@ import {
   Refresh,
   RefreshLeft,
   Search,
+  TrendCharts,
   Upload,
   User,
   View,
@@ -26,11 +28,13 @@ import {
   getDutyHandoverAssigneeOptions,
   getDutyHandoverLeaderCandidates,
   getDutyHandoverShiftContext,
+  getDutyHandoverStats,
   getDutyPendingShifts,
   pageDutyHandovers,
   pageDutyHandoverTracking,
   resyncDutyHandover,
   submitDutyHandover,
+  submitDutyHandoverFeedback,
   uploadDutyHandoverAttachment,
   withdrawDutyHandover,
 } from '@/api/duty'
@@ -71,6 +75,7 @@ import type {
   DutyHandoverAttachment,
   DutyHandoverItem,
   DutyHandoverStatus,
+  DutyHandoverStats,
   DutyHandoverTrack,
   DutyPendingShift,
   DutyShiftContext,
@@ -109,6 +114,12 @@ const myHandovers = ref<DutyHandover[]>([])
 const assignTargets = ref<DutyHandoverItem[]>([])
 const selectedItems = ref<DutyHandoverItem[]>([])
 const itemsTableRef = ref<{ clearSelection: () => void }>()
+const statsVisible = ref(false)
+const statsLoading = ref(false)
+const stats = ref<DutyHandoverStats>()
+const feedbackVisible = ref(false)
+const feedbackText = ref('')
+const feedbackSaving = ref(false)
 const manualForm = reactive({ recordTitle: '', remark: '', focusFlag: false })
 const submitForm = reactive({ incomingLeaderId: undefined as number | undefined, notes: '' })
 const confirmForm = reactive({ signPassword: '', opinion: '', readNote: false })
@@ -124,6 +135,7 @@ const eventLabels: Record<string, string> = {
   WITHDRAW: '交班人撤回',
   CONFIRM: '账号密码确认',
   RESYNC: '重新汇总未闭环事项',
+  FEEDBACK: '交接反馈',
 }
 const assignForm = reactive({ assigneeId: undefined as number | undefined })
 
@@ -191,6 +203,17 @@ const canDelete = computed(
     active.value?.handoverStatus === 'DRAFT',
 )
 const canExport = computed(() => authStore.hasPermission('emg:duty:handover:export'))
+const canStats = computed(() => authStore.hasPermission('emg:duty:handover:stats'))
+const canFeedback = computed(() => canFeedbackFor(active.value))
+function canFeedbackFor(handover?: DutyHandover) {
+  return (
+    !!handover &&
+    !authStore.readOnly &&
+    authStore.hasPermission('emg:duty:handover:feedback') &&
+    handover.handoverStatus === 'CONFIRMED' &&
+    (handover.outgoingLeaderId === myId.value || handover.incomingLeaderId === myId.value)
+  )
+}
 const shiftContextTitle = computed(() => {
   const context = shiftContext.value
   if (!context) return ''
@@ -633,8 +656,44 @@ function handleAssignSelection(rows: DutyHandoverItem[]) {
   selectedItems.value = rows
 }
 
-async function saveAssign() {
-  if (!active.value || !assignTargets.value.length || !assignForm.assigneeId) {
+async function openStats() {
+  statsVisible.value = true
+  statsLoading.value = true
+  try {
+    stats.value = await getDutyHandoverStats()
+  } catch {
+    stats.value = undefined
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+function openFeedback() {
+  feedbackText.value = ''
+  feedbackVisible.value = true
+}
+
+async function submitFeedback() {
+  if (!active.value || !feedbackText.value.trim()) {
+    ElMessage.warning('请填写反馈内容')
+    return
+  }
+  feedbackSaving.value = true
+  try {
+    active.value = await submitDutyHandoverFeedback(
+      active.value.handoverId,
+      feedbackText.value.trim(),
+    )
+    feedbackVisible.value = false
+    ElMessage.success('反馈已记录')
+  } catch {
+    return
+  } finally {
+    feedbackSaving.value = false
+  }
+}
+
+async function saveAssign() {  if (!active.value || !assignTargets.value.length || !assignForm.assigneeId) {
     ElMessage.warning('请选择组员')
     return
   }
@@ -853,6 +912,7 @@ function formatFileSize(size: number) {
         <p>汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理。</p>
       </div>
       <div class="header-actions">
+        <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
         <el-button :icon="Refresh" @click="loadAll">刷新</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
           >发起交接</el-button
@@ -1138,6 +1198,9 @@ function formatFileSize(size: number) {
           </section>
 
           <section class="side-actions">
+            <el-button v-if="canFeedback" :icon="ChatDotRound" @click="openFeedback"
+              >提交交接反馈</el-button
+            >
             <el-text v-if="legacyContract" type="warning">
               当前服务仅支持查看旧版交接单，待升级后可办理。
             </el-text>
@@ -1350,6 +1413,7 @@ function formatFileSize(size: number) {
               v-if="
                 row.pendingAction ||
                 canAssignHandover(row) ||
+                canFeedbackFor(row) ||
                 (['DRAFT', 'REVIEW'].includes(row.handoverStatus) &&
                   row.urgency &&
                   row.outgoingLeaderId === myId &&
@@ -1358,7 +1422,13 @@ function formatFileSize(size: number) {
               link
               type="primary"
               @click="openFromHistory(row.handoverId)"
-              >{{ row.handoverStatus === 'CONFIRMED' ? '查看指派' : '办理' }}</el-button
+              >{{
+                row.handoverStatus === 'CONFIRMED'
+                  ? canAssignHandover(row)
+                    ? '查看指派'
+                    : '查看反馈'
+                  : '办理'
+              }}</el-button
             >
             <el-button v-else link type="primary" :icon="View" @click="openDetail(row.handoverId)"
               >查看</el-button
@@ -1678,6 +1748,50 @@ function formatFileSize(size: number) {
         >
       </template>
     </el-drawer>
+
+    <el-drawer v-model="statsVisible" title="交接班统计" size="min(680px, 96vw)">
+      <div v-loading="statsLoading" class="handover-stats">
+        <template v-if="stats">
+          <div class="stats-grid">
+            <div><span>交接单总数</span><strong>{{ stats.total }}</strong></div>
+            <div><span>已签字归档</span><strong>{{ stats.confirmed }}</strong></div>
+            <div><span>待审核</span><strong>{{ stats.pendingReview }}</strong></div>
+            <div><span>退回补正</span><strong>{{ stats.returned }}</strong></div>
+            <div><span>超期未确认</span><strong class="danger">{{ stats.overdue }}</strong></div>
+            <div><span>平均确认耗时</span><strong>{{ stats.avgConfirmHours }} 小时</strong></div>
+          </div>
+          <h4>近六个月趋势</h4>
+          <el-table :data="stats.monthly" size="small" row-key="month">
+            <el-table-column prop="month" label="月份" width="120" />
+            <el-table-column prop="total" label="交接单数" width="110" />
+            <el-table-column prop="confirmed" label="已确认" width="100" />
+            <el-table-column label="确认率">
+              <template #default="{ row }"
+                >{{ row.total ? ((row.confirmed * 100) / row.total).toFixed(1) : '0.0' }}%</template
+              >
+            </el-table-column>
+          </el-table>
+          <el-empty v-if="!stats.total" description="暂无可统计的交接单" :image-size="56" />
+        </template>
+        <el-empty v-else-if="!statsLoading" description="统计加载失败，请刷新" :image-size="56" />
+      </div>
+    </el-drawer>
+
+    <el-dialog v-model="feedbackVisible" title="提交交接反馈" width="520px" append-to-body>
+      <p class="muted">反馈会记录到交接单流转记录，用于交接问题跟踪和改进。</p>
+      <el-input
+        v-model="feedbackText"
+        type="textarea"
+        :rows="4"
+        maxlength="1000"
+        show-word-limit
+        placeholder="填写交接问题、建议或需改进的事项"
+      />
+      <template #footer>
+        <el-button @click="feedbackVisible = false">取消</el-button>
+        <el-button type="primary" :loading="feedbackSaving" @click="submitFeedback">提交反馈</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -2067,6 +2181,35 @@ function formatFileSize(size: number) {
   color: var(--ink-4);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.handover-stats {
+  display: grid;
+  gap: 16px;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.stats-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: #f6f9fa;
+  border-radius: 8px;
+}
+.stats-grid span {
+  color: #82909a;
+  font-size: 12px;
+}
+.stats-grid strong {
+  font-size: 20px;
+  color: #263b4a;
+}
+.stats-grid .danger {
+  color: #c45656;
 }
 
 .detail-desc {

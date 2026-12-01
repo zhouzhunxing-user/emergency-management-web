@@ -6,7 +6,7 @@ import DutyDirectoryPanel from './DutyDirectoryPanel.vue'
 import DutyTransferPanel from './DutyTransferPanel.vue'
 import DutyVoiceStatsDrawer from './DutyVoiceStatsDrawer.vue'
 import { ElMessage } from 'element-plus'
-import { DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
+import { DataAnalysis, Microphone, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
   getDutyAssigneeOptions,
   listDutyCalls,
@@ -280,6 +280,23 @@ function viewRecord(recordId: number | null) {
 function formatDuration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
+function playDemoRecording() {
+  try {
+    const context = new globalThis.AudioContext()
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+    oscillator.type = 'sine'
+    oscillator.frequency.value = 440
+    gain.gain.value = 0.04
+    oscillator.connect(gain).connect(context.destination)
+    oscillator.onended = () => void context.close()
+    oscillator.start()
+    oscillator.stop(context.currentTime + 1.2)
+    ElMessage.info('演示音频：真实录音回放需接入语音网关')
+  } catch {
+    ElMessage.warning('当前浏览器不支持音频播放')
+  }
+}
 </script>
 
 <template>
@@ -303,6 +320,9 @@ function formatDuration(seconds: number) {
         <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
           语音统计
         </el-button>
+        <el-button v-if="tab === 'VOICE'" :icon="Microphone" @click="playDemoRecording"
+          >录音回放（演示）</el-button
+        >
         <el-button v-if="isCallTab" :icon="Refresh" @click="loadCalls">刷新</el-button>
       </div>
     </header>

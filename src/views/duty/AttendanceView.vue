@@ -2,16 +2,23 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Clock, Collection, Download, Refresh, Tickets } from '@element-plus/icons-vue'
+import { Clock, Collection, Download, Refresh, Tickets, TrendCharts } from '@element-plus/icons-vue'
 import {
   generateAttendanceSamples,
+  getAttendanceAssessment,
   getAttendanceDaily,
   getAttendanceList,
   getAttendanceSyncLogs,
   handleAttendanceException,
+  makeupAttendance,
 } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
-import type { AttendanceSyncLog, DutyAttendance, DutyAttendanceSummary } from '@/types/dutyAttendance'
+import type {
+  AttendanceAssessment,
+  AttendanceSyncLog,
+  DutyAttendance,
+  DutyAttendanceSummary,
+} from '@/types/dutyAttendance'
 import {
   attendanceDates,
   attendanceLabels,
@@ -48,6 +55,12 @@ const applications = ref<InstanceType<typeof AttendanceApplications>>()
 const canHandle = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:attendance:handle'))
 const canApply = computed(() => auth.hasPermission('emg:duty:attendance:apply'))
 const canSync = computed(() => auth.hasPermission('emg:duty:attendance:sync-log'))
+const canAssess = computed(() => auth.hasPermission('emg:duty:attendance:assess'))
+const canMakeup = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:attendance:makeup'))
+const assessmentVisible = ref(false)
+const assessmentMonth = ref(today.slice(0, 7))
+const assessmentLoading = ref(false)
+const assessmentRows = ref<AttendanceAssessment[]>([])
 const selectedPeriod = computed(() => (mode.value === 'daily' ? date.value : month.value))
 const matches = (row: DutyAttendance) =>
   !filter.value ||
@@ -186,6 +199,72 @@ function openHandle(row: DutyAttendance) {
   remark.value = ''
 }
 
+async function openMakeup(row: DutyAttendance) {
+  if (!canMakeup.value || row.attendanceId == null) return
+  const result = await ElMessageBox.prompt('填写补签说明（例如：现场核实已到岗）', '补签', {
+    inputPattern: /\S+/,
+    inputErrorMessage: '请填写补签说明',
+    confirmButtonText: '确认补签',
+  }).catch(() => undefined)
+  if (!result) return
+  const remark = result.value.trim()
+  try {
+    await makeupAttendance(row.attendanceId, remark)
+    ElMessage.success('补签已记录')
+    await load()
+    if (cell.value)
+      cell.value.rows = cell.value.rows.map(
+        (old) => records.value.find((item) => rowKey(item) === rowKey(old)) ?? old,
+      )
+  } catch {
+    /* Request interceptor displays the error. */
+  }
+}
+
+async function openAssessment() {
+  assessmentVisible.value = true
+  assessmentMonth.value = month.value
+  await loadAssessment()
+}
+
+async function loadAssessment() {
+  assessmentLoading.value = true
+  try {
+    assessmentRows.value = await getAttendanceAssessment(assessmentMonth.value)
+  } catch {
+    assessmentRows.value = []
+  } finally {
+    assessmentLoading.value = false
+  }
+}
+
+function exportAssessment() {
+  const header = ['人员', '机构', '应出勤', '正常', '迟到', '早退', '缺勤', '请假', '出勤率', '是否达标']
+  const lines = assessmentRows.value.map((row) => [
+    row.nickName,
+    row.orgName,
+    row.expected,
+    row.normal,
+    row.late,
+    row.early,
+    row.absent,
+    row.leave,
+    `${row.attendanceRate}%`,
+    row.pass ? '达标' : '未达标',
+  ])
+  const csv = [header, ...lines]
+    .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
+    .join('\r\n')
+  const url = globalThis.URL.createObjectURL(
+    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
+  )
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = `考勤考核-${assessmentMonth.value}.csv`
+  link.click()
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+}
+
 async function handle() {
   const id = handling.value?.attendanceId
   if (id == null || !canHandle.value || !remark.value.trim()) return
@@ -284,6 +363,7 @@ function exportCurrent() {
           @click="exportCurrent"
           >导出明细</el-button
         >
+        <el-button v-if="canAssess" :icon="TrendCharts" @click="openAssessment">考核汇总</el-button>
         <el-button
           v-if="canApply || auth.hasPermission('emg:duty:attendance:approve')"
           type="primary"
@@ -394,6 +474,13 @@ function exportCurrent() {
             <el-button v-else-if="canHandle" type="primary" link @click="openHandle(row)"
               >处理</el-button
             >
+            <el-button
+              v-if="canMakeup && isAttendanceException(row) && row.exceptionHandled !== 1"
+              type="primary"
+              link
+              @click="openMakeup(row)"
+              >补签</el-button
+            >
             <span v-else>待处理</span>
             <el-button v-if="mayAppeal(row)" type="primary" link @click="applications?.open(row)"
               >申诉</el-button
@@ -490,6 +577,13 @@ function exportCurrent() {
               @click="openHandle(row)"
               >处理</el-button
             >
+            <el-button
+              v-if="canMakeup && row.exceptionHandled !== 1 && isAttendanceException(row)"
+              link
+              type="primary"
+              @click="openMakeup(row)"
+              >补签</el-button
+            >
             <el-button v-if="mayAppeal(row)" link type="primary" @click="applications?.open(row)"
               >申诉</el-button
             >
@@ -549,6 +643,49 @@ function exportCurrent() {
       </el-table>
     </el-dialog>
 
+    <el-dialog v-model="assessmentVisible" title="月度出勤考核汇总" width="min(920px, 96vw)">
+      <div class="assessment-tools">
+        <el-date-picker
+          v-model="assessmentMonth"
+          type="month"
+          value-format="YYYY-MM"
+          :clearable="false"
+          @change="loadAssessment"
+        />
+        <el-button :icon="Refresh" :loading="assessmentLoading" @click="loadAssessment">刷新</el-button>
+        <el-button :icon="Download" :disabled="!assessmentRows.length" @click="exportAssessment"
+          >导出考核</el-button
+        >
+        <span class="scope">达标线：出勤率不低于 95%</span>
+      </div>
+      <el-table
+        v-loading="assessmentLoading"
+        :data="assessmentRows"
+        row-key="userId"
+        max-height="480"
+        empty-text="该月暂无考勤数据"
+      >
+        <el-table-column prop="nickName" label="人员" width="110" />
+        <el-table-column prop="orgName" label="机构" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="expected" label="应出勤" width="80" />
+        <el-table-column prop="normal" label="正常" width="70" />
+        <el-table-column prop="late" label="迟到" width="70" />
+        <el-table-column prop="early" label="早退" width="70" />
+        <el-table-column prop="absent" label="缺勤" width="70" />
+        <el-table-column prop="leave" label="请假" width="70" />
+        <el-table-column label="出勤率" width="100"
+          ><template #default="{ row }">{{ row.attendanceRate }}%</template></el-table-column
+        >
+        <el-table-column label="考核" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.pass ? 'success' : 'danger'" effect="light">{{
+              row.pass ? '达标' : '未达标'
+            }}</el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
     <AttendanceApplications ref="applications" />
     <AttendanceRegistry ref="registry" />
   </section>
@@ -558,6 +695,12 @@ function exportCurrent() {
 .attendance-page {
   display: grid;
   gap: 16px;
+}
+.assessment-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
 }
 .page-header,
 .tools,

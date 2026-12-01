@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import {
+  Document,
   Download,
   Plus,
   Printer,
@@ -622,6 +623,46 @@ async function exportRecords() {
   exportDutyRecordsCsv(list)
 }
 
+function exportShiftSummary() {
+  const today = todayString()
+  const open = records.value.filter(
+    (item) => item.recordStatus === 'PENDING' || item.recordStatus === 'PROCESSING',
+  )
+  const logs = records.value.filter((item) => item.recordType === 'SHIFT_LOG')
+  const lines = [
+    '值班工作总结',
+    `生成时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`,
+    `机构：${authStore.currentOrg?.orgName || ''}`,
+    '',
+    '一、值守概况',
+    `今日新增：${summary.today} 项；待处理：${summary.pending} 项；我的事项：${summary.mine} 项；未闭环：${summary.unclosed} 项；重点关注：${summary.focus} 项。`,
+    '',
+    '二、未闭环事项',
+    ...(open.length
+      ? open
+          .slice(0, 20)
+          .map(
+            (item, index) =>
+              `${index + 1}. ${item.recordNo} ${item.recordTitle}（${item.assigneeName || item.ownerName || '未指派'}）`,
+          )
+      : ['无']),
+    '',
+    '三、值班日志',
+    ...(logs.length
+      ? logs.map((item) => `${item.recordNo} ${item.recordTitle}：${item.recordContent || '—'}`)
+      : ['本页暂无值班日志记录']),
+    '',
+    `统计口径：当前筛选结果，共 ${records.value.length} 条；仅供值班交接与总结参考。`,
+  ]
+  const blob = new globalThis.Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' })
+  const url = globalThis.URL.createObjectURL(blob)
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = `值班工作总结-${today}.txt`
+  link.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
 function printRecord(record: DutyRecord) {
   const printed = printDocument(record.recordTitle, [
     {
@@ -782,6 +823,12 @@ function formatFileSize(size: number) {
           :icon="Download"
           @click="exportRecords"
           >导出</el-button
+        >
+        <el-button
+          v-permission="'emg:duty:record:export'"
+          :icon="Document"
+          @click="exportShiftSummary"
+          >值班总结</el-button
         >
         <el-button
           v-if="!authStore.readOnly"

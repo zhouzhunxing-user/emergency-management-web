@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUp,
   CircleCheck,
+  Download,
   MagicStick,
   Refresh,
   Setting,
@@ -597,8 +598,47 @@ async function confirmGenerate() {
   }
 }
 
-function shiftLabel(shiftId: number | null) {
-  return allShiftDefinitions.value.find((shift) => shift.shiftId === shiftId)?.label || '班次'
+function exportSchedule() {
+  if (!schedule.value) {
+    ElMessage.warning('暂无可导出的排班')
+    return
+  }
+  const header = ['日期', '星期', '班次', '班段时间', '班组', '组长', '组员数']
+  const lines: string[][] = []
+  for (const day of scheduleDays.value) {
+    for (const shift of displayShiftDefinitions.value) {
+      const groupIds = day.cells[shift.shiftId] || []
+      if (!groupIds.length) {
+        lines.push([day.date, day.weekday, shift.label, shift.time, '未安排', '—', '0'])
+        continue
+      }
+      for (const groupId of groupIds) {
+        lines.push([
+          day.date,
+          day.weekday,
+          shift.label,
+          shift.time,
+          groupName(groupId),
+          groupLeader(groupId),
+          String(groupMemberCount(groupId)),
+        ])
+      }
+    }
+  }
+  const csv = [header, ...lines]
+    .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
+    .join('\r\n')
+  const url = globalThis.URL.createObjectURL(
+    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
+  )
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = `值班排班-${activeMonth.value}.csv`
+  link.click()
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+}
+
+function shiftLabel(shiftId: number | null) {  return allShiftDefinitions.value.find((shift) => shift.shiftId === shiftId)?.label || '班次'
 }
 
 function groupShiftLabel(day: ScheduleDay, groupId: number) {
@@ -648,6 +688,13 @@ function groupMemberCount(groupId: number) {
         >
           {{ published ? '撤回草稿' : '发布排班' }}
         </el-button>
+        <el-button
+          v-if="schedule"
+          v-permission="'emg:duty:schedule:export'"
+          :icon="Download"
+          @click="exportSchedule"
+          >导出排班</el-button
+        >
       </div>
     </div>
 

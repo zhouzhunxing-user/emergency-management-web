@@ -14,6 +14,7 @@ export interface ContactInput {
   phone: string
   category: string
   remark: string
+  birthday?: string | null
 }
 export interface PersonalContact extends ContactInput {
   contactId: number

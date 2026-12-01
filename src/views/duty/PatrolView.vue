@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { Plus, Refresh, User, View } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh, TrendCharts, User, View } from '@element-plus/icons-vue'
 import {
   assignDutyPatrolTask,
   completeDutyPatrolTask,
   createDutyPatrolTask,
   getDutyAssigneeOptions,
+  getDutyPatrolStats,
   listDutyPatrolTasks,
   listDutyPatrolCameras,
   listDutyPatrolReviews,
@@ -22,6 +23,7 @@ import type {
   DutyPatrolReviewAction,
   DutyPatrolReviewEntry,
   DutyPatrolStatus,
+  DutyPatrolStats,
   DutyPatrolTask,
   DutyRecordType,
   DutyVideoIssue,
@@ -45,6 +47,13 @@ const previewVisible = ref(false)
 const history = ref<DutyPatrolReviewEntry[]>([])
 const historyLoading = ref(false)
 let historySequence = 0
+const patrolTableRef = ref<{ clearSelection: () => void }>()
+const selectedTasks = ref<DutyPatrolTask[]>([])
+const batchAssignVisible = ref(false)
+const batchOwnerId = ref<number>()
+const statsVisible = ref(false)
+const statsLoading = ref(false)
+const stats = ref<DutyPatrolStats>()
 const reviewRemark = ref('')
 const revisingTask = ref<DutyPatrolTask>()
 const videoQuality = ref<DutyVideoQuality>()
@@ -87,6 +96,7 @@ const createForm = reactive({
   patrolItem: '',
   planTime: '',
   ownerId: undefined as number | undefined,
+  priority: 'NORMAL' as 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT',
 })
 const assignForm = reactive({
   ownerId: undefined as number | undefined,
@@ -113,6 +123,12 @@ const statusMeta: Record<
   UNAVAILABLE: { label: '台账不可用', type: 'info' },
 }
 const statusFilter = ref<DutyPatrolStatus | 'PLAN_PENDING' | 'PLAN_RETURNED'>()
+const priorityMeta = {
+  LOW: { label: '低', type: 'info' },
+  NORMAL: { label: '普通', type: 'success' },
+  HIGH: { label: '高', type: 'warning' },
+  URGENT: { label: '紧急', type: 'danger' },
+} as const
 function displayStatus(task: DutyPatrolTask) {
   if (task.planReviewStatus === 'PENDING')
     return { label: planStatus.PENDING, type: 'warning' as const }
@@ -352,6 +368,7 @@ function openCreate(camera?: DutyPatrolCamera) {
   createForm.patrolItem = ''
   createForm.planTime = `${date.value} 08:30:00`
   createForm.ownerId = undefined
+  createForm.priority = 'NORMAL'
   createVisible.value = true
 }
 
@@ -363,6 +380,7 @@ function openRevision(task: DutyPatrolTask) {
   createForm.patrolItem = task.patrolItem ?? ''
   createForm.planTime = task.planTime
   createForm.ownerId = task.ownerId ?? undefined
+  createForm.priority = task.priority ?? 'NORMAL'
   resultVisible.value = false
 }
 
@@ -387,6 +405,7 @@ async function saveCreate() {
       pointName: createForm.pointName.trim(),
       patrolItem: createForm.patrolItem.trim() || undefined,
       planTime: createForm.planTime,
+      priority: createForm.priority,
       ownerId: createForm.ownerId,
     }
     if (revisingTask.value) {
@@ -499,6 +518,89 @@ function viewRecord(recordId: number | null) {
   if (!recordId) return
   void router.push({ path: '/duty/records', query: { recordId: String(recordId) } })
 }
+
+const canStats = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:stats'),
+)
+
+function handleSelection(rows: DutyPatrolTask[]) {
+  selectedTasks.value = rows
+}
+
+function openBatchAssign() {
+  if (!selectedTasks.value.length) {
+    ElMessage.warning('请先勾选巡查任务')
+    return
+  }
+  batchOwnerId.value = undefined
+  batchAssignVisible.value = true
+}
+
+async function submitBatchAssign() {
+  if (!batchOwnerId.value) {
+    ElMessage.warning('请选择责任人')
+    return
+  }
+  submitting.value = true
+  let count = 0
+  try {
+    for (const task of selectedTasks.value) {
+      if (task.taskStatus !== 'TODO' || task.planReviewStatus) continue
+      await assignDutyPatrolTask(task.taskId, { ownerId: batchOwnerId.value })
+      count++
+    }
+    batchAssignVisible.value = false
+    patrolTableRef.value?.clearSelection()
+    selectedTasks.value = []
+    await loadTasks()
+    ElMessage.success(count ? `已分配 ${count} 个巡查任务` : '所选任务当前不可分配')
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function batchApprove() {
+  const targets = selectedTasks.value.filter((task) => task.reviewable)
+  if (!targets.length) {
+    ElMessage.warning('所选任务没有待审批项')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(`确认审批通过所选的 ${targets.length} 个巡查任务？`, '批量审批', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  submitting.value = true
+  try {
+    for (const task of targets) {
+      await reviewDutyPatrolTask(task.taskId, 'APPROVED', '批量审批通过')
+    }
+    patrolTableRef.value?.clearSelection()
+    selectedTasks.value = []
+    await loadTasks()
+    ElMessage.success(`已审批通过 ${targets.length} 个任务`)
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function openStats() {
+  statsVisible.value = true
+  statsLoading.value = true
+  try {
+    stats.value = await getDutyPatrolStats()
+  } catch {
+    stats.value = undefined
+  } finally {
+    statsLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -520,6 +622,7 @@ function viewRecord(recordId: number | null) {
           class="date-filter"
           @change="loadTasks"
         />
+        <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">巡查统计</el-button>
         <el-button :icon="Refresh" @click="refresh">刷新</el-button>
       </div>
     </header>
@@ -589,6 +692,23 @@ function viewRecord(recordId: number | null) {
     <div v-if="sourceView === 'tasks'" class="page-card">
       <div class="card-head">
         <span class="card-title">巡查任务</span>
+        <el-button
+          v-if="canAssign"
+          size="small"
+          :icon="User"
+          :disabled="!selectedTasks.length"
+          @click="openBatchAssign"
+          >批量分配{{ selectedTasks.length ? `（${selectedTasks.length}）` : '' }}</el-button
+        >
+        <el-button
+          v-if="canReview"
+          size="small"
+          type="primary"
+          plain
+          :disabled="!selectedTasks.length"
+          @click="batchApprove"
+          >批量审批{{ selectedTasks.length ? `（${selectedTasks.length}）` : '' }}</el-button
+        >
         <el-select
           v-model="statusFilter"
           clearable
@@ -607,7 +727,16 @@ function viewRecord(recordId: number | null) {
         </el-select>
       </div>
       <div class="table-body">
-        <el-table v-loading="loading" :data="visibleTasks" row-key="taskId" height="100%" stripe>
+        <el-table
+          ref="patrolTableRef"
+          v-loading="loading"
+          :data="visibleTasks"
+          row-key="taskId"
+          height="100%"
+          stripe
+          @selection-change="handleSelection"
+        >
+          <el-table-column v-if="canAssign || canReview" type="selection" width="42" />
           <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
             <template #default="{ row }">{{ orgName(row.orgId) }}</template>
           </el-table-column>
@@ -630,6 +759,16 @@ function viewRecord(recordId: number | null) {
           </el-table-column>
           <el-table-column label="巡查责任人" width="100">
             <template #default="{ row }">{{ row.ownerName || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="优先级" width="82">
+            <template #default="{ row }">
+              <el-tag
+                :type="priorityMeta[(row.priority as keyof typeof priorityMeta) || 'NORMAL'].type"
+                effect="light"
+                size="small"
+                >{{ priorityMeta[(row.priority as keyof typeof priorityMeta) || 'NORMAL'].label }}</el-tag
+              >
+            </template>
           </el-table-column>
           <el-table-column label="状态" width="105">
             <template #default="{ row }">
@@ -1003,6 +1142,13 @@ function viewRecord(recordId: number | null) {
             </el-select>
           </el-form-item>
         </div>
+        <el-form-item label="优先级">
+          <el-radio-group v-model="createForm.priority">
+            <el-radio-button v-for="(item, code) in priorityMeta" :key="code" :value="code">{{
+              item.label
+            }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item v-if="revisingTask" label="重提说明（选填）">
           <el-input v-model="reviewRemark" type="textarea" maxlength="500" />
         </el-form-item>
@@ -1056,10 +1202,60 @@ function viewRecord(recordId: number | null) {
         <el-button type="primary" :loading="submitting" @click="saveAssign">确定分配</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="batchAssignVisible" title="批量分配巡查任务" width="480px">
+      <p class="muted">已选 {{ selectedTasks.length }} 个任务；仅待巡查且未提交审批的任务会被分配。</p>
+      <el-select v-model="batchOwnerId" class="full-width" filterable placeholder="选择责任人">
+        <el-option v-for="user in users" :key="user.userId" :label="user.nickName" :value="user.userId" />
+      </el-select>
+      <template #footer>
+        <el-button @click="batchAssignVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitBatchAssign">确定分配</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="statsVisible" title="巡查统计" size="min(720px, 96vw)">
+      <div v-loading="statsLoading" class="stats-panel">
+        <template v-if="stats">
+          <div class="stats-grid">
+            <div><span>任务总数</span><strong>{{ stats.total }}</strong></div>
+            <div><span>待执行</span><strong class="warning">{{ stats.todo }}</strong></div>
+            <div><span>整改中</span><strong>{{ stats.rectifying }}</strong></div>
+            <div><span>待复核</span><strong>{{ stats.pendingReview }}</strong></div>
+            <div><span>已验收</span><strong>{{ stats.accepted }}</strong></div>
+            <div><span>已逾期</span><strong class="danger">{{ stats.overdue }}</strong></div>
+            <div><span>高优先级</span><strong>{{ stats.highPriority }}</strong></div>
+            <div><span>完成率</span><strong>{{ stats.completionRate }}%</strong></div>
+            <div><span>问题占比</span><strong>{{ stats.issueRate }}%</strong></div>
+            <div><span>整改均耗时</span><strong>{{ stats.avgRectifyHours }} 小时</strong></div>
+          </div>
+          <h4>近六个月趋势</h4>
+          <el-table :data="stats.monthly" size="small" row-key="month">
+            <el-table-column prop="month" label="月份" width="120" />
+            <el-table-column prop="total" label="任务数" width="100" />
+            <el-table-column prop="accepted" label="已验收" width="100" />
+            <el-table-column label="验收率">
+              <template #default="{ row }"
+                >{{ row.total ? ((row.accepted * 100) / row.total).toFixed(1) : '0.0' }}%</template
+              >
+            </el-table-column>
+          </el-table>
+          <el-empty v-if="!stats.total" description="暂无可统计的巡查任务" :image-size="56" />
+        </template>
+        <el-empty v-else-if="!statsLoading" description="统计加载失败，请刷新" :image-size="56" />
+      </div>
+    </el-drawer>
   </section>
 </template>
 
 <style scoped>
+.stats-panel { display: grid; gap: 16px; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.stats-grid > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: #f6f9fa; border-radius: 8px; }
+.stats-grid span { color: #82909a; font-size: 12px; }
+.stats-grid strong { font-size: 20px; color: #263b4a; }
+.stats-grid .warning { color: #d39a35; }
+.stats-grid .danger { color: #c45656; }
 .checklist {
   display: grid;
   margin-top: 14px;

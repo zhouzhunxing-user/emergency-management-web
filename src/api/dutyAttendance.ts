@@ -2,6 +2,7 @@ import request from '@/utils/request'
 import type {
   AttendanceApplication,
   AttendanceApplicationType,
+  AttendanceAssessment,
   AttendanceSyncLog,
   DutyAttendance,
   DutyAttendanceSummary,
@@ -28,6 +29,14 @@ export function getAttendanceExceptions(month: string) {
 
 export function handleAttendanceException(attendanceId: number, remark: string) {
   return request.post<void>(`/emgDutyAttendance/${attendanceId}/handle`, { remark })
+}
+
+export function makeupAttendance(attendanceId: number, remark: string) {
+  return request.post<void>(`/emgDutyAttendance/${attendanceId}/makeup`, { remark })
+}
+
+export function getAttendanceAssessment(month: string) {
+  return request.get<AttendanceAssessment[]>(`/emgDutyAttendance/assessment?month=${month}`)
 }
 
 export function getAttendanceSyncLogs() {

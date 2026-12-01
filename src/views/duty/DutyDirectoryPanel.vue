@@ -33,11 +33,25 @@ let context = 0
 const editor = ref(false)
 const current = ref<PersonalContact>()
 const busy = ref(false)
-const form = reactive<ContactInput>({ displayName: '', phone: '', category: '', remark: '' })
+const form = reactive<ContactInput>({ displayName: '', phone: '', category: '', remark: '', birthday: '' })
 const upload = ref<HTMLInputElement>()
 const importOpen = ref(false)
 const importRows = ref<ContactInput[]>([])
 const downloading = ref(false)
+const upcomingBirthdays = computed(() =>
+  contacts.value
+    .filter((item) => item.birthday)
+    .map((item) => {
+      const date = new Date(`${item.birthday}T00:00:00`)
+      const now = new Date()
+      date.setFullYear(now.getFullYear())
+      if (date.getTime() < now.getTime()) date.setFullYear(now.getFullYear() + 1)
+      const days = Math.ceil((date.getTime() - now.getTime()) / 86400000)
+      return { name: item.displayName, birthday: item.birthday, days }
+    })
+    .filter((item) => item.days <= 30)
+    .sort((a, b) => a.days - b.days),
+)
 
 watch(
   () => auth.scopeVersion,
@@ -127,6 +141,7 @@ function openEditor(row?: PersonalContact, employee?: EmployeeContact) {
     phone: row?.phone ?? employee?.phone ?? '',
     category: row?.category ?? '',
     remark: row?.remark ?? '',
+    birthday: row?.birthday ?? '',
   })
   editor.value = true
   if (!personal.value) void loadCategories()
@@ -139,6 +154,7 @@ async function save() {
     phone: form.phone.trim(),
     category: form.category.trim(),
     remark: form.remark.trim(),
+    birthday: form.birthday || null,
   }
   if (!input.displayName || !input.phone) {
     ElMessage.warning('请填写姓名和联系电话')
@@ -302,6 +318,16 @@ async function exportContacts() {
       </div>
     </div>
 
+    <el-alert
+      v-if="personal && upcomingBirthdays.length"
+      type="info"
+      :closable="false"
+      show-icon
+      :title="`近 30 天生日：${upcomingBirthdays
+        .map((item) => `${item.name}（${item.days} 天后）`)
+        .join('、')}`"
+    />
+
     <div class="directory-filters">
       <el-input
         v-model="filter.keyword"
@@ -412,6 +438,9 @@ async function exportContacts() {
         ></el-table-column
       >
       <el-table-column prop="category" label="分组" min-width="120" show-overflow-tooltip />
+      <el-table-column label="生日" width="120"
+        ><template #default="{ row }">{{ row.birthday || '—' }}</template></el-table-column
+      >
       <el-table-column label="备注" min-width="210" show-overflow-tooltip
         ><template #default="{ row }">{{ row.remark || '—' }}</template></el-table-column
       >
@@ -454,6 +483,14 @@ async function exportContacts() {
             maxlength="32"
             type="tel"
             placeholder="支持国内号码与带 + 的国际号码"
+        /></el-form-item>
+        <el-form-item label="生日"
+          ><el-date-picker
+            v-model="form.birthday"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="选填，用于生日提醒"
+            style="width: 100%"
         /></el-form-item>
         <el-form-item label="分组"
           ><el-select
