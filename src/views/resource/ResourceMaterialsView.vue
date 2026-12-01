@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
@@ -10,9 +10,7 @@ import {
   createStockCheck,
   createStockMove,
   createTransfer,
-  deleteCategory,
   deleteMaterial,
-  deleteWarehouse,
   exportMaterials,
   getStockCheckDetail,
   listCategories,
@@ -23,9 +21,7 @@ import {
   listWarehouses,
   outboundTransfer,
   returnTransfer,
-  saveCategory,
   saveMaterial,
-  saveWarehouse,
   signTransfer,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
@@ -40,6 +36,7 @@ import type {
 } from '@/types/resource'
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 const tab = ref<'material' | 'move' | 'transfer' | 'check' | 'base'>('material')
 const loading = ref(false)
@@ -60,8 +57,6 @@ const canTransferSign = computed(() => can('resource:transfer:sign'))
 const canTransferReturn = computed(() => can('resource:transfer:return'))
 const canCheckCreate = computed(() => can('resource:check:create'))
 const canCheckApprove = computed(() => can('resource:check:approve'))
-const canWarehouseEdit = computed(() => can('resource:warehouse:edit'))
-const canCategoryEdit = computed(() => can('resource:category:edit'))
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 
 const categories = ref<ResourceCategory[]>([])
@@ -98,10 +93,6 @@ const checkItems = ref<
 >([])
 const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
-const warehouseDialog = ref(false)
-const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
-const categoryDialog = ref(false)
-const categoryForm = reactive<Partial<ResourceCategory>>({})
 
 const orgOptions = computed(() => authStore.userInfo?.orgOptions || [])
 
@@ -511,101 +502,6 @@ async function approveCheckRow(row: ResourceStockCheck, approved: boolean) {
   }
 }
 
-// ------------------------------------------------------------------ 仓库与分类
-
-function openWarehouse(row?: ResourceWarehouse) {
-  Object.assign(warehouseForm, {
-    warehouseId: row?.warehouseId,
-    warehouseName: row?.warehouseName || '',
-    warehouseType: row?.warehouseType || '综合仓库',
-    address: row?.address || '',
-    longitude: row?.longitude,
-    latitude: row?.latitude,
-    area: row?.area,
-    usedArea: row?.usedArea,
-    manager: row?.manager || '',
-    phone: row?.phone || '',
-    iotStatus: row?.iotStatus || 'UNKNOWN',
-    status: row?.status ?? 1,
-  })
-  warehouseDialog.value = true
-}
-
-async function submitWarehouse() {
-  if (!warehouseForm.warehouseName?.trim()) {
-    ElMessage.warning('请填写仓库名称')
-    return
-  }
-  submitting.value = true
-  try {
-    await saveWarehouse(warehouseForm)
-    ElMessage.success('仓库已保存')
-    warehouseDialog.value = false
-    await loadBase()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
-async function removeWarehouse(row: ResourceWarehouse) {
-  const confirmed = await ElMessageBox.confirm(`确认删除「${row.warehouseName}」？`, '删除仓库', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
-  try {
-    await deleteWarehouse(row.warehouseId)
-    ElMessage.success('已删除')
-    await loadBase()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
-function openCategory(row?: ResourceCategory) {
-  Object.assign(categoryForm, {
-    categoryId: row?.categoryId,
-    categoryName: row?.categoryName || '',
-    description: row?.description || '',
-    unitHint: row?.unitHint || '',
-    sortOrder: row?.sortOrder ?? 0,
-  })
-  categoryDialog.value = true
-}
-
-async function submitCategory() {
-  if (!categoryForm.categoryName?.trim()) {
-    ElMessage.warning('请填写分类名称')
-    return
-  }
-  submitting.value = true
-  try {
-    await saveCategory(categoryForm)
-    ElMessage.success('分类已保存')
-    categoryDialog.value = false
-    await loadBase()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
-async function removeCategory(row: ResourceCategory) {
-  const confirmed = await ElMessageBox.confirm(`确认删除分类「${row.categoryName}」？`, '删除分类', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
-  try {
-    await deleteCategory(row.categoryId)
-    ElMessage.success('已删除')
-    await loadBase()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 // ------------------------------------------------------------------ 展示
 
 const MOVE_STATUS: Record<string, string> = {
@@ -979,10 +875,11 @@ function isToOrg(row: ResourceTransfer) {
 
         <!-- 仓库与分类 -->
         <el-tab-pane label="仓库与分类" name="base">
+          <p class="muted">仓库与物资分类统一在业务配置维护，本页仅展示。</p>
           <div class="section-head">
             <span>仓库</span>
-            <el-button v-if="canWarehouseEdit" size="small" :icon="Plus" @click="openWarehouse()"
-              >新增仓库</el-button
+            <el-button size="small" @click="router.push('/config?tab=resource')"
+              >去业务配置维护</el-button
             >
           </div>
           <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
@@ -999,22 +896,12 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="manager" label="负责人" width="100" />
-            <el-table-column label="操作" width="150" fixed="right">
-              <template #default="{ row }">
-                <el-button v-if="canWarehouseEdit" link type="primary" @click="openWarehouse(row)"
-                  >编辑</el-button
-                >
-                <el-button v-if="canWarehouseEdit" link type="danger" @click="removeWarehouse(row)"
-                  >删除</el-button
-                >
-              </template>
-            </el-table-column>
           </el-table>
 
           <div class="section-head">
             <span>物资分类</span>
-            <el-button v-if="canCategoryEdit" size="small" :icon="Plus" @click="openCategory()"
-              >新增分类</el-button
+            <el-button size="small" @click="router.push('/config?tab=resource')"
+              >去业务配置维护</el-button
             >
           </div>
           <el-table :data="categories" size="small" row-key="categoryId" empty-text="暂无分类">
@@ -1026,16 +913,6 @@ function isToOrg(row: ResourceTransfer) {
                 <el-tag :type="row.orgId === 0 ? 'info' : 'success'" size="small">{{
                   row.orgId === 0 ? '全局' : '本单位'
                 }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="150" fixed="right">
-              <template #default="{ row }">
-                <el-button v-if="canCategoryEdit && row.orgId !== 0" link type="primary" @click="openCategory(row)"
-                  >编辑</el-button
-                >
-                <el-button v-if="canCategoryEdit && row.orgId !== 0" link type="danger" @click="removeCategory(row)"
-                  >删除</el-button
-                >
               </template>
             </el-table-column>
           </el-table>
@@ -1279,62 +1156,6 @@ function isToOrg(row: ResourceTransfer) {
       </template>
     </el-dialog>
 
-    <!-- 仓库表单 -->
-    <el-dialog v-model="warehouseDialog" :title="warehouseForm.warehouseId ? '编辑仓库' : '新增仓库'" width="560px">
-      <el-form label-position="top">
-        <el-form-item label="仓库名称" required><el-input v-model="warehouseForm.warehouseName" /></el-form-item>
-        <el-row :gutter="12">
-          <el-col :span="12"
-            ><el-form-item label="仓库类型"><el-input v-model="warehouseForm.warehouseType" /></el-form-item
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="负责人"><el-input v-model="warehouseForm.manager" /></el-form-item
-          ></el-col>
-          <el-col :span="24"
-            ><el-form-item label="地址"><el-input v-model="warehouseForm.address" /></el-form-item
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="经度"
-              ><el-input-number v-model="warehouseForm.longitude" :precision="6" :step="0.01" style="width: 100%"
-            /></el-form-item>
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="纬度"
-              ><el-input-number v-model="warehouseForm.latitude" :precision="6" :step="0.01" style="width: 100%"
-            /></el-form-item>
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="联系电话"><el-input v-model="warehouseForm.phone" /></el-form-item
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="物联网状态">
-              <el-select v-model="warehouseForm.iotStatus" style="width: 100%">
-                <el-option label="在线" value="ONLINE" />
-                <el-option label="告警" value="ALARM" />
-                <el-option label="离线" value="OFFLINE" />
-                <el-option label="未接入" value="UNKNOWN" />
-              </el-select></el-form-item
-          ></el-col>
-        </el-row>
-      </el-form>
-      <template #footer>
-        <el-button @click="warehouseDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 分类表单 -->
-    <el-dialog v-model="categoryDialog" :title="categoryForm.categoryId ? '编辑分类' : '新增分类'" width="480px">
-      <el-form label-position="top">
-        <el-form-item label="分类名称" required><el-input v-model="categoryForm.categoryName" /></el-form-item>
-        <el-form-item label="分类说明"><el-input v-model="categoryForm.description" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item label="常用单位"><el-input v-model="categoryForm.unitHint" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="categoryDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitCategory">保存</el-button>
-      </template>
-    </el-dialog>
   </section>
 </template>
 

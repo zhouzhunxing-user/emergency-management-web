@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   auditKnowledgeDoc,
   deleteKnowledgeDoc,
-  deleteShareRule,
   exportShareResources,
   generateShareText,
   getKnowledgeDoc,
@@ -15,7 +15,6 @@ import {
   listShareRules,
   markKnowledgeDownload,
   saveKnowledgeDoc,
-  saveShareRule,
   submitKnowledgeDoc,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
@@ -28,6 +27,7 @@ import type {
 } from '@/types/resource'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const tab = ref<'docs' | 'share'>('docs')
 const shareTab = ref<'export' | 'records' | 'rules'>('export')
 const loading = ref(false)
@@ -39,7 +39,6 @@ const canEdit = computed(() => can('resource:knowledge:edit'))
 const canDelete = computed(() => can('resource:knowledge:delete'))
 const canReview = computed(() => can('resource:knowledge:review'))
 const canShare = computed(() => can('resource:share:export'))
-const canRule = computed(() => can('resource:share:rule'))
 
 const docCategories = ['处置经验', '技术规范', '案例汇编', '管理制度', '培训教材', '其他']
 const docKeyword = ref('')
@@ -62,8 +61,6 @@ const shareDialog = ref(false)
 const shareChannels = ['业务版移动端', 'QQ群', '微信群', '邻省推送']
 const records = ref<ResourceShareRecord[]>([])
 const rules = ref<ResourceShareRule[]>([])
-const ruleDialog = ref(false)
-const ruleForm = reactive<Partial<ResourceShareRule>>({})
 
 const DOC_STATUS: Record<string, string> = {
   DRAFT: '草稿',
@@ -303,51 +300,6 @@ function saveBlob(blob: globalThis.Blob, fileName: string) {
   globalThis.URL.revokeObjectURL(url)
 }
 
-function openRule(row?: ResourceShareRule) {
-  Object.assign(ruleForm, {
-    ruleId: row?.ruleId,
-    ruleName: row?.ruleName || '',
-    target: row?.target || '',
-    categories: row?.categories || '',
-    shareMode: row?.shareMode || 'MANUAL',
-    enabled: row?.enabled ?? 1,
-    note: row?.note || '',
-  })
-  ruleDialog.value = true
-}
-
-async function submitRule() {
-  if (!ruleForm.ruleName?.trim()) {
-    ElMessage.warning('请填写规则名称')
-    return
-  }
-  submitting.value = true
-  try {
-    await saveShareRule(ruleForm)
-    ElMessage.success('共享规则已保存')
-    ruleDialog.value = false
-    await loadRules()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
-async function removeRule(row: ResourceShareRule) {
-  const confirmed = await ElMessageBox.confirm(`确认删除规则「${row.ruleName}」？`, '删除规则', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
-  try {
-    await deleteShareRule(row.ruleId)
-    ElMessage.success('已删除')
-    await loadRules()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 function docStatusLabel(status: string) {
   return DOC_STATUS[status] || status
 }
@@ -521,10 +473,10 @@ function shareModeLabel(mode: string) {
 
             <el-tab-pane label="共享规则" name="rules">
               <div class="toolbar">
-                <span class="muted">规则用于约定自动/协议共享对象，本期仅做配置与记录，实际推送通道未接入。</span>
+                <span class="muted">规则统一在业务配置维护；本期仅做配置与记录，实际推送通道未接入。</span>
                 <div class="toolbar-right">
-                  <el-button v-if="canRule" type="primary" :icon="Plus" @click="openRule()"
-                    >新增规则</el-button
+                  <el-button type="primary" @click="router.push('/config?tab=resource')"
+                    >去业务配置维护</el-button
                   >
                 </div>
               </div>
@@ -539,12 +491,6 @@ function shareModeLabel(mode: string) {
                   <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
                 </el-table-column>
                 <el-table-column prop="note" label="说明" min-width="220" show-overflow-tooltip />
-                <el-table-column label="操作" width="140" fixed="right">
-                  <template #default="{ row }">
-                    <el-button v-if="canRule" link type="primary" @click="openRule(row)">编辑</el-button>
-                    <el-button v-if="canRule" link type="danger" @click="removeRule(row)">删除</el-button>
-                  </template>
-                </el-table-column>
               </el-table>
             </el-tab-pane>
           </el-tabs>
@@ -615,29 +561,6 @@ function shareModeLabel(mode: string) {
       </template>
     </el-dialog>
 
-    <!-- 共享规则 -->
-    <el-dialog v-model="ruleDialog" :title="ruleForm.ruleId ? '编辑共享规则' : '新增共享规则'" width="520px">
-      <el-form label-position="top">
-        <el-form-item label="规则名称" required><el-input v-model="ruleForm.ruleName" /></el-form-item>
-        <el-form-item label="共享对象"><el-input v-model="ruleForm.target" /></el-form-item>
-        <el-form-item label="共享分类"><el-input v-model="ruleForm.categories" placeholder="如 物资,防护类" /></el-form-item>
-        <el-form-item label="共享方式">
-          <el-select v-model="ruleForm.shareMode" style="width: 100%">
-            <el-option label="人工导出" value="MANUAL" />
-            <el-option label="自动推送" value="AUTO" />
-            <el-option label="协议推送" value="AGREEMENT" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="启用"
-          ><el-switch v-model="ruleForm.enabled" :active-value="1" :inactive-value="0"
-        /></el-form-item>
-        <el-form-item label="说明"><el-input v-model="ruleForm.note" type="textarea" :rows="2" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="ruleDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitRule">保存</el-button>
-      </template>
-    </el-dialog>
   </section>
 </template>
 
