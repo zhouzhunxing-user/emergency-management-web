@@ -167,6 +167,10 @@ export function abolishPlanDoc(id: number, reason: string) {
   return request.post<void>(`/emgPlanDoc/${id}/abolish`, { reason })
 }
 
+export function reviewPlanDoc(id: number, remark?: string) {
+  return request.post<void>(`/emgPlanDoc/${id}/review`, { remark })
+}
+
 export function listPlanVersions(id: number) {
   return request.get<PlanVersion[]>(`/emgPlanDoc/${id}/versions`)
 }
@@ -247,6 +251,10 @@ export function pushPlanEvent(id: number, note?: string) {
 
 export function closePlanEvent(id: number) {
   return request.post<void>(`/emgPlanEvent/${id}/close`)
+}
+
+export function startPlanEvent(id: number) {
+  return request.post<void>(`/emgPlanEvent/${id}/start`)
 }
 
 export function listPlanEventTimeline(id: number) {

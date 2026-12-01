@@ -343,8 +343,14 @@ async function savePlan(withSubmit: boolean) {
         ElMessage.warning('当前账号没有编辑预案权限')
         return
       }
-      await editPlanDoc(buildPayload())
-      ElMessage.success(editingPublished.value ? '已保存修订版本，请重新提交审核' : '预案已保存')
+      const savedId = await editPlanDoc(buildPayload())
+      if (savedId && savedId !== planId) {
+        planId = savedId
+        form.value.planId = savedId
+      }
+      ElMessage.success(
+        editingPublished.value ? '已生成修订稿，原版本继续生效，请提交审核' : '预案已保存',
+      )
     } else {
       if (!canCreate.value) {
         ElMessage.warning('当前账号没有新增预案权限')

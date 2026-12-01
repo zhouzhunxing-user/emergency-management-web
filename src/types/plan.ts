@@ -87,12 +87,14 @@ export interface PlanDoc {
   envFactors?: string
   keywords?: string
   templateId?: number | null
+  revisionOf?: number
   basisDocIds?: string
   version?: string
   status?: string
   effectiveDate?: string
   expireDate?: string
   reviewDueDate?: string
+  lastReviewDate?: string
   ownerName?: string
   ownerId?: number
   description?: string

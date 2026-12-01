@@ -8,6 +8,7 @@ import {
   adjustPlanDisposal,
   closePlanEvent,
   confirmPlanEvent,
+  startPlanEvent,
   generatePlanDisposal,
   getPlanEvent,
   getPlanEventMatches,
@@ -447,6 +448,27 @@ async function doPush() {
   }
 }
 
+async function doStart() {
+  const eventId = currentEvent.value?.eventId
+  if (!eventId) return
+  const confirmed = await ElMessageBox.confirm('确认现场处置已启动？', '开始处置', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    await startPlanEvent(eventId)
+    ElMessage.success('已进入处置中')
+    await loadDetail(eventId)
+    await loadEvents()
+    await loadKpi()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
 async function doClose() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
@@ -725,7 +747,7 @@ async function sinkTemplate() {
                   size="small"
                   type="primary"
                   :loading="submitting"
-                  :disabled="!selectedTemplateId || currentEvent.status === 'PUSHED' || currentEvent.status === 'CLOSED'"
+                  :disabled="!selectedTemplateId || currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING' || currentEvent.status === 'CLOSED'"
                   @click="doGenerate(false)"
                   >生成处置方案</el-button
                 >
@@ -936,6 +958,14 @@ async function sinkTemplate() {
                   :loading="submitting"
                   @click="doPush"
                   >推送协同调度</el-button
+                >
+                <el-button
+                  v-if="canClose && currentEvent.status === 'PUSHED'"
+                  size="small"
+                  type="primary"
+                  :loading="submitting"
+                  @click="doStart"
+                  >开始处置</el-button
                 >
                 <el-button
                   v-if="canClose && (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')"

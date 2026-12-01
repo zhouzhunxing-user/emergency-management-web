@@ -6,6 +6,7 @@ import {
   addPlanCase,
   addPlanReview,
   closePlanEvent,
+  startPlanEvent,
   comparePlanEvent,
   deletePlanCase,
   editPlanCase,
@@ -62,6 +63,17 @@ const EVENT_STATUS: Record<string, string> = {
   PUSHED: '已推送',
   HANDLING: '处置中',
   CLOSED: '已闭环',
+}
+const VERSION_ACTIONS: Record<string, string> = {
+  CREATE: '新建',
+  UPDATE: '修改',
+  SUBMIT: '提交审核',
+  APPROVE: '审核通过',
+  REJECT: '审核退回',
+  PUBLISH: '发布',
+  ABOLISH: '废止',
+  HISTORY: '历史归档',
+  REVIEW: '复审',
 }
 
 const pageTab = ref<'trace' | 'case'>('trace')
@@ -293,6 +305,23 @@ async function sinkTemplate() {
     await planEventToTemplate(eventId)
     ElMessage.success('已沉淀为预案模板草稿')
     await loadBaseData()
+    await reloadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function startEvent() {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  const confirmed = await ElMessageBox.confirm('确认现场处置已启动？', '开始处置', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await startPlanEvent(eventId)
+    ElMessage.success('已进入处置中')
+    await loadEvents()
     await reloadDetail()
   } catch {
     /* request 层提示 */
@@ -616,6 +645,17 @@ function templateName(id?: number) {
                   <el-button
                     v-if="canEventClose && eventDetail.event.status === 'PUSHED'"
                     size="small"
+                    type="primary"
+                    @click="startEvent"
+                    >开始处置</el-button
+                  >
+                  <el-button
+                    v-if="
+                      canEventClose &&
+                      (eventDetail.event.status === 'PUSHED' ||
+                        eventDetail.event.status === 'HANDLING')
+                    "
+                    size="small"
                     type="warning"
                     @click="closeEvent"
                     >事件闭环</el-button
@@ -805,7 +845,9 @@ function templateName(id?: number) {
                   >
                     <el-table-column prop="version" label="版本" width="100" align="center" />
                     <el-table-column label="状态" width="120" align="center">
-                      <template #default="{ row }">{{ text(row.status) }}</template>
+                      <template #default="{ row }">{{
+                        VERSION_ACTIONS[row.status] || text(row.status)
+                      }}</template>
                     </el-table-column>
                     <el-table-column prop="operator" label="操作人" width="120" />
                     <el-table-column

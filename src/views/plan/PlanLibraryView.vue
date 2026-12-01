@@ -24,6 +24,7 @@ import {
   listPlanRefDocs,
   listPlanVersions,
   publishPlanDoc,
+  reviewPlanDoc,
   submitPlanDoc,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
@@ -66,6 +67,17 @@ const DOC_STATUS: Record<string, string> = {
   ABOLISHED: '已废止',
 }
 const REF_STATUS: Record<string, string> = { CURRENT: '现行', ABOLISHED: '已废止' }
+const VERSION_ACTIONS: Record<string, string> = {
+  CREATE: '新建',
+  UPDATE: '修改',
+  SUBMIT: '提交审核',
+  APPROVE: '审核通过',
+  REJECT: '审核退回',
+  PUBLISH: '发布',
+  ABOLISH: '废止',
+  HISTORY: '历史归档',
+  REVIEW: '复审',
+}
 const DRILL_STATUS: Record<string, string> = {
   PLANNED: '待开展',
   DONE: '已完成',
@@ -91,6 +103,10 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detailDoc = ref<PlanDoc>()
 const detailVersions = ref<PlanVersion[]>([])
+
+const reviewVisible = ref(false)
+const reviewRemark = ref('')
+const reviewRow = ref<PlanDoc>()
 
 const publishVisible = ref(false)
 const publishDate = ref(today())
@@ -312,6 +328,31 @@ async function submitPublish() {
     await loadDocs()
     await loadPublishedPlans()
     await loadSummary()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openReview(row: PlanDoc | undefined) {
+  if (!row?.planId) return
+  reviewRow.value = row
+  reviewRemark.value = ''
+  reviewVisible.value = true
+}
+
+async function submitReview() {
+  const row = reviewRow.value
+  if (!row?.planId) return
+  submitting.value = true
+  try {
+    await reviewPlanDoc(row.planId, reviewRemark.value.trim() || undefined)
+    ElMessage.success('复审已登记，下次复审日期已顺延')
+    reviewVisible.value = false
+    await loadDocs()
+    await loadSummary()
+    if (detailVisible.value) await openDetail(row)
   } catch {
     /* request 层提示 */
   } finally {
@@ -618,6 +659,9 @@ async function runMatch() {
 function docStatusLabel(status?: string) {
   return status ? DOC_STATUS[status] || status : '—'
 }
+function versionActionLabel(action?: string) {
+  return action ? VERSION_ACTIONS[action] || action : '—'
+}
 function docStatusTag(status?: string) {
   if (status === 'PUBLISHED') return 'success'
   if (status === 'PENDING' || status === 'TO_PUBLISH') return 'warning'
@@ -745,6 +789,7 @@ function text(value?: string | number | null) {
                 <el-button link type="primary" @click.stop="openDetail(row)">{{
                   row.planName
                 }}</el-button>
+                <el-tag v-if="row.revisionOf" size="small" type="warning">修订稿</el-tag>
                 <div class="muted">{{ row.planCode || '—' }}</div>
               </template>
             </el-table-column>
@@ -987,6 +1032,10 @@ function text(value?: string | number | null) {
     <el-drawer v-model="detailVisible" title="预案详情" size="min(920px, 96vw)">
       <div v-loading="detailLoading" class="detail-body">
         <template v-if="detailDoc">
+          <div v-if="detailDoc.status === 'PUBLISHED' && canDocEdit" class="drawer-actions">
+            <span class="muted">已发布预案按复审周期检查，复审后自动顺延下次复审日期。</span>
+            <el-button size="small" @click="openReview(detailDoc)">复审登记</el-button>
+          </div>
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item label="预案名称">{{ detailDoc.planName }}</el-descriptions-item>
             <el-descriptions-item label="预案编号">{{ text(detailDoc.planCode) }}</el-descriptions-item>
@@ -1078,7 +1127,7 @@ function text(value?: string | number | null) {
           <el-table :data="detailVersions" size="small" empty-text="暂无版本记录">
             <el-table-column prop="version" label="版本" width="90" align="center" />
             <el-table-column label="状态" width="100" align="center">
-              <template #default="{ row }">{{ docStatusLabel(row.status) }}</template>
+              <template #default="{ row }">{{ versionActionLabel(row.status) }}</template>
             </el-table-column>
             <el-table-column prop="operator" label="操作人" width="110" />
             <el-table-column prop="changeNote" label="变更说明" min-width="220" show-overflow-tooltip />
@@ -1336,6 +1385,32 @@ function text(value?: string | number | null) {
       </template>
     </el-dialog>
 
+    <!-- 复审登记 -->
+    <el-dialog v-model="reviewVisible" title="预案复审登记" width="520px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="登记后按机构复审周期顺延下次复审日期，并写入版本记录。"
+        style="margin-bottom: 12px"
+      />
+      <el-form label-position="top">
+        <el-form-item label="复审说明">
+          <el-input
+            v-model="reviewRemark"
+            type="textarea"
+            :rows="3"
+            maxlength="300"
+            placeholder="如：内容仍适用，无需修订；或说明本次调整内容"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitReview">确认复审</el-button>
+      </template>
+    </el-dialog>
+
     <PlanAttachmentDrawer
       v-model="attachmentVisible"
       :biz-type="attachmentBizType"
@@ -1443,6 +1518,13 @@ function text(value?: string | number | null) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 12px;
+}
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 .match-actions {
   display: flex;
