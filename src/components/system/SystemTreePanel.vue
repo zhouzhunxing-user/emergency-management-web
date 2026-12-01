@@ -70,7 +70,7 @@ function handleCurrentChange(node: SystemTreeNode | undefined) {
   min-width: 220px;
   flex-direction: column;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -133,7 +133,7 @@ h2 {
 }
 
 .tree-status.is-off {
-  color: #9aa6b5;
+  color: var(--ink-4);
 }
 
 .tree-status.is-off .status-dot {
@@ -149,7 +149,7 @@ h2 {
 
 .tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content) {
   background: #eef7f9;
-  color: #176b87;
+  color: var(--brand);
   font-weight: 600;
 }
 

@@ -6,13 +6,13 @@
     system-ui,
     -apple-system,
     sans-serif;
-  color: #243247;
-  background: #f4f6f9;
+  color: var(--ink);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --brand-color: #176b87;
-  --border-color: #e5eaf0;
+  --brand-color: var(--brand);
+  --border-color: var(--line);
   --text-secondary: #6b7789;
 }
 

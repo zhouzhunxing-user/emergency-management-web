@@ -331,7 +331,7 @@ function openCreate() {
 
 .eyebrow {
   margin-bottom: 6px;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
   font-weight: 600;
 }
@@ -363,7 +363,7 @@ h1 {
   padding: 18px 22px;
   margin-bottom: 16px;
   border: 1px solid #dbe6f0;
-  border-radius: 12px;
+  border-radius: var(--r-card);
   background: linear-gradient(135deg, #ffffff 0%, #f4f9fd 100%);
 }
 
@@ -371,12 +371,12 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #42536b;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .ss-eyebrow b {
-  color: #243247;
+  color: var(--ink);
 }
 
 .ss-sep {
@@ -406,16 +406,16 @@ h1 {
 .ss-time b {
   font-size: 30px;
   line-height: 1;
-  color: #1b2b44;
+  color: var(--ink);
 }
 
 .ss-time span {
-  color: #9aa8bb;
+  color: var(--ink-4);
 }
 
 .ss-time em {
   margin-left: 10px;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
   font-style: normal;
   font-weight: 600;
@@ -432,7 +432,7 @@ h1 {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #7fb4ff, #176b87);
+  background: linear-gradient(90deg, #7fb4ff, var(--brand));
   transition: width 0.4s ease;
 }
 
@@ -445,7 +445,7 @@ h1 {
 }
 
 .ss-meta b {
-  color: #243247;
+  color: var(--ink);
 }
 
 .ss-team-h {
@@ -479,25 +479,25 @@ h1 {
   place-items: center;
   border-radius: 50%;
   background: #e8f1fa;
-  color: #176b87;
+  color: var(--brand);
   font-size: 10px;
   font-style: normal;
   font-weight: 700;
 }
 
 .ss-person i.lead {
-  background: #176b87;
+  background: var(--brand);
   color: #fff;
 }
 
 .ss-person em {
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 10px;
   font-style: normal;
 }
 
 .ss-empty-text {
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -534,12 +534,12 @@ h1 {
 
 .ss-metric b {
   font-size: 22px;
-  color: #1b2b44;
+  color: var(--ink);
 }
 
 .ss-metric b small {
   margin-left: 3px;
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11px;
   font-weight: 500;
 }
@@ -560,7 +560,7 @@ h1 {
 
 .card {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -585,7 +585,7 @@ h1 {
 }
 
 .head-icon {
-  color: #9aa8bb;
+  color: var(--ink-4);
 }
 
 .count-chip {
@@ -616,7 +616,7 @@ h1 {
 }
 
 .feed-row:hover h3 {
-  color: #176b87;
+  color: var(--brand);
 }
 
 .feed-row.focus {
@@ -648,7 +648,7 @@ h1 {
 
 .fr-body h3 {
   margin: 0 0 5px;
-  color: #1b2b44;
+  color: var(--ink);
   font-size: 13.5px;
   font-weight: 600;
   transition: color 0.15s ease;
@@ -658,7 +658,7 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11.5px;
 }
 
@@ -666,7 +666,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -700,7 +700,7 @@ h1 {
   min-width: 30px;
   height: 30px;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff3e0;
   color: #9a6409;
   font-size: 13px;
@@ -718,7 +718,7 @@ h1 {
 
 .todo-main b,
 .notice-main b {
-  color: #243247;
+  color: var(--ink);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -726,7 +726,7 @@ h1 {
 .todo-main em,
 .notice-main em {
   overflow: hidden;
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11px;
   font-style: normal;
   text-overflow: ellipsis;
@@ -749,18 +749,18 @@ h1 {
   flex-direction: column;
   gap: 2px;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #f6f9fc;
   text-align: center;
 }
 
 .plan-grid b {
-  color: #1b2b44;
+  color: var(--ink);
   font-size: 18px;
 }
 
 .plan-grid span {
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 10.5px;
 }
 
@@ -782,16 +782,16 @@ h1 {
   gap: 6px;
   padding: 7px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
-  color: #42536b;
+  color: var(--ink-3);
   font-size: 12px;
   cursor: pointer;
 }
 
 .quick:hover {
   border-color: #bcd4e6;
-  color: #176b87;
+  color: var(--brand);
 }
 
 .quick-tip {
@@ -799,7 +799,7 @@ h1 {
   align-items: center;
   gap: 4px;
   margin-left: auto;
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 11px;
 }
 

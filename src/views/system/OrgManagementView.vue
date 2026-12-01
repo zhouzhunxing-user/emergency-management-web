@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { Edit, Plus, Refresh, SwitchButton } from '@element-plus/icons-vue'
+import { Edit, Refresh, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { addOrg, deleteOrg, editOrg, getOrgTree } from '@/api/system'
+import { deleteOrg, editOrg, getOrgTree } from '@/api/system'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import type { Org, OrgSaveData } from '@/types/system'
@@ -30,7 +30,6 @@ const loading = ref(false)
 const loadError = ref(false)
 const formVisible = ref(false)
 const editingOrg = ref<Org>()
-const parentOrg = ref<Org>()
 const submitting = ref(false)
 const operatingId = ref<number>()
 const formRef = ref<FormInstance>()
@@ -102,19 +101,8 @@ async function loadOrgs() {
   }
 }
 
-function openCreate(parent?: Org) {
-  editingOrg.value = undefined
-  parentOrg.value = parent
-  Object.assign(formData, createDefaultForm())
-  formData.parentId = parent?.orgId || 0
-  formData.orgLevel = parent ? parent.orgLevel + 1 : 1
-  formVisible.value = true
-  void nextTick(() => formRef.value?.clearValidate())
-}
-
 function openEdit(org: Org) {
   editingOrg.value = org
-  parentOrg.value = org.parentId ? findTree(orgs.value, org.parentId, 'orgId') : undefined
   Object.assign(formData, {
     parentId: org.parentId,
     orgName: org.orgName,
@@ -124,12 +112,6 @@ function openEdit(org: Org) {
   })
   formVisible.value = true
   void nextTick(() => formRef.value?.clearValidate())
-}
-
-async function handleParentChange(parentId: number) {
-  if (isEdit.value) return
-  parentOrg.value = parentId ? findTree(orgs.value, parentId, 'orgId') : undefined
-  formData.orgLevel = parentOrg.value ? parentOrg.value.orgLevel + 1 : 1
 }
 
 async function handleSubmit() {
@@ -142,9 +124,8 @@ async function handleSubmit() {
   if (isEdit.value && editingOrg.value) payload.orgId = editingOrg.value.orgId
   submitting.value = true
   try {
-    if (isEdit.value) await editOrg(payload)
-    else await addOrg(payload)
-    ElMessage.success(isEdit.value ? '编辑机构成功' : '新增机构成功')
+    await editOrg(payload)
+    ElMessage.success('编辑机构成功')
     formVisible.value = false
     await loadOrgs()
   } catch {
@@ -213,13 +194,10 @@ async function handleDelete(org: Org) {
   <section class="system-page">
     <SystemPageHeader
       title="机构管理"
-      description="维护省厅、集团、分公司三级组织，以及各机构的启停状态。"
+      description="机构由系统统一维护，这里只做查看、编辑与启停，不支持手工新增。"
     >
       <template #default>
         <el-button :icon="Refresh" :loading="loading" @click="loadOrgs">刷新</el-button>
-        <el-button v-permission="'sys:org:create'" type="primary" :icon="Plus" @click="openCreate()"
-          >新增顶级机构</el-button
-        >
       </template>
     </SystemPageHeader>
 
@@ -261,13 +239,6 @@ async function handleDelete(org: Org) {
                 </p>
               </div>
               <div class="panel-actions">
-                <el-button
-                  v-permission="'sys:org:create'"
-                  type="primary"
-                  :icon="Plus"
-                  @click="openCreate(currentOrg)"
-                  >新增下级</el-button
-                >
                 <el-button v-permission="'sys:org:edit'" :icon="Edit" @click="openEdit(currentOrg)"
                   >编辑</el-button
                 >
@@ -380,7 +351,7 @@ async function handleDelete(org: Org) {
 
     <el-drawer
       v-model="formVisible"
-      :title="isEdit ? '编辑机构' : parentOrg ? '新增下级机构' : '新增顶级机构'"
+      :title="'编辑机构'"
       size="560px"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
@@ -397,11 +368,10 @@ async function handleDelete(org: Org) {
         <el-form-item label="上级机构">
           <el-select
             v-model="formData.parentId"
-            :disabled="isEdit"
+            :disabled="true"
             clearable
             filterable
             placeholder="顶级机构无上级"
-            @change="handleParentChange"
           >
             <el-option
               v-for="item in parentOptions"
@@ -441,7 +411,7 @@ async function handleDelete(org: Org) {
       <template #footer>
         <el-button :disabled="submitting" @click="formVisible = false">取消</el-button>
         <el-button
-          v-permission="isEdit ? 'sys:org:edit' : 'sys:org:create'"
+          v-permission="'sys:org:edit'"
           type="primary"
           :loading="submitting"
           @click="handleSubmit"
@@ -477,7 +447,7 @@ async function handleDelete(org: Org) {
 }
 .page-panel {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 8px 24px rgb(15 23 42 / 4%);
 }
@@ -501,7 +471,7 @@ async function handleDelete(org: Org) {
 .org-kicker {
   display: inline-block;
   margin-bottom: 8px;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -537,7 +507,7 @@ async function handleDelete(org: Org) {
   gap: 6px;
   padding: 14px 16px;
   border: 1px solid #edf1f5;
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: linear-gradient(180deg, #fbfcfd 0%, #f7f9fb 100%);
 }
 .fact-item span {
@@ -554,7 +524,7 @@ async function handleDelete(org: Org) {
 }
 .fact-item small {
   overflow: hidden;
-  color: #9aa6b5;
+  color: var(--ink-4);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;

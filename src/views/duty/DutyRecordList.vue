@@ -1401,7 +1401,7 @@ function formatFileSize(size: number) {
 
 .page-title h2 {
   margin: 0;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
 }
@@ -1418,8 +1418,8 @@ function formatFileSize(size: number) {
   align-items: center;
   gap: 28px;
   padding: 13px 18px;
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -1427,17 +1427,17 @@ function formatFileSize(size: number) {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
 .summary-item strong {
-  color: #22313a;
+  color: var(--ink);
   font-size: 21px;
 }
 
 .summary-item strong.warning {
-  color: #c2410c;
+  color: var(--warning);
 }
 
 .summary-item strong.danger {
@@ -1450,7 +1450,7 @@ function formatFileSize(size: number) {
 
 .summary-note {
   margin-left: auto;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1459,8 +1459,8 @@ function formatFileSize(size: number) {
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
@@ -1468,7 +1468,7 @@ function formatFileSize(size: number) {
 .card-head {
   flex: 0 0 auto;
   padding: 4px 16px 0;
-  border-bottom: 1px solid #eef1f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .record-tabs :deep(.el-tabs__header) {
@@ -1485,7 +1485,7 @@ function formatFileSize(size: number) {
   flex-wrap: wrap;
   gap: 8px;
   padding: 12px 16px;
-  border-bottom: 1px solid #eef1f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .keyword-input {
@@ -1508,7 +1508,7 @@ function formatFileSize(size: number) {
 
 .table-body :deep(.el-table th.el-table__cell) {
   height: 42px;
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -1526,12 +1526,12 @@ function formatFileSize(size: number) {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .title-cell span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1545,8 +1545,8 @@ function formatFileSize(size: number) {
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  border-top: 1px solid #eef1f3;
-  color: #8a969e;
+  border-top: 1px solid var(--line-2);
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1583,10 +1583,10 @@ function formatFileSize(size: number) {
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #fbfcfc;
-  color: #35424b;
+  background: var(--panel);
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -1599,7 +1599,7 @@ function formatFileSize(size: number) {
 }
 
 .attachment-item small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1616,7 +1616,7 @@ function formatFileSize(size: number) {
 }
 
 .detail-code {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1645,7 +1645,7 @@ function formatFileSize(size: number) {
 
 .detail-section h4 {
   margin: 0 0 10px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -1658,7 +1658,7 @@ function formatFileSize(size: number) {
 .pre-wrap {
   margin: 0;
   padding: 12px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
   background: #f8fafb;
   color: #475569;
@@ -1685,18 +1685,18 @@ function formatFileSize(size: number) {
   flex-direction: column;
   gap: 2px;
   padding: 8px 10px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .extra-item span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .extra-item strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 500;
 }
@@ -1706,19 +1706,19 @@ function formatFileSize(size: number) {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
   background: #f9fbfb;
 }
 
 .source-card strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .source-card span,
 .source-card small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1733,37 +1733,37 @@ function formatFileSize(size: number) {
   grid-template-columns: 140px minmax(0, 1fr);
   gap: 10px;
   padding: 9px 10px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #fbfcfc;
+  background: var(--panel);
   font-size: 12px;
 }
 
 .timeline-time {
-  color: #8a969e;
+  color: var(--ink-4);
 }
 
 .timeline-item strong {
-  color: #35424b;
+  color: var(--ink-2);
 }
 
 .timeline-operator {
   margin-left: 8px;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .timeline-item p {
   margin: 4px 0 0;
-  color: #5b6673;
+  color: var(--ink-3);
 }
 
 .dialog-title {
   margin-bottom: 14px;
   padding: 10px;
   border-radius: 6px;
-  background: #f7f9f8;
-  color: #35424b;
+  background: var(--hover);
+  color: var(--ink-2);
   font-weight: 600;
 }
 
@@ -1783,7 +1783,7 @@ function formatFileSize(size: number) {
   overflow-y: auto;
   padding: 12px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -1795,12 +1795,12 @@ function formatFileSize(size: number) {
 }
 
 .rail-cap b {
-  color: #243247;
+  color: var(--ink);
   font-size: 12.5px;
 }
 
 .rail-cap span {
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 10.5px;
 }
 
@@ -1813,7 +1813,7 @@ function formatFileSize(size: number) {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #42536b;
+  color: var(--ink-3);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
@@ -1825,7 +1825,7 @@ function formatFileSize(size: number) {
 
 .rail-row.on {
   background: #eaf3fa;
-  color: #176b87;
+  color: var(--brand);
   font-weight: 600;
 }
 
@@ -1834,7 +1834,7 @@ function formatFileSize(size: number) {
 }
 
 .rail-row b {
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11px;
   font-weight: 600;
 }
@@ -1849,7 +1849,7 @@ function formatFileSize(size: number) {
   height: 16px;
   place-items: center;
   border-radius: 4px;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
   line-height: 1;
 }
@@ -1868,7 +1868,7 @@ function formatFileSize(size: number) {
 .rail-tip {
   margin-top: auto;
   padding: 10px 6px 2px;
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 10.5px;
   line-height: 1.6;
 }
@@ -1887,7 +1887,7 @@ function formatFileSize(size: number) {
   gap: 20px;
   padding: 12px 16px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -1900,12 +1900,12 @@ function formatFileSize(size: number) {
 
 .ds-scope b {
   display: block;
-  color: #243247;
+  color: var(--ink);
   font-size: 13px;
 }
 
 .ds-scope span {
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1929,7 +1929,7 @@ function formatFileSize(size: number) {
 }
 
 .ds-stats b {
-  color: #243247;
+  color: var(--ink);
   font-size: 18px;
 }
 
@@ -1942,7 +1942,7 @@ function formatFileSize(size: number) {
 }
 
 .ds-stats span {
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 10.5px;
 }
 
@@ -1952,7 +1952,7 @@ function formatFileSize(size: number) {
 
 .ds-hint {
   margin-left: auto;
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 11.5px;
 }
 
@@ -1963,7 +1963,7 @@ function formatFileSize(size: number) {
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -1977,7 +1977,7 @@ function formatFileSize(size: number) {
 
 .desk-count {
   margin-left: auto;
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11.5px;
 }
 
@@ -1997,7 +1997,7 @@ function formatFileSize(size: number) {
   align-items: center;
   gap: 8px;
   padding: 8px 2px;
-  color: #42536b;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -2006,7 +2006,7 @@ function formatFileSize(size: number) {
 }
 
 .day-head span {
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -2018,7 +2018,7 @@ function formatFileSize(size: number) {
   padding: 12px 14px;
   margin-bottom: 8px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   cursor: pointer;
   transition:
@@ -2042,13 +2042,13 @@ function formatFileSize(size: number) {
 }
 
 .ev-time b {
-  color: #243247;
+  color: var(--ink);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
 .ev-time span {
-  color: #9aa8bb;
+  color: var(--ink-4);
   font-size: 10.5px;
 }
 
@@ -2069,7 +2069,7 @@ function formatFileSize(size: number) {
 
 .ev-body h3 {
   margin: 0 0 4px;
-  color: #1b2b44;
+  color: var(--ink);
   font-size: 13.5px;
   font-weight: 600;
 }
@@ -2078,7 +2078,7 @@ function formatFileSize(size: number) {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  color: #8a97a8;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -2092,7 +2092,7 @@ function formatFileSize(size: number) {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
   cursor: pointer;
 }

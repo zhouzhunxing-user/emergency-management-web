@@ -62,13 +62,13 @@ async function search() {
   place-items: start center;
   padding: clamp(24px, 10vh, 96px) 16px;
   background: #f1f5f8;
-  color: #243247;
+  color: var(--ink);
 }
 .progress-card {
   width: min(100%, 510px);
   padding: clamp(18px, 6vw, 32px);
   border: 1px solid #dde5ee;
-  border-radius: 12px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 12px 32px rgb(15 23 42 / 6%);
 }
@@ -92,7 +92,7 @@ p {
   padding: 14px;
   background: #f6f9fc;
   border: 1px solid #dce6ef;
-  border-radius: 8px;
+  border-radius: var(--r-card);
 }
 .result-head {
   display: flex;

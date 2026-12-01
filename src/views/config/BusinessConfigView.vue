@@ -1090,7 +1090,7 @@ function dateTypeLabel(type: string) {
 .page-header h2 {
   cursor: help;
   margin: 0;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
   line-height: 28px;
@@ -1110,7 +1110,7 @@ function dateTypeLabel(type: string) {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
 }
@@ -1124,7 +1124,7 @@ function dateTypeLabel(type: string) {
   gap: 16px;
   padding: 0 16px;
   border-bottom: 1px solid var(--border-color);
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .config-toolbar-left {
@@ -1139,7 +1139,7 @@ function dateTypeLabel(type: string) {
   flex: 0 0 auto;
   padding-right: 14px;
   border-right: 1px solid #e8edf1;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1165,13 +1165,13 @@ function dateTypeLabel(type: string) {
 }
 
 .config-tabs :deep(.el-tabs__item.is-active) {
-  color: #176b87;
+  color: var(--brand);
   font-weight: 600;
 }
 
 .config-tabs :deep(.el-tabs__active-bar) {
   height: 2px;
-  background-color: #176b87;
+  background-color: var(--brand);
 }
 
 .card-actions {
@@ -1206,15 +1206,15 @@ function dateTypeLabel(type: string) {
 }
 
 .card-body :deep(.el-table) {
-  --el-table-border-color: #eef0f3;
-  --el-table-header-bg-color: #f7f9f8;
+  --el-table-border-color: var(--line-2);
+  --el-table-header-bg-color: var(--hover);
   --el-table-row-hover-bg-color: #f2f8f6;
   height: 100%;
 }
 
 .card-body :deep(.el-table th.el-table__cell) {
   height: 42px;
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
   font-weight: 600;
 }

@@ -34,7 +34,7 @@ const title = computed(() => route.meta.title || '模块')
 
 h2 {
   margin: 0 0 10px;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
 }
 

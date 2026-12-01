@@ -1480,14 +1480,14 @@ function formatFileSize(size: number) {
 
 .page-header h2 {
   margin: 0 0 6px;
-  color: #243247;
+  color: var(--ink);
   font-size: 22px;
   font-weight: 650;
 }
 
 .page-header p {
   margin: 0;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
@@ -1497,8 +1497,8 @@ function formatFileSize(size: number) {
 }
 
 .page-card {
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
@@ -1515,14 +1515,14 @@ function formatFileSize(size: number) {
 }
 
 .handover-no {
-  color: #176b87;
+  color: var(--brand);
   font-size: 13px;
   font-weight: 600;
 }
 
 .handover-meta {
   margin-top: 4px;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
@@ -1538,7 +1538,7 @@ function formatFileSize(size: number) {
 
 .items-panel {
   min-width: 0;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
 }
 
@@ -1548,18 +1548,18 @@ function formatFileSize(size: number) {
   justify-content: space-between;
   gap: 12px;
   padding: 11px 14px;
-  border-bottom: 1px solid #eef1f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .panel-title {
-  color: #22313a;
+  color: var(--ink);
   font-size: 14px;
   font-weight: 600;
 }
 
 .counts {
   margin-left: 8px;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
   font-weight: 400;
 }
@@ -1576,12 +1576,12 @@ function formatFileSize(size: number) {
 }
 
 .item-title strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .item-title span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1596,12 +1596,12 @@ function formatFileSize(size: number) {
 }
 
 .assigned strong {
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
 }
 
 .assigned small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1612,14 +1612,14 @@ function formatFileSize(size: number) {
 }
 
 .side-section {
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
   padding: 12px;
 }
 
 .side-section h4 {
   margin: 0 0 9px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -1631,7 +1631,7 @@ function formatFileSize(size: number) {
 
 .notes-text {
   margin: 0;
-  color: #5b6673;
+  color: var(--ink-3);
   font-size: 13px;
   line-height: 1.7;
   white-space: pre-wrap;
@@ -1649,9 +1649,9 @@ function formatFileSize(size: number) {
   align-items: center;
   gap: 8px;
   padding: 7px 9px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #fbfcfc;
+  background: var(--panel);
   font-size: 12px;
 }
 
@@ -1664,7 +1664,7 @@ function formatFileSize(size: number) {
 }
 
 .attachment-item small {
-  color: #8a969e;
+  color: var(--ink-4);
 }
 
 .side-actions {
@@ -1675,7 +1675,7 @@ function formatFileSize(size: number) {
 
 .side-actions p {
   margin: 0;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -1699,7 +1699,7 @@ function formatFileSize(size: number) {
 
 .empty-card p {
   margin: 0 0 16px;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
@@ -1722,7 +1722,7 @@ function formatFileSize(size: number) {
 
 .confirm-tip {
   margin: 0;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1739,7 +1739,7 @@ function formatFileSize(size: number) {
   gap: 6px;
   margin-bottom: 12px;
   padding: 10px 12px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
   background: #f7fafb;
   font-size: 13px;
@@ -1753,11 +1753,11 @@ function formatFileSize(size: number) {
 
 .confirm-summary span {
   flex: 0 0 64px;
-  color: #8a969e;
+  color: var(--ink-4);
 }
 
 .confirm-notes em {
-  color: #35424b;
+  color: var(--ink-2);
   font-style: normal;
   white-space: pre-wrap;
 }
@@ -1772,17 +1772,17 @@ function formatFileSize(size: number) {
   gap: 3px;
   margin-bottom: 14px;
   padding: 10px 12px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
   background: #f7fafb;
 }
 
 .assign-card strong {
-  color: #35424b;
+  color: var(--ink-2);
 }
 
 .assign-card span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1822,7 +1822,7 @@ function formatFileSize(size: number) {
 }
 
 .track-person small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 10.5px;
 }
 

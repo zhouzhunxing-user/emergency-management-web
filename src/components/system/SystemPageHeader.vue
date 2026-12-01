@@ -30,7 +30,7 @@ defineProps<{
 
 h1 {
   margin: 0 0 8px;
-  color: #243247;
+  color: var(--ink);
   font-size: 24px;
   line-height: 1.3;
 }

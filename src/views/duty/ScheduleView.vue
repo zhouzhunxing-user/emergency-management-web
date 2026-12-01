@@ -689,7 +689,7 @@ function groupMemberCount(groupId: number) {
           :percentage="coveragePercent"
           :show-text="false"
           :stroke-width="5"
-          color="#176b87"
+          color="#1487FE"
         />
       </div>
       <div class="summary-item">
@@ -1317,7 +1317,7 @@ function groupMemberCount(groupId: number) {
 
 .page-title h2 {
   margin: 0;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
   line-height: 28px;
@@ -1341,7 +1341,7 @@ function groupMemberCount(groupId: number) {
   gap: 24px;
   padding: 12px 18px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
 }
@@ -1353,7 +1353,7 @@ function groupMemberCount(groupId: number) {
   align-items: flex-start;
   gap: 4px;
   padding-right: 24px;
-  border-right: 1px solid #eef0f3;
+  border-right: 1px solid var(--line-2);
 }
 
 .summary-month-picker {
@@ -1368,19 +1368,19 @@ function groupMemberCount(groupId: number) {
 }
 
 .summary-item span {
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .summary-item strong {
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
   line-height: 1;
 }
 
 .summary-item strong.danger {
-  color: #b64545;
+  color: var(--danger);
 }
 
 .summary-item small {
@@ -1410,7 +1410,7 @@ function groupMemberCount(groupId: number) {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
 }
@@ -1428,11 +1428,11 @@ function groupMemberCount(groupId: number) {
   gap: 16px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border-color);
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .card-toolbar strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -1466,7 +1466,7 @@ function groupMemberCount(groupId: number) {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #176b87;
+  background: var(--brand);
 }
 
 .matrix-content {
@@ -1500,8 +1500,8 @@ function groupMemberCount(groupId: number) {
   z-index: 2;
   padding: 10px 14px;
   border-bottom: 1px solid #d5dedb;
-  background: #f7f9f8;
-  color: #65737d;
+  background: var(--hover);
+  color: var(--ink-3);
   font-size: 12px;
   font-weight: 600;
   text-align: left;
@@ -1518,7 +1518,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .shift-head span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
   font-weight: 400;
 }
@@ -1530,8 +1530,8 @@ function groupMemberCount(groupId: number) {
 .date-cell {
   width: 108px;
   padding: 9px 14px;
-  border-bottom: 1px solid #eef0f3;
-  color: #35424b;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-2);
   vertical-align: middle;
 }
 
@@ -1542,7 +1542,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .date-cell span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1550,7 +1550,7 @@ function groupMemberCount(groupId: number) {
   position: relative;
   min-width: 210px;
   padding: 9px 14px;
-  border-bottom: 1px solid #eef0f3;
+  border-bottom: 1px solid var(--line-2);
   cursor: pointer;
   vertical-align: middle;
 }
@@ -1579,7 +1579,7 @@ function groupMemberCount(groupId: number) {
   height: 28px;
   flex: 0 0 auto;
   border-radius: 4px;
-  background: #176b87;
+  background: var(--brand);
 }
 
 .group-copy {
@@ -1590,14 +1590,14 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-copy strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 12px;
   font-weight: 600;
 }
 
 .group-copy small {
   overflow: hidden;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1607,9 +1607,9 @@ function groupMemberCount(groupId: number) {
   display: inline-flex;
   padding: 3px 8px;
   border: 1px dashed #ebd9a8;
-  border-radius: 10px;
+  border-radius: var(--r-card);
   background: #faf3e0;
-  color: #8a6e3b;
+  color: var(--warning);
   font-size: 11px;
 }
 
@@ -1642,7 +1642,7 @@ function groupMemberCount(groupId: number) {
 
 .calendar-weekdays {
   margin-bottom: 6px;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
   text-align: center;
 }
@@ -1653,7 +1653,7 @@ function groupMemberCount(groupId: number) {
   flex-direction: column;
   gap: 4px;
   padding: 8px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
   background: #fff;
   text-align: left;
@@ -1673,12 +1673,12 @@ function groupMemberCount(groupId: number) {
 }
 
 .calendar-date strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .calendar-date small {
-  color: #9aa6b5;
+  color: var(--ink-4);
   font-size: 10px;
 }
 
@@ -1689,13 +1689,13 @@ function groupMemberCount(groupId: number) {
   gap: 4px;
   padding: 2px 4px;
   border-radius: 4px;
-  color: #5b6673;
+  color: var(--ink-3);
   font-size: 10px;
 }
 
 .calendar-shift.is-issue {
   background: #fff1ed;
-  color: #b64545;
+  color: var(--danger);
 }
 
 .calendar-shift i {
@@ -1703,7 +1703,7 @@ function groupMemberCount(groupId: number) {
   height: 5px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: #176b87;
+  background: var(--brand);
 }
 
 .calendar-shift span {
@@ -1741,7 +1741,7 @@ function groupMemberCount(groupId: number) {
   justify-content: space-between;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border-color);
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .issue-head > div {
@@ -1751,7 +1751,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-head strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -1781,7 +1781,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-item:hover {
-  background: #f7f9f8;
+  background: var(--hover);
 }
 
 .issue-icon {
@@ -1795,12 +1795,12 @@ function groupMemberCount(groupId: number) {
 
 .issue-item.blocker .issue-icon {
   background: #fcede9;
-  color: #b64545;
+  color: var(--danger);
 }
 
 .issue-item.warning .issue-icon {
   background: #faf3e0;
-  color: #8a6e3b;
+  color: var(--warning);
 }
 
 .issue-copy {
@@ -1812,21 +1812,21 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-copy strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
 }
 
 .issue-copy small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
   line-height: 1.4;
 }
 
 .issue-action {
   flex: 0 0 auto;
-  color: #176b87;
+  color: var(--brand);
   font-size: 11px;
 }
 
@@ -1837,7 +1837,7 @@ function groupMemberCount(groupId: number) {
   justify-content: center;
   flex-direction: column;
   gap: 5px;
-  color: #8a969e;
+  color: var(--ink-4);
 }
 
 .issue-empty :deep(.el-icon) {
@@ -1846,7 +1846,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-empty strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -1860,7 +1860,7 @@ function groupMemberCount(groupId: number) {
   justify-content: space-between;
   padding: 10px 16px;
   border-top: 1px solid var(--border-color);
-  color: #9aa6b5;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1881,17 +1881,17 @@ function groupMemberCount(groupId: number) {
   gap: 4px;
   padding: 12px;
   border-radius: 7px;
-  background: #f7f9f8;
+  background: var(--hover);
 }
 
 .assign-summary span,
 .assign-summary small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .assign-summary strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 15px;
 }
 
@@ -1907,7 +1907,7 @@ function groupMemberCount(groupId: number) {
   align-items: center;
   gap: 10px;
   padding: 10px;
-  border: 1px solid #e5eaf0;
+  border: 1px solid var(--line);
   border-radius: 7px;
   background: #fff;
   text-align: left;
@@ -1919,7 +1919,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-option.is-selected {
-  border-color: #176b87;
+  border-color: var(--brand);
   background: #eef7f9;
 }
 
@@ -1936,26 +1936,26 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-option-copy strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .group-option-copy small {
   overflow: hidden;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .group-option-copy em {
-  color: #b64545;
+  color: var(--danger);
   font-size: 10px;
   font-style: normal;
 }
 
 .group-option :deep(.el-icon) {
-  color: #176b87;
+  color: var(--brand);
 }
 
 .generate-panel {
@@ -1969,8 +1969,8 @@ function groupMemberCount(groupId: number) {
 .generate-block {
   margin-bottom: 18px;
   padding: 16px;
-  border: 1px solid #eef0f3;
-  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -1989,12 +1989,12 @@ function groupMemberCount(groupId: number) {
 }
 
 .block-heading strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 14px;
 }
 
 .block-heading span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -2015,8 +2015,8 @@ function groupMemberCount(groupId: number) {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid #e5eaf0;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   text-align: left;
   cursor: pointer;
@@ -2029,22 +2029,22 @@ function groupMemberCount(groupId: number) {
 }
 
 .shift-select-card strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .shift-select-card small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 10px;
 }
 
 .shift-select-card.is-selected {
-  border-color: #176b87;
+  border-color: var(--brand);
   background: #eef7f9;
 }
 
 .shift-select-card :deep(.el-icon) {
-  color: #176b87;
+  color: var(--brand);
 }
 
 .group-select-grid {
@@ -2058,8 +2058,8 @@ function groupMemberCount(groupId: number) {
   align-items: flex-start;
   gap: 9px;
   padding: 12px;
-  border: 1px solid #e5eaf0;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   cursor: pointer;
 }
@@ -2069,9 +2069,9 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-select-card.is-selected {
-  border-color: #176b87;
+  border-color: var(--brand);
   background: #eef7f9;
-  box-shadow: inset 0 0 0 1px #176b87;
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 
 .group-select-copy {
@@ -2083,12 +2083,12 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-select-copy strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .group-select-copy small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 10px;
   line-height: 1.5;
 }
@@ -2100,14 +2100,14 @@ function groupMemberCount(groupId: number) {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #176b87;
+  color: var(--brand);
   font-size: 11px;
   text-align: left;
   cursor: pointer;
 }
 
 .check-icon {
-  color: #176b87;
+  color: var(--brand);
 }
 
 .template-grid {
@@ -2123,7 +2123,7 @@ function groupMemberCount(groupId: number) {
   gap: 4px;
   padding: 10px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   cursor: pointer;
   text-align: left;
@@ -2133,7 +2133,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .template-card strong {
-  color: #243247;
+  color: var(--ink);
   font-size: 13px;
 }
 
@@ -2144,11 +2144,11 @@ function groupMemberCount(groupId: number) {
 }
 
 .template-card:hover {
-  border-color: #176b87;
+  border-color: var(--brand);
 }
 
 .template-card.is-selected {
-  border-color: #176b87;
+  border-color: var(--brand);
   background: #eef6f9;
 }
 
@@ -2171,7 +2171,7 @@ function groupMemberCount(groupId: number) {
 
 .rest-hint {
   margin: 8px 0 0;
-  color: #176b87;
+  color: var(--brand);
   font-size: 12px;
 }
 
@@ -2226,7 +2226,7 @@ function groupMemberCount(groupId: number) {
 .order-label {
   flex: 0 0 auto;
   padding-top: 7px;
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -2241,9 +2241,9 @@ function groupMemberCount(groupId: number) {
   align-items: center;
   gap: 5px;
   padding: 4px 6px 4px 10px;
-  border: 1px solid #e5eaf0;
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .order-index {
@@ -2252,13 +2252,13 @@ function groupMemberCount(groupId: number) {
   height: 18px;
   place-items: center;
   border-radius: 50%;
-  background: #176b87;
+  background: var(--brand);
   color: #fff;
   font-size: 10px;
 }
 
 .order-name {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 12px;
 }
 
@@ -2274,21 +2274,21 @@ function groupMemberCount(groupId: number) {
   gap: 4px;
   padding: 12px;
   border-radius: 7px;
-  background: #f7f9f8;
+  background: var(--hover);
 }
 
 .preview-stat span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .preview-stat strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 15px;
 }
 
 .preview-stat strong.danger {
-  color: #b64545;
+  color: var(--danger);
 }
 
 .count-list {
@@ -2302,24 +2302,24 @@ function groupMemberCount(groupId: number) {
   align-items: center;
   gap: 9px;
   padding: 8px 10px;
-  border-bottom: 1px solid #eef0f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .count-name {
   min-width: 88px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 600;
 }
 
 .count-leader {
   flex: 1;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .count-item strong {
-  color: #176b87;
+  color: var(--brand);
   font-size: 13px;
 }
 
@@ -2395,7 +2395,7 @@ function groupMemberCount(groupId: number) {
     padding-right: 0;
     padding-bottom: 10px;
     border-right: 0;
-    border-bottom: 1px solid #eef0f3;
+    border-bottom: 1px solid var(--line-2);
   }
 
   .card-toolbar {

@@ -627,7 +627,7 @@ async function handleDelete(menu: MenuNode) {
 }
 .page-panel {
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }

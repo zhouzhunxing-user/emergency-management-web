@@ -594,14 +594,14 @@ function formatDuration(seconds: number) {
 
 .page-header h2 {
   margin: 0 0 6px;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
 }
 
 .page-header p {
   margin: 0;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
@@ -621,8 +621,8 @@ function formatDuration(seconds: number) {
   align-items: center;
   gap: 26px;
   padding: 13px 18px;
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -630,22 +630,22 @@ function formatDuration(seconds: number) {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
 .summary-item strong {
-  color: #22313a;
+  color: var(--ink);
   font-size: 21px;
 }
 
 .summary-item strong.warning {
-  color: #c2410c;
+  color: var(--warning);
 }
 
 .summary-note {
   margin-left: auto;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -654,8 +654,8 @@ function formatDuration(seconds: number) {
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
@@ -663,7 +663,7 @@ function formatDuration(seconds: number) {
 .card-head {
   flex: 0 0 auto;
   padding: 4px 16px 0;
-  border-bottom: 1px solid #eef1f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .channel-tabs :deep(.el-tabs__header) {
@@ -682,7 +682,7 @@ function formatDuration(seconds: number) {
 
 .table-body :deep(.el-table th.el-table__cell) {
   height: 42px;
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -693,13 +693,13 @@ function formatDuration(seconds: number) {
 }
 
 .call-party strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 500;
 }
 
 .call-party span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -709,8 +709,8 @@ function formatDuration(seconds: number) {
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  border-top: 1px solid #eef1f3;
-  color: #8a969e;
+  border-top: 1px solid var(--line-2);
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -721,7 +721,7 @@ function formatDuration(seconds: number) {
   gap: 12px;
   margin-bottom: 14px;
   padding: 10px 12px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
   background: #f7fafb;
 }
@@ -734,7 +734,7 @@ function formatDuration(seconds: number) {
 
 .call-card span,
 .call-card small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -750,7 +750,7 @@ function formatDuration(seconds: number) {
 
 .auto-fill {
   margin: 0;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 

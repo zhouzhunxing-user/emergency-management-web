@@ -186,7 +186,7 @@ function typeLabel(type: MenuNode['menuType']) {
 }
 
 .node-name {
-  color: #243247;
+  color: var(--ink);
 }
 
 .perm-code {

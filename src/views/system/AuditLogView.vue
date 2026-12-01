@@ -445,7 +445,7 @@ async function confirmArchive() {
 
 .page-title h2 {
   margin: 0;
-  color: #243247;
+  color: var(--ink);
   font-size: 18px;
 }
 
@@ -454,8 +454,8 @@ async function confirmArchive() {
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
@@ -467,7 +467,7 @@ async function confirmArchive() {
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
-  border-bottom: 1px solid #eef1f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .range-filter {
@@ -494,7 +494,7 @@ async function confirmArchive() {
 
 .table-body :deep(.el-table th.el-table__cell) {
   height: 42px;
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -509,13 +509,13 @@ async function confirmArchive() {
 }
 
 .person-cell strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 500;
 }
 
 .person-cell span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -527,7 +527,7 @@ async function confirmArchive() {
 
 .object-cell strong {
   overflow: hidden;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 500;
   text-overflow: ellipsis;
@@ -535,7 +535,7 @@ async function confirmArchive() {
 }
 
 .object-cell span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -544,7 +544,7 @@ async function confirmArchive() {
   flex-direction: column;
   gap: 4px;
   padding: 28px 0;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -559,8 +559,8 @@ async function confirmArchive() {
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  border-top: 1px solid #eef1f3;
-  color: #8a969e;
+  border-top: 1px solid var(--line-2);
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -572,12 +572,12 @@ async function confirmArchive() {
 
 .detail-head h3 {
   margin: 4px 0 8px;
-  color: #243247;
+  color: var(--ink);
   font-size: 16px;
 }
 
 .detail-code {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -588,13 +588,13 @@ async function confirmArchive() {
 
 .detail-section h4 {
   margin: 0 0 8px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .detail-section .muted {
   margin: 0;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -605,7 +605,7 @@ async function confirmArchive() {
   overflow: auto;
   border-radius: 6px;
   background: #f6f8f9;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;

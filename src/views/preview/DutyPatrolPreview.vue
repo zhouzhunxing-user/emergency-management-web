@@ -326,7 +326,7 @@ function refreshTasks() {
 
 .page-header p {
   margin: 0;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
@@ -335,8 +335,8 @@ function refreshTasks() {
   align-items: center;
   gap: 26px;
   padding: 14px 18px;
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
 }
 
@@ -344,32 +344,32 @@ function refreshTasks() {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 13px;
 }
 
 .summary-item strong {
-  color: #22313a;
+  color: var(--ink);
   font-size: 22px;
 }
 
 .summary-item strong.warning {
-  color: #c2410c;
+  color: var(--warning);
 }
 
 .summary-note {
   margin-left: auto;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
 .sync-alert {
-  border-radius: 8px;
+  border-radius: var(--r-card);
 }
 
 .page-panel {
-  border: 1px solid #e3e8ec;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
@@ -380,11 +380,11 @@ function refreshTasks() {
   justify-content: space-between;
   gap: 16px;
   padding: 12px 18px;
-  border-bottom: 1px solid #eef1f3;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .panel-title {
-  color: #22313a;
+  color: var(--ink);
   font-size: 15px;
   font-weight: 600;
 }
@@ -411,7 +411,7 @@ function refreshTasks() {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid #eef1f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
   background: #f7fafb;
 }
@@ -423,12 +423,12 @@ function refreshTasks() {
 }
 
 .task-card span {
-  color: #7a8791;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
 .task-card small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -444,7 +444,7 @@ function refreshTasks() {
 
 .auto-fill {
   margin: 0;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 

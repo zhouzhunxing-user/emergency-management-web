@@ -459,7 +459,7 @@ onMounted(syncFocus)
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  color: #243247;
+  color: var(--ink);
 }
 .complaint-intro p,
 .subtle {
@@ -488,11 +488,11 @@ onMounted(syncFocus)
   padding: 0 16px;
 }
 .pagination {
-  border-top: 1px solid #eef1f3;
+  border-top: 1px solid var(--line-2);
 }
 .detail {
   min-height: 180px;
-  color: #243247;
+  color: var(--ink);
 }
 .ticket-heading {
   display: flex;
@@ -515,7 +515,7 @@ onMounted(syncFocus)
 .lookup-box {
   padding: 14px;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #f8fafc;
 }
 .lookup-box {

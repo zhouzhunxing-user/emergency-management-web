@@ -1364,7 +1364,7 @@ onMounted(() => {
 
 .page-title h2 {
   margin: 0;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
   line-height: 28px;
@@ -1388,11 +1388,11 @@ onMounted(() => {
 
 .boundary-alert {
   flex: 0 0 auto;
-  border-radius: 8px;
+  border-radius: var(--r-card);
 }
 
 .boundary-link {
-  color: #176b87;
+  color: var(--brand);
   font-weight: 600;
   text-decoration: none;
 }
@@ -1408,7 +1408,7 @@ onMounted(() => {
   gap: 24px;
   padding: 12px 18px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
 }
@@ -1421,12 +1421,12 @@ onMounted(() => {
 }
 
 .summary-item span {
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .summary-item strong {
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
   font-weight: 650;
   line-height: 1;
@@ -1437,16 +1437,16 @@ onMounted(() => {
 }
 
 .summary-item strong.danger {
-  color: #b64545;
+  color: var(--danger);
 }
 
 .summary-item strong.focus {
-  color: #8a6e3b;
+  color: var(--warning);
 }
 
 .summary-note {
   margin-left: auto;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1457,7 +1457,7 @@ onMounted(() => {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
 }
@@ -1470,7 +1470,7 @@ onMounted(() => {
   gap: 14px;
   padding: 0 16px;
   border-bottom: 1px solid var(--border-color);
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .record-tabs {
@@ -1493,13 +1493,13 @@ onMounted(() => {
 }
 
 .record-tabs :deep(.el-tabs__item.is-active) {
-  color: #176b87;
+  color: var(--brand);
   font-weight: 600;
 }
 
 .record-tabs :deep(.el-tabs__active-bar) {
   height: 2px;
-  background-color: #176b87;
+  background-color: var(--brand);
 }
 
 .filter-group {
@@ -1525,15 +1525,15 @@ onMounted(() => {
 }
 
 .card-body :deep(.el-table) {
-  --el-table-border-color: #eef0f3;
-  --el-table-header-bg-color: #f7f9f8;
+  --el-table-border-color: var(--line-2);
+  --el-table-header-bg-color: var(--hover);
   --el-table-row-hover-bg-color: #f2f8f6;
   height: 100%;
 }
 
 .card-body :deep(.el-table th.el-table__cell) {
   height: 42px;
-  color: #65737d;
+  color: var(--ink-3);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1569,12 +1569,12 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .record-title-cell span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1583,7 +1583,7 @@ onMounted(() => {
 }
 
 .muted {
-  color: #9aa6b5;
+  color: var(--ink-4);
 }
 
 .form-grid {
@@ -1601,9 +1601,9 @@ onMounted(() => {
   grid-template-columns: 1fr 1fr;
   gap: 0 16px;
   padding: 12px;
-  border: 1px dashed #e5eaf0;
-  border-radius: 8px;
-  background: #fbfcfc;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-card);
+  background: var(--panel);
 }
 
 .full-width {
@@ -1623,13 +1623,13 @@ onMounted(() => {
 }
 
 .detail-code {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .detail-head h3 {
   margin: 4px 0 8px;
-  color: #243247;
+  color: var(--ink);
   font-size: 20px;
 }
 
@@ -1652,18 +1652,18 @@ onMounted(() => {
 .detail-section {
   margin-top: 18px;
   padding-top: 16px;
-  border-top: 1px solid #eef0f3;
+  border-top: 1px solid var(--line-2);
 }
 
 .detail-section h4 {
   margin: 0 0 10px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 14px;
 }
 
 .detail-section p {
   margin: 0;
-  color: #5b6673;
+  color: var(--ink-3);
   font-size: 13px;
   line-height: 1.7;
   white-space: pre-wrap;
@@ -1682,16 +1682,16 @@ onMounted(() => {
   gap: 3px;
   padding: 9px 10px;
   border-radius: 6px;
-  background: #f7f9f8;
+  background: var(--hover);
 }
 
 .extra-item span {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .extra-item strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 12px;
   font-weight: 500;
 }
@@ -1707,36 +1707,36 @@ onMounted(() => {
   flex-direction: column;
   gap: 3px;
   padding: 12px;
-  border-left: 3px solid #176b87;
+  border-left: 3px solid var(--brand);
   border-radius: 6px;
   background: #f7fbfa;
 }
 
 .source-card strong {
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
 .source-card span {
-  color: #176b87;
+  color: var(--brand);
   font-size: 11px;
 }
 
 .source-card small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
 .handover-section {
   padding: 12px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--line-2);
   border-radius: 7px;
-  background: #fbfcfc;
+  background: var(--panel);
 }
 
 .timeline-operator {
   margin-left: 8px;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 11px;
 }
 
@@ -1749,14 +1749,14 @@ onMounted(() => {
   margin-bottom: 16px;
   padding: 10px;
   border-radius: 6px;
-  background: #f7f9f8;
-  color: #35424b;
+  background: var(--hover);
+  color: var(--ink-2);
   font-weight: 600;
 }
 
 .assign-dialog p {
   margin: 0 0 14px;
-  color: #5b6673;
+  color: var(--ink-3);
   font-size: 13px;
 }
 
@@ -1773,10 +1773,10 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #fbfcfc;
-  color: #35424b;
+  background: var(--panel);
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -1789,7 +1789,7 @@ onMounted(() => {
 }
 
 .attachment-item small {
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1801,7 +1801,7 @@ onMounted(() => {
 
 .stats-caption {
   margin: 0 0 14px;
-  color: #8a969e;
+  color: var(--ink-4);
   font-size: 12px;
 }
 
@@ -1819,14 +1819,14 @@ onMounted(() => {
 
 .stats-card {
   padding: 12px 14px;
-  border: 1px solid #eef0f3;
-  border-radius: 8px;
-  background: #fbfcfc;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
 }
 
 .stats-card h5 {
   margin: 0 0 10px;
-  color: #35424b;
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -1836,12 +1836,12 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 3px 0;
-  color: #5b6673;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .stats-row b {
-  color: #176b87;
+  color: var(--brand);
   font-size: 13px;
   text-align: right;
 }

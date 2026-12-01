@@ -27,6 +27,7 @@ const date = ref(today)
 const month = ref(today.slice(0, 7))
 const mode = ref('daily')
 const filter = ref('')
+const includeHandled = ref(false)
 const records = ref<DutyAttendance[]>([])
 const dailySummary = ref<DutyAttendanceSummary>()
 const loading = ref(false)
@@ -53,7 +54,7 @@ const selectedPeriod = computed(() => (mode.value === 'daily' ? date.value : mon
 const matches = (row: DutyAttendance) =>
   !filter.value ||
   (filter.value === 'EXCEPTION'
-    ? isAttendanceException(row)
+    ? isAttendanceException(row) && (includeHandled.value || row.exceptionHandled !== 1)
     : row.attendanceStatus === filter.value)
 const filtered = computed(() => records.value.filter(matches))
 const matrix = computed(() =>
@@ -334,6 +335,7 @@ function exportCurrent() {
             :value="value"
           />
         </el-select>
+        <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
         <el-button
           v-if="mode === 'daily' && canHandle && samplesAllowed && date <= today"
           :loading="fillingSamples"
@@ -579,7 +581,7 @@ function exportCurrent() {
   grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
   background: #fff;
   border: 1px solid var(--border-color, #dce3e7);
-  border-radius: 8px;
+  border-radius: var(--r-card);
 }
 .summary-stat {
   display: grid;
@@ -601,7 +603,7 @@ function exportCurrent() {
   min-width: 0;
   background: #fff;
   border: 1px solid var(--border-color, #dce3e7);
-  border-radius: 8px;
+  border-radius: var(--r-card);
   overflow: hidden;
 }
 .sheet-toolbar {

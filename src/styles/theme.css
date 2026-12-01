@@ -1,0 +1,129 @@
+/* ==========================================================================
+   主题令牌：对齐《应急管理原型》设计系统（设计组件开发与使用规范 v1.0）
+   - 顶栏 70px 品牌蓝 #1487FE / 侧栏 264px 蓝色渐变 / 菜单 46px 圆角 6px
+   - 主按钮 #5B8CF8 / 4px 圆角 / 控件 38px / 正文 14px #333333
+   - 表格表头 #F0F5FB / 行高 44px / 边框 #DBDFE8 / 页面底色 #F0F3F8
+   ========================================================================== */
+
+:root {
+  /* 品牌 */
+  --brand: #1487fe;
+  --brand-active: #4ea5ff;
+  --brand-deep: #0b6fd8;
+  --primary: #5b8cf8;
+  --primary-hover: #4a7be8;
+  --primary-soft: #eef3ff;
+  --primary-line: #d9e4fe;
+
+  /* 文本 */
+  --ink: #1f2a37;
+  --ink-2: #333;
+  --ink-3: #5f6b7a;
+  --ink-4: #8a94a6;
+  --ink-5: #aeb7c4;
+
+  /* 线与面 */
+  --line: #dbdfe8;
+  --line-2: #e9edf4;
+  --line-3: var(--line-3);
+  --bg: #f0f3f8;
+  --panel: #fff;
+  --thead: #f0f5fb;
+  --hover: #f7faff;
+
+  /* 状态 */
+  --success: #17a05e;
+  --success-bg: #eaf7f0;
+  --warning: #c27a0e;
+  --warning-bg: #fff6e6;
+  --danger: #d64545;
+  --danger-bg: #feeded;
+  --info: #2e7cf6;
+  --info-bg: #eef4ff;
+
+  /* 尺寸 */
+  --top-h: 70px;
+  --side-w: 264px;
+  --ctl-h: 38px;
+  --r: 4px;
+  --r-card: 6px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 8px 24px -16px rgb(16 24 40 / 16%);
+  --shadow-pop: 0 12px 40px -12px rgb(16 24 40 / 22%);
+  --num-font: 'Bahnschrift', 'DIN Alternate', 'SF Pro Display', consolas, sans-serif;
+
+  /* 兼容旧变量名，统一指向新令牌 */
+  --brand-color: var(--brand);
+  --border-color: var(--line);
+  --text-secondary: var(--ink-3);
+}
+
+/* Element Plus 主题覆盖 */
+:root {
+  --el-color-primary: #5b8cf8;
+  --el-color-primary-light-3: #84a9fa;
+  --el-color-primary-light-5: #a9c2fb;
+  --el-color-primary-light-7: #cbd9fd;
+  --el-color-primary-light-8: #dde7fe;
+  --el-color-primary-light-9: #eef3ff;
+  --el-color-primary-dark-2: #4a7be8;
+  --el-color-success: #17a05e;
+  --el-color-warning: #d9962b;
+  --el-color-danger: #d64545;
+  --el-font-size-base: 14px;
+  --el-text-color-primary: #1f2a37;
+  --el-text-color-regular: #333;
+  --el-text-color-secondary: #8a94a6;
+  --el-border-color: #d9dee8;
+  --el-border-color-light: #e9edf4;
+  --el-border-color-lighter: var(--line-3);
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 3px;
+  --el-component-size: 38px;
+  --el-component-size-large: 42px;
+  --el-component-size-small: 32px;
+  --el-box-shadow-light: 0 6px 24px -10px rgb(16 24 40 / 18%);
+  --el-bg-color-page: #f0f3f8;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink-2);
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 表格：表头 #F0F5FB、行高 44px、边框 #DBDFE8 */
+.el-table {
+  --el-table-header-bg-color: var(--thead);
+  --el-table-header-text-color: var(--ink-3);
+  --el-table-border-color: var(--line);
+  --el-table-row-hover-bg-color: var(--hover);
+  --el-table-text-color: var(--ink-2);
+  font-size: 13px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 500;
+}
+
+/* 滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: var(--r-card);
+  background: #c9d2e0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #afbbcb;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

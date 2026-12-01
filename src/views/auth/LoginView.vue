@@ -102,15 +102,15 @@ async function handleLogin() {
   padding: 24px;
   place-items: center;
   background:
-    radial-gradient(circle at 15% 20%, rgb(23 107 135 / 18%), transparent 34%),
-    linear-gradient(135deg, #eef5f8 0%, #f8fafc 50%, #e8f0f5 100%);
+    radial-gradient(circle at 15% 20%, rgb(20 135 254 / 16%), transparent 34%),
+    linear-gradient(135deg, #eef3ff 0%, #f7faff 50%, #e8f0fe 100%);
 }
 
 .login-panel {
   width: min(440px, 100%);
   padding: 36px;
   border: 1px solid rgb(255 255 255 / 80%);
-  border-radius: 12px;
+  border-radius: var(--r-card);
   background: rgb(255 255 255 / 94%);
   box-shadow: 0 24px 70px rgb(15 23 42 / 12%);
 }
@@ -128,8 +128,8 @@ async function handleLogin() {
   height: 52px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 10px;
-  background: #176b87;
+  border-radius: var(--r-card);
+  background: var(--brand);
   color: #fff;
 }
 
