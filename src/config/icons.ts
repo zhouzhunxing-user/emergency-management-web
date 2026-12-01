@@ -8,13 +8,16 @@ import {
   Collection,
   Connection,
   DataAnalysis,
+  DataBoard,
   DataLine,
   Document,
   Grid,
   HomeFilled,
   Lock,
+  OfficeBuilding,
   Phone,
   PieChart,
+  Reading,
   Setting,
   User,
 } from '@element-plus/icons-vue'
@@ -37,6 +40,9 @@ const ICONS: Record<string, Component> = {
   Phone,
   Aim,
   Bell,
+  DataBoard,
+  OfficeBuilding,
+  Reading,
 }
 
 export function resolveIcon(name: string | null | undefined): Component {

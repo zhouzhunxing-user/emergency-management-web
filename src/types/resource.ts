@@ -1,0 +1,380 @@
+export type AuditStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+
+export interface ResourceCategory {
+  categoryId: number
+  orgId: number
+  categoryName: string
+  description: string | null
+  unitHint: string | null
+  sortOrder: number
+  status: number
+}
+
+export interface ResourceWarehouse {
+  warehouseId: number
+  orgId: number
+  warehouseName: string
+  warehouseType: string | null
+  address: string | null
+  longitude: number | null
+  latitude: number | null
+  area: number | null
+  usedArea: number | null
+  temperatureType: string | null
+  manager: string | null
+  phone: string | null
+  iotStatus: string
+  lastSync: string | null
+  status: number
+}
+
+export interface ResourceMaterial {
+  materialId: number
+  orgId: number
+  categoryId: number
+  materialName: string
+  spec: string | null
+  unit: string
+  quantity: number
+  warnThreshold: number
+  warehouseId: number | null
+  location: string | null
+  ownerName: string | null
+  ownerPhone: string | null
+  batchNo: string | null
+  dataSource: string
+  returnable: number
+  monthUse: number
+  status: number
+  categoryName?: string
+  warehouseName?: string
+  orgName?: string
+  warn?: boolean
+}
+
+export interface ResourceStockMove {
+  moveId: number
+  orgId: number
+  moveNo: string
+  moveType: 'IN' | 'OUT'
+  materialId: number
+  quantity: number
+  batchNo: string | null
+  warehouseId: number | null
+  supplier: string | null
+  operator: string | null
+  moveTime: string | null
+  status: string
+  note: string | null
+  attachmentName: string | null
+  materialName?: string
+  unit?: string
+  warehouseName?: string
+}
+
+export interface ResourceTransfer {
+  transferId: number
+  orgId: number
+  fromOrgId?: number
+  toOrgId?: number
+  fromOrgName?: string
+  toOrgName?: string
+  toMaterialId?: number | null
+  transferNo: string
+  materialId: number
+  quantity: number
+  fromLocation: string | null
+  toLocation: string
+  reason: string | null
+  priority: string
+  applicant: string | null
+  approver: string | null
+  status: string
+  planTime: string | null
+  logistics: string | null
+  cost: number | null
+  outTime: string | null
+  signTime: string | null
+  returnTime: string | null
+  rejectReason: string | null
+  materialName?: string
+  unit?: string
+  returnable?: number
+}
+
+export interface ResourceStockCheck {
+  checkId: number
+  orgId: number
+  checkNo: string
+  warehouseId: number
+  checkDate: string
+  checker: string | null
+  status: string
+  approver: string | null
+  approvedAt: string | null
+  note: string | null
+  warehouseName?: string
+  itemCount?: number
+  diffCount?: number
+}
+
+export interface ResourceStockCheckItem {
+  itemId: number
+  checkId: number
+  materialId: number
+  materialName: string
+  bookQty: number
+  realQty: number
+  diffQty: number
+  unit: string | null
+}
+
+export interface EmergencyOrg {
+  emergencyOrgId: number
+  orgId: number
+  orgName: string
+  orgType: string
+  creditCode: string | null
+  address: string | null
+  longitude: number | null
+  latitude: number | null
+  phone: string | null
+  leader: string | null
+  leaderTitle: string | null
+  duties: string | null
+  coverage: string | null
+  eventTypes: string | null
+  staffCount: number
+  auditStatus: AuditStatus
+  auditRemark: string | null
+  dataSource: string
+}
+
+export interface EmergencyOrgLink {
+  linkId: number
+  orgId: number
+  fromOrgId: number
+  toOrgId: number
+  linkName: string
+  triggerCondition: string | null
+  actionDesc: string | null
+  enabled: number
+  fromName?: string
+  toName?: string
+}
+
+export interface RescueTeam {
+  teamId: number
+  orgId: number
+  teamName: string
+  teamType: string
+  peopleCount: number
+  leader: string | null
+  phone: string | null
+  location: string | null
+  longitude: number | null
+  latitude: number | null
+  eventTypes: string | null
+  equipment: string | null
+  expertNames: string | null
+  techLevel: string | null
+  teamStatus: string
+  auditStatus: AuditStatus
+}
+
+export interface RescueStaff {
+  staffId: number
+  orgId: number
+  teamId: number | null
+  staffName: string
+  idCard: string | null
+  gender: string | null
+  birthMonth: string | null
+  phone: string | null
+  post: string | null
+  staffStatus: string
+  auditStatus: AuditStatus
+  teamName?: string
+  certState?: string
+  certs?: StaffCert[]
+}
+
+export interface StaffCert {
+  certId: number
+  orgId: number
+  staffId: number
+  certName: string
+  certNo: string | null
+  issuedDate: string | null
+  expireDate: string | null
+  issuer: string | null
+  state?: string
+  daysLeft?: number | null
+}
+
+export interface RescueTask {
+  taskId: number
+  orgId: number
+  eventType: string
+  title: string
+  staffId: number | null
+  teamId: number | null
+  post: string | null
+  taskStatus: string
+  source: string
+  staffName?: string
+  teamName?: string
+  createTime?: string
+}
+
+export interface EmergencyExpert {
+  expertId: number
+  orgId: number
+  expertName: string
+  unit: string | null
+  birthMonth: string | null
+  gender: string | null
+  title: string | null
+  post: string | null
+  phone: string | null
+  address: string | null
+  field: string | null
+  specialties: string | null
+  auditStatus: AuditStatus
+  dataSource: string
+}
+
+export interface TransportCompany {
+  companyId: number
+  orgId: number
+  companyName: string
+  creditCode: string | null
+  contact: string | null
+  phone: string | null
+  address: string | null
+  longitude: number | null
+  latitude: number | null
+  vehicleCount: number
+  driverCount: number
+  auditStatus: AuditStatus
+  auditNote: string | null
+}
+
+export interface TransportVehicle {
+  vehicleId: number
+  orgId: number
+  plate: string
+  vehicleType: string
+  capacity: string | null
+  companyId: number | null
+  driver: string | null
+  vehicleStatus: string
+  auditStatus: AuditStatus
+  location: string | null
+  longitude: number | null
+  latitude: number | null
+  mileage: number | null
+  insuranceExpire: string | null
+  inspectionExpire: string | null
+}
+
+export interface TransportDriver {
+  driverId: number
+  orgId: number
+  driverName: string
+  companyId: number | null
+  phone: string | null
+  licenseType: string | null
+  licenseNo: string | null
+  licenseExpire: string | null
+  driverStatus: string
+  auditStatus: AuditStatus
+  trips: number
+}
+
+export interface KnowledgeDoc {
+  docId: number
+  orgId: number
+  title: string
+  category: string
+  tags: string | null
+  version: string
+  ownerName: string | null
+  docStatus: string
+  shared: number
+  summary: string | null
+  content: string | null
+  dataSource: string
+  downloads: number
+  reviewer: string | null
+  reviewNote: string | null
+  publishTime: string | null
+  updateTime?: string
+}
+
+export interface KnowledgeVersion {
+  versionId: number
+  docId: number
+  version: string
+  changeNote: string | null
+  operator: string | null
+  versionStatus: string | null
+  createTime?: string
+}
+
+export interface ResourceShareRule {
+  ruleId: number
+  orgId: number
+  ruleName: string
+  target: string | null
+  categories: string | null
+  shareMode: string
+  enabled: number
+  note: string | null
+}
+
+export interface ResourceShareRecord {
+  recordId: number
+  orgId: number
+  target: string
+  channel: string | null
+  shareMode: string | null
+  scope: string | null
+  format: string | null
+  shareTime: string | null
+  recordStatus: string
+  operator: string | null
+  ackTime: string | null
+}
+
+export interface ResourceMapPoint {
+  layer: 'material' | 'warehouse' | 'org' | 'team' | 'vehicle' | 'expert'
+  id: number
+  name: string
+  sub: string
+  lng: number
+  lat: number
+  count?: number | null
+  warn?: boolean
+}
+
+export interface ResourceSummary {
+  kpi: Record<string, number>
+  todo: Record<string, number>
+  categories: {
+    categoryId: number
+    categoryName: string
+    materialCount: number
+    totalQuantity: number
+  }[]
+  warehouses: {
+    warehouseId: number
+    warehouseName: string
+    orgName: string
+    address: string | null
+    iotStatus: string
+    lastSync: string | null
+    longitude: number | null
+    latitude: number | null
+  }[]
+}

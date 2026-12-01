@@ -1,0 +1,1375 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import {
+  approveTransfer,
+  auditStockCheck,
+  auditStockMove,
+  createStockCheck,
+  createStockMove,
+  createTransfer,
+  deleteCategory,
+  deleteMaterial,
+  deleteWarehouse,
+  exportMaterials,
+  getStockCheckDetail,
+  listCategories,
+  listMaterials,
+  listStockChecks,
+  listStockMoves,
+  listTransfers,
+  listWarehouses,
+  outboundTransfer,
+  returnTransfer,
+  saveCategory,
+  saveMaterial,
+  saveWarehouse,
+  signTransfer,
+} from '@/api/resource'
+import { useAuthStore } from '@/stores/auth'
+import type {
+  ResourceCategory,
+  ResourceMaterial,
+  ResourceStockCheck,
+  ResourceStockCheckItem,
+  ResourceStockMove,
+  ResourceTransfer,
+  ResourceWarehouse,
+} from '@/types/resource'
+
+const route = useRoute()
+const authStore = useAuthStore()
+const tab = ref<'material' | 'move' | 'transfer' | 'check' | 'base'>('material')
+const loading = ref(false)
+const submitting = ref(false)
+
+const can = (permission: string) => authStore.hasPermission(permission)
+const canMaterialCreate = computed(() => can('resource:material:create'))
+const canMaterialEdit = computed(() => can('resource:material:edit'))
+const canMaterialDelete = computed(() => can('resource:material:delete'))
+const canMaterialExport = computed(() => can('resource:material:export'))
+const canStockIn = computed(() => can('resource:stock:in'))
+const canStockOut = computed(() => can('resource:stock:out'))
+const canStockApprove = computed(() => can('resource:stock:approve'))
+const canTransferCreate = computed(() => can('resource:transfer:create'))
+const canTransferApprove = computed(() => can('resource:transfer:approve'))
+const canTransferOutbound = computed(() => can('resource:transfer:outbound'))
+const canTransferSign = computed(() => can('resource:transfer:sign'))
+const canTransferReturn = computed(() => can('resource:transfer:return'))
+const canCheckCreate = computed(() => can('resource:check:create'))
+const canCheckApprove = computed(() => can('resource:check:approve'))
+const canWarehouseEdit = computed(() => can('resource:warehouse:edit'))
+const canCategoryEdit = computed(() => can('resource:category:edit'))
+const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
+
+const categories = ref<ResourceCategory[]>([])
+const warehouses = ref<ResourceWarehouse[]>([])
+const materials = ref<ResourceMaterial[]>([])
+const moves = ref<ResourceStockMove[]>([])
+const transfers = ref<ResourceTransfer[]>([])
+const checks = ref<ResourceStockCheck[]>([])
+
+const materialKeyword = ref('')
+const materialCategory = ref<number>()
+const materialWarehouse = ref<number>()
+const materialWarnOnly = ref(false)
+const moveType = ref('')
+const moveStatus = ref('')
+const moveKeyword = ref('')
+const transferStatus = ref('')
+const transferKeyword = ref('')
+const checkStatus = ref('')
+
+const materialDialog = ref(false)
+const materialForm = reactive<Partial<ResourceMaterial>>({})
+const moveDialog = ref(false)
+const moveForm = reactive<Partial<ResourceStockMove>>({})
+const transferDialog = ref(false)
+const transferForm = reactive<Partial<ResourceTransfer>>({})
+const checkDialog = ref(false)
+const checkForm = reactive<{ warehouseId?: number; checkDate: string; note: string }>({
+  checkDate: today(),
+  note: '',
+})
+const checkItems = ref<
+  Array<{ materialId: number; name: string; unit: string; bookQty: number; realQty: number }>
+>([])
+const checkDetailVisible = ref(false)
+const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
+const warehouseDialog = ref(false)
+const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
+const categoryDialog = ref(false)
+const categoryForm = reactive<Partial<ResourceCategory>>({})
+
+const orgOptions = computed(() => authStore.userInfo?.orgOptions || [])
+
+onMounted(() => {
+  const queryTab = String(route.query.tab || '')
+  if (['material', 'move', 'transfer', 'check', 'base'].includes(queryTab)) {
+    tab.value = queryTab as typeof tab.value
+  }
+  if (typeof route.query.status === 'string') {
+    moveStatus.value = route.query.status
+    transferStatus.value = route.query.status
+  }
+  void reload().then(() => {
+    if (route.query.create === '1') openMaterial()
+  })
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    categories.value = []
+    warehouses.value = []
+    materials.value = []
+    moves.value = []
+    transfers.value = []
+    checks.value = []
+    void reload()
+  },
+)
+
+function today() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+async function reload() {
+  loading.value = true
+  try {
+    await Promise.all([loadBase(), loadMaterials(), loadMoves(), loadTransfers(), loadChecks()])
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadBase() {
+  try {
+    const [categoryRows, warehouseRows] = await Promise.all([listCategories(), listWarehouses()])
+    categories.value = categoryRows
+    warehouses.value = warehouseRows
+  } catch {
+    categories.value = []
+    warehouses.value = []
+  }
+}
+
+async function loadMaterials() {
+  try {
+    materials.value = await listMaterials({
+      keyword: materialKeyword.value.trim(),
+      categoryId: materialCategory.value,
+      warehouseId: materialWarehouse.value,
+      warnOnly: materialWarnOnly.value,
+    })
+  } catch {
+    materials.value = []
+  }
+}
+
+async function loadMoves() {
+  try {
+    moves.value = await listStockMoves({
+      moveType: moveType.value,
+      status: moveStatus.value,
+      keyword: moveKeyword.value.trim(),
+    })
+  } catch {
+    moves.value = []
+  }
+}
+
+async function loadTransfers() {
+  try {
+    transfers.value = await listTransfers({
+      status: transferStatus.value,
+      keyword: transferKeyword.value.trim(),
+    })
+  } catch {
+    transfers.value = []
+  }
+}
+
+async function loadChecks() {
+  try {
+    checks.value = await listStockChecks(checkStatus.value)
+  } catch {
+    checks.value = []
+  }
+}
+
+// ------------------------------------------------------------------ 物资
+
+function openMaterial(row?: ResourceMaterial) {
+  Object.assign(materialForm, {
+    materialId: row?.materialId,
+    categoryId: row?.categoryId,
+    materialName: row?.materialName || '',
+    spec: row?.spec || '',
+    unit: row?.unit || '',
+    quantity: row?.quantity ?? 0,
+    warnThreshold: row?.warnThreshold ?? 0,
+    warehouseId: row?.warehouseId,
+    location: row?.location || '',
+    ownerName: row?.ownerName || '',
+    ownerPhone: row?.ownerPhone || '',
+    returnable: row?.returnable ?? 0,
+  })
+  materialDialog.value = true
+}
+
+async function submitMaterial() {
+  if (!materialForm.materialName?.trim() || !materialForm.categoryId || !materialForm.unit?.trim()) {
+    ElMessage.warning('请填写物资名称、分类和计量单位')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveMaterial(materialForm)
+    ElMessage.success(materialForm.materialId ? '物资已更新' : '物资已新增')
+    materialDialog.value = false
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeMaterial(row: ResourceMaterial) {
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.materialName}」？`, '删除物资', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteMaterial(row.materialId)
+    ElMessage.success('已删除')
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportMaterialCsv() {
+  try {
+    const blob = await exportMaterials()
+    saveBlob(blob, '应急物资台账.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function saveBlob(blob: globalThis.Blob, fileName: string) {
+  const url = globalThis.URL.createObjectURL(blob)
+  const anchor = globalThis.document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  anchor.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
+// ------------------------------------------------------------------ 出入库
+
+function openMove(type: 'IN' | 'OUT', row?: ResourceMaterial) {
+  Object.assign(moveForm, {
+    moveType: type,
+    materialId: row?.materialId,
+    quantity: 1,
+    batchNo: '',
+    supplier: '',
+    note: '',
+  })
+  moveDialog.value = true
+}
+
+async function submitMove() {
+  if (!moveForm.materialId || !moveForm.quantity || moveForm.quantity <= 0) {
+    ElMessage.warning('请选择物资并填写大于 0 的数量')
+    return
+  }
+  submitting.value = true
+  try {
+    await createStockMove(moveForm)
+    ElMessage.success(moveForm.moveType === 'IN' ? '入库单已提交，待审批' : '出库单已提交，待审批')
+    moveDialog.value = false
+    await loadMoves()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function approveMoveRow(row: ResourceStockMove, approved: boolean) {
+  let remark = ''
+  if (!approved) {
+    const result = await ElMessageBox.prompt('请填写驳回原因', '驳回出入库单', {
+      inputValidator: (value) => (value?.trim() ? true : '请填写原因'),
+    }).catch(() => undefined)
+    if (!result) return
+    remark = result.value.trim()
+  }
+  try {
+    await auditStockMove(row.moveId, { approved, remark })
+    ElMessage.success(approved ? '审批通过，库存已更新' : '已驳回')
+    await loadMoves()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 调拨
+
+function openTransfer(row?: ResourceMaterial) {
+  Object.assign(transferForm, {
+    materialId: row?.materialId,
+    quantity: 1,
+    toOrgId: currentOrgId.value,
+    toLocation: '',
+    reason: '',
+    priority: 'NORMAL',
+    planTime: '',
+    logistics: '',
+    cost: 0,
+  })
+  transferDialog.value = true
+}
+
+async function submitTransfer() {
+  if (!transferForm.materialId || !transferForm.quantity || transferForm.quantity <= 0) {
+    ElMessage.warning('请选择物资并填写大于 0 的数量')
+    return
+  }
+  if (!transferForm.toOrgId || !transferForm.toLocation?.trim()) {
+    ElMessage.warning('请选择调入机构并填写调入位置')
+    return
+  }
+  submitting.value = true
+  try {
+    await createTransfer(transferForm)
+    ElMessage.success('调拨申请已提交，待调出机构审批')
+    transferDialog.value = false
+    await loadTransfers()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function approveTransferRow(row: ResourceTransfer, approved: boolean) {
+  let reason = ''
+  if (!approved) {
+    const result = await ElMessageBox.prompt('请填写驳回原因', '驳回调拨申请', {
+      inputValidator: (value) => (value?.trim() ? true : '请填写原因'),
+    }).catch(() => undefined)
+    if (!result) return
+    reason = result.value.trim()
+  }
+  try {
+    await approveTransfer(row.transferId, { approved, remark: reason })
+    ElMessage.success(approved ? '调拨已审批通过' : '已驳回')
+    await loadTransfers()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function doOutbound(row: ResourceTransfer) {
+  const confirmed = await ElMessageBox.confirm(`确认出库「${row.materialName}」？库存将扣减。`, '调拨出库', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await outboundTransfer(row.transferId)
+    ElMessage.success('已出库，等待调入方签收')
+    await loadTransfers()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function doSign(row: ResourceTransfer) {
+  const confirmed = await ElMessageBox.confirm(
+    row.fromOrgId === row.toOrgId
+      ? '确认签收该调拨单？'
+      : `确认签收？物资将登记到「${row.toOrgName}」台账。`,
+    '调拨签收',
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await signTransfer(row.transferId)
+    ElMessage.success('已签收')
+    await loadTransfers()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function doReturn(row: ResourceTransfer) {
+  const confirmed = await ElMessageBox.confirm('确认归还？调入方库存将扣回，调出方库存恢复。', '调拨归还', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await returnTransfer(row.transferId)
+    ElMessage.success('已归还')
+    await loadTransfers()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 盘点
+
+function openCheck() {
+  checkForm.warehouseId = undefined
+  checkForm.checkDate = today()
+  checkForm.note = ''
+  checkItems.value = []
+  checkDialog.value = true
+}
+
+async function loadCheckItems() {
+  if (!checkForm.warehouseId) {
+    ElMessage.warning('请先选择仓库')
+    return
+  }
+  try {
+    const rows = await listMaterials({ warehouseId: checkForm.warehouseId })
+    checkItems.value = rows.map((item) => ({
+      materialId: item.materialId,
+      name: item.materialName,
+      unit: item.unit,
+      bookQty: Number(item.quantity),
+      realQty: Number(item.quantity),
+    }))
+    if (!rows.length) ElMessage.warning('该仓库暂无物资')
+  } catch {
+    checkItems.value = []
+  }
+}
+
+async function submitCheck() {
+  if (!checkForm.warehouseId) {
+    ElMessage.warning('请选择仓库')
+    return
+  }
+  if (!checkItems.value.length) {
+    ElMessage.warning('请先加载盘点物资')
+    return
+  }
+  submitting.value = true
+  try {
+    await createStockCheck({
+      warehouseId: checkForm.warehouseId,
+      checkDate: checkForm.checkDate,
+      note: checkForm.note,
+      items: checkItems.value.map((item) => ({ materialId: item.materialId, realQty: item.realQty })),
+    })
+    ElMessage.success('盘点单已生成，有差异需审批')
+    checkDialog.value = false
+    await loadChecks()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function openCheckDetail(row: ResourceStockCheck) {
+  try {
+    checkDetail.value = await getStockCheckDetail(row.checkId)
+    checkDetailVisible.value = true
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function approveCheckRow(row: ResourceStockCheck, approved: boolean) {
+  let remark = ''
+  if (!approved) {
+    const result = await ElMessageBox.prompt('请填写驳回原因', '驳回盘点差异', {
+      inputValidator: (value) => (value?.trim() ? true : '请填写原因'),
+    }).catch(() => undefined)
+    if (!result) return
+    remark = result.value.trim()
+  }
+  try {
+    await auditStockCheck(row.checkId, { approved, remark })
+    ElMessage.success(approved ? '已按实盘调整库存' : '已驳回')
+    await loadChecks()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 仓库与分类
+
+function openWarehouse(row?: ResourceWarehouse) {
+  Object.assign(warehouseForm, {
+    warehouseId: row?.warehouseId,
+    warehouseName: row?.warehouseName || '',
+    warehouseType: row?.warehouseType || '综合仓库',
+    address: row?.address || '',
+    longitude: row?.longitude,
+    latitude: row?.latitude,
+    area: row?.area,
+    usedArea: row?.usedArea,
+    manager: row?.manager || '',
+    phone: row?.phone || '',
+    iotStatus: row?.iotStatus || 'UNKNOWN',
+    status: row?.status ?? 1,
+  })
+  warehouseDialog.value = true
+}
+
+async function submitWarehouse() {
+  if (!warehouseForm.warehouseName?.trim()) {
+    ElMessage.warning('请填写仓库名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveWarehouse(warehouseForm)
+    ElMessage.success('仓库已保存')
+    warehouseDialog.value = false
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeWarehouse(row: ResourceWarehouse) {
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.warehouseName}」？`, '删除仓库', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteWarehouse(row.warehouseId)
+    ElMessage.success('已删除')
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openCategory(row?: ResourceCategory) {
+  Object.assign(categoryForm, {
+    categoryId: row?.categoryId,
+    categoryName: row?.categoryName || '',
+    description: row?.description || '',
+    unitHint: row?.unitHint || '',
+    sortOrder: row?.sortOrder ?? 0,
+  })
+  categoryDialog.value = true
+}
+
+async function submitCategory() {
+  if (!categoryForm.categoryName?.trim()) {
+    ElMessage.warning('请填写分类名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveCategory(categoryForm)
+    ElMessage.success('分类已保存')
+    categoryDialog.value = false
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeCategory(row: ResourceCategory) {
+  const confirmed = await ElMessageBox.confirm(`确认删除分类「${row.categoryName}」？`, '删除分类', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteCategory(row.categoryId)
+    ElMessage.success('已删除')
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 展示
+
+const MOVE_STATUS: Record<string, string> = {
+  PENDING: '待审批',
+  ACCEPTED: '已验收',
+  REJECTED: '已驳回',
+}
+const TRANSFER_STATUS: Record<string, string> = {
+  PENDING: '待审批',
+  APPROVED: '已审批',
+  OUTBOUND: '已出库',
+  SIGNED: '已签收',
+  RETURNED: '已归还',
+  REJECTED: '已驳回',
+}
+const CHECK_STATUS: Record<string, string> = {
+  DRAFT: '草稿',
+  CHECKING: '盘点中',
+  DIFF_PENDING: '差异待审批',
+  ADJUSTED: '已调整',
+  REJECTED: '已驳回',
+}
+const PRIORITY: Record<string, string> = {
+  LOW: '低',
+  NORMAL: '普通',
+  HIGH: '高',
+  URGENT: '紧急',
+}
+const IOT_STATUS: Record<string, string> = {
+  ONLINE: '在线',
+  ALARM: '告警',
+  OFFLINE: '离线',
+  UNKNOWN: '未接入',
+}
+
+function moveStatusLabel(status: string) {
+  return MOVE_STATUS[status] || status
+}
+function transferStatusLabel(status: string) {
+  return TRANSFER_STATUS[status] || status
+}
+function checkStatusLabel(status: string) {
+  return CHECK_STATUS[status] || status
+}
+function priorityLabel(priority: string) {
+  return PRIORITY[priority] || priority
+}
+function iotLabel(status: string) {
+  return IOT_STATUS[status] || status
+}
+function statusTag(status: string) {
+  if (['ACCEPTED', 'SIGNED', 'ADJUSTED', 'RETURNED'].includes(status)) return 'success'
+  if (['REJECTED'].includes(status)) return 'danger'
+  if (['OUTBOUND', 'APPROVED'].includes(status)) return 'primary'
+  return 'warning'
+}
+function categoryName(id: number | null | undefined) {
+  return categories.value.find((item) => item.categoryId === id)?.categoryName || '—'
+}
+function warehouseName(id: number | null | undefined) {
+  return warehouses.value.find((item) => item.warehouseId === id)?.warehouseName || '—'
+}
+function materialName(id: number | null | undefined) {
+  return materials.value.find((item) => item.materialId === id)?.materialName || '—'
+}
+function isFromOrg(row: ResourceTransfer) {
+  return row.fromOrgId === currentOrgId.value
+}
+function isToOrg(row: ResourceTransfer) {
+  return row.toOrgId === currentOrgId.value
+}
+</script>
+
+<template>
+  <section class="resource-page">
+    <header class="page-header">
+      <div>
+        <h2>物资装备</h2>
+        <p>物资分类、仓库、库存台账、出入库、跨机构调拨与盘点；库存变动均留痕。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button v-if="canMaterialExport" :icon="Download" @click="exportMaterialCsv"
+          >导出物资</el-button
+        >
+      </div>
+    </header>
+
+    <div class="page-card">
+      <el-tabs v-model="tab">
+        <!-- 物资台账 -->
+        <el-tab-pane label="物资台账" name="material">
+          <div class="toolbar">
+            <el-input
+              v-model="materialKeyword"
+              placeholder="物资名称 / 规格 / 负责人"
+              clearable
+              style="width: 220px"
+              @keyup.enter="loadMaterials"
+            />
+            <el-select v-model="materialCategory" placeholder="分类" clearable style="width: 140px">
+              <el-option
+                v-for="item in categories"
+                :key="item.categoryId"
+                :label="item.categoryName"
+                :value="item.categoryId"
+              />
+            </el-select>
+            <el-select v-model="materialWarehouse" placeholder="仓库" clearable style="width: 180px">
+              <el-option
+                v-for="item in warehouses"
+                :key="item.warehouseId"
+                :label="item.warehouseName"
+                :value="item.warehouseId"
+              />
+            </el-select>
+            <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
+            <el-button :icon="Search" @click="loadMaterials">查询</el-button>
+            <div class="toolbar-right">
+              <el-button
+                v-if="canMaterialCreate"
+                type="primary"
+                :icon="Plus"
+                @click="openMaterial()"
+                >新增物资</el-button
+              >
+            </div>
+          </div>
+          <el-table
+            v-loading="loading"
+            :data="materials"
+            size="small"
+            row-key="materialId"
+            empty-text="暂无物资"
+          >
+            <el-table-column prop="materialName" label="物资" min-width="180">
+              <template #default="{ row }">
+                <div>{{ row.materialName }}</div>
+                <span class="muted">{{ row.spec || '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="分类" width="110">
+              <template #default="{ row }">{{ row.categoryName || categoryName(row.categoryId) }}</template>
+            </el-table-column>
+            <el-table-column label="存放位置" min-width="200">
+              <template #default="{ row }">
+                {{ row.warehouseName || warehouseName(row.warehouseId) }}
+                <span class="muted">｜{{ row.location || '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="库存 / 阈值" width="130">
+              <template #default="{ row }">{{ row.quantity }} / {{ row.warnThreshold }} {{ row.unit }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="80" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.warn ? 'warning' : 'success'" size="small">{{
+                  row.warn ? '预警' : '正常'
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="ownerName" label="负责人" width="100" />
+            <el-table-column label="操作" width="260" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="canStockIn"
+                  link
+                  type="success"
+                  @click="openMove('IN', row)"
+                  >入库</el-button
+                >
+                <el-button v-if="canStockOut" link type="warning" @click="openMove('OUT', row)"
+                  >出库</el-button
+                >
+                <el-button v-if="canTransferCreate" link type="primary" @click="openTransfer(row)"
+                  >调拨</el-button
+                >
+                <el-button v-if="canMaterialEdit" link type="primary" @click="openMaterial(row)"
+                  >编辑</el-button
+                >
+                <el-button v-if="canMaterialDelete" link type="danger" @click="removeMaterial(row)"
+                  >删除</el-button
+                >
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 出入库 -->
+        <el-tab-pane label="出入库" name="move">
+          <div class="toolbar">
+            <el-select v-model="moveType" placeholder="类型" clearable style="width: 110px">
+              <el-option label="入库" value="IN" />
+              <el-option label="出库" value="OUT" />
+            </el-select>
+            <el-select v-model="moveStatus" placeholder="状态" clearable style="width: 120px">
+              <el-option label="待审批" value="PENDING" />
+              <el-option label="已验收" value="ACCEPTED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+            <el-input
+              v-model="moveKeyword"
+              placeholder="单号 / 物资"
+              clearable
+              style="width: 180px"
+              @keyup.enter="loadMoves"
+            />
+            <el-button :icon="Search" @click="loadMoves">查询</el-button>
+          </div>
+          <el-table :data="moves" size="small" row-key="moveId" empty-text="暂无出入库单">
+            <el-table-column prop="moveNo" label="单号" width="150" />
+            <el-table-column label="类型" width="70" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.moveType === 'IN' ? 'success' : 'warning'" size="small">{{
+                  row.moveType === 'IN' ? '入库' : '出库'
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="物资" min-width="170">
+              <template #default="{ row }"
+                >{{ row.materialName || materialName(row.materialId) }} {{ row.quantity
+                }}{{ row.unit || '' }}</template
+              >
+            </el-table-column>
+            <el-table-column prop="warehouseName" label="仓库" min-width="160" />
+            <el-table-column prop="operator" label="经办人" width="100" />
+            <el-table-column prop="moveTime" label="时间" width="160" />
+            <el-table-column label="状态" width="100" align="center">
+              <template #default="{ row }">
+                <el-tag :type="statusTag(row.status)" size="small">{{
+                  moveStatusLabel(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="160" fixed="right">
+              <template #default="{ row }">
+                <template v-if="canStockApprove && row.status === 'PENDING'">
+                  <el-button link type="success" @click="approveMoveRow(row, true)">通过</el-button>
+                  <el-button link type="warning" @click="approveMoveRow(row, false)">驳回</el-button>
+                </template>
+                <span v-else class="muted">{{ row.note || '—' }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 调拨 -->
+        <el-tab-pane label="调拨" name="transfer">
+          <div class="toolbar">
+            <el-select v-model="transferStatus" placeholder="状态" clearable style="width: 130px">
+              <el-option label="待审批" value="PENDING" />
+              <el-option label="已审批" value="APPROVED" />
+              <el-option label="已出库" value="OUTBOUND" />
+              <el-option label="已签收" value="SIGNED" />
+              <el-option label="已归还" value="RETURNED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+            <el-input
+              v-model="transferKeyword"
+              placeholder="调拨单 / 物资 / 位置"
+              clearable
+              style="width: 200px"
+              @keyup.enter="loadTransfers"
+            />
+            <el-button :icon="Search" @click="loadTransfers">查询</el-button>
+            <div class="toolbar-right">
+              <el-button v-if="canTransferCreate" type="primary" :icon="Plus" @click="openTransfer()"
+                >发起调拨</el-button
+              >
+            </div>
+          </div>
+          <el-table :data="transfers" size="small" row-key="transferId" empty-text="暂无调拨单">
+            <el-table-column prop="transferNo" label="调拨单" width="150" />
+            <el-table-column label="物资 / 数量" min-width="160">
+              <template #default="{ row }"
+                >{{ row.materialName }} {{ row.quantity }}{{ row.unit }}</template
+              >
+            </el-table-column>
+            <el-table-column label="调出 → 调入" min-width="260">
+              <template #default="{ row }">
+                <div>{{ row.fromOrgName }} → {{ row.toOrgName }}</div>
+                <span class="muted">{{ row.toLocation }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="优先级" width="80" align="center">
+              <template #default="{ row }">{{ priorityLabel(row.priority) }}</template>
+            </el-table-column>
+            <el-table-column prop="applicant" label="申请人" width="90" />
+            <el-table-column label="状态" width="95" align="center">
+              <template #default="{ row }">
+                <el-tag :type="statusTag(row.status)" size="small">{{
+                  transferStatusLabel(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="220" fixed="right">
+              <template #default="{ row }">
+                <template v-if="canTransferApprove && row.status === 'PENDING' && isFromOrg(row)">
+                  <el-button link type="success" @click="approveTransferRow(row, true)">通过</el-button>
+                  <el-button link type="warning" @click="approveTransferRow(row, false)">驳回</el-button>
+                </template>
+                <el-button
+                  v-if="canTransferOutbound && row.status === 'APPROVED' && isFromOrg(row)"
+                  link
+                  type="primary"
+                  @click="doOutbound(row)"
+                  >出库</el-button
+                >
+                <el-button
+                  v-if="canTransferSign && row.status === 'OUTBOUND' && isToOrg(row)"
+                  link
+                  type="success"
+                  @click="doSign(row)"
+                  >签收</el-button
+                >
+                <el-button
+                  v-if="canTransferReturn && row.status === 'SIGNED' && isToOrg(row) && row.returnable === 1"
+                  link
+                  type="warning"
+                  @click="doReturn(row)"
+                  >归还</el-button
+                >
+                <span v-if="row.status === 'REJECTED'" class="muted">{{ row.rejectReason || '已驳回' }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 盘点 -->
+        <el-tab-pane label="盘点" name="check">
+          <div class="toolbar">
+            <el-select v-model="checkStatus" placeholder="状态" clearable style="width: 140px" @change="loadChecks">
+              <el-option label="差异待审批" value="DIFF_PENDING" />
+              <el-option label="已调整" value="ADJUSTED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+            <el-button :icon="Search" @click="loadChecks">查询</el-button>
+            <div class="toolbar-right">
+              <el-button v-if="canCheckCreate" type="primary" :icon="Plus" @click="openCheck"
+                >新建盘点</el-button
+              >
+            </div>
+          </div>
+          <el-table :data="checks" size="small" row-key="checkId" empty-text="暂无盘点单">
+            <el-table-column prop="checkNo" label="盘点单" width="150" />
+            <el-table-column prop="warehouseName" label="仓库" min-width="180" />
+            <el-table-column prop="checkDate" label="盘点日期" width="120" />
+            <el-table-column prop="checker" label="盘点人" width="100" />
+            <el-table-column label="结果" min-width="140">
+              <template #default="{ row }"
+                >共 {{ row.itemCount }} 项，差异 {{ row.diffCount }} 项</template
+              >
+            </el-table-column>
+            <el-table-column label="状态" width="110" align="center">
+              <template #default="{ row }">
+                <el-tag :type="statusTag(row.status)" size="small">{{
+                  checkStatusLabel(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="200" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openCheckDetail(row)">明细</el-button>
+                <template v-if="canCheckApprove && row.status === 'DIFF_PENDING'">
+                  <el-button link type="success" @click="approveCheckRow(row, true)">调整通过</el-button>
+                  <el-button link type="warning" @click="approveCheckRow(row, false)">驳回</el-button>
+                </template>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 仓库与分类 -->
+        <el-tab-pane label="仓库与分类" name="base">
+          <div class="section-head">
+            <span>仓库</span>
+            <el-button v-if="canWarehouseEdit" size="small" :icon="Plus" @click="openWarehouse()"
+              >新增仓库</el-button
+            >
+          </div>
+          <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
+            <el-table-column prop="warehouseName" label="仓库" min-width="180" />
+            <el-table-column prop="warehouseType" label="类型" width="110" />
+            <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
+            <el-table-column label="物联网" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag
+                  :type="row.iotStatus === 'ONLINE' ? 'success' : row.iotStatus === 'ALARM' ? 'warning' : 'info'"
+                  size="small"
+                  >{{ iotLabel(row.iotStatus) }}</el-tag
+                >
+              </template>
+            </el-table-column>
+            <el-table-column prop="manager" label="负责人" width="100" />
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canWarehouseEdit" link type="primary" @click="openWarehouse(row)"
+                  >编辑</el-button
+                >
+                <el-button v-if="canWarehouseEdit" link type="danger" @click="removeWarehouse(row)"
+                  >删除</el-button
+                >
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div class="section-head">
+            <span>物资分类</span>
+            <el-button v-if="canCategoryEdit" size="small" :icon="Plus" @click="openCategory()"
+              >新增分类</el-button
+            >
+          </div>
+          <el-table :data="categories" size="small" row-key="categoryId" empty-text="暂无分类">
+            <el-table-column prop="categoryName" label="分类" width="160" />
+            <el-table-column prop="description" label="说明" min-width="260" />
+            <el-table-column prop="unitHint" label="常用单位" width="130" />
+            <el-table-column label="来源" width="100" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.orgId === 0 ? 'info' : 'success'" size="small">{{
+                  row.orgId === 0 ? '全局' : '本单位'
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canCategoryEdit && row.orgId !== 0" link type="primary" @click="openCategory(row)"
+                  >编辑</el-button
+                >
+                <el-button v-if="canCategoryEdit && row.orgId !== 0" link type="danger" @click="removeCategory(row)"
+                  >删除</el-button
+                >
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <!-- 物资表单 -->
+    <el-dialog v-model="materialDialog" :title="materialForm.materialId ? '编辑物资' : '新增物资'" width="620px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="16"
+            ><el-form-item label="物资名称" required><el-input v-model="materialForm.materialName" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="分类" required>
+              <el-select v-model="materialForm.categoryId" style="width: 100%">
+                <el-option
+                  v-for="item in categories"
+                  :key="item.categoryId"
+                  :label="item.categoryName"
+                  :value="item.categoryId"
+                />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="规格型号"><el-input v-model="materialForm.spec" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="计量单位" required><el-input v-model="materialForm.unit" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="可回收"
+              ><el-switch v-model="materialForm.returnable" :active-value="1" :inactive-value="0"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="库存数量"
+              ><el-input-number v-model="materialForm.quantity" :min="0" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="预警阈值"
+              ><el-input-number v-model="materialForm.warnThreshold" :min="0" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="存放仓库">
+              <el-select v-model="materialForm.warehouseId" clearable style="width: 100%">
+                <el-option
+                  v-for="item in warehouses"
+                  :key="item.warehouseId"
+                  :label="item.warehouseName"
+                  :value="item.warehouseId"
+                />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="库区货位"><el-input v-model="materialForm.location" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="负责人"><el-input v-model="materialForm.ownerName" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系方式"><el-input v-model="materialForm.ownerPhone" /></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="materialDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitMaterial">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 出入库表单 -->
+    <el-dialog v-model="moveDialog" :title="moveForm.moveType === 'IN' ? '物资入库' : '物资出库'" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="物资" required>
+          <el-select v-model="moveForm.materialId" filterable style="width: 100%">
+            <el-option
+              v-for="item in materials"
+              :key="item.materialId"
+              :label="`${item.materialName} ${item.spec || ''}（库存 ${item.quantity}${item.unit}）`"
+              :value="item.materialId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="数量" required
+              ><el-input-number v-model="moveForm.quantity" :min="0.01" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="批次号"><el-input v-model="moveForm.batchNo" /></el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item v-if="moveForm.moveType === 'IN'" label="供应商"
+          ><el-input v-model="moveForm.supplier"
+        /></el-form-item>
+        <el-form-item label="备注"><el-input v-model="moveForm.note" type="textarea" :rows="2" /></el-form-item>
+        <p class="muted">提交后由管理员或值班长审批，审批通过后自动更新库存。</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="moveDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitMove">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 调拨表单 -->
+    <el-dialog v-model="transferDialog" title="发起调拨" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="物资" required>
+          <el-select v-model="transferForm.materialId" filterable style="width: 100%">
+            <el-option
+              v-for="item in materials"
+              :key="item.materialId"
+              :label="`${item.materialName} ${item.spec || ''}（库存 ${item.quantity}${item.unit}）`"
+              :value="item.materialId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="数量" required
+              ><el-input-number v-model="transferForm.quantity" :min="0.01" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="优先级">
+              <el-select v-model="transferForm.priority" style="width: 100%">
+                <el-option label="普通" value="NORMAL" />
+                <el-option label="高" value="HIGH" />
+                <el-option label="紧急" value="URGENT" />
+                <el-option label="低" value="LOW" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="调入机构" required>
+              <el-select v-model="transferForm.toOrgId" filterable style="width: 100%">
+                <el-option
+                  v-for="item in orgOptions"
+                  :key="item.orgId"
+                  :label="item.orgName + (item.orgId === currentOrgId ? '（本机构）' : '')"
+                  :value="item.orgId"
+                />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="调入位置" required
+              ><el-input v-model="transferForm.toLocation" placeholder="如 K245 现场 / 某仓库"
+            /></el-form-item>
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="调拨原因"
+              ><el-input v-model="transferForm.reason" type="textarea" :rows="2"
+            /></el-form-item>
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="计划送达时间"
+              ><el-date-picker
+                v-model="transferForm.planTime"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                style="width: 100%"
+            /></el-form-item>
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="运输方式"
+              ><el-input v-model="transferForm.logistics" placeholder="自有车辆 / 外协"
+            /></el-form-item>
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="transferDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitTransfer">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 盘点表单 -->
+    <el-dialog v-model="checkDialog" title="新建盘点" width="720px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="10"
+            ><el-form-item label="盘点仓库" required>
+              <el-select v-model="checkForm.warehouseId" style="width: 100%" @change="loadCheckItems">
+                <el-option
+                  v-for="item in warehouses"
+                  :key="item.warehouseId"
+                  :label="item.warehouseName"
+                  :value="item.warehouseId"
+                />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="盘点日期"
+              ><el-date-picker v-model="checkForm.checkDate" type="date" value-format="YYYY-MM-DD" style="width: 100%"
+            /></el-form-item>
+          ></el-col>
+          <el-col :span="6"
+            ><el-form-item label="备注"><el-input v-model="checkForm.note" /></el-form-item>
+          </el-col>
+        </el-row>
+        <el-table :data="checkItems" size="small" max-height="320" empty-text="选择仓库后自动带出物资">
+          <el-table-column prop="name" label="物资" min-width="180" />
+          <el-table-column prop="bookQty" label="账面数量" width="110" align="right" />
+          <el-table-column label="实盘数量" width="160">
+            <template #default="{ row }">
+              <el-input-number v-model="row.realQty" :min="0" style="width: 100%" />
+            </template>
+          </el-table-column>
+          <el-table-column prop="unit" label="单位" width="80" />
+          <el-table-column label="差异" width="100" align="right">
+            <template #default="{ row }">{{ Number((row.realQty - row.bookQty).toFixed(2)) }}</template>
+          </el-table-column>
+        </el-table>
+      </el-form>
+      <template #footer>
+        <el-button @click="checkDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCheck">生成盘点单</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 盘点明细 -->
+    <el-dialog v-model="checkDetailVisible" title="盘点明细" width="640px">
+      <template v-if="checkDetail">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="盘点单">{{ checkDetail.check.checkNo }}</el-descriptions-item>
+          <el-descriptions-item label="仓库">{{ checkDetail.check.warehouseName }}</el-descriptions-item>
+          <el-descriptions-item label="盘点人">{{ checkDetail.check.checker }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ checkStatusLabel(checkDetail.check.status) }}</el-descriptions-item>
+        </el-descriptions>
+        <el-table :data="checkDetail.items" size="small" class="check-table">
+          <el-table-column prop="materialName" label="物资" min-width="160" />
+          <el-table-column prop="bookQty" label="账面" width="90" align="right" />
+          <el-table-column prop="realQty" label="实盘" width="90" align="right" />
+          <el-table-column prop="diffQty" label="差异" width="90" align="right" />
+          <el-table-column prop="unit" label="单位" width="70" />
+        </el-table>
+      </template>
+    </el-dialog>
+
+    <!-- 仓库表单 -->
+    <el-dialog v-model="warehouseDialog" :title="warehouseForm.warehouseId ? '编辑仓库' : '新增仓库'" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="仓库名称" required><el-input v-model="warehouseForm.warehouseName" /></el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="仓库类型"><el-input v-model="warehouseForm.warehouseType" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="负责人"><el-input v-model="warehouseForm.manager" /></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="地址"><el-input v-model="warehouseForm.address" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="经度"
+              ><el-input-number v-model="warehouseForm.longitude" :precision="6" :step="0.01" style="width: 100%"
+            /></el-form-item>
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="纬度"
+              ><el-input-number v-model="warehouseForm.latitude" :precision="6" :step="0.01" style="width: 100%"
+            /></el-form-item>
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="warehouseForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="物联网状态">
+              <el-select v-model="warehouseForm.iotStatus" style="width: 100%">
+                <el-option label="在线" value="ONLINE" />
+                <el-option label="告警" value="ALARM" />
+                <el-option label="离线" value="OFFLINE" />
+                <el-option label="未接入" value="UNKNOWN" />
+              </el-select></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="warehouseDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 分类表单 -->
+    <el-dialog v-model="categoryDialog" :title="categoryForm.categoryId ? '编辑分类' : '新增分类'" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="分类名称" required><el-input v-model="categoryForm.categoryName" /></el-form-item>
+        <el-form-item label="分类说明"><el-input v-model="categoryForm.description" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item label="常用单位"><el-input v-model="categoryForm.unitHint" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="categoryDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCategory">保存</el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.resource-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.header-actions,
+.toolbar,
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.toolbar {
+  margin-bottom: 12px;
+}
+.toolbar-right {
+  margin-left: auto;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 8px;
+  font-weight: 600;
+}
+.muted {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.check-table {
+  margin-top: 12px;
+}
+</style>

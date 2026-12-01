@@ -1,0 +1,1970 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import {
+  acceptRescueTask,
+  auditResource,
+  completeRescueTask,
+  createRescueTask,
+  deleteCompany,
+  deleteDriver,
+  deleteExpert,
+  deleteOrgLink,
+  deleteRescueStaff,
+  deleteRescueTeam,
+  deleteResourceOrg,
+  deleteStaffCert,
+  deleteVehicle,
+  downloadResourceOrgTemplate,
+  downloadStaffTemplate,
+  downloadVehicleTemplate,
+  exportExpertDirectory,
+  exportResourceOrgs,
+  exportStaffCsv,
+  exportVehicleCsv,
+  importResourceOrgs,
+  importStaffCsv,
+  importVehicleCsv,
+  listCompanies,
+  listDrivers,
+  listExperts,
+  listOrgLinks,
+  listResourceOrgs,
+  listRescueStaff,
+  listRescueTasks,
+  listRescueTeams,
+  listStaffCerts,
+  listVehicles,
+  matchRescueStaff,
+  saveCompany,
+  saveDriver,
+  saveExpert,
+  saveOrgLink,
+  saveRescueStaff,
+  saveRescueTeam,
+  saveResourceOrg,
+  saveStaffCert,
+  saveVehicle,
+} from '@/api/resource'
+import { useAuthStore } from '@/stores/auth'
+import type {
+  EmergencyExpert,
+  EmergencyOrg,
+  EmergencyOrgLink,
+  RescueStaff,
+  RescueTask,
+  RescueTeam,
+  StaffCert,
+  TransportCompany,
+  TransportDriver,
+  TransportVehicle,
+} from '@/types/resource'
+
+const route = useRoute()
+const authStore = useAuthStore()
+const tab = ref<'org' | 'staff' | 'expert' | 'transport'>('org')
+const staffTab = ref<'team' | 'person' | 'task'>('person')
+const transportTab = ref<'company' | 'vehicle' | 'driver'>('company')
+const loading = ref(false)
+const submitting = ref(false)
+
+const can = (permission: string) => authStore.hasPermission(permission)
+const canOrgCreate = computed(() => can('resource:org:create'))
+const canOrgEdit = computed(() => can('resource:org:edit'))
+const canOrgDelete = computed(() => can('resource:org:delete'))
+const canOrgAudit = computed(() => can('resource:org:audit'))
+const canOrgImport = computed(() => can('resource:org:import'))
+const canOrgExport = computed(() => can('resource:org:export'))
+const canOrgLink = computed(() => can('resource:org:link'))
+const canTeamCreate = computed(() => can('resource:team:create'))
+const canTeamEdit = computed(() => can('resource:team:edit'))
+const canTeamAudit = computed(() => can('resource:team:audit'))
+const canStaffCreate = computed(() => can('resource:staff:create'))
+const canStaffEdit = computed(() => can('resource:staff:edit'))
+const canStaffAudit = computed(() => can('resource:staff:audit'))
+const canStaffCert = computed(() => can('resource:staff:cert'))
+const canStaffTask = computed(() => can('resource:staff:task'))
+const canExpertCreate = computed(() => can('resource:expert:create'))
+const canExpertEdit = computed(() => can('resource:expert:edit'))
+const canExpertDelete = computed(() => can('resource:expert:delete'))
+const canExpertAudit = computed(() => can('resource:expert:audit'))
+const canExpertExport = computed(() => can('resource:expert:export'))
+const canTransportCreate = computed(() => can('resource:transport:create'))
+const canTransportEdit = computed(() => can('resource:transport:edit'))
+const canTransportAudit = computed(() => can('resource:transport:audit'))
+
+// ------------------------------------------------------------------ 机构
+const orgKeyword = ref('')
+const orgType = ref('')
+const orgAudit = ref('')
+const orgs = ref<EmergencyOrg[]>([])
+const orgDialog = ref(false)
+const orgForm = reactive<Partial<EmergencyOrg>>({})
+const orgTypes = ['指挥机构', '救援机构', '医疗救援', '消防支队', '救援队伍', '养护单位', '其他']
+const orgLinks = ref<EmergencyOrgLink[]>([])
+const linkDialog = ref(false)
+const linkForm = reactive<Partial<EmergencyOrgLink>>({})
+
+// ------------------------------------------------------------------ 队伍人员
+const teams = ref<RescueTeam[]>([])
+const teamDialog = ref(false)
+const teamForm = reactive<Partial<RescueTeam>>({})
+const teamTypes = ['综合救援', '专业救援', '养护抢险', '医疗救援', '其他']
+const staff = ref<RescueStaff[]>([])
+const staffKeyword = ref('')
+const staffCert = ref('')
+const staffDialog = ref(false)
+const staffForm = reactive<Partial<RescueStaff>>({})
+const posts = ['现场指挥员', '抢险队员', '通信保障员', '急救医生', '驾驶员', '后台调度员', '技术专家', '清障操作员']
+const staffStatuses = [
+  { value: 'ON_DUTY', label: '在岗' },
+  { value: 'STANDBY', label: '备勤' },
+  { value: 'LEAVE', label: '休假' },
+  { value: 'TRAINING', label: '培训' },
+]
+const certDrawer = ref(false)
+const certStaff = ref<RescueStaff>()
+const certs = ref<StaffCert[]>([])
+const certDialog = ref(false)
+const certForm = reactive<Partial<StaffCert>>({})
+const tasks = ref<RescueTask[]>([])
+const taskDialog = ref(false)
+const taskForm = reactive<Partial<RescueTask>>({})
+const matchRows = ref<Array<Record<string, unknown>>>([])
+const matching = ref(false)
+const eventTypes = ['交通事故', '恶劣天气', '危化品泄漏', '隧道事故', '防汛排涝']
+
+// ------------------------------------------------------------------ 专家
+const experts = ref<EmergencyExpert[]>([])
+const expertKeyword = ref('')
+const expertField = ref('')
+const expertAudit = ref('')
+const expertDialog = ref(false)
+const expertForm = reactive<Partial<EmergencyExpert>>({})
+
+// ------------------------------------------------------------------ 运力
+const companies = ref<TransportCompany[]>([])
+const vehicles = ref<TransportVehicle[]>([])
+const drivers = ref<TransportDriver[]>([])
+const transportKeyword = ref('')
+const companyDialog = ref(false)
+const companyForm = reactive<Partial<TransportCompany>>({})
+const vehicleDialog = ref(false)
+const vehicleForm = reactive<Partial<TransportVehicle>>({})
+const driverDialog = ref(false)
+const driverForm = reactive<Partial<TransportDriver>>({})
+
+onMounted(() => {
+  const queryTab = String(route.query.tab || '')
+  if (['org', 'staff', 'expert', 'transport'].includes(queryTab)) {
+    tab.value = queryTab as typeof tab.value
+  }
+  if (typeof route.query.auditStatus === 'string') {
+    orgAudit.value = route.query.auditStatus
+    expertAudit.value = route.query.auditStatus
+  }
+  if (typeof route.query.certState === 'string') {
+    staffCert.value = route.query.certState
+  }
+  void reload()
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    orgs.value = []
+    teams.value = []
+    staff.value = []
+    experts.value = []
+    companies.value = []
+    vehicles.value = []
+    drivers.value = []
+    tasks.value = []
+    orgLinks.value = []
+    void reload()
+  },
+)
+
+async function reload() {
+  loading.value = true
+  try {
+    await Promise.all([loadOrgs(), loadTeams(), loadStaff(), loadExperts(), loadTransport(), loadTasks(), loadOrgLinks()])
+  } finally {
+    loading.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 数据加载
+
+async function loadOrgs() {
+  try {
+    orgs.value = await listResourceOrgs({
+      keyword: orgKeyword.value.trim(),
+      orgType: orgType.value,
+      auditStatus: orgAudit.value,
+    })
+  } catch {
+    orgs.value = []
+  }
+}
+
+async function loadOrgLinks() {
+  try {
+    orgLinks.value = await listOrgLinks()
+  } catch {
+    orgLinks.value = []
+  }
+}
+
+async function loadTeams() {
+  try {
+    teams.value = await listRescueTeams({})
+  } catch {
+    teams.value = []
+  }
+}
+
+async function loadStaff() {
+  try {
+    staff.value = await listRescueStaff({
+      keyword: staffKeyword.value.trim(),
+      certState: staffCert.value,
+    })
+  } catch {
+    staff.value = []
+  }
+}
+
+async function importStaffRows(options: UploadRequestOptions) {
+  try {
+    const count = await importStaffCsv(options.file)
+    ElMessage.success(`已导入 ${count} 名人员，待审核`)
+    await loadStaff()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function downloadStaffTemplateFile() {
+  try {
+    saveBlob(await downloadStaffTemplate(), '人员导入模板.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportStaffFile() {
+  try {
+    saveBlob(await exportStaffCsv(), '应急人员.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function importVehicleRows(options: UploadRequestOptions) {
+  try {
+    const count = await importVehicleCsv(options.file)
+    ElMessage.success(`已导入 ${count} 辆车，待审核`)
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function downloadVehicleTemplateFile() {
+  try {
+    saveBlob(await downloadVehicleTemplate(), '车辆导入模板.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportVehicleFile() {
+  try {
+    saveBlob(await exportVehicleCsv(), '应急运输车辆.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function loadTasks() {
+  try {
+    tasks.value = await listRescueTasks()
+  } catch {
+    tasks.value = []
+  }
+}
+
+async function loadExperts() {
+  try {
+    experts.value = await listExperts({
+      keyword: expertKeyword.value.trim(),
+      field: expertField.value.trim(),
+      auditStatus: expertAudit.value,
+    })
+  } catch {
+    experts.value = []
+  }
+}
+
+async function loadTransport() {
+  const keyword = transportKeyword.value.trim()
+  try {
+    const [companyRows, vehicleRows, driverRows] = await Promise.all([
+      listCompanies(keyword),
+      listVehicles({ keyword }),
+      listDrivers({ keyword }),
+    ])
+    companies.value = companyRows
+    vehicles.value = vehicleRows
+    drivers.value = driverRows
+  } catch {
+    companies.value = []
+    vehicles.value = []
+    drivers.value = []
+  }
+}
+
+// ------------------------------------------------------------------ 通用
+
+function resetOrgForm() {
+  Object.assign(orgForm, {
+    emergencyOrgId: undefined,
+    orgName: '',
+    orgType: '救援机构',
+    creditCode: '',
+    address: '',
+    phone: '',
+    leader: '',
+    leaderTitle: '',
+    duties: '',
+    coverage: '',
+    eventTypes: '',
+    staffCount: 0,
+  })
+}
+
+function openOrgCreate() {
+  resetOrgForm()
+  orgDialog.value = true
+}
+
+function openOrgEdit(row: EmergencyOrg) {
+  Object.assign(orgForm, row)
+  orgDialog.value = true
+}
+
+async function submitOrg() {
+  if (!orgForm.orgName?.trim() || !orgForm.orgType) {
+    ElMessage.warning('请填写机构名称并选择类型')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveResourceOrg(orgForm)
+    ElMessage.success(orgForm.emergencyOrgId ? '机构已更新，需重新审核' : '机构已提交审核')
+    orgDialog.value = false
+    await loadOrgs()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeOrg(row: EmergencyOrg) {
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.orgName}」？`, '删除机构', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteResourceOrg(row.emergencyOrgId)
+    ElMessage.success('已删除')
+    await loadOrgs()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function auditRow(type: string, id: number, approved: boolean) {
+  let remark = ''
+  if (!approved) {
+    const result = await ElMessageBox.prompt('请填写退回原因', '审核退回', {
+      inputValidator: (value) => (value?.trim() ? true : '请填写退回原因'),
+    }).catch(() => undefined)
+    if (!result) return
+    remark = result.value.trim()
+  }
+  try {
+    await auditResource({ type, id, approved, remark })
+    ElMessage.success(approved ? '审核通过' : '已退回')
+    await reload()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportOrgs() {
+  try {
+    const blob = await exportResourceOrgs()
+    saveBlob(blob, '应急机构.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function downloadTemplate() {
+  try {
+    const blob = await downloadResourceOrgTemplate()
+    saveBlob(blob, '应急机构导入模板.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function importOrgs(options: UploadRequestOptions) {
+  if (!canOrgImport.value) return
+  try {
+    const count = await importResourceOrgs(options.file)
+    ElMessage.success(`已导入 ${count} 个机构，待审核`)
+    await loadOrgs()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function saveBlob(blob: globalThis.Blob, fileName: string) {
+  const url = globalThis.URL.createObjectURL(blob)
+  const anchor = globalThis.document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  anchor.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
+// ------------------------------------------------------------------ 协同
+
+function openLink(row?: EmergencyOrgLink) {
+  Object.assign(linkForm, {
+    linkId: row?.linkId,
+    fromOrgId: row?.fromOrgId,
+    toOrgId: row?.toOrgId,
+    linkName: row?.linkName || '',
+    triggerCondition: row?.triggerCondition || '',
+    actionDesc: row?.actionDesc || '',
+    enabled: row?.enabled ?? 1,
+  })
+  linkDialog.value = true
+}
+
+async function submitLink() {
+  if (!linkForm.fromOrgId || !linkForm.toOrgId || !linkForm.linkName?.trim()) {
+    ElMessage.warning('请选择协同双方并填写协同名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveOrgLink(linkForm)
+    ElMessage.success('协同关系已保存')
+    linkDialog.value = false
+    await loadOrgLinks()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeLink(row: EmergencyOrgLink) {
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.linkName}」？`, '删除协同', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteOrgLink(row.linkId)
+    ElMessage.success('已删除')
+    await loadOrgLinks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 队伍
+
+function openTeam(row?: RescueTeam) {
+  Object.assign(teamForm, {
+    teamId: row?.teamId,
+    teamName: row?.teamName || '',
+    teamType: row?.teamType || '综合救援',
+    peopleCount: row?.peopleCount ?? 0,
+    leader: row?.leader || '',
+    phone: row?.phone || '',
+    location: row?.location || '',
+    eventTypes: row?.eventTypes || '',
+    equipment: row?.equipment || '',
+    expertNames: row?.expertNames || '',
+    techLevel: row?.techLevel || '',
+    teamStatus: row?.teamStatus || 'ON_DUTY',
+  })
+  teamDialog.value = true
+}
+
+async function submitTeam() {
+  if (!teamForm.teamName?.trim() || !teamForm.teamType) {
+    ElMessage.warning('请填写队伍名称并选择类型')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveRescueTeam(teamForm)
+    ElMessage.success(teamForm.teamId ? '队伍已更新，需重新审核' : '队伍已提交审核')
+    teamDialog.value = false
+    await loadTeams()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeTeam(row: RescueTeam) {
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.teamName}」？`, '删除队伍', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteRescueTeam(row.teamId)
+    ElMessage.success('已删除')
+    await loadTeams()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 人员
+
+function openStaff(row?: RescueStaff) {
+  Object.assign(staffForm, {
+    staffId: row?.staffId,
+    teamId: row?.teamId,
+    staffName: row?.staffName || '',
+    idCard: row?.idCard || '',
+    gender: row?.gender || '男',
+    birthMonth: row?.birthMonth || '',
+    phone: row?.phone || '',
+    post: row?.post || '抢险队员',
+    staffStatus: row?.staffStatus || 'ON_DUTY',
+  })
+  staffDialog.value = true
+}
+
+async function submitStaff() {
+  if (!staffForm.staffName?.trim()) {
+    ElMessage.warning('请填写人员姓名')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveRescueStaff(staffForm)
+    ElMessage.success(staffForm.staffId ? '人员已更新，需重新审核' : '人员已提交审核')
+    staffDialog.value = false
+    await loadStaff()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeStaff(row: RescueStaff) {
+  const confirmed = await ElMessageBox.confirm(`确认删除人员「${row.staffName}」？`, '删除人员', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteRescueStaff(row.staffId)
+    ElMessage.success('已删除')
+    await loadStaff()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function openCerts(row: RescueStaff) {
+  certStaff.value = row
+  certDrawer.value = true
+  await loadCerts(row.staffId)
+}
+
+async function loadCerts(staffId: number) {
+  try {
+    certs.value = await listStaffCerts(staffId)
+  } catch {
+    certs.value = []
+  }
+}
+
+function openCertForm(row?: StaffCert) {
+  Object.assign(certForm, {
+    certId: row?.certId,
+    staffId: certStaff.value?.staffId,
+    certName: row?.certName || '',
+    certNo: row?.certNo || '',
+    issuedDate: row?.issuedDate || '',
+    expireDate: row?.expireDate || '',
+    issuer: row?.issuer || '',
+  })
+  certDialog.value = true
+}
+
+async function submitCert() {
+  if (!certForm.certName?.trim()) {
+    ElMessage.warning('请填写资质名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveStaffCert(certForm)
+    ElMessage.success('资质已保存')
+    certDialog.value = false
+    if (certStaff.value) await loadCerts(certStaff.value.staffId)
+    await loadStaff()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeCert(row: StaffCert) {
+  const confirmed = await ElMessageBox.confirm(`确认删除资质「${row.certName}」？`, '删除资质', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteStaffCert(row.certId)
+    ElMessage.success('已删除')
+    if (certStaff.value) await loadCerts(certStaff.value.staffId)
+    await loadStaff()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 人员任务
+
+function openTask() {
+  Object.assign(taskForm, { eventType: '交通事故', title: '', staffId: undefined })
+  matchRows.value = []
+  taskDialog.value = true
+}
+
+async function doMatch() {
+  if (!taskForm.eventType) {
+    ElMessage.warning('请选择事件类型')
+    return
+  }
+  matching.value = true
+  try {
+    matchRows.value = await matchRescueStaff(taskForm.eventType)
+    if (!matchRows.value.length) ElMessage.warning('没有匹配到持证且状态合适的人员')
+  } catch {
+    matchRows.value = []
+  } finally {
+    matching.value = false
+  }
+}
+
+function selectMatchRow(row?: Record<string, unknown>) {
+  taskForm.staffId = row?.staffId as number | undefined
+}
+
+async function submitTask() {  if (!taskForm.staffId || !taskForm.title?.trim()) {
+    ElMessage.warning('请选择人员并填写任务标题')
+    return
+  }
+  submitting.value = true
+  try {
+    await createRescueTask(taskForm)
+    ElMessage.success('任务已派发')
+    taskDialog.value = false
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function acceptTask(row: RescueTask) {
+  try {
+    await acceptRescueTask(row.taskId)
+    ElMessage.success('已接受任务')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function completeTask(row: RescueTask) {
+  try {
+    await completeRescueTask(row.taskId)
+    ElMessage.success('任务已完成')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 专家
+
+function openExpert(row?: EmergencyExpert) {
+  Object.assign(expertForm, {
+    expertId: row?.expertId,
+    expertName: row?.expertName || '',
+    unit: row?.unit || '',
+    birthMonth: row?.birthMonth || '',
+    gender: row?.gender || '男',
+    title: row?.title || '',
+    post: row?.post || '',
+    phone: row?.phone || '',
+    address: row?.address || '',
+    field: row?.field || '',
+    specialties: row?.specialties || '',
+  })
+  expertDialog.value = true
+}
+
+async function submitExpert() {
+  if (!expertForm.expertName?.trim()) {
+    ElMessage.warning('请填写专家姓名')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveExpert(expertForm)
+    ElMessage.success(expertForm.expertId ? '专家已更新，需重新审核' : '专家已提交审核')
+    expertDialog.value = false
+    await loadExperts()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeExpert(row: EmergencyExpert) {
+  const confirmed = await ElMessageBox.confirm(`确认删除专家「${row.expertName}」？`, '删除专家', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteExpert(row.expertId)
+    ElMessage.success('已删除')
+    await loadExperts()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportExperts() {
+  try {
+    const blob = await exportExpertDirectory()
+    saveBlob(blob, '应急专家通讯录.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 运力
+
+function openCompany(row?: TransportCompany) {
+  Object.assign(companyForm, {
+    companyId: row?.companyId,
+    companyName: row?.companyName || '',
+    creditCode: row?.creditCode || '',
+    contact: row?.contact || '',
+    phone: row?.phone || '',
+    address: row?.address || '',
+    vehicleCount: row?.vehicleCount ?? 0,
+    driverCount: row?.driverCount ?? 0,
+  })
+  companyDialog.value = true
+}
+
+async function submitCompany() {
+  if (!companyForm.companyName?.trim()) {
+    ElMessage.warning('请填写企业名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveCompany(companyForm)
+    ElMessage.success(companyForm.companyId ? '企业已更新，需重新审核' : '企业已提交审核')
+    companyDialog.value = false
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeCompany(row: TransportCompany) {
+  const confirmed = await ElMessageBox.confirm(`确认删除企业「${row.companyName}」？`, '删除企业', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteCompany(row.companyId)
+    ElMessage.success('已删除')
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openVehicle(row?: TransportVehicle) {
+  Object.assign(vehicleForm, {
+    vehicleId: row?.vehicleId,
+    plate: row?.plate || '',
+    vehicleType: row?.vehicleType || '',
+    capacity: row?.capacity || '',
+    companyId: row?.companyId,
+    driver: row?.driver || '',
+    vehicleStatus: row?.vehicleStatus || 'AVAILABLE',
+    location: row?.location || '',
+    mileage: row?.mileage ?? 0,
+    insuranceExpire: row?.insuranceExpire || '',
+    inspectionExpire: row?.inspectionExpire || '',
+  })
+  vehicleDialog.value = true
+}
+
+async function submitVehicle() {
+  if (!vehicleForm.plate?.trim() || !vehicleForm.vehicleType?.trim()) {
+    ElMessage.warning('请填写车牌号和车辆类型')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveVehicle(vehicleForm)
+    ElMessage.success(vehicleForm.vehicleId ? '车辆已更新，需重新审核' : '车辆已提交审核')
+    vehicleDialog.value = false
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeVehicle(row: TransportVehicle) {
+  const confirmed = await ElMessageBox.confirm(`确认删除车辆「${row.plate}」？`, '删除车辆', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteVehicle(row.vehicleId)
+    ElMessage.success('已删除')
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openDriver(row?: TransportDriver) {
+  Object.assign(driverForm, {
+    driverId: row?.driverId,
+    driverName: row?.driverName || '',
+    companyId: row?.companyId,
+    phone: row?.phone || '',
+    licenseType: row?.licenseType || 'A2',
+    licenseNo: row?.licenseNo || '',
+    licenseExpire: row?.licenseExpire || '',
+    driverStatus: row?.driverStatus || 'ON_DUTY',
+    trips: row?.trips ?? 0,
+  })
+  driverDialog.value = true
+}
+
+async function submitDriver() {
+  if (!driverForm.driverName?.trim()) {
+    ElMessage.warning('请填写驾驶员姓名')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveDriver(driverForm)
+    ElMessage.success(driverForm.driverId ? '驾驶员已更新，需重新审核' : '驾驶员已提交审核')
+    driverDialog.value = false
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeDriver(row: TransportDriver) {
+  const confirmed = await ElMessageBox.confirm(`确认删除驾驶员「${row.driverName}」？`, '删除驾驶员', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteDriver(row.driverId)
+    ElMessage.success('已删除')
+    await loadTransport()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 展示
+
+const AUDIT_LABELS: Record<string, string> = { PENDING: '待审核', APPROVED: '已审核', REJECTED: '已驳回' }
+const CERT_LABELS: Record<string, string> = {
+  VALID: '有效',
+  EXPIRING: '即将到期',
+  EXPIRED: '已过期',
+  NONE: '无资质',
+}
+const STAFF_STATUS_LABELS: Record<string, string> = {
+  ON_DUTY: '在岗',
+  STANDBY: '备勤',
+  LEAVE: '休假',
+  TRAINING: '培训',
+}
+const TASK_STATUS_LABELS: Record<string, string> = {
+  PENDING: '待接受',
+  ACCEPTED: '已接受',
+  COMPLETED: '已完成',
+}
+const VEHICLE_STATUS_LABELS: Record<string, string> = {
+  AVAILABLE: '可用',
+  IN_USE: '在用',
+  REPAIR: '维修',
+  DISABLED: '停用',
+}
+
+function auditLabel(status: string) {
+  return AUDIT_LABELS[status] || status
+}
+
+function auditTag(status: string) {
+  return status === 'APPROVED' ? 'success' : status === 'REJECTED' ? 'danger' : 'warning'
+}
+
+function certLabel(state?: string) {
+  return CERT_LABELS[state || 'NONE'] || '无资质'
+}
+
+function certTag(state?: string) {
+  return state === 'VALID' ? 'success' : state === 'EXPIRING' ? 'warning' : state === 'EXPIRED' ? 'danger' : 'info'
+}
+
+function staffStatusLabel(status: string) {
+  return STAFF_STATUS_LABELS[status] || status
+}
+
+function companyName(id: number | null | undefined) {
+  return companies.value.find((item) => item.companyId === id)?.companyName || '—'
+}
+
+function teamName(id: number | null | undefined) {
+  return teams.value.find((item) => item.teamId === id)?.teamName || '—'
+}
+
+function taskStatusLabel(status: string) {
+  return TASK_STATUS_LABELS[status] || status
+}
+
+function vehicleStatusLabel(status: string) {
+  return VEHICLE_STATUS_LABELS[status] || status
+}
+</script>
+
+<template>
+  <section class="resource-page">
+    <header class="page-header">
+      <div>
+        <h2>资源台账</h2>
+        <p>应急机构、救援队伍与人员、专家库、运输企业车辆驾驶员；新增与变更需审核后生效。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+      </div>
+    </header>
+
+    <div class="page-card">
+      <el-tabs v-model="tab">
+        <!-- ------------------------------------------------------------------ 机构 -->
+        <el-tab-pane label="应急机构" name="org">
+          <div class="toolbar">
+            <el-input
+              v-model="orgKeyword"
+              placeholder="机构名称 / 负责人 / 职能"
+              clearable
+              style="width: 220px"
+              @keyup.enter="loadOrgs"
+            />
+            <el-select v-model="orgType" placeholder="机构类型" clearable style="width: 140px">
+              <el-option v-for="item in orgTypes" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-select v-model="orgAudit" placeholder="审核状态" clearable style="width: 130px">
+              <el-option label="待审核" value="PENDING" />
+              <el-option label="已审核" value="APPROVED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+            <el-button :icon="Search" @click="loadOrgs">查询</el-button>
+            <div class="toolbar-right">
+              <el-upload
+                v-if="canOrgImport"
+                :show-file-list="false"
+                accept=".csv,text/csv"
+                :http-request="importOrgs"
+              >
+                <el-button :icon="Upload">导入</el-button>
+              </el-upload>
+              <el-button v-if="canOrgImport" :icon="Download" @click="downloadTemplate">模板</el-button>
+              <el-button v-if="canOrgExport" :icon="Download" @click="exportOrgs">导出</el-button>
+              <el-button v-if="canOrgCreate" type="primary" :icon="Plus" @click="openOrgCreate"
+                >新增机构</el-button
+              >
+            </div>
+          </div>
+          <el-table v-loading="loading" :data="orgs" size="small" row-key="emergencyOrgId" empty-text="暂无机构">
+            <el-table-column prop="orgName" label="机构名称" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="orgType" label="类型" width="100" />
+            <el-table-column prop="leader" label="负责人" width="120">
+              <template #default="{ row }">{{ row.leader || '—' }} {{ row.leaderTitle || '' }}</template>
+            </el-table-column>
+            <el-table-column prop="phone" label="联系电话" width="140" />
+            <el-table-column prop="duties" label="职能与覆盖" min-width="240" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ row.duties || '—' }}<span class="muted">｜{{ row.coverage || '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="审核" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="220" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canOrgEdit" link type="primary" @click="openOrgEdit(row)">编辑</el-button>
+                <el-button
+                  v-if="canOrgAudit && row.auditStatus === 'PENDING'"
+                  link
+                  type="success"
+                  @click="auditRow('org', row.emergencyOrgId, true)"
+                  >通过</el-button
+                >
+                <el-button
+                  v-if="canOrgAudit && row.auditStatus === 'PENDING'"
+                  link
+                  type="warning"
+                  @click="auditRow('org', row.emergencyOrgId, false)"
+                  >退回</el-button
+                >
+                <el-button v-if="canOrgDelete" link type="danger" @click="removeOrg(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div class="section-head">
+            <span>机构协同关系</span>
+            <el-button v-if="canOrgLink" size="small" :icon="Plus" @click="openLink()">新增协同</el-button>
+          </div>
+          <el-table :data="orgLinks" size="small" row-key="linkId" empty-text="暂无协同关系">
+            <el-table-column prop="linkName" label="协同名称" min-width="180" />
+            <el-table-column label="协同双方" min-width="260">
+              <template #default="{ row }">{{ row.fromName }} → {{ row.toName }}</template>
+            </el-table-column>
+            <el-table-column prop="triggerCondition" label="触发条件" min-width="180" />
+            <el-table-column prop="actionDesc" label="协同动作" min-width="240" show-overflow-tooltip />
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canOrgLink" link type="primary" @click="openLink(row)">编辑</el-button>
+                <el-button v-if="canOrgLink" link type="danger" @click="removeLink(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- ------------------------------------------------------------------ 队伍人员 -->
+        <el-tab-pane label="队伍人员" name="staff">
+          <el-tabs v-model="staffTab">
+            <el-tab-pane label="救援队伍" name="team">
+              <div class="toolbar">
+                <div class="toolbar-right">
+                  <el-button v-if="canTeamCreate" type="primary" :icon="Plus" @click="openTeam()"
+                    >新增队伍</el-button
+                  >
+                </div>
+              </div>
+              <el-table :data="teams" size="small" row-key="teamId" empty-text="暂无队伍">
+                <el-table-column prop="teamName" label="队伍名称" min-width="220" />
+                <el-table-column prop="teamType" label="类型" width="110" />
+                <el-table-column prop="leader" label="队长 / 电话" width="160">
+                  <template #default="{ row }">{{ row.leader || '—' }} / {{ row.phone || '—' }}</template>
+                </el-table-column>
+                <el-table-column prop="location" label="驻地" min-width="170" show-overflow-tooltip />
+                <el-table-column prop="peopleCount" label="规模" width="70" align="center" />
+                <el-table-column prop="eventTypes" label="处置事件" min-width="180" show-overflow-tooltip />
+                <el-table-column label="审核" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="210" fixed="right">
+                  <template #default="{ row }">
+                    <el-button v-if="canTeamEdit" link type="primary" @click="openTeam(row)">编辑</el-button>
+                    <el-button
+                      v-if="canTeamAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="success"
+                      @click="auditRow('team', row.teamId, true)"
+                      >通过</el-button
+                    >
+                    <el-button
+                      v-if="canTeamAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="warning"
+                      @click="auditRow('team', row.teamId, false)"
+                      >退回</el-button
+                    >
+                    <el-button v-if="canTeamEdit" link type="danger" @click="removeTeam(row)">删除</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+
+            <el-tab-pane label="应急人员" name="person">
+              <div class="toolbar">
+                <el-input
+                  v-model="staffKeyword"
+                  placeholder="姓名 / 岗位 / 电话"
+                  clearable
+                  style="width: 200px"
+                  @keyup.enter="loadStaff"
+                />
+                <el-select v-model="staffCert" placeholder="资质状态" clearable style="width: 130px">
+                  <el-option label="有效" value="VALID" />
+                  <el-option label="即将到期" value="EXPIRING" />
+                  <el-option label="已过期" value="EXPIRED" />
+                  <el-option label="无资质" value="NONE" />
+                </el-select>
+                <el-button :icon="Search" @click="loadStaff">查询</el-button>
+                <div class="toolbar-right">
+                  <el-upload
+                    v-if="canStaffCreate"
+                    :show-file-list="false"
+                    accept=".csv,text/csv"
+                    :http-request="importStaffRows"
+                  >
+                    <el-button :icon="Upload">导入</el-button>
+                  </el-upload>
+                  <el-button v-if="canStaffCreate" :icon="Download" @click="downloadStaffTemplateFile"
+                    >模板</el-button
+                  >
+                  <el-button :icon="Download" @click="exportStaffFile">导出</el-button>
+                  <el-button v-if="canStaffTask" :icon="Plus" @click="openTask">派发任务</el-button>
+                  <el-button v-if="canStaffCreate" type="primary" :icon="Plus" @click="openStaff()"
+                    >新增人员</el-button
+                  >
+                </div>
+              </div>
+              <el-table :data="staff" size="small" row-key="staffId" empty-text="暂无人员">
+                <el-table-column prop="staffName" label="姓名" width="110" />
+                <el-table-column label="所属队伍" min-width="200">
+                  <template #default="{ row }">{{ row.teamName || teamName(row.teamId) }}</template>
+                </el-table-column>
+                <el-table-column prop="post" label="岗位" width="120" />
+                <el-table-column prop="phone" label="联系方式" width="130" />
+                <el-table-column label="资质" width="100" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="certTag(row.certState)" size="small">{{ certLabel(row.certState) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="状态" width="90" align="center">
+                  <template #default="{ row }">{{ staffStatusLabel(row.staffStatus) }}</template>
+                </el-table-column>
+                <el-table-column label="审核" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="250" fixed="right">
+                  <template #default="{ row }">
+                    <el-button v-if="canStaffEdit" link type="primary" @click="openStaff(row)">编辑</el-button>
+                    <el-button link type="primary" @click="openCerts(row)">资质</el-button>
+                    <el-button
+                      v-if="canStaffAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="success"
+                      @click="auditRow('staff', row.staffId, true)"
+                      >通过</el-button
+                    >
+                    <el-button
+                      v-if="canStaffAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="warning"
+                      @click="auditRow('staff', row.staffId, false)"
+                      >退回</el-button
+                    >
+                    <el-button v-if="canStaffEdit" link type="danger" @click="removeStaff(row)">删除</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+
+            <el-tab-pane label="人员任务" name="task">
+              <el-table :data="tasks" size="small" row-key="taskId" empty-text="暂无任务">
+                <el-table-column prop="title" label="任务" min-width="220" />
+                <el-table-column prop="eventType" label="事件类型" width="110" />
+                <el-table-column label="人员 / 岗位" width="150">
+                  <template #default="{ row }">{{ row.staffName }} / {{ row.post }}</template>
+                </el-table-column>
+                <el-table-column prop="teamName" label="队伍" min-width="180" />
+                <el-table-column label="状态" width="100" align="center">
+                  <template #default="{ row }">{{ taskStatusLabel(row.taskStatus) }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="160" fixed="right">
+                  <template #default="{ row }">
+                    <el-button
+                      v-if="canStaffTask && row.taskStatus === 'PENDING'"
+                      link
+                      type="primary"
+                      @click="acceptTask(row)"
+                      >接受</el-button
+                    >
+                    <el-button
+                      v-if="canStaffTask && row.taskStatus === 'ACCEPTED'"
+                      link
+                      type="success"
+                      @click="completeTask(row)"
+                      >完成</el-button
+                    >
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+          </el-tabs>
+        </el-tab-pane>
+
+        <!-- ------------------------------------------------------------------ 专家 -->
+        <el-tab-pane label="专家库" name="expert">
+          <div class="toolbar">
+            <el-input
+              v-model="expertKeyword"
+              placeholder="姓名 / 单位 / 领域 / 特长"
+              clearable
+              style="width: 220px"
+              @keyup.enter="loadExperts"
+            />
+            <el-input v-model="expertField" placeholder="专业领域" clearable style="width: 160px" />
+            <el-select v-model="expertAudit" placeholder="审核状态" clearable style="width: 130px">
+              <el-option label="待审核" value="PENDING" />
+              <el-option label="已审核" value="APPROVED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+            <el-button :icon="Search" @click="loadExperts">查询</el-button>
+            <div class="toolbar-right">
+              <el-button v-if="canExpertExport" :icon="Download" @click="exportExperts">通讯录</el-button>
+              <el-button v-if="canExpertCreate" type="primary" :icon="Plus" @click="openExpert()"
+                >新增专家</el-button
+              >
+            </div>
+          </div>
+          <el-table :data="experts" size="small" row-key="expertId" empty-text="暂无专家">
+            <el-table-column prop="expertName" label="姓名" width="100" />
+            <el-table-column prop="unit" label="所属单位" min-width="170" />
+            <el-table-column prop="field" label="专业领域" width="150" />
+            <el-table-column prop="specialties" label="专业特长" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="phone" label="联系方式" width="130" />
+            <el-table-column label="审核" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="210" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canExpertEdit" link type="primary" @click="openExpert(row)">编辑</el-button>
+                <el-button
+                  v-if="canExpertAudit && row.auditStatus === 'PENDING'"
+                  link
+                  type="success"
+                  @click="auditRow('expert', row.expertId, true)"
+                  >通过</el-button
+                >
+                <el-button
+                  v-if="canExpertAudit && row.auditStatus === 'PENDING'"
+                  link
+                  type="warning"
+                  @click="auditRow('expert', row.expertId, false)"
+                  >退回</el-button
+                >
+                <el-button v-if="canExpertDelete" link type="danger" @click="removeExpert(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- ------------------------------------------------------------------ 运力 -->
+        <el-tab-pane label="应急运力" name="transport">
+          <div class="toolbar">
+            <el-input
+              v-model="transportKeyword"
+              placeholder="企业 / 车牌 / 驾驶员"
+              clearable
+              style="width: 220px"
+              @keyup.enter="loadTransport"
+            />
+            <el-button :icon="Search" @click="loadTransport">查询</el-button>
+          </div>
+          <el-tabs v-model="transportTab">
+            <el-tab-pane label="运输企业" name="company">
+              <div class="toolbar">
+                <div class="toolbar-right">
+                  <el-button v-if="canTransportCreate" type="primary" :icon="Plus" @click="openCompany()"
+                    >新增企业</el-button
+                  >
+                </div>
+              </div>
+              <el-table :data="companies" size="small" row-key="companyId" empty-text="暂无企业">
+                <el-table-column prop="companyName" label="企业名称" min-width="230" />
+                <el-table-column prop="contact" label="联系人" width="110" />
+                <el-table-column prop="phone" label="联系电话" width="140" />
+                <el-table-column prop="vehicleCount" label="车辆" width="70" align="center" />
+                <el-table-column prop="driverCount" label="驾驶员" width="80" align="center" />
+                <el-table-column label="审核" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="210" fixed="right">
+                  <template #default="{ row }">
+                    <el-button v-if="canTransportEdit" link type="primary" @click="openCompany(row)"
+                      >编辑</el-button
+                    >
+                    <el-button
+                      v-if="canTransportAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="success"
+                      @click="auditRow('company', row.companyId, true)"
+                      >通过</el-button
+                    >
+                    <el-button
+                      v-if="canTransportAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="warning"
+                      @click="auditRow('company', row.companyId, false)"
+                      >退回</el-button
+                    >
+                    <el-button v-if="canTransportEdit" link type="danger" @click="removeCompany(row)"
+                      >删除</el-button
+                    >
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+            <el-tab-pane label="车辆" name="vehicle">
+              <div class="toolbar">
+                <div class="toolbar-right">
+                  <el-upload
+                    v-if="canTransportCreate"
+                    :show-file-list="false"
+                    accept=".csv,text/csv"
+                    :http-request="importVehicleRows"
+                  >
+                    <el-button :icon="Upload">导入</el-button>
+                  </el-upload>
+                  <el-button
+                    v-if="canTransportCreate"
+                    :icon="Download"
+                    @click="downloadVehicleTemplateFile"
+                    >模板</el-button
+                  >
+                  <el-button :icon="Download" @click="exportVehicleFile">导出</el-button>
+                  <el-button v-if="canTransportCreate" type="primary" :icon="Plus" @click="openVehicle()"
+                    >新增车辆</el-button
+                  >
+                </div>
+              </div>
+              <el-table :data="vehicles" size="small" row-key="vehicleId" empty-text="暂无车辆">
+                <el-table-column prop="plate" label="车牌" width="120" />
+                <el-table-column prop="vehicleType" label="类型" min-width="140" />
+                <el-table-column prop="capacity" label="载重/能力" width="120" />
+                <el-table-column label="所属企业" min-width="200">
+                  <template #default="{ row }">{{ companyName(row.companyId) }}</template>
+                </el-table-column>
+                <el-table-column prop="driver" label="驾驶员" width="100" />
+                <el-table-column label="状态" width="90" align="center">
+                  <template #default="{ row }">{{ vehicleStatusLabel(row.vehicleStatus) }}</template>
+                </el-table-column>
+                <el-table-column prop="location" label="当前位置" min-width="160" show-overflow-tooltip />
+                <el-table-column label="审核" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="210" fixed="right">
+                  <template #default="{ row }">
+                    <el-button v-if="canTransportEdit" link type="primary" @click="openVehicle(row)"
+                      >编辑</el-button
+                    >
+                    <el-button
+                      v-if="canTransportAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="success"
+                      @click="auditRow('vehicle', row.vehicleId, true)"
+                      >通过</el-button
+                    >
+                    <el-button
+                      v-if="canTransportAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="warning"
+                      @click="auditRow('vehicle', row.vehicleId, false)"
+                      >退回</el-button
+                    >
+                    <el-button v-if="canTransportEdit" link type="danger" @click="removeVehicle(row)"
+                      >删除</el-button
+                    >
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+            <el-tab-pane label="驾驶员" name="driver">
+              <div class="toolbar">
+                <div class="toolbar-right">
+                  <el-button v-if="canTransportCreate" type="primary" :icon="Plus" @click="openDriver()"
+                    >新增驾驶员</el-button
+                  >
+                </div>
+              </div>
+              <el-table :data="drivers" size="small" row-key="driverId" empty-text="暂无驾驶员">
+                <el-table-column prop="driverName" label="姓名" width="110" />
+                <el-table-column label="所属企业" min-width="220">
+                  <template #default="{ row }">{{ companyName(row.companyId) }}</template>
+                </el-table-column>
+                <el-table-column prop="phone" label="联系电话" width="140" />
+                <el-table-column prop="licenseType" label="准驾" width="80" align="center" />
+                <el-table-column prop="licenseExpire" label="驾驶证有效期" width="130" />
+                <el-table-column prop="trips" label="出勤" width="70" align="center" />
+                <el-table-column label="审核" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="210" fixed="right">
+                  <template #default="{ row }">
+                    <el-button v-if="canTransportEdit" link type="primary" @click="openDriver(row)"
+                      >编辑</el-button
+                    >
+                    <el-button
+                      v-if="canTransportAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="success"
+                      @click="auditRow('driver', row.driverId, true)"
+                      >通过</el-button
+                    >
+                    <el-button
+                      v-if="canTransportAudit && row.auditStatus === 'PENDING'"
+                      link
+                      type="warning"
+                      @click="auditRow('driver', row.driverId, false)"
+                      >退回</el-button
+                    >
+                    <el-button v-if="canTransportEdit" link type="danger" @click="removeDriver(row)"
+                      >删除</el-button
+                    >
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+          </el-tabs>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <!-- 机构表单 -->
+    <el-dialog v-model="orgDialog" :title="orgForm.emergencyOrgId ? '编辑应急机构' : '新增应急机构'" width="640px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="机构名称" required
+              ><el-input v-model="orgForm.orgName" placeholder="如省医疗急救中心"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="机构类型" required>
+              <el-select v-model="orgForm.orgType" style="width: 100%">
+                <el-option v-for="item in orgTypes" :key="item" :label="item" :value="item" /> </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="统一社会信用代码"
+              ><el-input v-model="orgForm.creditCode" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="orgForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="负责人"><el-input v-model="orgForm.leader" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="负责人职务"><el-input v-model="orgForm.leaderTitle" /></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="详细地址"><el-input v-model="orgForm.address" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="核心职能"><el-input v-model="orgForm.duties" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="覆盖范围"><el-input v-model="orgForm.coverage" /></el-form-item
+          ></el-col>
+          <el-col :span="16"
+            ><el-form-item label="事件类型"
+              ><el-input v-model="orgForm.eventTypes" placeholder="逗号分隔"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="8"
+            ><el-form-item label="人员规模"
+              ><el-input-number v-model="orgForm.staffCount" :min="0" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="orgDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitOrg">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 协同表单 -->
+    <el-dialog v-model="linkDialog" :title="linkForm.linkId ? '编辑协同关系' : '新增协同关系'" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="协同名称" required><el-input v-model="linkForm.linkName" /></el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="机构 A" required>
+              <el-select v-model="linkForm.fromOrgId" filterable style="width: 100%">
+                <el-option v-for="item in orgs" :key="item.emergencyOrgId" :label="item.orgName" :value="item.emergencyOrgId" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="机构 B" required>
+              <el-select v-model="linkForm.toOrgId" filterable style="width: 100%">
+                <el-option v-for="item in orgs" :key="item.emergencyOrgId" :label="item.orgName" :value="item.emergencyOrgId" />
+              </el-select></el-form-item
+          ></el-col>
+        </el-row>
+        <el-form-item label="触发条件"><el-input v-model="linkForm.triggerCondition" /></el-form-item>
+        <el-form-item label="协同动作"><el-input v-model="linkForm.actionDesc" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item label="启用"
+          ><el-switch v-model="linkForm.enabled" :active-value="1" :inactive-value="0"
+        /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="linkDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitLink">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 队伍表单 -->
+    <el-dialog v-model="teamDialog" :title="teamForm.teamId ? '编辑队伍' : '新增队伍'" width="600px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="16"
+            ><el-form-item label="队伍名称" required><el-input v-model="teamForm.teamName" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="队伍类型" required>
+              <el-select v-model="teamForm.teamType" style="width: 100%">
+                <el-option v-for="item in teamTypes" :key="item" :label="item" :value="item" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="队长"><el-input v-model="teamForm.leader" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="联系电话"><el-input v-model="teamForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="队伍规模"
+              ><el-input-number v-model="teamForm.peopleCount" :min="0" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="24"
+            ><el-form-item label="驻地"><el-input v-model="teamForm.location" /></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="处置事件类型"
+              ><el-input v-model="teamForm.eventTypes" placeholder="逗号分隔"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="24"
+            ><el-form-item label="主要装备"><el-input v-model="teamForm.equipment" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="专家名单"><el-input v-model="teamForm.expertNames" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="技术水平"><el-input v-model="teamForm.techLevel" /></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="teamDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitTeam">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 人员表单 -->
+    <el-dialog v-model="staffDialog" :title="staffForm.staffId ? '编辑人员' : '新增人员'" width="600px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="10"
+            ><el-form-item label="姓名" required><el-input v-model="staffForm.staffName" /></el-form-item
+          ></el-col>
+          <el-col :span="7"
+            ><el-form-item label="性别">
+              <el-select v-model="staffForm.gender" style="width: 100%">
+                <el-option label="男" value="男" /><el-option label="女" value="女" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="7"
+            ><el-form-item label="出生年月"
+              ><el-input v-model="staffForm.birthMonth" placeholder="yyyy-MM"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="所属队伍">
+              <el-select v-model="staffForm.teamId" clearable style="width: 100%">
+                <el-option v-for="item in teams" :key="item.teamId" :label="item.teamName" :value="item.teamId" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="岗位">
+              <el-select v-model="staffForm.post" filterable allow-create style="width: 100%">
+                <el-option v-for="item in posts" :key="item" :label="item" :value="item" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="staffForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="身份证号"><el-input v-model="staffForm.idCard" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="人员状态">
+              <el-select v-model="staffForm.staffStatus" style="width: 100%">
+                <el-option v-for="item in staffStatuses" :key="item.value" :label="item.label" :value="item.value" />
+              </el-select></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="staffDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitStaff">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 资质抽屉 -->
+    <el-drawer v-model="certDrawer" :title="`${certStaff?.staffName || ''} · 资质证书`" size="520px">
+      <div class="toolbar">
+        <span class="muted">有效期不足 60 天会标记为即将到期</span>
+        <el-button v-if="canStaffCert" type="primary" size="small" :icon="Plus" @click="openCertForm()"
+          >新增资质</el-button
+        >
+      </div>
+      <el-table :data="certs" size="small" empty-text="暂无资质">
+        <el-table-column prop="certName" label="资质" min-width="160" />
+        <el-table-column prop="certNo" label="证书编号" width="130" />
+        <el-table-column prop="expireDate" label="有效期至" width="110" />
+        <el-table-column label="状态" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag :type="certTag(row.state)" size="small">{{ certLabel(row.state) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="120" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="canStaffCert" link type="primary" @click="openCertForm(row)">编辑</el-button>
+            <el-button v-if="canStaffCert" link type="danger" @click="removeCert(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-drawer>
+
+    <el-dialog v-model="certDialog" :title="certForm.certId ? '编辑资质' : '新增资质'" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="资质名称" required><el-input v-model="certForm.certName" /></el-form-item>
+        <el-form-item label="证书编号"><el-input v-model="certForm.certNo" /></el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="发证日期"
+              ><el-date-picker v-model="certForm.issuedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="有效期至"
+              ><el-date-picker v-model="certForm.expireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="发证机构"><el-input v-model="certForm.issuer" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="certDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCert">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 任务派发 -->
+    <el-dialog v-model="taskDialog" title="派发人员任务" width="640px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="事件类型" required>
+              <el-select v-model="taskForm.eventType" style="width: 100%">
+                <el-option v-for="item in eventTypes" :key="item" :label="item" :value="item" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="任务标题" required><el-input v-model="taskForm.title" /></el-form-item
+          ></el-col>
+        </el-row>
+        <el-button :loading="matching" @click="doMatch">按事件类型匹配持证人员</el-button>
+        <el-table
+          v-if="matchRows.length"
+          :data="matchRows"
+          size="small"
+          class="match-table"
+          highlight-current-row
+          @current-change="selectMatchRow"
+        >
+          <el-table-column width="46">
+            <template #default="{ row }">
+              <el-radio v-model="taskForm.staffId" :value="row.staffId"><span /></el-radio>
+            </template>
+          </el-table-column>
+          <el-table-column prop="staffName" label="人员" width="100" />
+          <el-table-column prop="teamName" label="队伍" min-width="180" />
+          <el-table-column prop="post" label="岗位" width="110" />
+          <el-table-column label="匹配资质" min-width="160">
+            <template #default="{ row }">{{ (row.matchedCerts || []).join('、') || '—' }}</template>
+          </el-table-column>
+        </el-table>
+      </el-form>
+      <template #footer>
+        <el-button @click="taskDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitTask">派发</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 专家表单 -->
+    <el-dialog v-model="expertDialog" :title="expertForm.expertId ? '编辑专家' : '新增专家'" width="600px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="8"
+            ><el-form-item label="姓名" required><el-input v-model="expertForm.expertName" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="所属单位"><el-input v-model="expertForm.unit" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="职称"><el-input v-model="expertForm.title" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="职务"><el-input v-model="expertForm.post" /></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="性别">
+              <el-select v-model="expertForm.gender" style="width: 100%">
+                <el-option label="男" value="男" /><el-option label="女" value="女" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="8"
+            ><el-form-item label="出生年月"><el-input v-model="expertForm.birthMonth" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="expertForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="专业领域"><el-input v-model="expertForm.field" /></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="专业特长"><el-input v-model="expertForm.specialties" /></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="家庭住址"><el-input v-model="expertForm.address" /></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="expertDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitExpert">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 运力表单 -->
+    <el-dialog v-model="companyDialog" :title="companyForm.companyId ? '编辑企业' : '新增企业'" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="企业名称" required><el-input v-model="companyForm.companyName" /></el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="统一社会信用代码"><el-input v-model="companyForm.creditCode" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系人"><el-input v-model="companyForm.contact" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="companyForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="6"
+            ><el-form-item label="车辆数"
+              ><el-input-number v-model="companyForm.vehicleCount" :min="0" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="6"
+            ><el-form-item label="驾驶员数"
+              ><el-input-number v-model="companyForm.driverCount" :min="0" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="24"
+            ><el-form-item label="地址"><el-input v-model="companyForm.address" /></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="companyDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCompany">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="vehicleDialog" :title="vehicleForm.vehicleId ? '编辑车辆' : '新增车辆'" width="580px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="10"
+            ><el-form-item label="车牌号" required><el-input v-model="vehicleForm.plate" /></el-form-item
+          ></el-col>
+          <el-col :span="14"
+            ><el-form-item label="车辆类型" required><el-input v-model="vehicleForm.vehicleType" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="载重/能力"><el-input v-model="vehicleForm.capacity" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="所属企业">
+              <el-select v-model="vehicleForm.companyId" clearable style="width: 100%">
+                <el-option v-for="item in companies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="驾驶员"><el-input v-model="vehicleForm.driver" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="车辆状态">
+              <el-select v-model="vehicleForm.vehicleStatus" style="width: 100%">
+                <el-option label="可用" value="AVAILABLE" /><el-option label="在用" value="IN_USE" />
+                <el-option label="维修" value="REPAIR" /><el-option label="停用" value="DISABLED" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="当前位置"><el-input v-model="vehicleForm.location" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="保险到期"
+              ><el-date-picker v-model="vehicleForm.insuranceExpire" type="date" value-format="YYYY-MM-DD" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="年检到期"
+              ><el-date-picker v-model="vehicleForm.inspectionExpire" type="date" value-format="YYYY-MM-DD" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="vehicleDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitVehicle">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="driverDialog" :title="driverForm.driverId ? '编辑驾驶员' : '新增驾驶员'" width="520px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="姓名" required><el-input v-model="driverForm.driverName" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="所属企业">
+              <el-select v-model="driverForm.companyId" clearable style="width: 100%">
+                <el-option v-for="item in companies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
+              </el-select></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="driverForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="准驾车型"><el-input v-model="driverForm.licenseType" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="驾驶证号"><el-input v-model="driverForm.licenseNo" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="驾驶证有效期"
+              ><el-date-picker v-model="driverForm.licenseExpire" type="date" value-format="YYYY-MM-DD" style="width: 100%"
+            /></el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="driverDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitDriver">保存</el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.resource-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.toolbar-right {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px 0 8px;
+  font-weight: 600;
+}
+.muted {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.match-table {
+  margin-top: 12px;
+}
+</style>

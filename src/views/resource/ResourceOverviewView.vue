@@ -1,0 +1,456 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Box, Download, OfficeBuilding, Plus, Refresh, WarningFilled } from '@element-plus/icons-vue'
+import { exportResourceOverview, getResourceDistribution, getResourceSummary } from '@/api/resource'
+import ResourceMap from './ResourceMap.vue'
+import { useAuthStore } from '@/stores/auth'
+import type { ResourceMapPoint, ResourceSummary } from '@/types/resource'
+
+const router = useRouter()
+const authStore = useAuthStore()
+const loading = ref(false)
+const summary = ref<ResourceSummary>({ kpi: {}, todo: {}, categories: [], warehouses: [] })
+const distribution = ref<ResourceMapPoint[]>([])
+const activeLayer = ref('material')
+const selectedPoint = ref<ResourceMapPoint>()
+const layers = [
+  { key: 'material', label: '物资', char: '物' },
+  { key: 'warehouse', label: '仓库', char: '仓' },
+  { key: 'org', label: '机构', char: '机' },
+  { key: 'team', label: '队伍', char: '队' },
+  { key: 'vehicle', label: '运力', char: '运' },
+  { key: 'expert', label: '专家', char: '专' },
+]
+
+const canExport = computed(() => authStore.hasPermission('resource:overview:export'))
+const canCreateMaterial = computed(() => authStore.hasPermission('resource:material:create'))
+const todoTotal = computed(() => Object.values(summary.value.todo).reduce((sum, value) => sum + (value || 0), 0))
+const todoItems = computed(() => [
+  {
+    label: '调拨待审批',
+    value: summary.value.todo.transferPending || 0,
+    path: '/resource/materials',
+    query: { tab: 'transfer', status: 'PENDING' },
+  },
+  {
+    label: '出入库待审批',
+    value: summary.value.todo.movePending || 0,
+    path: '/resource/materials',
+    query: { tab: 'move', status: 'PENDING' },
+  },
+  {
+    label: '盘点差异待审批',
+    value: summary.value.todo.checkPending || 0,
+    path: '/resource/materials',
+    query: { tab: 'check' },
+  },
+  {
+    label: '机构待审核',
+    value: summary.value.todo.orgPending || 0,
+    path: '/resource/ledger',
+    query: { tab: 'org', auditStatus: 'PENDING' },
+  },
+  {
+    label: '队伍与人员待审核',
+    value: (summary.value.todo.teamPending || 0) + (summary.value.todo.staffPending || 0),
+    path: '/resource/ledger',
+    query: { tab: 'staff' },
+  },
+  {
+    label: '专家待审核',
+    value: summary.value.todo.expertPending || 0,
+    path: '/resource/ledger',
+    query: { tab: 'expert', auditStatus: 'PENDING' },
+  },
+  {
+    label: '运力待审核',
+    value: summary.value.todo.vehiclePending || 0,
+    path: '/resource/ledger',
+    query: { tab: 'transport' },
+  },
+  {
+    label: '资质 60 天内到期',
+    value: summary.value.todo.certExpiring || 0,
+    path: '/resource/ledger',
+    query: { tab: 'staff', certState: 'EXPIRING' },
+  },
+])
+
+onMounted(load)
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    summary.value = { kpi: {}, todo: {}, categories: [], warehouses: [] }
+    distribution.value = []
+    selectedPoint.value = undefined
+    void load()
+  },
+)
+
+async function load() {
+  loading.value = true
+  try {
+    const [summaryData, points] = await Promise.all([getResourceSummary(), getResourceDistribution()])
+    summary.value = summaryData
+    distribution.value = points
+  } catch {
+    summary.value = { kpi: {}, todo: {}, categories: [], warehouses: [] }
+    distribution.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function layerCount(key: string) {
+  return distribution.value.filter((point) => point.layer === key).length
+}
+
+function go(path: string, query: Record<string, string | undefined>) {
+  void router.push({ path, query })
+}
+
+function openQuickCreate() {
+  void router.push({ path: '/resource/materials', query: { tab: 'material', create: '1' } })
+}
+
+async function exportCsv() {
+  try {
+    const blob = await exportResourceOverview()
+    const url = globalThis.URL.createObjectURL(blob)
+    const anchor = globalThis.document.createElement('a')
+    anchor.href = url
+    anchor.download = '应急资源清单.csv'
+    anchor.click()
+    globalThis.URL.revokeObjectURL(url)
+  } catch {
+    /* request 层统一提示 */
+  }
+}
+
+function iotLabel(status: string) {
+  return (
+    { ONLINE: '在线', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
+  )
+}
+
+function iotTag(status: string) {
+  return status === 'ONLINE' ? 'success' : status === 'ALARM' ? 'warning' : 'info'
+}
+
+function warningText() {
+  ElMessage.info('地图底图服务未接入，当前以仓库与资源分布清单展示；接入 GIS 后可直接替换为一张图。')
+}
+</script>
+
+<template>
+  <section class="resource-page">
+    <header class="page-header">
+      <div>
+        <h2>资源总览</h2>
+        <p>汇总本级及下级应急机构、队伍人员、专家、运力与物资库存，支撑快速调度。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button v-if="canCreateMaterial" type="primary" :icon="Plus" @click="openQuickCreate"
+          >快速录入资源</el-button
+        >
+        <el-button v-if="canExport" :icon="Download" @click="exportCsv">导出资源</el-button>
+        <el-button :icon="OfficeBuilding" @click="warningText">地图说明</el-button>
+      </div>
+    </header>
+
+    <div v-loading="loading" class="kpi-grid">
+      <div class="kpi-card">
+        <span>资源品类</span>
+        <b>{{ summary.categories.length }}<small>类</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>物资台账</span>
+        <b>{{ summary.kpi.materialCount || 0 }}<small>条</small></b>
+      </div>
+      <div class="kpi-card warn">
+        <span><el-icon><WarningFilled /></el-icon>库存预警</span>
+        <b>{{ summary.kpi.warnCount || 0 }}<small>项</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>资源待办</span>
+        <b>{{ todoTotal }}<small>项</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>仓库在线</span>
+        <b>{{ summary.kpi.warehouseOnline || 0 }}/{{ summary.kpi.warehouseTotal || 0 }}</b>
+      </div>
+      <div class="kpi-card">
+        <span>救援力量</span>
+        <b>{{ summary.kpi.teamCount || 0 }}<small>队</small> / {{ summary.kpi.staffCount || 0 }}<small>人</small></b>
+      </div>
+    </div>
+
+    <section class="page-card">
+      <div class="card-title">
+        <span>应急资源空间分布</span>
+        <small>离线行政区底图 · 点位来自资源台账 · 物联网实时坐标未接入</small>
+      </div>
+      <div class="map-toolbar">
+        <button
+          v-for="layer in layers"
+          :key="layer.key"
+          class="map-layer"
+          :class="{ active: activeLayer === layer.key }"
+          @click="activeLayer = layer.key"
+        >
+          <i>{{ layer.char }}</i>
+          <span>{{ layer.label }}</span>
+          <b>{{ layerCount(layer.key) }}</b>
+        </button>
+        <button class="map-layer" :class="{ active: !activeLayer }" @click="activeLayer = ''">
+          <span>全部图层</span>
+          <b>{{ distribution.length }}</b>
+        </button>
+      </div>
+      <ResourceMap
+        :points="distribution"
+        :active-layer="activeLayer"
+        @select="selectedPoint = $event"
+      />
+      <div v-if="selectedPoint" class="map-detail">
+        <div>
+          <b>{{ selectedPoint.name }}</b>
+          <span>{{ selectedPoint.sub }}</span>
+        </div>
+        <el-button link type="primary" @click="selectedPoint = undefined">关闭</el-button>
+      </div>
+      <p class="map-note">
+        <el-icon><Box /></el-icon>
+        底图为内嵌河北省行政区 GeoJSON，离线可用；物资与仓库按坐标打点，机构、队伍、运力、专家按台账位置展示。
+        接入 GIS 服务后可替换为在线底图并叠加实时轨迹。
+      </p>
+    </section>
+
+    <div class="content-grid">
+      <section class="page-card">
+        <div class="card-title">
+          <span>资源待办</span>
+          <small>点击直达对应单据</small>
+        </div>
+        <div class="todo-grid">
+          <button
+            v-for="item in todoItems"
+            :key="item.label"
+            class="todo-item"
+            :class="{ active: item.value > 0 }"
+            @click="go(item.path, item.query)"
+          >
+            <span>{{ item.label }}</span>
+            <b>{{ item.value }}</b>
+          </button>
+        </div>
+      </section>
+
+      <section class="page-card">
+        <div class="card-title">
+          <span>物资分类统计</span>
+          <small>按分类汇总台账与库存</small>
+        </div>
+        <el-table :data="summary.categories" size="small" height="260" empty-text="暂无物资数据">
+          <el-table-column prop="categoryName" label="分类" min-width="120" />
+          <el-table-column prop="materialCount" label="台账数" width="90" align="center" />
+          <el-table-column prop="totalQuantity" label="库存合计" width="110" align="right" />
+        </el-table>
+      </section>
+    </div>
+
+    <section class="page-card">
+      <div class="card-title">
+        <span>仓库与物联网状态</span>
+        <small>物联网设备未接入时显示“未接入”，库存以手工/导入为准</small>
+      </div>
+      <el-table :data="summary.warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
+        <el-table-column prop="warehouseName" label="仓库" min-width="180" />
+        <el-table-column prop="orgName" label="所属单位" width="140" />
+        <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
+        <el-table-column label="物联网" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag :type="iotTag(row.iotStatus)" size="small">{{ iotLabel(row.iotStatus) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="lastSync" label="最后同步" width="150" />
+        <el-table-column label="坐标" width="160" align="center">
+          <template #default="{ row }">
+            <span v-if="row.longitude && row.latitude">{{ row.longitude }}, {{ row.latitude }}</span>
+            <span v-else class="muted">未标注</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <p class="map-note">
+        <el-icon><Box /></el-icon>
+        仓库状态来自台账；物联网设备（RFID、地磅）尚未接入，库存以手工录入或导入为准，接入后可按 5 分钟频率同步。
+      </p>
+    </section>
+  </section>
+</template>
+
+<style scoped>
+.resource-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.map-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.map-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--el-text-color-regular);
+}
+.map-layer i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #1487fe;
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+}
+.map-layer b {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.map-layer.active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+.map-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+.map-detail div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-detail span {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  background: var(--el-bg-color);
+}
+.kpi-card span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.kpi-card b {
+  font-size: 24px;
+  font-weight: 600;
+}
+.kpi-card b small {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.kpi-card.warn b {
+  color: var(--el-color-warning);
+}
+.content-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+}
+.card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.card-title span {
+  font-weight: 600;
+}
+.card-title small {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.todo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.todo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--el-text-color-regular);
+}
+.todo-item b {
+  font-size: 18px;
+}
+.todo-item.active {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+.todo-item.active b {
+  color: var(--el-color-primary);
+}
+.map-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.muted {
+  color: var(--el-text-color-secondary);
+}
+@media (max-width: 960px) {
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

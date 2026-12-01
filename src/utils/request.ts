@@ -9,6 +9,7 @@ interface HttpClient {
   delete<T>(url: string): Promise<T>
   upload<T>(url: string, data: FormData): Promise<T>
   download(url: string): Promise<Blob>
+  downloadPost(url: string, data?: unknown): Promise<Blob>
 }
 
 const http = axios.create({
@@ -93,6 +94,16 @@ const request: HttpClient = {
   async download(url: string) {
     try {
       const response = await http.get<Blob>(url, { responseType: 'blob' })
+      return response.data
+    } catch (error) {
+      const requestError = error as AxiosError
+      ElMessage.error(getNetworkErrorMessage(requestError))
+      throw new BusinessError('文件下载失败')
+    }
+  },
+  async downloadPost(url: string, data?: unknown) {
+    try {
+      const response = await http.post<Blob>(url, data, { responseType: 'blob' })
       return response.data
     } catch (error) {
       const requestError = error as AxiosError
