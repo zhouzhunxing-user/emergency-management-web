@@ -97,6 +97,7 @@ export interface ResourceTransfer {
   signTime: string | null
   returnTime: string | null
   rejectReason: string | null
+  exceptionNote?: string | null
   materialName?: string
   unit?: string
   returnable?: number
@@ -345,6 +346,26 @@ export interface ResourceShareRecord {
   recordStatus: string
   operator: string | null
   ackTime: string | null
+}
+
+export interface ResourceAttachment {
+  attachmentId: number
+  bizType: string
+  bizId: number
+  fileName: string
+  fileSize: number
+  contentType: string | null
+  uploaderName?: string | null
+  createTime: string
+}
+
+export interface ResourceTransferLog {
+  logId: number
+  transferId: number
+  action: string
+  operator: string | null
+  remark: string | null
+  createTime: string
 }
 
 export interface ResourceSetting {

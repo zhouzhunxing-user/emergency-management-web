@@ -11,20 +11,26 @@ import {
   createStockMove,
   createTransfer,
   deleteMaterial,
+  exportCheckDiff,
   exportMaterials,
+  exportTransferPlan,
+  getCheckReport,
   getStockCheckDetail,
   listCategories,
   listMaterials,
   listStockChecks,
   listStockMoves,
+  listTransferLogs,
   listTransfers,
   listWarehouses,
+  markTransferException,
   outboundTransfer,
   returnTransfer,
   saveMaterial,
   signTransfer,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import ResourceAttachmentDrawer from './ResourceAttachmentDrawer.vue'
 import type {
   ResourceCategory,
   ResourceMaterial,
@@ -32,6 +38,7 @@ import type {
   ResourceStockCheckItem,
   ResourceStockMove,
   ResourceTransfer,
+  ResourceTransferLog,
   ResourceWarehouse,
 } from '@/types/resource'
 
@@ -502,8 +509,108 @@ async function approveCheckRow(row: ResourceStockCheck, approved: boolean) {
   }
 }
 
-// ------------------------------------------------------------------ 展示
+const attachmentVisible = ref(false)
+const attachmentBizType = ref('MATERIAL')
+const attachmentBizId = ref<number>()
+const attachmentCanUpload = ref(false)
+const attachmentTitle = ref('附件')
 
+const progressVisible = ref(false)
+const progressRow = ref<ResourceTransfer>()
+const progressLogs = ref<ResourceTransferLog[]>([])
+const progressLoading = ref(false)
+const exceptionNote = ref('')
+
+const reportVisible = ref(false)
+const reportCheckId = ref<number>()
+const reportData = ref<{
+  check: ResourceStockCheck
+  items: ResourceStockCheckItem[]
+  diffCount: number
+  bookTotal: number
+  realTotal: number
+  diffTotal: number
+}>()
+
+function openAttachments(bizType: string, bizId: number, canUpload: boolean, title: string) {
+  attachmentBizType.value = bizType
+  attachmentBizId.value = bizId
+  attachmentCanUpload.value = canUpload
+  attachmentTitle.value = title
+  attachmentVisible.value = true
+}
+
+async function openProgress(row: ResourceTransfer) {
+  progressRow.value = row
+  progressVisible.value = true
+  exceptionNote.value = row.exceptionNote || ''
+  progressLoading.value = true
+  try {
+    progressLogs.value = await listTransferLogs(row.transferId)
+  } catch {
+    progressLogs.value = []
+  } finally {
+    progressLoading.value = false
+  }
+}
+
+async function submitException() {
+  if (!progressRow.value || !exceptionNote.value.trim()) {
+    ElMessage.warning('请填写异常说明')
+    return
+  }
+  try {
+    await markTransferException(progressRow.value.transferId, exceptionNote.value.trim())
+    ElMessage.success('异常已登记')
+    await openProgress(progressRow.value)
+    await loadTransfers()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportPlanCsv() {
+  try {
+    saveBlob(await exportTransferPlan(), '调拨计划.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function openReport(row: ResourceStockCheck) {
+  try {
+    reportData.value = await getCheckReport(row.checkId)
+    reportCheckId.value = row.checkId
+    reportVisible.value = true
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportReportCsv() {
+  if (!reportCheckId.value) return
+  try {
+    saveBlob(await exportCheckDiff(reportCheckId.value), '盘点差异.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+const TRANSFER_ACTIONS: Record<string, string> = {
+  CREATE: '提交申请',
+  APPROVE: '审批通过',
+  REJECT: '审批驳回',
+  OUTBOUND: '调拨出库',
+  SIGN: '调入签收',
+  RETURN: '物资归还',
+  EXCEPTION: '异常登记',
+}
+
+function transferActionLabel(action: string) {
+  return TRANSFER_ACTIONS[action] || action
+}
+
+// ------------------------------------------------------------------ 展示
 const MOVE_STATUS: Record<string, string> = {
   PENDING: '待审批',
   ACCEPTED: '已验收',
@@ -663,8 +770,14 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="ownerName" label="负责人" width="100" />
-            <el-table-column label="操作" width="260" fixed="right">
+            <el-table-column label="操作" width="320" fixed="right">
               <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  @click="openAttachments('MATERIAL', row.materialId, canMaterialEdit || canStockIn, '物资图片与资料')"
+                  >附件</el-button
+                >
                 <el-button
                   v-if="canStockIn"
                   link
@@ -735,8 +848,14 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="160" fixed="right">
+            <el-table-column label="操作" width="220" fixed="right">
               <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  @click="openAttachments('STOCK_MOVE', row.moveId, canStockIn || canStockOut || canStockApprove, '出入库单据附件')"
+                  >附件</el-button
+                >
                 <template v-if="canStockApprove && row.status === 'PENDING'">
                   <el-button link type="success" @click="approveMoveRow(row, true)">通过</el-button>
                   <el-button link type="warning" @click="approveMoveRow(row, false)">驳回</el-button>
@@ -767,6 +886,9 @@ function isToOrg(row: ResourceTransfer) {
             />
             <el-button :icon="Search" @click="loadTransfers">查询</el-button>
             <div class="toolbar-right">
+              <el-button v-if="canMaterialExport" :icon="Download" @click="exportPlanCsv"
+                >导出计划</el-button
+              >
               <el-button v-if="canTransferCreate" type="primary" :icon="Plus" @click="openTransfer()"
                 >发起调拨</el-button
               >
@@ -796,8 +918,9 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="220" fixed="right">
+            <el-table-column label="操作" width="260" fixed="right">
               <template #default="{ row }">
+                <el-button link type="primary" @click="openProgress(row)">进度</el-button>
                 <template v-if="canTransferApprove && row.status === 'PENDING' && isFromOrg(row)">
                   <el-button link type="success" @click="approveTransferRow(row, true)">通过</el-button>
                   <el-button link type="warning" @click="approveTransferRow(row, false)">驳回</el-button>
@@ -861,8 +984,9 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="200" fixed="right">
+            <el-table-column label="操作" width="260" fixed="right">
               <template #default="{ row }">
+                <el-button link type="primary" @click="openReport(row)">报告</el-button>
                 <el-button link type="primary" @click="openCheckDetail(row)">明细</el-button>
                 <template v-if="canCheckApprove && row.status === 'DIFF_PENDING'">
                   <el-button link type="success" @click="approveCheckRow(row, true)">调整通过</el-button>
@@ -1156,6 +1280,71 @@ function isToOrg(row: ResourceTransfer) {
       </template>
     </el-dialog>
 
+    <ResourceAttachmentDrawer
+      v-model="attachmentVisible"
+      :biz-type="attachmentBizType"
+      :biz-id="attachmentBizId"
+      :can-upload="attachmentCanUpload"
+      :title="attachmentTitle"
+    />
+
+    <el-drawer v-model="progressVisible" title="调拨进度" size="min(520px, 94vw)">
+      <div v-loading="progressLoading">
+        <el-timeline v-if="progressLogs.length">
+          <el-timeline-item
+            v-for="log in progressLogs"
+            :key="log.logId"
+            :timestamp="log.createTime"
+          >
+            <b>{{ transferActionLabel(log.action) }}</b>
+            <span class="muted"> · {{ log.operator }}</span>
+            <div v-if="log.remark" class="muted">{{ log.remark }}</div>
+          </el-timeline-item>
+        </el-timeline>
+        <p v-else class="muted">暂无进度记录</p>
+      </div>
+      <el-alert
+        v-if="progressRow?.exceptionNote"
+        :title="`已登记异常：${progressRow.exceptionNote}`"
+        type="warning"
+        :closable="false"
+      />
+      <div class="exception-box">
+        <el-input
+          v-model="exceptionNote"
+          type="textarea"
+          :rows="2"
+          maxlength="500"
+          placeholder="登记调拨异常，如车辆故障、现场无法接收"
+        />
+        <el-button type="warning" @click="submitException">登记异常</el-button>
+      </div>
+    </el-drawer>
+
+    <el-dialog v-model="reportVisible" title="盘点报告" width="min(760px, 94vw)">
+      <template v-if="reportData">
+        <el-descriptions :column="3" border size="small">
+          <el-descriptions-item label="盘点单">{{ reportData.check.checkNo }}</el-descriptions-item>
+          <el-descriptions-item label="仓库">{{ reportData.check.warehouseName }}</el-descriptions-item>
+          <el-descriptions-item label="盘点日期">{{ reportData.check.checkDate }}</el-descriptions-item>
+          <el-descriptions-item label="账面合计">{{ reportData.bookTotal }}</el-descriptions-item>
+          <el-descriptions-item label="实盘合计">{{ reportData.realTotal }}</el-descriptions-item>
+          <el-descriptions-item label="差异项">{{ reportData.diffCount }}</el-descriptions-item>
+        </el-descriptions>
+        <el-table :data="reportData.items" size="small" max-height="340" class="check-table">
+          <el-table-column prop="materialName" label="物资" min-width="170" />
+          <el-table-column prop="bookQty" label="账面" width="90" align="right" />
+          <el-table-column prop="realQty" label="实盘" width="90" align="right" />
+          <el-table-column prop="diffQty" label="差异" width="90" align="right" />
+          <el-table-column prop="unit" label="单位" width="70" />
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button @click="reportVisible = false">关闭</el-button>
+        <el-button v-if="canMaterialExport" @click="exportReportCsv">导出差异</el-button>
+      </template>
+    </el-dialog>
+
   </section>
 </template>
 
@@ -1192,5 +1381,11 @@ function isToOrg(row: ResourceTransfer) {
 }
 .check-table {
   margin-top: 12px;
+}
+.exception-box {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 16px;
 }
 </style>

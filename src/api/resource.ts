@@ -20,6 +20,8 @@ import type {
   ResourceSummary,
   ResourceTemplate,
   ResourceTransfer,
+  ResourceTransferLog,
+  ResourceAttachment,
   ResourceWarehouse,
   StaffCert,
   TransportCompany,
@@ -454,6 +456,52 @@ export function createStockCheck(data: {
 
 export function auditStockCheck(id: number, data: AuditPayload) {
   return request.post<void>(`/emgResourceMaterial/checks/${id}/audit`, data)
+}
+
+export function getCheckReport(id: number) {
+  return request.get<{
+    check: ResourceStockCheck
+    items: ResourceStockCheckItem[]
+    diffCount: number
+    bookTotal: number
+    realTotal: number
+    diffTotal: number
+  }>(`/emgResourceMaterial/checks/${id}/report`)
+}
+
+export function exportCheckDiff(id: number) {
+  return request.download(`/emgResourceMaterial/checks/${id}/export`)
+}
+
+export function listTransferLogs(id: number) {
+  return request.get<ResourceTransferLog[]>(`/emgResourceMaterial/transfers/${id}/logs`)
+}
+
+export function markTransferException(id: number, note: string) {
+  return request.post<void>(`/emgResourceMaterial/transfers/${id}/exception`, { note })
+}
+
+export function exportTransferPlan() {
+  return request.download('/emgResourceMaterial/transfers/export')
+}
+
+export function listResourceAttachments(bizType: string, bizId: number) {
+  return request.get<ResourceAttachment[]>(
+    `/emgResourceAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
+  )
+}
+
+export function uploadResourceAttachment(bizType: string, bizId: number, file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.upload<number>(
+    `/emgResourceAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
+    form,
+  )
+}
+
+export function downloadResourceAttachment(id: number) {
+  return request.download(`/emgResourceAttachment/${id}/download`)
 }
 
 // ------------------------------------------------------------------ 知识文献与共享
