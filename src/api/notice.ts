@@ -1,0 +1,24 @@
+import request from '@/utils/request'
+import type { DutyNoticeItem, NoticeRule, NoticeRuleSaveData } from '@/types/notice'
+
+export function getNoticeRules() {
+  return request.get<NoticeRule[]>('/emgDutyNoticeRule/list')
+}
+
+export function saveNoticeRule(data: NoticeRuleSaveData) {
+  return request.post<void>('/emgDutyNoticeRule', data)
+}
+
+export function getMyNotices(unreadOnly = false, limit = 8) {
+  return request.get<DutyNoticeItem[]>(
+    `/emgDutyNotice/list?unreadOnly=${unreadOnly}&limit=${limit}`,
+  )
+}
+
+export function markNoticeRead(noticeId: number) {
+  return request.post<void>(`/emgDutyNotice/${noticeId}/read`)
+}
+
+export function markAllNoticesRead() {
+  return request.post<number>('/emgDutyNotice/read-all')
+}

@@ -45,11 +45,7 @@ const registry = ref<InstanceType<typeof AttendanceRegistry>>()
 const applications = ref<InstanceType<typeof AttendanceApplications>>()
 const canHandle = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:attendance:handle'))
 const canApply = computed(() => auth.hasPermission('emg:duty:attendance:apply'))
-const canSync = computed(
-  () =>
-    auth.hasPermission('emg:duty:attendance:sync-log') &&
-    auth.userInfo?.roles.includes('SYS_ADMIN'),
-)
+const canSync = computed(() => auth.hasPermission('emg:duty:attendance:sync-log'))
 const selectedPeriod = computed(() => (mode.value === 'daily' ? date.value : month.value))
 const matches = (row: DutyAttendance) =>
   !filter.value ||

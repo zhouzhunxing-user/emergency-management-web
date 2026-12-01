@@ -67,10 +67,7 @@ const isAdmin = computed(() =>
   ),
 )
 const showGroupTab = computed(() => !isLeader.value && !isAdmin.value)
-const showReviewScope = computed(
-  () =>
-    (isLeader.value || isAdmin.value) && authStore.hasPermission('emg:duty:record:review'),
-)
+const showReviewScope = computed(() => authStore.hasPermission('emg:duty:record:review'))
 
 const documentsPanel = ref<InstanceType<typeof DutyDocumentsPanel>>()
 const records = ref<DutyRecord[]>([])
@@ -709,7 +706,6 @@ function canDelete(record: DutyRecord) {
 function canFocus(record: DutyRecord) {
   return (
     !authStore.readOnly &&
-    (isAdmin.value || isLeader.value) &&
     authStore.hasPermission('emg:duty:record:focus') &&
     record.recordStatus !== 'ARCHIVED'
   )
@@ -718,7 +714,6 @@ function canFocus(record: DutyRecord) {
 function canReview(record: DutyRecord) {
   return (
     !authStore.readOnly &&
-    (isAdmin.value || isLeader.value) &&
     authStore.hasPermission('emg:duty:record:review') &&
     record.recordStatus === 'PENDING_REVIEW' &&
     record.reviewStatus === 'PENDING' &&
@@ -729,7 +724,6 @@ function canReview(record: DutyRecord) {
 function canArchive(record: DutyRecord) {
   return (
     !authStore.readOnly &&
-    (isAdmin.value || isLeader.value) &&
     authStore.hasPermission('emg:duty:record:archive') &&
     record.recordStatus === 'COMPLETED' &&
     (record.reviewStatus === 'APPROVED' || record.reviewStatus === 'NOT_REQUIRED' || !record.reviewStatus)

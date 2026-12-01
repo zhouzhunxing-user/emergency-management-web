@@ -22,6 +22,7 @@ import {
   saveDutyAttendanceRule,
 } from '@/api/dutyConfig'
 import PatrolPlansPanel from './PatrolPlansPanel.vue'
+import NoticeRulesPanel from './NoticeRulesPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
 import type {
@@ -63,7 +64,7 @@ interface GroupFormData {
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const switchingScope = ref(false)
-const activeTab = ref<'shifts' | 'rule' | 'dates' | 'groups' | 'patrol'>('shifts')
+const activeTab = ref<'shifts' | 'rule' | 'dates' | 'groups' | 'patrol' | 'notice'>('shifts')
 
 async function switchToLocal() {
   if (!authStore.userInfo || switchingScope.value) {
@@ -78,6 +79,7 @@ async function switchToLocal() {
   }
 }
 const patrolPlans = ref<InstanceType<typeof PatrolPlansPanel>>()
+const noticeRules = ref<InstanceType<typeof NoticeRulesPanel>>()
 const shifts = ref<DutyShift[]>([])
 const specialDates = ref<DutySpecialDate[]>([])
 const groups = ref<DutyGroup[]>([])
@@ -272,6 +274,10 @@ async function loadGroupCandidates() {
 async function refreshAll() {
   if (activeTab.value === 'patrol') {
     await patrolPlans.value?.load()
+    return
+  }
+  if (activeTab.value === 'notice') {
+    await noticeRules.value?.load()
     return
   }
   await Promise.all([loadShifts(), loadRule(), loadSpecialDates()])
@@ -554,6 +560,7 @@ function dateTypeLabel(type: string) {
             <el-tab-pane label="特殊日期" name="dates" />
             <el-tab-pane label="班组与人员" name="groups" />
             <el-tab-pane label="巡查计划" name="patrol" />
+            <el-tab-pane label="通知配置" name="notice" />
           </el-tabs>
         </div>
         <div class="card-actions">
@@ -599,6 +606,11 @@ function dateTypeLabel(type: string) {
           v-if="activeTab === 'patrol'"
           :key="authStore.scopeVersion"
           ref="patrolPlans"
+        />
+        <NoticeRulesPanel
+          v-if="activeTab === 'notice'"
+          :key="authStore.scopeVersion"
+          ref="noticeRules"
         />
         <el-table
           v-if="activeTab === 'shifts'"

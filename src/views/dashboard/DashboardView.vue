@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import {
   ArrowRight,
   Bell,
@@ -15,8 +16,9 @@ import {
   Warning,
 } from '@element-plus/icons-vue'
 import { getWorkbench } from '@/api/dashboard'
+import { markAllNoticesRead, markNoticeRead } from '@/api/notice'
 import { useAuthStore } from '@/stores/auth'
-import type { Workbench, WorkbenchRecord } from '@/types/dashboard'
+import type { Workbench, WorkbenchNotice, WorkbenchRecord } from '@/types/dashboard'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -24,6 +26,8 @@ const loading = ref(false)
 const loadError = ref(false)
 const data = ref<Workbench>()
 const itemTab = ref<'mine' | 'unclosed'>('mine')
+const noticeTab = ref<'all' | 'unread'>('all')
+const noticeLoading = ref(false)
 
 const canCreate = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:record:create'),
@@ -33,6 +37,14 @@ const items = computed(() =>
 )
 const todoTotal = computed(() =>
   (data.value?.todos || []).reduce((sum, item) => sum + item.count, 0),
+)
+const noticeList = computed(() =>
+  (data.value?.notices || []).filter((notice) => {
+    if (noticeTab.value === 'all') {
+      return true
+    }
+    return !notice.noticeId || !notice.read
+  }),
 )
 const shift = computed(() => data.value?.shift || null)
 const noticeTone = (tone: string): 'danger' | 'warning' | 'info' =>
@@ -75,6 +87,44 @@ function openRecord(record: WorkbenchRecord) {
 
 function openCreate() {
   void router.push({ path: '/duty/records', query: { action: 'create' } })
+}
+
+async function openNotice(notice: WorkbenchNotice) {
+  if (notice.noticeId && !notice.read) {
+    try {
+      await markNoticeRead(notice.noticeId)
+      notice.read = true
+      if (data.value?.unreadTotal) {
+        data.value.unreadTotal -= 1
+      }
+    } catch {
+      return
+    }
+  }
+  if (notice.path) {
+    go(notice.path)
+  }
+}
+
+async function readAllNotices() {
+  if (noticeLoading.value) {
+    return
+  }
+  noticeLoading.value = true
+  try {
+    await markAllNoticesRead()
+    data.value?.notices.forEach((notice) => {
+      if (notice.noticeId) {
+        notice.read = true
+      }
+    })
+    if (data.value) {
+      data.value.unreadTotal = 0
+    }
+    ElMessage.success('已全部标记为已读')
+  } finally {
+    noticeLoading.value = false
+  }
 }
 </script>
 
@@ -240,25 +290,48 @@ function openCreate() {
               <h2>通知中心</h2>
               <p>预警、漏登与交接提醒</p>
             </div>
-            <el-icon class="head-icon"><Bell /></el-icon>
+            <div class="notice-head-actions">
+              <el-tag v-if="data?.unreadTotal" type="danger" size="small" effect="plain">
+                {{ data.unreadTotal }} 未读
+              </el-tag>
+              <el-button
+                v-if="data?.unreadTotal"
+                link
+                type="primary"
+                size="small"
+                :loading="noticeLoading"
+                @click="readAllNotices"
+                >全部已读</el-button
+              >
+              <el-icon class="head-icon"><Bell /></el-icon>
+            </div>
           </header>
+          <div class="notice-filter">
+            <el-radio-group v-model="noticeTab" size="small">
+              <el-radio-button value="all">全部</el-radio-button>
+              <el-radio-button value="unread">未读</el-radio-button>
+            </el-radio-group>
+          </div>
           <div class="notice-list">
             <button
-              v-for="notice in data?.notices || []"
-              :key="notice.title"
+              v-for="notice in noticeList"
+              :key="notice.noticeId || notice.title"
               type="button"
               class="notice-row"
-              @click="go(notice.path)"
+              @click="openNotice(notice)"
             >
               <el-tag :type="noticeTone(notice.tone)" size="small" effect="dark">
                 {{ notice.tone === 'danger' ? '紧急' : notice.tone === 'warn' ? '提醒' : '提示' }}
               </el-tag>
               <span class="notice-main">
-                <b>{{ notice.title }}</b>
+                <b>
+                  <i v-if="notice.noticeId && !notice.read" class="unread-dot"></i>{{ notice.title }}
+                </b>
                 <em>{{ notice.sub }}</em>
               </span>
+              <em v-if="notice.time" class="notice-time">{{ notice.time }}</em>
             </button>
-            <el-empty v-if="!data?.notices?.length" description="暂无通知" :image-size="52" />
+            <el-empty v-if="!noticeList.length" description="暂无通知" :image-size="52" />
           </div>
         </section>
 
@@ -674,6 +747,36 @@ h1 {
 .todo-list,
 .notice-list {
   padding: 8px 16px 12px;
+}
+
+.notice-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notice-filter {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 16px 0;
+}
+
+.notice-time {
+  flex: none;
+  color: var(--ink-4);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.unread-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #e5484d;
+  vertical-align: middle;
 }
 
 .todo-row,

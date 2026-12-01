@@ -391,6 +391,19 @@ export interface DutyHandoverQueryRequest {
   pageSize: number
 }
 
+/** 已结束但还没有交班的班次 */
+export interface DutyPendingShift {
+  dutyDate: string
+  shiftId: number
+  shiftName: string
+  shiftTime: string
+  nextLeaderId: number | null
+  nextLeaderName: string | null
+  nextHint: string | null
+  handoverId: number | null
+  handoverStatus: DutyHandoverStatus | null
+}
+
 export interface DutyHandoverTrack {
   itemId: number
   handoverId: number

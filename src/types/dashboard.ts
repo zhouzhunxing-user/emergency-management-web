@@ -48,10 +48,13 @@ export interface WorkbenchRecord {
 }
 
 export interface WorkbenchNotice {
+  noticeId?: number | null
   tone: 'info' | 'warn' | 'danger' | string
   title: string
   sub: string
   path: string
+  read?: boolean | null
+  time?: string | null
 }
 
 export interface WorkbenchMonthPlan {
@@ -75,5 +78,6 @@ export interface Workbench {
   myItems: WorkbenchRecord[]
   unclosedItems: WorkbenchRecord[]
   notices: WorkbenchNotice[]
+  unreadTotal?: number
   monthPlan: WorkbenchMonthPlan | null
 }

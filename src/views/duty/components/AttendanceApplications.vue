@@ -47,13 +47,7 @@ const reviewRemark = ref('')
 const saving = ref(false)
 const userId = computed(() => auth.userInfo?.user.userId)
 const canApply = computed(() => auth.hasPermission('emg:duty:attendance:apply'))
-const canApprove = computed(
-  () =>
-    auth.hasPermission('emg:duty:attendance:approve') &&
-    auth.userInfo?.roles.some((role) =>
-      ['SYS_ADMIN', 'BUSINESS_ADMIN', 'DUTY_LEADER'].includes(role),
-    ),
-)
+const canApprove = computed(() => auth.hasPermission('emg:duty:attendance:approve'))
 const maySubmit = computed(
   () =>
     canApply.value && !auth.readOnly && auth.userInfo?.user.orgId === auth.userInfo?.currentOrgId,

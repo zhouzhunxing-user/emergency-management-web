@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus, Refresh, User, View } from '@element-plus/icons-vue'
 import {
@@ -30,10 +30,12 @@ import type {
 import type { UserOption } from '@/types/system'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 const compact = useCompactViewport()
 const loading = ref(false)
-const date = ref(todayString())
+const initialDate = typeof route.query.date === 'string' ? route.query.date : ''
+const date = ref(/^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : todayString())
 const tasks = ref<DutyPatrolTask[]>([])
 const users = ref<UserOption[]>([])
 const cameras = ref<DutyPatrolCamera[]>([])
@@ -153,11 +155,26 @@ const canReview = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:review'),
 )
 
-onMounted(() => {
+onMounted(async () => {
   void loadCameras()
-  void loadTasks()
   void loadUsers()
+  await loadTasks()
+  openRequestedTask()
 })
+
+/**
+ * 从通知跳转过来时，按任务ID直接打开对应巡查任务。
+ */
+function openRequestedTask() {
+  const requested = Number(route.query.taskId)
+  if (!Number.isSafeInteger(requested) || requested <= 0) {
+    return
+  }
+  const task = tasks.value.find((item) => item.taskId === requested)
+  if (task) {
+    openResult(task)
+  }
+}
 
 watch(
   () => authStore.scopeVersion,

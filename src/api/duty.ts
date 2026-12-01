@@ -15,6 +15,7 @@ import type {
   DutyHandoverSubmitRequest,
   DutyHandoverTrack,
   DutyHandoverAttachment,
+  DutyPendingShift,
   DutyPatrolCamera,
   DutyPatrolReviewAction,
   DutyPatrolReviewEntry,
@@ -217,12 +218,20 @@ export function getDutyHandover(id: number) {
   return request.get<DutyHandover>(`/emgDutyHandover/${id}`)
 }
 
-export function createDutyHandoverDraft(data?: { proxy?: boolean }) {
+export function createDutyHandoverDraft(data?: { dutyDate?: string; shiftId?: number }) {
   return request.post<DutyHandover>('/emgDutyHandover/draft', data)
+}
+
+export function getDutyPendingShifts() {
+  return request.get<DutyPendingShift[]>('/emgDutyHandover/pending-shifts')
 }
 
 export function getDutyHandoverShiftContext() {
   return request.get<DutyShiftContext>('/emgDutyHandover/shift-context')
+}
+
+export function getDutyHandoverAssigneeOptions() {
+  return request.get<UserOption[]>('/emgDutyHandover/assignee-options')
 }
 
 export function addDutyHandoverItem(id: number, data: DutyHandoverItemAddRequest) {
