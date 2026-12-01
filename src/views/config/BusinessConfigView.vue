@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { Calendar, Check, Clock, Delete, Document, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import {
   ElMessage,
@@ -32,6 +33,8 @@ import {
 } from '@/api/dutyConfig'
 import PatrolPlansPanel from './PatrolPlansPanel.vue'
 import NoticeRulesPanel from './NoticeRulesPanel.vue'
+import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
+import TemplatePanel from './TemplatePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
 import type {
@@ -73,7 +76,10 @@ interface GroupFormData {
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const switchingScope = ref(false)
-const activeTab = ref<'shifts' | 'rule' | 'dates' | 'groups' | 'patrol' | 'notice'>('shifts')
+const activeTab = ref<
+  'shifts' | 'rule' | 'dates' | 'groups' | 'patrol' | 'notice' | 'resource' | 'template'
+>('shifts')
+const route = useRoute()
 
 async function switchToLocal() {
   if (!authStore.userInfo || switchingScope.value) {
@@ -187,6 +193,10 @@ const groupRules: FormRules<GroupFormData> = {
 }
 
 onMounted(() => {
+  const queryTab = String(route.query.tab || '')
+  if (['shifts', 'rule', 'dates', 'groups', 'patrol', 'notice', 'resource', 'template'].includes(queryTab)) {
+    activeTab.value = queryTab as typeof activeTab.value
+  }
   void loadShifts()
   void loadRule()
   void loadSpecialDates()
@@ -619,6 +629,8 @@ function dateTypeLabel(type: string) {
             <el-tab-pane label="班组与人员" name="groups" />
             <el-tab-pane label="巡查计划" name="patrol" />
             <el-tab-pane label="通知配置" name="notice" />
+            <el-tab-pane label="应急资源" name="resource" />
+            <el-tab-pane label="模板管理" name="template" />
           </el-tabs>
         </div>
         <div class="card-actions">
@@ -690,6 +702,11 @@ function dateTypeLabel(type: string) {
           :key="authStore.scopeVersion"
           ref="noticeRules"
         />
+        <ResourceSettingsPanel
+          v-if="activeTab === 'resource'"
+          :key="authStore.scopeVersion"
+        />
+        <TemplatePanel v-if="activeTab === 'template'" :key="authStore.scopeVersion" />
         <el-table
           v-if="activeTab === 'shifts'"
           v-loading="shiftLoading"

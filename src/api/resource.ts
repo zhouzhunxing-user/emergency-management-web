@@ -11,12 +11,14 @@ import type {
   ResourceCategory,
   ResourceMaterial,
   ResourceMapPoint,
+  ResourceSetting,
   ResourceShareRecord,
   ResourceShareRule,
   ResourceStockCheck,
   ResourceStockCheckItem,
   ResourceStockMove,
   ResourceSummary,
+  ResourceTemplate,
   ResourceTransfer,
   ResourceWarehouse,
   StaffCert,
@@ -48,6 +50,30 @@ export function exportResourceOverview() {
 
 export function getResourceDistribution() {
   return request.get<ResourceMapPoint[]>('/emgResourceOverview/distribution')
+}
+
+export function getResourceSetting() {
+  return request.get<ResourceSetting>('/emgResourceSetting')
+}
+
+export function saveResourceSetting(data: Partial<ResourceSetting>) {
+  return request.put<void>('/emgResourceSetting', data)
+}
+
+export function listResourceTemplates(type?: string) {
+  return request.get<ResourceTemplate[]>(
+    `/emgResourceSetting/templates${type ? `?type=${encodeURIComponent(type)}` : ''}`,
+  )
+}
+
+export function saveResourceTemplate(data: Partial<ResourceTemplate>) {
+  return data.templateId
+    ? request.put<number>('/emgResourceSetting/templates', data)
+    : request.post<number>('/emgResourceSetting/templates', data)
+}
+
+export function deleteResourceTemplate(id: number) {
+  return request.delete<void>(`/emgResourceSetting/templates/${id}`)
 }
 
 // ------------------------------------------------------------------ 机构

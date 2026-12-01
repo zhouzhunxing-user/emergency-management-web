@@ -1,0 +1,426 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh } from '@element-plus/icons-vue'
+import {
+  deleteCategory,
+  deleteShareRule,
+  deleteWarehouse,
+  getResourceSetting,
+  listCategories,
+  listShareRules,
+  listWarehouses,
+  saveCategory,
+  saveResourceSetting,
+  saveShareRule,
+  saveWarehouse,
+} from '@/api/resource'
+import { useAuthStore } from '@/stores/auth'
+import type {
+  ResourceCategory,
+  ResourceSetting,
+  ResourceShareRule,
+  ResourceWarehouse,
+} from '@/types/resource'
+
+const authStore = useAuthStore()
+const loading = ref(false)
+const submitting = ref(false)
+const canSetting = computed(() => authStore.hasPermission('resource:setting:edit'))
+const canCategory = computed(() => authStore.hasPermission('resource:category:edit'))
+const canWarehouse = computed(() => authStore.hasPermission('resource:warehouse:edit'))
+const canRule = computed(() => authStore.hasPermission('resource:share:rule'))
+
+const setting = reactive<ResourceSetting>({ certWarnDays: 60, checkCycle: 'NONE' })
+const categories = ref<ResourceCategory[]>([])
+const warehouses = ref<ResourceWarehouse[]>([])
+const rules = ref<ResourceShareRule[]>([])
+
+const categoryDialog = ref(false)
+const categoryForm = reactive<Partial<ResourceCategory>>({})
+const warehouseDialog = ref(false)
+const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
+const ruleDialog = ref(false)
+const ruleForm = reactive<Partial<ResourceShareRule>>({})
+
+onMounted(load)
+
+async function load() {
+  loading.value = true
+  try {
+    const [settingData, categoryRows, warehouseRows, ruleRows] = await Promise.all([
+      getResourceSetting(),
+      listCategories(),
+      listWarehouses(),
+      listShareRules(),
+    ])
+    Object.assign(setting, settingData)
+    categories.value = categoryRows
+    warehouses.value = warehouseRows
+    rules.value = ruleRows
+  } catch {
+    /* request 层提示 */
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveSetting() {
+  if (!canSetting.value) return
+  submitting.value = true
+  try {
+    await saveResourceSetting({
+      certWarnDays: setting.certWarnDays,
+      checkCycle: setting.checkCycle,
+    })
+    ElMessage.success('资源配置已保存')
+    await load()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openCategory(row?: ResourceCategory) {
+  Object.assign(categoryForm, {
+    categoryId: row?.categoryId,
+    categoryName: row?.categoryName || '',
+    description: row?.description || '',
+    unitHint: row?.unitHint || '',
+    sortOrder: row?.sortOrder ?? 0,
+  })
+  categoryDialog.value = true
+}
+
+async function submitCategory() {
+  if (!categoryForm.categoryName?.trim()) {
+    ElMessage.warning('请填写分类名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveCategory(categoryForm)
+    ElMessage.success('分类已保存')
+    categoryDialog.value = false
+    await load()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeCategory(row: ResourceCategory) {
+  const confirmed = await ElMessageBox.confirm(`确认删除分类「${row.categoryName}」？`, '删除分类', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteCategory(row.categoryId)
+    ElMessage.success('已删除')
+    await load()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openWarehouse(row?: ResourceWarehouse) {
+  Object.assign(warehouseForm, {
+    warehouseId: row?.warehouseId,
+    warehouseName: row?.warehouseName || '',
+    warehouseType: row?.warehouseType || '综合仓库',
+    address: row?.address || '',
+    manager: row?.manager || '',
+    phone: row?.phone || '',
+    longitude: row?.longitude,
+    latitude: row?.latitude,
+    iotStatus: row?.iotStatus || 'UNKNOWN',
+    status: row?.status ?? 1,
+  })
+  warehouseDialog.value = true
+}
+
+async function submitWarehouse() {
+  if (!warehouseForm.warehouseName?.trim()) {
+    ElMessage.warning('请填写仓库名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveWarehouse(warehouseForm)
+    ElMessage.success('仓库已保存')
+    warehouseDialog.value = false
+    await load()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeWarehouse(row: ResourceWarehouse) {
+  const confirmed = await ElMessageBox.confirm(`确认删除仓库「${row.warehouseName}」？`, '删除仓库', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteWarehouse(row.warehouseId)
+    ElMessage.success('已删除')
+    await load()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openRule(row?: ResourceShareRule) {
+  Object.assign(ruleForm, {
+    ruleId: row?.ruleId,
+    ruleName: row?.ruleName || '',
+    target: row?.target || '',
+    categories: row?.categories || '',
+    shareMode: row?.shareMode || 'MANUAL',
+    enabled: row?.enabled ?? 1,
+    note: row?.note || '',
+  })
+  ruleDialog.value = true
+}
+
+async function submitRule() {
+  if (!ruleForm.ruleName?.trim()) {
+    ElMessage.warning('请填写规则名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveShareRule(ruleForm)
+    ElMessage.success('共享规则已保存')
+    ruleDialog.value = false
+    await load()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeRule(row: ResourceShareRule) {
+  const confirmed = await ElMessageBox.confirm(`确认删除规则「${row.ruleName}」？`, '删除规则', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteShareRule(row.ruleId)
+    ElMessage.success('已删除')
+    await load()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function shareModeLabel(mode: string) {
+  return { MANUAL: '人工导出', AUTO: '自动推送', AGREEMENT: '协议推送' }[mode] || mode
+}
+</script>
+
+<template>
+  <div v-loading="loading" class="resource-setting">
+    <section class="setting-block">
+      <div class="block-head">
+        <span>资源规则</span>
+        <el-button :icon="Refresh" size="small" @click="load">刷新</el-button>
+      </div>
+      <el-form label-position="top" class="setting-form">
+        <el-form-item label="资质到期提醒（天）">
+          <el-input-number v-model="setting.certWarnDays" :min="0" :max="365" :disabled="!canSetting" />
+        </el-form-item>
+        <el-form-item label="盘点周期">
+          <el-select v-model="setting.checkCycle" :disabled="!canSetting" style="width: 180px">
+            <el-option label="不自动生成" value="NONE" />
+            <el-option label="每月" value="MONTHLY" />
+            <el-option label="每季度" value="QUARTERLY" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label=" ">
+          <el-button type="primary" :loading="submitting" :disabled="!canSetting" @click="saveSetting"
+            >保存规则</el-button
+          >
+        </el-form-item>
+      </el-form>
+      <p class="muted">
+        资质提醒天数会被到期扫描消费；盘点周期在每月/季度首日自动为有物资的仓库生成盘点单并通知，最近生成日期：{{
+          setting.lastCheckDate || '—'
+        }}。
+      </p>
+    </section>
+
+    <section class="setting-block">
+      <div class="block-head">
+        <span>物资分类</span>
+        <el-button v-if="canCategory" size="small" :icon="Plus" @click="openCategory()">新增分类</el-button>
+      </div>
+      <el-table :data="categories" size="small" row-key="categoryId" empty-text="暂无分类">
+        <el-table-column prop="categoryName" label="分类" width="150" />
+        <el-table-column prop="description" label="说明" min-width="220" />
+        <el-table-column prop="unitHint" label="常用单位" width="120" />
+        <el-table-column label="来源" width="90" align="center">
+          <template #default="{ row }">{{ row.orgId === 0 ? '全局' : '本单位' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="130" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="canCategory && row.orgId !== 0" link type="primary" @click="openCategory(row)"
+              >编辑</el-button
+            >
+            <el-button v-if="canCategory && row.orgId !== 0" link type="danger" @click="removeCategory(row)"
+              >删除</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <section class="setting-block">
+      <div class="block-head">
+        <span>仓库</span>
+        <el-button v-if="canWarehouse" size="small" :icon="Plus" @click="openWarehouse()">新增仓库</el-button>
+      </div>
+      <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
+        <el-table-column prop="warehouseName" label="仓库" min-width="180" />
+        <el-table-column prop="warehouseType" label="类型" width="110" />
+        <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="manager" label="负责人" width="100" />
+        <el-table-column label="物联网" width="90" align="center">
+          <template #default="{ row }">{{ row.iotStatus }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="130" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="canWarehouse" link type="primary" @click="openWarehouse(row)">编辑</el-button>
+            <el-button v-if="canWarehouse" link type="danger" @click="removeWarehouse(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <section class="setting-block">
+      <div class="block-head">
+        <span>资源共享规则</span>
+        <el-button v-if="canRule" size="small" :icon="Plus" @click="openRule()">新增规则</el-button>
+      </div>
+      <el-table :data="rules" size="small" row-key="ruleId" empty-text="暂无共享规则">
+        <el-table-column prop="ruleName" label="规则" min-width="180" />
+        <el-table-column prop="target" label="共享对象" min-width="160" />
+        <el-table-column prop="categories" label="分类" width="150" />
+        <el-table-column label="方式" width="100">
+          <template #default="{ row }">{{ shareModeLabel(row.shareMode) }}</template>
+        </el-table-column>
+        <el-table-column label="启用" width="70" align="center">
+          <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="130" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="canRule" link type="primary" @click="openRule(row)">编辑</el-button>
+            <el-button v-if="canRule" link type="danger" @click="removeRule(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <el-dialog v-model="categoryDialog" :title="categoryForm.categoryId ? '编辑分类' : '新增分类'" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="分类名称" required><el-input v-model="categoryForm.categoryName" /></el-form-item>
+        <el-form-item label="说明"><el-input v-model="categoryForm.description" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item label="常用单位"><el-input v-model="categoryForm.unitHint" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="categoryDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCategory">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="warehouseDialog" :title="warehouseForm.warehouseId ? '编辑仓库' : '新增仓库'" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="仓库名称" required><el-input v-model="warehouseForm.warehouseName" /></el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12"
+            ><el-form-item label="仓库类型"><el-input v-model="warehouseForm.warehouseType" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="负责人"><el-input v-model="warehouseForm.manager" /></el-form-item
+          ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="地址"><el-input v-model="warehouseForm.address" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="联系电话"><el-input v-model="warehouseForm.phone" /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="物联网状态">
+              <el-select v-model="warehouseForm.iotStatus" style="width: 100%">
+                <el-option label="在线" value="ONLINE" />
+                <el-option label="告警" value="ALARM" />
+                <el-option label="离线" value="OFFLINE" />
+                <el-option label="未接入" value="UNKNOWN" />
+              </el-select></el-form-item
+          ></el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="warehouseDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="ruleDialog" :title="ruleForm.ruleId ? '编辑共享规则' : '新增共享规则'" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="规则名称" required><el-input v-model="ruleForm.ruleName" /></el-form-item>
+        <el-form-item label="共享对象"><el-input v-model="ruleForm.target" /></el-form-item>
+        <el-form-item label="共享分类"><el-input v-model="ruleForm.categories" /></el-form-item>
+        <el-form-item label="共享方式">
+          <el-select v-model="ruleForm.shareMode" style="width: 100%">
+            <el-option label="人工导出" value="MANUAL" />
+            <el-option label="自动推送" value="AUTO" />
+            <el-option label="协议推送" value="AGREEMENT" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="启用"
+          ><el-switch v-model="ruleForm.enabled" :active-value="1" :inactive-value="0"
+        /></el-form-item>
+        <el-form-item label="说明"><el-input v-model="ruleForm.note" type="textarea" :rows="2" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="ruleDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitRule">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.resource-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.setting-block {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.setting-form {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.muted {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+</style>

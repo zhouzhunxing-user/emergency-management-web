@@ -347,6 +347,27 @@ export interface ResourceShareRecord {
   ackTime: string | null
 }
 
+export interface ResourceSetting {
+  settingId?: number
+  orgId?: number
+  certWarnDays: number
+  checkCycle: 'NONE' | 'MONTHLY' | 'QUARTERLY'
+  lastCheckDate?: string | null
+}
+
+export interface ResourceTemplate {
+  templateId: number
+  orgId: number
+  templateType: 'NOTICE' | 'IMPORT' | 'PLAN' | 'REPORT'
+  templateCode: string
+  templateName: string
+  titleTemplate: string | null
+  contentTemplate: string | null
+  headers: string | null
+  description: string | null
+  enabled: number
+}
+
 export interface ResourceMapPoint {
   layer: 'material' | 'warehouse' | 'org' | 'team' | 'vehicle' | 'expert'
   id: number
