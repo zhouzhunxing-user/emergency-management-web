@@ -41,6 +41,7 @@ describe('duty config API', () => {
       lateToleranceMinutes: 10,
       earlyToleranceMinutes: 10,
       overtimeMonthlyLimit: 36,
+      reminderEnabled: 1,
     }
     const specialDate = {
       specialDate: '2026-12-31',

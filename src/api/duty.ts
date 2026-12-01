@@ -18,6 +18,7 @@ import type {
   DutyHandoverAttachment,
   DutyPendingShift,
   DutyPatrolCamera,
+  DutyPatrolAttachment,
   DutyPatrolReviewAction,
   DutyPatrolReviewEntry,
   DutyVideoQuality,
@@ -310,6 +311,20 @@ export function completeDutyPatrolTask(
     executionNote,
     videoQuality,
   })
+}
+
+export function listDutyPatrolAttachments(taskId: number) {
+  return request.get<DutyPatrolAttachment[]>(`/emgDutyPatrol/${taskId}/attachments`)
+}
+
+export function uploadDutyPatrolAttachment(taskId: number, file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.upload<number>(`/emgDutyPatrol/${taskId}/attachment`, form)
+}
+
+export function downloadDutyPatrolAttachment(attachmentId: number) {
+  return request.download(`/emgDutyPatrol/attachment/${attachmentId}/download`)
 }
 
 export function listDutyTransfers(params: { status?: string; keyword?: string; mine?: boolean; page: number; size: number }) {

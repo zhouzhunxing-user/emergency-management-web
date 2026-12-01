@@ -24,6 +24,20 @@ export function deleteDutyShift(id: number) {
   return request.delete<void>(`/emgDutyConfig/shifts/${id}`)
 }
 
+export function exportDutyShifts() {
+  return request.download('/emgDutyConfig/shifts/export')
+}
+
+export function downloadDutyShiftTemplate() {
+  return request.download('/emgDutyConfig/shifts/template')
+}
+
+export function importDutyShifts(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.upload<number>('/emgDutyConfig/shifts/import', form)
+}
+
 export function getDutyAttendanceRule() {
   return request.get<DutyAttendanceRule>('/emgDutyConfig/attendance-rule')
 }

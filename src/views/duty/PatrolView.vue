@@ -1,24 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, TrendCharts, User, View } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import { Plus, Refresh, TrendCharts, Upload, User, View } from '@element-plus/icons-vue'
 import {
   assignDutyPatrolTask,
   completeDutyPatrolTask,
   createDutyPatrolTask,
+  downloadDutyPatrolAttachment,
   getDutyAssigneeOptions,
   getDutyPatrolStats,
+  listDutyPatrolAttachments,
   listDutyPatrolTasks,
   listDutyPatrolCameras,
   listDutyPatrolReviews,
   reviewDutyPatrolTask,
   reportDutyPatrolException,
+  uploadDutyPatrolAttachment,
 } from '@/api/duty'
 import { formatDateTime } from '@/config/duty'
 import { useAuthStore } from '@/stores/auth'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import type {
+  DutyPatrolAttachment,
   DutyPatrolCamera,
   DutyPatrolReviewAction,
   DutyPatrolReviewEntry,
@@ -82,6 +86,9 @@ const currentCameraOptions = computed(() =>
 
 const reportVisible = ref(false)
 const resultVisible = ref(false)
+const patrolAttachments = ref<DutyPatrolAttachment[]>([])
+const attachmentLoading = ref(false)
+const attachmentUploading = ref(false)
 const detailTask = ref<DutyPatrolTask>()
 const checkedItems = ref<number[]>([])
 const executionNote = ref('')
@@ -310,6 +317,52 @@ async function decide(action: 'APPROVED' | 'RETURNED') {
   }
 }
 
+async function loadAttachments(taskId: number) {
+  attachmentLoading.value = true
+  try {
+    patrolAttachments.value = await listDutyPatrolAttachments(taskId)
+  } catch {
+    patrolAttachments.value = []
+  } finally {
+    attachmentLoading.value = false
+  }
+}
+
+async function uploadAttachment(options: UploadRequestOptions) {
+  const task = detailTask.value
+  if (!task || attachmentUploading.value) return
+  attachmentUploading.value = true
+  try {
+    await uploadDutyPatrolAttachment(task.taskId, options.file)
+    ElMessage.success('现场照片已上传')
+    await loadAttachments(task.taskId)
+  } catch {
+    /* request 层统一提示 */
+  } finally {
+    attachmentUploading.value = false
+  }
+}
+
+async function saveAttachment(item: DutyPatrolAttachment) {
+  try {
+    const blob = await downloadDutyPatrolAttachment(item.attachmentId)
+    const url = globalThis.URL.createObjectURL(blob)
+    const anchor = globalThis.document.createElement('a')
+    anchor.href = url
+    anchor.download = item.fileName
+    anchor.click()
+    globalThis.URL.revokeObjectURL(url)
+  } catch {
+    /* request 层统一提示 */
+  }
+}
+
+function fileSizeText(size: number) {
+  return size >= 1024 * 1024
+    ? `${(size / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(size / 1024))} KB`
+}
+
 function openResult(task: DutyPatrolTask) {
   detailTask.value = task
   checkedItems.value = []
@@ -320,7 +373,9 @@ function openResult(task: DutyPatrolTask) {
   history.value = []
   historySequence++
   historyLoading.value = false
+  patrolAttachments.value = []
   if (task.planReviewStatus) void loadHistory(task.taskId)
+  void loadAttachments(task.taskId)
   resultVisible.value = true
 }
 
@@ -874,6 +929,37 @@ async function openStats() {
             detailTask.executionNote
           }}</el-descriptions-item>
         </el-descriptions>
+        <section class="video-section">
+          <div class="video-heading">
+            <strong>现场照片</strong>
+            <span class="muted">{{ patrolAttachments.length }}/6</span>
+          </div>
+          <div v-loading="attachmentLoading" class="photo-list">
+            <div v-for="item in patrolAttachments" :key="item.attachmentId" class="photo-item">
+              <div>
+                <div>{{ item.fileName }}</div>
+                <span class="muted"
+                  >{{ fileSizeText(item.fileSize) }} · {{ item.uploaderName || '—' }} ·
+                  {{ formatDateTime(item.createTime) }}</span
+                >
+              </div>
+              <el-button link type="primary" @click="saveAttachment(item)">下载</el-button>
+            </div>
+            <p v-if="!attachmentLoading && !patrolAttachments.length" class="muted">
+              暂无现场照片，可在巡查时上传。
+            </p>
+          </div>
+          <el-upload
+            v-if="detailTask.executable && canReport && patrolAttachments.length < 6"
+            :show-file-list="false"
+            accept="image/jpeg,image/png,image/webp"
+            :http-request="uploadAttachment"
+          >
+            <el-button size="small" :icon="Upload" :loading="attachmentUploading"
+              >上传照片</el-button
+            >
+          </el-upload>
+        </section>
         <section v-if="detailTask.cameraCode" class="video-section">
           <div class="video-heading">
             <strong>{{ detailTask.cameraName }}</strong><el-tag
@@ -1278,6 +1364,21 @@ async function openStats() {
 }
 .video-section {
   margin-top: 16px;
+}
+.photo-list {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  min-height: 24px;
+}
+.photo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
 }
 .video-heading {
   display: flex;

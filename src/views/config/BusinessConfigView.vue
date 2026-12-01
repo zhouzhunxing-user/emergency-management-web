@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { Calendar, Check, Clock, Delete, Edit, Plus, Refresh } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { Calendar, Check, Clock, Delete, Document, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import {
+  ElMessage,
+  ElMessageBox,
+  type FormInstance,
+  type FormRules,
+  type UploadRequestOptions,
+} from 'element-plus'
 import {
   addDutyGroup,
   deleteDutyGroup,
@@ -14,11 +20,14 @@ import {
   addDutySpecialDate,
   deleteDutyShift,
   deleteDutySpecialDate,
+  downloadDutyShiftTemplate,
   editDutyShift,
   editDutySpecialDate,
+  exportDutyShifts,
   getDutyAttendanceRule,
   getDutyShifts,
   getDutySpecialDates,
+  importDutyShifts,
   saveDutyAttendanceRule,
 } from '@/api/dutyConfig'
 import PatrolPlansPanel from './PatrolPlansPanel.vue'
@@ -94,6 +103,7 @@ const shiftLoading = ref(false)
 const dateLoading = ref(false)
 const ruleLoading = ref(false)
 const shiftSubmitting = ref(false)
+const shiftImporting = ref(false)
 const dateSubmitting = ref(false)
 const ruleSubmitting = ref(false)
 const shiftVisible = ref(false)
@@ -205,6 +215,7 @@ function createRuleForm(): DutyAttendanceRuleSaveData {
     lateToleranceMinutes: 10,
     earlyToleranceMinutes: 10,
     overtimeMonthlyLimit: 36,
+    reminderEnabled: 1,
   }
 }
 
@@ -356,8 +367,14 @@ async function submitRule() {
   if (!valid) return
   ruleSubmitting.value = true
   try {
-    const { lateToleranceMinutes, earlyToleranceMinutes, overtimeMonthlyLimit } = ruleForm
-    await saveDutyAttendanceRule({ lateToleranceMinutes, earlyToleranceMinutes, overtimeMonthlyLimit })
+    const { lateToleranceMinutes, earlyToleranceMinutes, overtimeMonthlyLimit, reminderEnabled } =
+      ruleForm
+    await saveDutyAttendanceRule({
+      lateToleranceMinutes,
+      earlyToleranceMinutes,
+      overtimeMonthlyLimit,
+      reminderEnabled,
+    })
     ElMessage.success('考勤规则保存成功')
     await loadRule()
   } catch {
@@ -365,6 +382,47 @@ async function submitRule() {
   } finally {
     ruleSubmitting.value = false
   }
+}
+
+async function exportShifts() {
+  try {
+    const blob = await exportDutyShifts()
+    saveBlob(blob, `班次配置-${currentOrgName.value}.csv`)
+  } catch {
+    /* request 层统一提示 */
+  }
+}
+
+async function downloadShiftTemplate() {
+  try {
+    const blob = await downloadDutyShiftTemplate()
+    saveBlob(blob, '班次导入模板.csv')
+  } catch {
+    /* request 层统一提示 */
+  }
+}
+
+async function importShifts(options: UploadRequestOptions) {
+  if (shiftImporting.value || readOnly.value) return
+  shiftImporting.value = true
+  try {
+    const count = await importDutyShifts(options.file)
+    ElMessage.success(`已导入 ${count} 个班次`)
+    await loadShifts()
+  } catch {
+    /* request 层统一提示 */
+  } finally {
+    shiftImporting.value = false
+  }
+}
+
+function saveBlob(blob: globalThis.Blob, fileName: string) {
+  const url = globalThis.URL.createObjectURL(blob)
+  const anchor = globalThis.document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  anchor.click()
+  globalThis.URL.revokeObjectURL(url)
 }
 
 function openDateCreate() {
@@ -564,6 +622,26 @@ function dateTypeLabel(type: string) {
           </el-tabs>
         </div>
         <div class="card-actions">
+          <el-upload
+            v-if="activeTab === 'shifts' && !readOnly"
+            v-permission="'emg:config:duty:shift:create'"
+            :show-file-list="false"
+            accept=".csv,text/csv"
+            :disabled="shiftImporting"
+            :http-request="importShifts"
+          >
+            <el-button :icon="Upload" :loading="shiftImporting">导入班次</el-button>
+          </el-upload>
+          <el-button v-if="activeTab === 'shifts'" :icon="Download" @click="exportShifts"
+            >导出班次</el-button
+          >
+          <el-button
+            v-if="activeTab === 'shifts' && !readOnly"
+            v-permission="'emg:config:duty:shift:create'"
+            :icon="Document"
+            @click="downloadShiftTemplate"
+            >下载模板</el-button
+          >
           <el-button
             v-if="activeTab === 'shifts' && !readOnly"
             v-permission="'emg:config:duty:shift:create'"
@@ -713,6 +791,17 @@ function dateTypeLabel(type: string) {
               controls-position="right"
               :disabled="!canEditRule"
             />
+          </el-form-item>
+          <el-form-item label="考勤异常提醒">
+            <el-switch
+              v-model="ruleForm.reminderEnabled"
+              :active-value="1"
+              :inactive-value="0"
+              :disabled="!canEditRule"
+            />
+            <div class="rule-form-tip">
+              开启后，当天出现迟到、早退、缺勤时通过站内消息提醒本人及考勤管理员；已处理的异常不再提醒。
+            </div>
           </el-form-item>
           <p class="rule-form-tip">
             考勤机推送未带状态时，按应上下班时间与容忍分钟自动判定迟到、早退、缺勤；

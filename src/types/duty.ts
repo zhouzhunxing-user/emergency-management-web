@@ -294,6 +294,16 @@ export interface DutyPatrolCreateRequest {
   priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
 }
 
+export interface DutyPatrolAttachment {
+  attachmentId: number
+  taskId: number
+  fileName: string
+  fileSize: number
+  contentType: string | null
+  uploaderName: string | null
+  createTime: string
+}
+
 export interface DutyPatrolStats {
   total: number
   todo: number
