@@ -1,0 +1,1140 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Check, Plus, Refresh, Right } from '@element-plus/icons-vue'
+import {
+  addPlanDoc,
+  batchGeneratePlans,
+  createPlanFromTemplate,
+  editPlanDoc,
+  getPlanDoc,
+  listPlanRefDocs,
+  listPlanTemplates,
+  submitPlanDoc,
+} from '@/api/plan'
+import { useAuthStore } from '@/stores/auth'
+import type {
+  PlanBasisDoc,
+  PlanDoc,
+  PlanNode,
+  PlanResourceRef,
+  PlanStaffRule,
+  PlanTask,
+  PlanTemplate,
+} from '@/types/plan'
+
+const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
+
+const loading = ref(false)
+const submitting = ref(false)
+const mode = ref<'wizard' | 'template' | 'batch'>('wizard')
+const step = ref(0)
+
+const EVENT_TYPES = [
+  '恶劣天气',
+  '交通事故',
+  '交通拥堵',
+  '施工养护',
+  '隧道事故',
+  '水毁灾害',
+  '危险货物运输',
+  '设施故障',
+  '综合',
+  '其他',
+]
+const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
+const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
+const IMPACTS = ['严重', '较严重', '一般']
+const SCOPES = ['全公司', '路段级', '区域级', '点位级']
+const DIRECTIONS = ['双向', '北京方向', '石家庄方向', '上行', '下行', '出入口', '单幅']
+const STATUS_MAP: Record<string, string> = {
+  DRAFT: '草稿',
+  PENDING: '待审核',
+  TO_PUBLISH: '待发布',
+  PUBLISHED: '已发布',
+  ABOLISHED: '已废止',
+}
+
+const can = (permission: string) => authStore.hasPermission(permission)
+const writable = computed(() => !authStore.readOnly)
+const canCreate = computed(() => writable.value && can('plan:doc:create'))
+const canEdit = computed(() => writable.value && can('plan:doc:edit'))
+const canSubmit = computed(() => writable.value && can('plan:doc:submit'))
+const canBatch = computed(() => writable.value && can('plan:doc:batch'))
+
+interface EditorForm {
+  planId?: number
+  planName: string
+  category: string
+  eventType: string
+  description: string
+  basisDocIds: number[]
+  levels: string[]
+  impacts: string[]
+  impactScope: string
+  roads: string
+  direction: string
+  region: string
+  envFactors: string
+  keywords: string
+  nodes: PlanNode[]
+  tasks: PlanTask[]
+  resources: PlanResourceRef[]
+  staff: PlanStaffRule[]
+}
+
+function createForm(): EditorForm {
+  return {
+    planName: '',
+    category: '专项预案',
+    eventType: '',
+    description: '',
+    basisDocIds: [],
+    levels: [],
+    impacts: [],
+    impactScope: '',
+    roads: '',
+    direction: '',
+    region: '',
+    envFactors: '',
+    keywords: '',
+    nodes: [{ name: '' }],
+    tasks: [],
+    resources: [],
+    staff: [],
+  }
+}
+
+const form = ref<EditorForm>(createForm())
+const planVersion = ref('')
+const planStatus = ref('')
+const planCode = ref('')
+const templateId = ref<number | null>(null)
+const basisDocs = ref<PlanBasisDoc[]>([])
+const templates = ref<PlanTemplate[]>([])
+const templateLoading = ref(false)
+
+const editingPublished = computed(() => planStatus.value === 'PUBLISHED')
+const abolished = computed(() => planStatus.value === 'ABOLISHED')
+const canEditCurrent = computed(() => (form.value.planId ? canEdit.value : canCreate.value))
+const noPermission = computed(() => !canCreate.value && !canEdit.value)
+
+const templateForm = reactive({
+  templateId: undefined as number | undefined,
+  planName: '',
+  roads: '',
+  direction: '',
+  region: '',
+})
+
+const batchForm = reactive({
+  templateId: undefined as number | undefined,
+  region: '',
+  roads: '',
+  directions: [] as string[],
+})
+const batchResult = ref<number[]>([])
+
+onMounted(async () => {
+  loading.value = true
+  try {
+    const planId = Number(route.query.planId)
+    if (Number.isFinite(planId) && planId > 0) {
+      const doc = await getPlanDoc(planId)
+      fillForm(doc)
+    }
+    const templateQuery = Number(route.query.templateId)
+    if (Number.isFinite(templateQuery) && templateQuery > 0) {
+      mode.value = 'template'
+      templateForm.templateId = templateQuery
+      await loadTemplates()
+      const matched = templates.value.find((item) => item.templateId === templateQuery)
+      if (matched) {
+        templateForm.roads = matched.roads || ''
+        templateForm.direction = matched.direction || ''
+        templateForm.region = matched.region || ''
+      }
+    }
+    await loadBasisDocs()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    loading.value = false
+  }
+})
+
+function statusLabel(value: string) {
+  return STATUS_MAP[value] || value || '—'
+}
+
+function fillForm(doc: PlanDoc) {
+  planVersion.value = doc.version || ''
+  planStatus.value = doc.status || ''
+  planCode.value = doc.planCode || ''
+  templateId.value = doc.templateId ?? null
+  form.value = {
+    planId: doc.planId,
+    planName: doc.planName || '',
+    category: doc.category || '专项预案',
+    eventType: doc.eventType || '',
+    description: doc.description || '',
+    basisDocIds: (doc.basisDocIds || '')
+      .split(',')
+      .map((item) => Number(item.trim()))
+      .filter((item) => Number.isFinite(item) && item > 0),
+    levels: (doc.levels || '').split(',').map((item) => item.trim()).filter(Boolean),
+    impacts: (doc.impacts || '').split(',').map((item) => item.trim()).filter(Boolean),
+    impactScope: doc.impactScope || '',
+    roads: doc.roads || '',
+    direction: doc.direction || '',
+    region: doc.region || '',
+    envFactors: doc.envFactors || '',
+    keywords: doc.keywords || '',
+    nodes: doc.nodes?.length ? doc.nodes.map((item) => ({ ...item })) : [{ name: '' }],
+    tasks: doc.tasks?.length ? doc.tasks.map((item) => ({ ...item })) : [],
+    resources: doc.resources?.length ? doc.resources.map((item) => ({ ...item })) : [],
+    staff: doc.staff?.length ? doc.staff.map((item) => ({ ...item })) : [],
+  }
+  step.value = 0
+}
+
+async function loadBasisDocs() {
+  try {
+    basisDocs.value = await listPlanRefDocs({})
+  } catch {
+    basisDocs.value = []
+  }
+}
+
+async function loadTemplates() {
+  templateLoading.value = true
+  try {
+    templates.value = await listPlanTemplates({ status: 'PUBLISHED' })
+  } catch {
+    templates.value = []
+  } finally {
+    templateLoading.value = false
+  }
+}
+
+function reloadTemplates() {
+  void loadTemplates()
+}
+
+// ------------------------------------------------------------------ 编辑表格
+
+function addNode() {
+  form.value.nodes.push({ name: '' })
+}
+function addTask() {
+  form.value.tasks.push({ task: '' })
+}
+function addResource() {
+  form.value.resources.push({ name: '', qty: 1, unit: '' })
+}
+function addStaff() {
+  form.value.staff.push({ role: '', count: 1, post: '' })
+}
+function removeRow(list: unknown[], index: number) {
+  list.splice(index, 1)
+}
+function moveNode(index: number, offset: number) {
+  const target = index + offset
+  if (target < 0 || target >= form.value.nodes.length) return
+  const [row] = form.value.nodes.splice(index, 1)
+  form.value.nodes.splice(target, 0, row)
+}
+
+// ------------------------------------------------------------------ 校验与保存
+
+function missingFields(current: number): string[] {
+  const missing: string[] = []
+  if (current === 0) {
+    if (!form.value.planName.trim()) missing.push('预案名称')
+    if (!form.value.category) missing.push('预案类型')
+    if (!form.value.eventType) missing.push('事件类别')
+  }
+  if (current === 1) {
+    if (!form.value.levels.length) missing.push('适用事件级别')
+    if (!form.value.impacts.length) missing.push('影响程度')
+    if (!form.value.roads.trim()) missing.push('适用路段')
+    if (!form.value.region.trim()) missing.push('管辖区域')
+  }
+  if (current === 2) {
+    if (!form.value.nodes.some((node) => node.name?.trim())) missing.push('至少一个处置流程节点')
+  }
+  if (current === 3) {
+    const filled = form.value.resources.filter((item) => item.name?.trim())
+    if (form.value.category !== '总体预案' && !filled.length) {
+      missing.push('至少一项联动物资（专项预案与现场处置方案必填）')
+    }
+    if (filled.some((item) => !item.qty || item.qty <= 0)) missing.push('联动物资数量需大于 0')
+  }
+  return missing
+}
+
+function validateAll() {
+  const missing = [0, 1, 2, 3].flatMap((index) => missingFields(index))
+  const unique = [...new Set(missing)]
+  if (unique.length) {
+    ElMessage.warning(`请先补全：${unique.join('、')}`)
+    return false
+  }
+  return true
+}
+
+function nextStep() {
+  const missing = missingFields(step.value)
+  if (missing.length) {
+    ElMessage.warning(`请先补全：${[...new Set(missing)].join('、')}`)
+    return
+  }
+  if (step.value < 4) step.value += 1
+}
+
+function prevStep() {
+  if (step.value > 0) step.value -= 1
+}
+
+function buildPayload(): PlanDoc {
+  const nodes = form.value.nodes
+    .filter((node) => node.name?.trim())
+    .map((node, index) => ({ ...node, name: node.name.trim(), no: index + 1 }))
+  const tasks = form.value.tasks
+    .filter((task) => task.task?.trim())
+    .map((task, index) => ({ ...task, task: task.task.trim(), no: index + 1 }))
+  return {
+    planId: form.value.planId,
+    planName: form.value.planName.trim(),
+    category: form.value.category,
+    eventType: form.value.eventType,
+    levels: form.value.levels.join(','),
+    impacts: form.value.impacts.join(','),
+    impactScope: form.value.impactScope || undefined,
+    roads: form.value.roads.trim(),
+    direction: form.value.direction || undefined,
+    region: form.value.region.trim(),
+    envFactors: form.value.envFactors.trim() || undefined,
+    keywords: form.value.keywords.trim() || undefined,
+    description: form.value.description.trim() || undefined,
+    basisDocIds: form.value.basisDocIds.join(',') || undefined,
+    templateId: templateId.value,
+    nodes,
+    tasks,
+    resources: form.value.resources.filter((item) => item.name?.trim()),
+    staff: form.value.staff.filter((item) => item.role?.trim()),
+  }
+}
+
+async function savePlan(withSubmit: boolean) {
+  if (!validateAll()) return
+  if (abolished.value) {
+    ElMessage.warning('已废止预案不能修改')
+    return
+  }
+  submitting.value = true
+  try {
+    let planId = form.value.planId
+    if (planId) {
+      if (!canEdit.value) {
+        ElMessage.warning('当前账号没有编辑预案权限')
+        return
+      }
+      await editPlanDoc(buildPayload())
+      ElMessage.success(editingPublished.value ? '已保存修订版本，请重新提交审核' : '预案已保存')
+    } else {
+      if (!canCreate.value) {
+        ElMessage.warning('当前账号没有新增预案权限')
+        return
+      }
+      planId = await addPlanDoc(buildPayload())
+      ElMessage.success('预案草稿已保存')
+    }
+    if (withSubmit) {
+      if (!planId) {
+        ElMessage.warning('保存后再提交审核')
+        return
+      }
+      if (!canSubmit.value) {
+        ElMessage.warning('当前账号没有提交审核权限')
+        return
+      }
+      await submitPlanDoc(planId)
+      ElMessage.success('预案已提交审核')
+    }
+    router.push('/plan/library')
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 模板生成
+
+async function generateFromTemplate() {
+  if (!canCreate.value) {
+    ElMessage.warning('当前账号没有编制预案权限')
+    return
+  }
+  if (!templateForm.templateId) {
+    ElMessage.warning('请选择已发布的预案模板')
+    return
+  }
+  submitting.value = true
+  try {
+    const payload: PlanDoc = {
+      planName: templateForm.planName.trim(),
+      category: '',
+      eventType: '',
+      levels: '',
+      impacts: '',
+      roads: templateForm.roads.trim(),
+      direction: templateForm.direction || undefined,
+      region: templateForm.region.trim(),
+      templateId: templateForm.templateId,
+    }
+    const planId = await createPlanFromTemplate(payload)
+    ElMessage.success('已基于模板生成预案初稿，请继续补全并提交审核')
+    router.push({ path: '/plan/editor', query: { planId: String(planId) } })
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 批量生成
+
+const batchRoads = computed(() =>
+  batchForm.roads
+    .split(/[\n,，;；]/)
+    .map((item) => item.trim())
+    .filter(Boolean),
+)
+
+const batchCount = computed(() => batchRoads.value.length * (batchForm.directions.length || 1))
+
+async function submitBatch() {
+  if (!canBatch.value) {
+    ElMessage.warning('当前账号没有批量生成预案权限')
+    return
+  }
+  if (!batchForm.templateId) {
+    ElMessage.warning('请选择已发布的预案模板')
+    return
+  }
+  if (!batchRoads.value.length) {
+    ElMessage.warning('请至少填写一个路段')
+    return
+  }
+  const confirmed = await ElMessageBox.confirm(
+    `将按 ${batchRoads.value.length} 个路段 × ${
+      batchForm.directions.length || 1
+    } 个方向生成 ${batchCount.value} 份预案草稿，已存在的组合会自动跳过。是否继续？`,
+    '批量生成预案',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    batchResult.value = await batchGeneratePlans({
+      templateId: batchForm.templateId,
+      region: batchForm.region.trim() || undefined,
+      roads: batchRoads.value,
+      directions: batchForm.directions,
+    })
+    ElMessage.success(`已生成 ${batchResult.value.length} 份预案草稿，请到预案库逐条审核`)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+const summaryRows = computed(() => [
+  { label: '预案名称', value: form.value.planName || '—' },
+  { label: '预案类型', value: form.value.category || '—' },
+  { label: '事件类别', value: form.value.eventType || '—' },
+  { label: '适用级别', value: form.value.levels.join('、') || '—' },
+  { label: '影响程度', value: form.value.impacts.join('、') || '—' },
+  { label: '影响范围', value: form.value.impactScope || '—' },
+  { label: '适用路段', value: form.value.roads || '—' },
+  { label: '方向 / 区域', value: `${form.value.direction || '—'} / ${form.value.region || '—'}` },
+  {
+    label: '流程节点 / 任务',
+    value: `${form.value.nodes.filter((node) => node.name?.trim()).length} / ${
+      form.value.tasks.filter((task) => task.task?.trim()).length
+    }`,
+  },
+  {
+    label: '联动物资 / 人员规则',
+    value: `${form.value.resources.filter((item) => item.name?.trim()).length} / ${
+      form.value.staff.filter((item) => item.role?.trim()).length
+    }`,
+  },
+])
+</script>
+
+<template>
+  <section v-loading="loading" class="plan-page">
+    <header class="page-header">
+      <div>
+        <h2>预案编制</h2>
+        <p>按向导逐项录入，或基于已发布模板生成初稿、按路段方向批量生成；保存后回到预案库审核发布。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" @click="reloadTemplates">刷新模板</el-button>
+        <el-button :icon="Right" @click="router.push('/plan/library')">去预案库</el-button>
+      </div>
+    </header>
+
+    <el-result
+      v-if="noPermission"
+      icon="warning"
+      title="无预案编制权限"
+      sub-title="当前账号没有新增或编辑预案的权限，请联系管理员分配 plan:doc:create / plan:doc:edit。"
+    />
+
+    <template v-else>
+      <el-alert
+        v-if="form.planId && editingPublished"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="`该预案已发布（${planVersion}），保存将生成修订版本并回到草稿状态，需重新提交审核。`"
+      />
+      <el-alert
+        v-else-if="form.planId"
+        type="info"
+        :closable="false"
+        show-icon
+        :title="`正在编辑 ${planCode || '预案'}（${planVersion || '—'}），当前状态：${statusLabel(planStatus)}`"
+      />
+      <el-alert
+        v-if="authStore.readOnly"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="当前为含下级监管视图，预案编制为只读，如需修改请切换到本级。"
+      />
+      <el-alert
+        v-if="!canCreate && !form.planId"
+        type="info"
+        :closable="false"
+        show-icon
+        title="当前账号没有新建预案权限，可从预案库打开已有预案进行编辑。"
+      />
+
+      <div class="page-card">
+        <el-radio-group v-model="mode" class="mode-switch">
+          <el-radio-button value="wizard">分步录入</el-radio-button>
+          <el-radio-button value="template">模板生成</el-radio-button>
+          <el-radio-button value="batch">批量生成</el-radio-button>
+        </el-radio-group>
+
+        <!-- 分步录入 -->
+        <template v-if="mode === 'wizard'">
+          <el-steps :active="step" finish-status="success" align-center class="wizard-steps">
+            <el-step title="基础信息" />
+            <el-step title="适用条件" />
+            <el-step title="处置流程" />
+            <el-step title="资源联动" />
+            <el-step title="审核发布" />
+          </el-steps>
+
+          <el-form label-position="top" class="wizard-body">
+            <!-- 1 基础信息 -->
+            <el-row v-if="step === 0" :gutter="12">
+              <el-col :span="12">
+                <el-form-item label="预案名称" required>
+                  <el-input v-model="form.planName" maxlength="150" placeholder="如 京石公司恶劣天气专项应急预案" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="6">
+                <el-form-item label="预案类型" required>
+                  <el-select v-model="form.category" style="width: 100%">
+                    <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="6">
+                <el-form-item label="事件类别" required>
+                  <el-select v-model="form.eventType" filterable style="width: 100%">
+                    <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="24">
+                <el-form-item label="编制依据文件">
+                  <el-select
+                    v-model="form.basisDocIds"
+                    multiple
+                    filterable
+                    collapse-tags
+                    placeholder="选择参考文件"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in basisDocs"
+                      :key="item.docId"
+                      :label="`${item.title}${item.docNo ? '（' + item.docNo + '）' : ''}`"
+                      :value="item.docId"
+                    />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="24">
+                <el-form-item label="说明">
+                  <el-input
+                    v-model="form.description"
+                    type="textarea"
+                    :rows="4"
+                    maxlength="600"
+                    show-word-limit
+                  />
+                </el-form-item>
+              </el-col>
+            </el-row>
+
+            <!-- 2 适用条件 -->
+            <el-row v-else-if="step === 1" :gutter="12">
+              <el-col :span="8">
+                <el-form-item label="适用事件级别（多选）" required>
+                  <el-select v-model="form.levels" multiple collapse-tags style="width: 100%">
+                    <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="影响程度（多选）" required>
+                  <el-select v-model="form.impacts" multiple collapse-tags style="width: 100%">
+                    <el-option v-for="item in IMPACTS" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="影响范围">
+                  <el-select v-model="form.impactScope" clearable style="width: 100%">
+                    <el-option v-for="item in SCOPES" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="适用路段" required>
+                  <el-input v-model="form.roads" placeholder="如 G4 京港澳高速 K45—K230" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="6">
+                <el-form-item label="方向">
+                  <el-select
+                    v-model="form.direction"
+                    clearable
+                    filterable
+                    allow-create
+                    style="width: 100%"
+                  >
+                    <el-option v-for="item in DIRECTIONS" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="6">
+                <el-form-item label="管辖区域" required>
+                  <el-input v-model="form.region" placeholder="如 保定段" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="环境因素（逗号分隔）">
+                  <el-input v-model="form.envFactors" placeholder="如 大雾,冰雪,暴雨" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="关键字（逗号分隔）">
+                  <el-input v-model="form.keywords" placeholder="如 雾,能见度,保畅" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+
+            <!-- 3 处置流程 -->
+            <template v-else-if="step === 2">
+              <div class="table-head">
+                <span>处置流程节点</span>
+                <el-button size="small" :icon="Plus" @click="addNode">新增节点</el-button>
+              </div>
+              <el-table :data="form.nodes" size="small" empty-text="请至少填写一个处置流程节点">
+                <el-table-column label="#" width="56" align="center">
+                  <template #default="{ $index }">{{ $index + 1 }}</template>
+                </el-table-column>
+                <el-table-column label="节点名称" min-width="180">
+                  <template #default="{ row }">
+                    <el-input v-model="row.name" placeholder="如 接收预警与路网监测" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="时限" width="130">
+                  <template #default="{ row }">
+                    <el-input v-model="row.duration" placeholder="0—10 分钟" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="责任岗位" width="160">
+                  <template #default="{ row }">
+                    <el-input v-model="row.owner" placeholder="应急值守室" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="输出物" width="140">
+                  <template #default="{ row }">
+                    <el-input v-model="row.output" placeholder="预警确认单" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="标准" min-width="200">
+                  <template #default="{ row }">
+                    <el-input v-model="row.standard" placeholder="执行标准" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="150" align="center">
+                  <template #default="{ $index }">
+                    <el-button link type="primary" @click="moveNode($index, -1)">上移</el-button>
+                    <el-button link type="primary" @click="moveNode($index, 1)">下移</el-button>
+                    <el-button link type="danger" @click="removeRow(form.nodes, $index)">删除</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+
+              <div class="table-head">
+                <span>任务规则</span>
+                <el-button size="small" :icon="Plus" @click="addTask">新增任务</el-button>
+              </div>
+              <el-table :data="form.tasks" size="small" empty-text="暂无任务规则">
+                <el-table-column label="#" width="56" align="center">
+                  <template #default="{ $index }">{{ $index + 1 }}</template>
+                </el-table-column>
+                <el-table-column label="任务" min-width="200">
+                  <template #default="{ row }">
+                    <el-input v-model="row.task" placeholder="如 路段巡查" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="责任单位" width="180">
+                  <template #default="{ row }">
+                    <el-input v-model="row.owner" placeholder="养护工区" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="时限" width="140">
+                  <template #default="{ row }">
+                    <el-input v-model="row.due" placeholder="30 分钟内" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="标准" min-width="200">
+                  <template #default="{ row }">
+                    <el-input v-model="row.standard" placeholder="执行标准" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="80" align="center">
+                  <template #default="{ $index }">
+                    <el-button link type="danger" @click="removeRow(form.tasks, $index)">删除</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </template>
+
+            <!-- 4 资源联动 -->
+            <template v-else-if="step === 3">
+              <div class="table-head">
+                <span>联动物资</span>
+                <el-button size="small" :icon="Plus" @click="addResource">新增物资</el-button>
+              </div>
+              <el-table :data="form.resources" size="small" empty-text="暂无联动物资">
+                <el-table-column label="名称" min-width="220">
+                  <template #default="{ row }">
+                    <el-input v-model="row.name" placeholder="如 反光锥桶" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="数量" width="150">
+                  <template #default="{ row }">
+                    <el-input-number v-model="row.qty" :min="0" :precision="2" style="width: 100%" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="单位" width="110">
+                  <template #default="{ row }">
+                    <el-input v-model="row.unit" placeholder="个 / 套" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="说明" min-width="220">
+                  <template #default="{ row }">
+                    <el-input v-model="row.note" placeholder="用途或补充说明" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="80" align="center">
+                  <template #default="{ $index }">
+                    <el-button link type="danger" @click="removeRow(form.resources, $index)"
+                      >删除</el-button
+                    >
+                  </template>
+                </el-table-column>
+              </el-table>
+
+              <div class="table-head">
+                <span>人员规则</span>
+                <el-button size="small" :icon="Plus" @click="addStaff">新增人员规则</el-button>
+              </div>
+              <el-table :data="form.staff" size="small" empty-text="暂无人员规则">
+                <el-table-column label="角色" min-width="200">
+                  <template #default="{ row }">
+                    <el-input v-model="row.role" placeholder="如 养护人员" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="人数" width="150">
+                  <template #default="{ row }">
+                    <el-input-number v-model="row.count" :min="1" style="width: 100%" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="岗位" width="170">
+                  <template #default="{ row }">
+                    <el-input v-model="row.post" placeholder="如 抢险队员" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="说明" min-width="220">
+                  <template #default="{ row }">
+                    <el-input v-model="row.note" placeholder="队伍或职责说明" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="80" align="center">
+                  <template #default="{ $index }">
+                    <el-button link type="danger" @click="removeRow(form.staff, $index)">删除</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </template>
+
+            <!-- 5 审核发布 -->
+            <template v-else>
+              <el-descriptions :column="2" border size="small">
+                <el-descriptions-item
+                  v-for="item in summaryRows"
+                  :key="item.label"
+                  :label="item.label"
+                >
+                  {{ item.value }}
+                </el-descriptions-item>
+              </el-descriptions>
+
+              <div class="table-head"><span>流程节点预览</span></div>
+              <el-table
+                :data="form.nodes.filter((node) => node.name?.trim())"
+                size="small"
+                empty-text="暂无节点"
+              >
+                <el-table-column label="#" width="50" align="center">
+                  <template #default="{ $index }">{{ $index + 1 }}</template>
+                </el-table-column>
+                <el-table-column prop="name" label="节点" min-width="180" />
+                <el-table-column prop="duration" label="时限" width="120" />
+                <el-table-column prop="owner" label="责任岗位" width="150" />
+                <el-table-column prop="output" label="输出物" width="130" />
+              </el-table>
+
+              <div class="table-head"><span>物资与人员预览</span></div>
+              <el-table
+                :data="form.resources.filter((item) => item.name?.trim())"
+                size="small"
+                empty-text="暂无联动物资"
+              >
+                <el-table-column prop="name" label="物资" min-width="180" />
+                <el-table-column prop="qty" label="数量" width="90" align="right" />
+                <el-table-column prop="unit" label="单位" width="80" />
+                <el-table-column prop="note" label="说明" min-width="200" />
+              </el-table>
+              <el-table
+                :data="form.staff.filter((item) => item.role?.trim())"
+                size="small"
+                class="preview-table"
+                empty-text="暂无人员规则"
+              >
+                <el-table-column prop="role" label="角色" min-width="160" />
+                <el-table-column prop="count" label="人数" width="80" align="right" />
+                <el-table-column prop="post" label="岗位" width="130" />
+                <el-table-column prop="note" label="说明" min-width="200" />
+              </el-table>
+            </template>
+          </el-form>
+
+          <div class="wizard-footer">
+            <el-button v-if="step > 0" @click="prevStep">上一步</el-button>
+            <div class="footer-right">
+              <el-button
+                v-if="step === 4"
+                :loading="submitting"
+                :disabled="!canEditCurrent || authStore.readOnly"
+                @click="savePlan(false)"
+                >保存草稿</el-button
+              >
+              <el-button
+                v-if="step === 4"
+                type="primary"
+                :loading="submitting"
+                :disabled="!canEditCurrent || !canSubmit || authStore.readOnly"
+                :icon="Check"
+                @click="savePlan(true)"
+                >保存并提交审核</el-button
+              >
+              <el-button v-if="step < 4" type="primary" @click="nextStep">下一步</el-button>
+            </div>
+          </div>
+        </template>
+
+        <!-- 模板生成 -->
+        <template v-else-if="mode === 'template'">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="选择已发布模板并填写适用路段、方向与区域，系统将带入模板流程、任务、物资与人员规则生成初稿。"
+          />
+          <el-form label-position="top" class="panel-form">
+            <el-row :gutter="12">
+              <el-col :span="12">
+                <el-form-item label="预案模板" required>
+                  <el-select
+                    v-model="templateForm.templateId"
+                    filterable
+                    :loading="templateLoading"
+                    placeholder="选择已发布模板"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in templates"
+                      :key="item.templateId"
+                      :label="`${item.templateName}（${item.eventType}）`"
+                      :value="item.templateId"
+                    />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="预案名称（留空自动生成）">
+                  <el-input v-model="templateForm.planName" placeholder="留空则按模板名称生成预案名称" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="10">
+                <el-form-item label="适用路段">
+                  <el-input v-model="templateForm.roads" placeholder="留空则沿用模板路段" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="6">
+                <el-form-item label="方向">
+                  <el-select
+                    v-model="templateForm.direction"
+                    clearable
+                    filterable
+                    allow-create
+                    style="width: 100%"
+                  >
+                    <el-option v-for="item in DIRECTIONS" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="管辖区域">
+                  <el-input v-model="templateForm.region" placeholder="留空则沿用模板区域" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <div class="form-actions">
+              <el-button
+                type="primary"
+                :loading="submitting"
+                :disabled="!canCreate || authStore.readOnly"
+                @click="generateFromTemplate"
+                >生成预案初稿</el-button
+              >
+            </div>
+            <el-empty v-if="!templateLoading && !templates.length" description="暂无已发布模板，请先到预案模板发布" />
+          </el-form>
+        </template>
+
+        <!-- 批量生成 -->
+        <template v-else>
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="按路段与方向组合批量生成草稿，已存在的同名同路段同方向预案会自动跳过。"
+          />
+          <el-form label-position="top" class="panel-form">
+            <el-row :gutter="12">
+              <el-col :span="12">
+                <el-form-item label="预案模板" required>
+                  <el-select
+                    v-model="batchForm.templateId"
+                    filterable
+                    :loading="templateLoading"
+                    placeholder="选择已发布模板"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in templates"
+                      :key="item.templateId"
+                      :label="`${item.templateName}（${item.eventType}）`"
+                      :value="item.templateId"
+                    />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="管辖区域">
+                  <el-input v-model="batchForm.region" placeholder="留空则沿用模板区域" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="14">
+                <el-form-item label="路段（每行一个，或用逗号分隔）" required>
+                  <el-input
+                    v-model="batchForm.roads"
+                    type="textarea"
+                    :rows="6"
+                    placeholder="G4 京港澳高速 K45—K80&#10;G4 京港澳高速 K80—K120"
+                  />
+                </el-form-item>
+              </el-col>
+              <el-col :span="10">
+                <el-form-item label="方向（多选，留空默认双向）">
+                  <el-select v-model="batchForm.directions" multiple collapse-tags style="width: 100%">
+                    <el-option v-for="item in DIRECTIONS" :key="item" :label="item" :value="item" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="生成预览">
+                  <div class="batch-preview">
+                    识别路段 <b>{{ batchRoads.length }}</b> 个 × 方向
+                    <b>{{ batchForm.directions.length || 1 }}</b> 个，预计生成
+                    <b>{{ batchCount }}</b> 份草稿
+                  </div>
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <div class="form-actions">
+              <el-button
+                type="primary"
+                :loading="submitting"
+                :disabled="!canBatch || authStore.readOnly"
+                @click="submitBatch"
+                >批量生成</el-button
+              >
+            </div>
+            <el-alert
+              v-if="batchResult.length"
+              class="result-alert"
+              type="success"
+              :closable="false"
+              show-icon
+              :title="`已生成 ${batchResult.length} 份预案草稿，请到预案库逐条审核。`"
+            >
+              <span class="muted">预案编号：{{ batchResult.join('、') }}</span>
+              <el-button size="small" type="primary" plain @click="router.push('/plan/library')"
+                >去预案库审核</el-button
+              >
+            </el-alert>
+          </el-form>
+        </template>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.plan-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.page-header h2 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 650;
+}
+.page-header p {
+  margin: 0;
+  color: var(--ink-4);
+  font-size: 13px;
+}
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.page-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+}
+.mode-switch {
+  margin-bottom: 16px;
+}
+.wizard-steps {
+  margin-bottom: 20px;
+}
+.wizard-body {
+  min-height: 300px;
+}
+.table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0 8px;
+  font-weight: 600;
+}
+.table-head:first-child {
+  margin-top: 0;
+}
+.wizard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-2);
+}
+.footer-right {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.panel-form {
+  margin-top: 16px;
+}
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.batch-preview {
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r);
+  background: var(--hover);
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.batch-preview b {
+  color: var(--primary);
+  font-size: 15px;
+}
+.result-alert {
+  margin-top: 12px;
+}
+.preview-table {
+  margin-top: 8px;
+}
+.muted {
+  color: var(--ink-4);
+  font-size: 12px;
+}
+</style>

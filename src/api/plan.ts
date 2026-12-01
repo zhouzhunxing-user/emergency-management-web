@@ -1,0 +1,372 @@
+import request from '@/utils/request'
+import type {
+  PlanAttachment,
+  PlanBasisDoc,
+  PlanCase,
+  PlanCompareResult,
+  PlanDoc,
+  PlanDrill,
+  PlanEvent,
+  PlanEventDetail,
+  PlanEventLog,
+  PlanEventMatches,
+  PlanReview,
+  PlanSetting,
+  PlanSummary,
+  PlanTemplate,
+  PlanTemplateFeedback,
+  PlanTemplateLog,
+  PlanVersion,
+} from '@/types/plan'
+
+function qs(query: URLSearchParams) {
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
+// ------------------------------------------------------------------ 总览与配置
+
+export function getPlanSummary() {
+  return request.get<PlanSummary>('/emgPlanOverview/summary')
+}
+
+export function getPlanSetting() {
+  return request.get<PlanSetting>('/emgPlanSetting')
+}
+
+export function savePlanSetting(data: PlanSetting) {
+  return request.put<void>('/emgPlanSetting', data)
+}
+
+// ------------------------------------------------------------------ 参考文件
+
+export function listPlanRefDocs(params: { keyword?: string; status?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.status) query.set('status', params.status)
+  return request.get<PlanBasisDoc[]>(`/emgPlanRefDoc/list${qs(query)}`)
+}
+
+export function getPlanRefDoc(id: number) {
+  return request.get<PlanBasisDoc>(`/emgPlanRefDoc/${id}`)
+}
+
+export function addPlanRefDoc(data: PlanBasisDoc) {
+  return request.post<number>('/emgPlanRefDoc', data)
+}
+
+export function editPlanRefDoc(data: PlanBasisDoc) {
+  return request.put<number>('/emgPlanRefDoc', data)
+}
+
+export function deletePlanRefDoc(id: number) {
+  return request.delete<void>(`/emgPlanRefDoc/${id}`)
+}
+
+// ------------------------------------------------------------------ 预案模板
+
+export function listPlanTemplates(params: {
+  keyword?: string
+  eventType?: string
+  status?: string
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.eventType) query.set('eventType', params.eventType)
+  if (params.status) query.set('status', params.status)
+  return request.get<PlanTemplate[]>(`/emgPlanTemplate/list${qs(query)}`)
+}
+
+export function getPlanTemplate(id: number) {
+  return request.get<PlanTemplate>(`/emgPlanTemplate/${id}`)
+}
+
+export function addPlanTemplate(data: PlanTemplate) {
+  return request.post<number>('/emgPlanTemplate', data)
+}
+
+export function editPlanTemplate(data: PlanTemplate) {
+  return request.put<number>('/emgPlanTemplate', data)
+}
+
+export function deletePlanTemplate(id: number) {
+  return request.delete<void>(`/emgPlanTemplate/${id}`)
+}
+
+export function publishPlanTemplate(id: number, effectiveDate?: string) {
+  return request.post<void>(`/emgPlanTemplate/${id}/publish`, { effectiveDate })
+}
+
+export function disablePlanTemplate(id: number) {
+  return request.post<void>(`/emgPlanTemplate/${id}/disable`)
+}
+
+export function listPlanTemplateLogs(id: number) {
+  return request.get<PlanTemplateLog[]>(`/emgPlanTemplate/${id}/logs`)
+}
+
+export function exportPlanTemplateLogs(id: number) {
+  return request.download(`/emgPlanTemplate/${id}/logs/export`)
+}
+
+export function listPlanTemplateFeedbacks(id: number) {
+  return request.get<PlanTemplateFeedback[]>(`/emgPlanTemplate/${id}/feedbacks`)
+}
+
+export function addPlanTemplateFeedback(id: number, data: PlanTemplateFeedback) {
+  return request.post<void>(`/emgPlanTemplate/${id}/feedback`, data)
+}
+
+// ------------------------------------------------------------------ 预案
+
+export function listPlanDocs(params: {
+  keyword?: string
+  category?: string
+  eventType?: string
+  level?: string
+  status?: string
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.category) query.set('category', params.category)
+  if (params.eventType) query.set('eventType', params.eventType)
+  if (params.level) query.set('level', params.level)
+  if (params.status) query.set('status', params.status)
+  return request.get<PlanDoc[]>(`/emgPlanDoc/list${qs(query)}`)
+}
+
+export function getPlanDoc(id: number) {
+  return request.get<PlanDoc>(`/emgPlanDoc/${id}`)
+}
+
+export function addPlanDoc(data: PlanDoc) {
+  return request.post<number>('/emgPlanDoc', data)
+}
+
+export function editPlanDoc(data: PlanDoc) {
+  return request.put<number>('/emgPlanDoc', data)
+}
+
+export function deletePlanDoc(id: number) {
+  return request.delete<void>(`/emgPlanDoc/${id}`)
+}
+
+export function submitPlanDoc(id: number) {
+  return request.post<void>(`/emgPlanDoc/${id}/submit`)
+}
+
+export function approvePlanDoc(id: number, approved: boolean, remark?: string) {
+  return request.post<void>(`/emgPlanDoc/${id}/approve`, { approved, remark })
+}
+
+export function publishPlanDoc(id: number, effectiveDate?: string) {
+  return request.post<void>(`/emgPlanDoc/${id}/publish`, { effectiveDate })
+}
+
+export function abolishPlanDoc(id: number, reason: string) {
+  return request.post<void>(`/emgPlanDoc/${id}/abolish`, { reason })
+}
+
+export function listPlanVersions(id: number) {
+  return request.get<PlanVersion[]>(`/emgPlanDoc/${id}/versions`)
+}
+
+export function exportPlanDocs() {
+  return request.download('/emgPlanDoc/export')
+}
+
+export function createPlanFromTemplate(data: PlanDoc) {
+  return request.post<number>('/emgPlanDoc/from-template', data)
+}
+
+export function batchGeneratePlans(data: {
+  templateId: number
+  region?: string
+  roads: string[]
+  directions: string[]
+}) {
+  return request.post<number[]>('/emgPlanDoc/batch-generate', data)
+}
+
+export function matchPlanDocs(params: {
+  category?: string
+  level?: string
+  impact?: string
+  road?: string
+  region?: string
+  keyword?: string
+}) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value) query.set(key, value)
+  })
+  return request.get<Array<{ plan: PlanDoc; score: number }>>(`/emgPlanDoc/match${qs(query)}`)
+}
+
+// ------------------------------------------------------------------ 事件与方案
+
+export function listPlanEvents(params: {
+  status?: string
+  category?: string
+  keyword?: string
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.category) query.set('category', params.category)
+  if (params.keyword) query.set('keyword', params.keyword)
+  return request.get<PlanEvent[]>(`/emgPlanEvent/list${qs(query)}`)
+}
+
+export function getPlanEvent(id: number) {
+  return request.get<PlanEventDetail>(`/emgPlanEvent/${id}`)
+}
+
+export function addPlanEvent(data: PlanEvent) {
+  return request.post<number>('/emgPlanEvent', data)
+}
+
+export function confirmPlanEvent(id: number, level?: string, impactDegree?: string) {
+  return request.post<void>(`/emgPlanEvent/${id}/confirm`, { level, impactDegree })
+}
+
+export function getPlanEventMatches(id: number) {
+  return request.get<PlanEventMatches>(`/emgPlanEvent/${id}/matches`)
+}
+
+export function generatePlanDisposal(id: number, templateId: number) {
+  return request.post<number>(`/emgPlanEvent/${id}/generate`, { templateId })
+}
+
+export function adjustPlanDisposal(id: number, note: string) {
+  return request.post<void>(`/emgPlanEvent/${id}/adjust`, { note })
+}
+
+export function pushPlanEvent(id: number, note?: string) {
+  return request.post<string>(`/emgPlanEvent/${id}/push`, { note })
+}
+
+export function closePlanEvent(id: number) {
+  return request.post<void>(`/emgPlanEvent/${id}/close`)
+}
+
+export function listPlanEventTimeline(id: number) {
+  return request.get<PlanEventLog[]>(`/emgPlanEvent/${id}/timeline`)
+}
+
+export function listPlanEventReviews(id: number) {
+  return request.get<PlanReview[]>(`/emgPlanEvent/${id}/reviews`)
+}
+
+export function addPlanReview(data: PlanReview) {
+  return request.post<number>('/emgPlanEvent/review', data)
+}
+
+export function planEventToCase(id: number) {
+  return request.post<number>(`/emgPlanEvent/${id}/to-case`)
+}
+
+export function planEventToTemplate(id: number) {
+  return request.post<number>(`/emgPlanEvent/${id}/to-template`)
+}
+
+export function comparePlanEvent(id: number, caseId?: number) {
+  const query = new URLSearchParams()
+  if (caseId) query.set('caseId', String(caseId))
+  return request.get<PlanCompareResult>(`/emgPlanEvent/${id}/compare${qs(query)}`)
+}
+
+export function exportPlanEventTrace(id: number) {
+  return request.download(`/emgPlanEvent/${id}/trace/export`)
+}
+
+// ------------------------------------------------------------------ 案例库
+
+export function listPlanCases(params: { keyword?: string; eventType?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.eventType) query.set('eventType', params.eventType)
+  return request.get<PlanCase[]>(`/emgPlanCase/list${qs(query)}`)
+}
+
+export function getPlanCase(id: number) {
+  return request.get<PlanCase>(`/emgPlanCase/${id}`)
+}
+
+export function addPlanCase(data: PlanCase) {
+  return request.post<number>('/emgPlanCase', data)
+}
+
+export function editPlanCase(data: PlanCase) {
+  return request.put<number>('/emgPlanCase', data)
+}
+
+export function deletePlanCase(id: number) {
+  return request.delete<void>(`/emgPlanCase/${id}`)
+}
+
+export function exportPlanCases() {
+  return request.download('/emgPlanCase/export')
+}
+
+// ------------------------------------------------------------------ 演练与培训
+
+export function listPlanDrills(params: { status?: string; planId?: number } = {}) {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.planId) query.set('planId', String(params.planId))
+  return request.get<PlanDrill[]>(`/emgPlanDrill/list${qs(query)}`)
+}
+
+export function addPlanDrill(data: PlanDrill) {
+  return request.post<number>('/emgPlanDrill', data)
+}
+
+export function editPlanDrill(data: PlanDrill) {
+  return request.put<number>('/emgPlanDrill', data)
+}
+
+export function finishPlanDrill(
+  id: number,
+  data: { actualDate?: string; result?: string; issues?: string },
+) {
+  return request.post<void>(`/emgPlanDrill/${id}/finish`, data)
+}
+
+export function cancelPlanDrill(id: number) {
+  return request.post<void>(`/emgPlanDrill/${id}/cancel`)
+}
+
+export function deletePlanDrill(id: number) {
+  return request.delete<void>(`/emgPlanDrill/${id}`)
+}
+
+// ------------------------------------------------------------------ 附件
+
+export function listPlanAttachments(bizType: string, bizId: number) {
+  return request.get<PlanAttachment[]>(
+    `/emgPlanAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
+  )
+}
+
+export function uploadPlanAttachment(
+  bizType: string,
+  bizId: number,
+  file: File,
+  category?: string,
+) {
+  const form = new FormData()
+  form.append('file', file)
+  const cat = category ? `&category=${encodeURIComponent(category)}` : ''
+  return request.upload<number>(
+    `/emgPlanAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}${cat}`,
+    form,
+  )
+}
+
+export function downloadPlanAttachment(id: number) {
+  return request.download(`/emgPlanAttachment/${id}/download`)
+}
+
+export function deletePlanAttachment(id: number) {
+  return request.delete<void>(`/emgPlanAttachment/${id}`)
+}

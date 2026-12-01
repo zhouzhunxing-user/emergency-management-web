@@ -1,0 +1,1243 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import {
+  addPlanCase,
+  addPlanReview,
+  closePlanEvent,
+  comparePlanEvent,
+  deletePlanCase,
+  editPlanCase,
+  exportPlanCases,
+  exportPlanEventTrace,
+  getPlanEvent,
+  listPlanCases,
+  listPlanDocs,
+  listPlanEventTimeline,
+  listPlanEvents,
+  listPlanTemplates,
+  listPlanVersions,
+  planEventToCase,
+  planEventToTemplate,
+} from '@/api/plan'
+import { useAuthStore } from '@/stores/auth'
+import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
+import type {
+  PlanCase,
+  PlanCaseStep,
+  PlanCompareResult,
+  PlanDoc,
+  PlanEvent,
+  PlanEventDetail,
+  PlanEventLog,
+  PlanTemplate,
+  PlanVersion,
+} from '@/types/plan'
+
+const authStore = useAuthStore()
+const can = (permission: string) => authStore.hasPermission(permission)
+const canTraceExport = computed(() => can('plan:trace:export'))
+const canCaseEdit = computed(() => can('plan:case:edit'))
+const canTemplateCreate = computed(() => can('plan:template:create'))
+const canEventClose = computed(() => can('plan:event:close'))
+const canEventReview = computed(() => can('plan:event:review'))
+const canEventUpload = computed(() => can('plan:event:push') || can('plan:event:close'))
+
+const EVENT_TYPES = [
+  '综合',
+  '交通事故',
+  '恶劣天气',
+  '交通拥堵',
+  '隧道事故',
+  '桥梁事故',
+  '水毁灾害',
+  '危险货物运输',
+]
+const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
+const TRACE_STATUSES = ['PUSHED', 'HANDLING', 'CLOSED']
+const EVENT_STATUS: Record<string, string> = {
+  PENDING: '待生成',
+  GENERATED: '已生成方案',
+  PUSHED: '已推送',
+  HANDLING: '处置中',
+  CLOSED: '已闭环',
+}
+
+const pageTab = ref<'trace' | 'case'>('trace')
+const loading = ref(false)
+const submitting = ref(false)
+
+// ------------------------------------------------------------------ 事件
+const events = ref<PlanEvent[]>([])
+const eventsLoading = ref(false)
+const statusFilter = ref('')
+const categoryFilter = ref('')
+const eventKeyword = ref('')
+const planDocs = ref<PlanDoc[]>([])
+const templates = ref<PlanTemplate[]>([])
+
+const selectedEventId = ref<number>()
+const eventDetail = ref<PlanEventDetail>()
+const timelineRows = ref<PlanEventLog[]>([])
+const versions = ref<PlanVersion[]>([])
+const detailLoading = ref(false)
+
+// ------------------------------------------------------------------ 比对
+const compare = ref<PlanCompareResult>()
+const compareCaseId = ref<number>()
+const compareLoading = ref(false)
+
+// ------------------------------------------------------------------ 专家评价
+const reviewVisible = ref(false)
+const reviewForm = reactive({
+  expertName: '',
+  expertField: '',
+  score: 90,
+  reviewDate: today(),
+  opinion: '',
+})
+
+// ------------------------------------------------------------------ 案例库
+const cases = ref<PlanCase[]>([])
+const casesLoading = ref(false)
+const caseKeyword = ref('')
+const caseEventType = ref('')
+const caseDialog = ref(false)
+const caseForm = reactive<Partial<PlanCase>>({})
+const caseSteps = ref<PlanCaseStep[]>([])
+
+// ------------------------------------------------------------------ 附件
+const attachmentVisible = ref(false)
+const attachmentBizId = ref<number>()
+const attachmentCanUpload = ref(false)
+
+const publishedPlans = computed(() =>
+  planDocs.value.filter((item) => item.status === 'PUBLISHED'),
+)
+const visibleEvents = computed(() =>
+  statusFilter.value
+    ? events.value
+    : events.value.filter((item) => TRACE_STATUSES.includes(item.status || '')),
+)
+const currentEvent = computed(() => eventDetail.value?.event)
+const disposalTasks = computed(() => eventDetail.value?.disposal?.tasks || [])
+const disposalNodes = computed(() => eventDetail.value?.disposal?.nodes || [])
+
+onMounted(() => {
+  void reload()
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    events.value = []
+    cases.value = []
+    planDocs.value = []
+    templates.value = []
+    selectedEventId.value = undefined
+    eventDetail.value = undefined
+    compare.value = undefined
+    void reload()
+  },
+)
+
+function today() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+async function reload() {
+  loading.value = true
+  try {
+    await Promise.all([loadBaseData(), loadEvents(), loadCases()])
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadBaseData() {
+  try {
+    const [planRows, templateRows] = await Promise.all([listPlanDocs({}), listPlanTemplates({})])
+    planDocs.value = planRows
+    templates.value = templateRows
+  } catch {
+    planDocs.value = []
+    templates.value = []
+  }
+}
+
+async function loadEvents() {
+  eventsLoading.value = true
+  try {
+    events.value = await listPlanEvents({
+      status: statusFilter.value,
+      category: categoryFilter.value,
+      keyword: eventKeyword.value.trim(),
+    })
+    const first = visibleEvents.value[0]
+    const stillVisible = visibleEvents.value.some(
+      (item) => item.eventId === selectedEventId.value,
+    )
+    if (!stillVisible) {
+      selectedEventId.value = undefined
+      eventDetail.value = undefined
+      compare.value = undefined
+      versions.value = []
+      timelineRows.value = []
+      if (first?.eventId) await selectEvent(first)
+    }
+  } catch {
+    events.value = []
+  } finally {
+    eventsLoading.value = false
+  }
+}
+
+async function selectEvent(event: PlanEvent) {
+  const eventId = event.eventId
+  if (!eventId) return
+  selectedEventId.value = eventId
+  compareCaseId.value = undefined
+  detailLoading.value = true
+  try {
+    const [detail, timeline] = await Promise.all([
+      getPlanEvent(eventId),
+      listPlanEventTimeline(eventId),
+    ])
+    eventDetail.value = detail
+    timelineRows.value = timeline
+    versions.value = detail.event.linkedPlanId
+      ? await listPlanVersions(detail.event.linkedPlanId)
+      : []
+    await loadCompare()
+  } catch {
+    eventDetail.value = undefined
+    timelineRows.value = []
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function reloadDetail() {
+  const event = events.value.find((item) => item.eventId === selectedEventId.value)
+  if (event) await selectEvent(event)
+}
+
+async function loadCompare() {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  compareLoading.value = true
+  try {
+    compare.value = await comparePlanEvent(eventId, compareCaseId.value)
+  } catch {
+    compare.value = undefined
+  } finally {
+    compareLoading.value = false
+  }
+}
+
+function openEventAttachments() {
+  const eventId = selectedEventId.value
+  if (!eventId) {
+    ElMessage.warning('请先选择事件')
+    return
+  }
+  attachmentBizId.value = eventId
+  attachmentCanUpload.value = canEventUpload.value
+  attachmentVisible.value = true
+}
+
+async function exportTrace() {
+  const eventId = selectedEventId.value
+  if (!eventId) {
+    ElMessage.warning('请先选择事件')
+    return
+  }
+  try {
+    const blob = await exportPlanEventTrace(eventId)
+    saveBlob(blob, `${currentEvent.value?.eventNo || '事件'}-回溯记录.csv`)
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function sinkCase() {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  const confirmed = await ElMessageBox.confirm(
+    '确认将该事件处置过程沉淀为历史案例？',
+    '沉淀案例',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await planEventToCase(eventId)
+    ElMessage.success('已沉淀为历史案例')
+    await loadCases()
+    await reloadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function sinkTemplate() {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  const confirmed = await ElMessageBox.confirm(
+    '确认将该事件处置过程沉淀为预案模板草稿？',
+    '沉淀模板',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await planEventToTemplate(eventId)
+    ElMessage.success('已沉淀为预案模板草稿')
+    await loadBaseData()
+    await reloadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function closeEvent() {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  const confirmed = await ElMessageBox.confirm(
+    `确认闭环「${currentEvent.value?.title || '该事件'}」？闭环后处置过程留痕备查。`,
+    '事件闭环',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await closePlanEvent(eventId)
+    ElMessage.success('事件已闭环')
+    await loadEvents()
+    await reloadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openReview() {
+  reviewForm.expertName = ''
+  reviewForm.expertField = ''
+  reviewForm.score = 90
+  reviewForm.reviewDate = today()
+  reviewForm.opinion = ''
+  reviewVisible.value = true
+}
+
+async function submitReview() {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  if (!reviewForm.expertName.trim() || !reviewForm.opinion.trim()) {
+    ElMessage.warning('请填写专家姓名与评价意见')
+    return
+  }
+  const confirmed = await ElMessageBox.confirm('确认提交专家评价？', '专家评价').catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    await addPlanReview({
+      eventId,
+      expertName: reviewForm.expertName.trim(),
+      expertField: reviewForm.expertField.trim(),
+      score: reviewForm.score,
+      opinion: reviewForm.opinion.trim(),
+      reviewDate: reviewForm.reviewDate || undefined,
+    })
+    ElMessage.success('专家评价已提交')
+    reviewVisible.value = false
+    await reloadDetail()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 案例库
+async function loadCases() {
+  casesLoading.value = true
+  try {
+    cases.value = await listPlanCases({
+      keyword: caseKeyword.value.trim(),
+      eventType: caseEventType.value,
+    })
+  } catch {
+    cases.value = []
+  } finally {
+    casesLoading.value = false
+  }
+}
+
+function openCase(row?: PlanCase) {
+  Object.assign(caseForm, {
+    caseId: row?.caseId,
+    title: row?.title || '',
+    eventType: row?.eventType || '交通事故',
+    level: row?.level || '',
+    caseDate: row?.caseDate || today(),
+    location: row?.location || '',
+    planId: row?.planId,
+    duration: row?.duration || '',
+    summary: row?.summary || '',
+    resources: row?.resources || '',
+    evaluation: row?.evaluation || '',
+    keywords: row?.keywords || '',
+  })
+  caseSteps.value = (row?.steps || []).map((step, index) => ({
+    ...step,
+    no: step.no || index + 1,
+  }))
+  caseDialog.value = true
+}
+
+function addCaseStep() {
+  caseSteps.value.push({
+    no: caseSteps.value.length + 1,
+    name: '',
+    time: '',
+    action: '',
+    effect: '',
+    diff: '',
+  })
+}
+
+function removeCaseStep(index: number) {
+  caseSteps.value.splice(index, 1)
+  caseSteps.value.forEach((step, i) => {
+    step.no = i + 1
+  })
+}
+
+async function submitCase() {
+  if (!caseForm.title?.trim() || !caseForm.eventType) {
+    ElMessage.warning('请填写案例标题并选择事件类别')
+    return
+  }
+  const confirmed = await ElMessageBox.confirm(
+    caseForm.caseId ? '确认保存案例修改？' : '确认新增该案例？',
+    '保存案例',
+  ).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    const payload: PlanCase = {
+      caseId: caseForm.caseId,
+      title: caseForm.title?.trim() || '',
+      eventType: caseForm.eventType || '',
+      level: caseForm.level,
+      caseDate: caseForm.caseDate,
+      location: caseForm.location,
+      planId: caseForm.planId ?? undefined,
+      duration: caseForm.duration,
+      summary: caseForm.summary,
+      resources: caseForm.resources,
+      evaluation: caseForm.evaluation,
+      keywords: caseForm.keywords,
+      steps: caseSteps.value.filter((step) => step.name?.trim()),
+    }
+    if (payload.caseId) await editPlanCase(payload)
+    else await addPlanCase(payload)
+    ElMessage.success(caseForm.caseId ? '案例已更新' : '案例已新增')
+    caseDialog.value = false
+    await loadCases()
+    if (selectedEventId.value) await loadCompare()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeCase(row: PlanCase) {
+  const caseId = row.caseId
+  if (!caseId) return
+  const confirmed = await ElMessageBox.confirm(`确认删除案例「${row.title}」？`, '删除案例', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deletePlanCase(caseId)
+    ElMessage.success('已删除')
+    await loadCases()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportCases() {
+  try {
+    const blob = await exportPlanCases()
+    saveBlob(blob, '应急预案案例库.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function saveBlob(blob: globalThis.Blob, fileName: string) {
+  const url = globalThis.URL.createObjectURL(blob)
+  const anchor = globalThis.document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  anchor.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
+// ------------------------------------------------------------------ 展示
+function eventStatusLabel(status?: string) {
+  return status ? EVENT_STATUS[status] || status : '—'
+}
+function eventStatusTag(status?: string) {
+  if (status === 'CLOSED') return 'success'
+  if (status === 'PUSHED' || status === 'HANDLING') return 'primary'
+  if (status === 'GENERATED') return 'warning'
+  return 'info'
+}
+function text(value?: string | number | null) {
+  return value === undefined || value === null || value === '' ? '—' : String(value)
+}
+function planName(id?: number) {
+  return planDocs.value.find((item) => item.planId === id)?.planName || '—'
+}
+function templateName(id?: number) {
+  return templates.value.find((item) => item.templateId === id)?.templateName || '—'
+}
+</script>
+
+<template>
+  <section class="plan-page">
+    <header class="page-header">
+      <div>
+        <h2>回溯与比对</h2>
+        <p>事件处置过程全要素留痕，预案与历史案例逐节点比对，支撑复盘与版本迭代。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+      </div>
+    </header>
+
+    <el-tabs v-model="pageTab" class="main-tabs">
+      <el-tab-pane label="回溯与比对" name="trace">
+        <div class="trace-layout">
+          <!-- 事件列表 -->
+          <aside class="page-card event-list">
+            <div class="filter-stack">
+              <el-input
+                v-model="eventKeyword"
+                placeholder="事件标题 / 编号 / 关键字"
+                clearable
+                size="small"
+                @keyup.enter="loadEvents"
+              />
+              <div class="filter-row">
+                <el-select
+                  v-model="statusFilter"
+                  placeholder="状态（待回溯）"
+                  clearable
+                  size="small"
+                  style="flex: 1"
+                  @change="loadEvents"
+                >
+                  <el-option label="已推送" value="PUSHED" />
+                  <el-option label="处置中" value="HANDLING" />
+                  <el-option label="已闭环" value="CLOSED" />
+                </el-select>
+                <el-select
+                  v-model="categoryFilter"
+                  placeholder="事件类别"
+                  clearable
+                  filterable
+                  allow-create
+                  default-first-option
+                  size="small"
+                  style="flex: 1"
+                  @change="loadEvents"
+                >
+                  <el-option
+                    v-for="item in EVENT_TYPES"
+                    :key="item"
+                    :label="item"
+                    :value="item"
+                  />
+                </el-select>
+              </div>
+              <el-button size="small" :icon="Search" @click="loadEvents">查询</el-button>
+              <p class="muted">默认展示已推送、处置中与已闭环事件。</p>
+            </div>
+            <div v-loading="eventsLoading" class="event-items">
+              <div
+                v-for="item in visibleEvents"
+                :key="item.eventId"
+                class="event-item"
+                :class="{ active: item.eventId === selectedEventId }"
+                @click="selectEvent(item)"
+              >
+                <div class="event-item-title">{{ item.title }}</div>
+                <div class="event-item-meta">
+                  <el-tag :type="eventStatusTag(item.status)" size="small">{{
+                    eventStatusLabel(item.status)
+                  }}</el-tag>
+                  <span class="muted">{{ item.category }} · {{ text(item.level) }}</span>
+                </div>
+                <div class="muted">{{ text(item.eventNo) }} · {{ text(item.occurredAt) }}</div>
+              </div>
+              <el-empty
+                v-if="!visibleEvents.length && !eventsLoading"
+                description="暂无事件"
+                :image-size="60"
+              />
+            </div>
+          </aside>
+
+          <!-- 事件详情 -->
+          <section v-loading="detailLoading" class="page-card event-detail">
+            <template v-if="eventDetail">
+              <div class="detail-head">
+                <div>
+                  <h3>{{ eventDetail.event.title }}</h3>
+                  <span class="muted">
+                    {{ text(eventDetail.event.eventNo) }} · {{ eventDetail.event.category }} ·
+                    {{ text(eventDetail.event.level) }} · {{ text(eventDetail.event.impactDegree) }}
+                  </span>
+                </div>
+                <div class="detail-actions">
+                  <el-tag :type="eventStatusTag(eventDetail.event.status)" size="small">{{
+                    eventStatusLabel(eventDetail.event.status)
+                  }}</el-tag>
+                  <el-button v-if="canTraceExport" size="small" :icon="Download" @click="exportTrace"
+                    >导出回溯</el-button
+                  >
+                  <el-button v-if="canCaseEdit" size="small" @click="sinkCase">沉淀案例</el-button>
+                  <el-button v-if="canTemplateCreate" size="small" @click="sinkTemplate"
+                    >沉淀模板</el-button
+                  >
+                  <el-button
+                    v-if="canEventClose && eventDetail.event.status === 'PUSHED'"
+                    size="small"
+                    type="warning"
+                    @click="closeEvent"
+                    >事件闭环</el-button
+                  >
+                  <el-button v-if="canEventReview" size="small" @click="openReview"
+                    >填写专家评价</el-button
+                  >
+                </div>
+              </div>
+
+              <el-descriptions :column="2" border size="small" class="event-desc">
+                <el-descriptions-item label="事件标题">{{
+                  eventDetail.event.title
+                }}</el-descriptions-item>
+                <el-descriptions-item label="事件编号">{{
+                  text(eventDetail.event.eventNo)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="类别 / 级别 / 影响">
+                  {{ eventDetail.event.category }}｜{{ text(eventDetail.event.level) }}｜{{
+                    text(eventDetail.event.impactDegree)
+                  }}
+                </el-descriptions-item>
+                <el-descriptions-item label="发生地点">{{
+                  text(eventDetail.event.location)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="发生时间">{{
+                  text(eventDetail.event.occurredAt)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="状态">{{
+                  eventStatusLabel(eventDetail.event.status)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="关联预案">{{
+                  planName(eventDetail.event.linkedPlanId)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="关联模板">{{
+                  templateName(eventDetail.event.linkedTemplateId)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="方案生成时间">{{
+                  text(eventDetail.event.generatedAt)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="推送时间">{{
+                  text(eventDetail.event.pushedAt)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="推送回执" :span="2">{{
+                  text(eventDetail.event.receipt)
+                }}</el-descriptions-item>
+                <el-descriptions-item label="事件描述" :span="2">{{
+                  text(eventDetail.event.description)
+                }}</el-descriptions-item>
+              </el-descriptions>
+
+              <el-tabs>
+                <!-- 过程回溯 -->
+                <el-tab-pane label="过程回溯" name="timeline">
+                  <div class="toolbar">
+                    <span class="muted">时间线来自事件处置日志，附件归集现场视频、调度指令与轨迹。</span>
+                    <div class="toolbar-right">
+                      <el-button
+                        size="small"
+                        @click="openEventAttachments"
+                        >过程附件</el-button
+                      >
+                    </div>
+                  </div>
+                  <el-timeline v-if="timelineRows.length">
+                    <el-timeline-item
+                      v-for="log in timelineRows"
+                      :key="log.logId"
+                      :timestamp="text(log.logTime)"
+                    >
+                      <b>{{ log.title }}</b>
+                      <span class="muted"> · {{ log.action }} · {{ text(log.operator) }}</span>
+                      <div v-if="log.content" class="muted">{{ log.content }}</div>
+                    </el-timeline-item>
+                  </el-timeline>
+                  <el-empty v-else description="暂无过程记录" :image-size="60" />
+
+                  <div class="section-head"><span>处置方案任务</span></div>
+                  <el-table
+                    :data="disposalTasks"
+                    size="small"
+                    empty-text="暂无处置任务（事件尚未生成方案）"
+                  >
+                    <el-table-column label="#" width="50" align="center">
+                      <template #default="{ row }">{{ text(row.no) }}</template>
+                    </el-table-column>
+                    <el-table-column label="任务" min-width="180">
+                      <template #default="{ row }">{{ text(row.task) }}</template>
+                    </el-table-column>
+                    <el-table-column label="责任岗位" width="150">
+                      <template #default="{ row }">{{ text(row.owner) }}</template>
+                    </el-table-column>
+                    <el-table-column label="时限" width="120">
+                      <template #default="{ row }">{{ text(row.due) }}</template>
+                    </el-table-column>
+                    <el-table-column label="标准" min-width="220" show-overflow-tooltip>
+                      <template #default="{ row }">{{ text(row.standard) }}</template>
+                    </el-table-column>
+                  </el-table>
+
+                  <div class="section-head"><span>处置流程节点</span></div>
+                  <el-table
+                    :data="disposalNodes"
+                    size="small"
+                    empty-text="暂无流程节点（事件尚未生成方案）"
+                  >
+                    <el-table-column label="#" width="50" align="center">
+                      <template #default="{ row }">{{ text(row.no) }}</template>
+                    </el-table-column>
+                    <el-table-column label="节点" min-width="170">
+                      <template #default="{ row }">{{ text(row.name) }}</template>
+                    </el-table-column>
+                    <el-table-column label="时限" width="120">
+                      <template #default="{ row }">{{ text(row.duration) }}</template>
+                    </el-table-column>
+                    <el-table-column label="责任岗位" width="150">
+                      <template #default="{ row }">{{ text(row.owner) }}</template>
+                    </el-table-column>
+                    <el-table-column label="输出" width="140">
+                      <template #default="{ row }">{{ text(row.output) }}</template>
+                    </el-table-column>
+                    <el-table-column label="标准" min-width="220" show-overflow-tooltip>
+                      <template #default="{ row }">{{ text(row.standard) }}</template>
+                    </el-table-column>
+                  </el-table>
+                </el-tab-pane>
+
+                <!-- 预案 / 案例比对 -->
+                <el-tab-pane label="预案 / 案例比对" name="compare">
+                  <div class="toolbar">
+                    <el-select
+                      v-model="compareCaseId"
+                      placeholder="选择比对案例（默认同类别最近案例）"
+                      clearable
+                      filterable
+                      style="width: 320px"
+                      @change="loadCompare"
+                    >
+                      <el-option
+                        v-for="item in compare?.cases || []"
+                        :key="item.caseId"
+                        :label="`${item.title}（${text(item.caseDate)}）`"
+                        :value="item.caseId"
+                      />
+                    </el-select>
+                    <span class="muted"
+                      >比对内容：预案节点与案例步骤逐条对照，差异列由后端计算。</span
+                    >
+                  </div>
+                  <el-table
+                    v-loading="compareLoading"
+                    :data="compare?.rows || []"
+                    size="small"
+                    empty-text="暂无可比对数据"
+                  >
+                    <el-table-column prop="no" label="#" width="50" align="center" />
+                    <el-table-column prop="planName" label="预案节点" min-width="170" />
+                    <el-table-column prop="planOwner" label="责任岗位" width="150" />
+                    <el-table-column prop="caseName" label="案例步骤" min-width="170" />
+                    <el-table-column prop="caseTime" label="实际时间" width="130" />
+                    <el-table-column label="实际措施" min-width="220" show-overflow-tooltip>
+                      <template #default="{ row }">{{ text(row.caseAction) }}</template>
+                    </el-table-column>
+                    <el-table-column label="差异" width="100" align="center">
+                      <template #default="{ row }">
+                        <el-tag
+                          :type="row.diff === '一致' ? 'success' : 'warning'"
+                          size="small"
+                          >{{ text(row.diff) }}</el-tag
+                        >
+                      </template>
+                    </el-table-column>
+                  </el-table>
+
+                  <div class="section-head"><span>案例复盘结论</span></div>
+                  <p class="paragraph">{{ text(compare?.case?.evaluation) }}</p>
+                  <div class="section-head"><span>案例使用资源</span></div>
+                  <p class="paragraph">{{ text(compare?.case?.resources) }}</p>
+                </el-tab-pane>
+
+                <!-- 版本迭代 -->
+                <el-tab-pane label="版本迭代" name="versions">
+                  <el-table
+                    :data="versions"
+                    size="small"
+                    empty-text="当前事件无关联预案版本记录"
+                  >
+                    <el-table-column prop="version" label="版本" width="100" align="center" />
+                    <el-table-column label="状态" width="120" align="center">
+                      <template #default="{ row }">{{ text(row.status) }}</template>
+                    </el-table-column>
+                    <el-table-column prop="operator" label="操作人" width="120" />
+                    <el-table-column
+                      prop="changeNote"
+                      label="变更说明"
+                      min-width="260"
+                      show-overflow-tooltip
+                    />
+                    <el-table-column prop="createTime" label="时间" width="170" />
+                  </el-table>
+                </el-tab-pane>
+              </el-tabs>
+            </template>
+            <el-empty v-else description="请选择左侧事件查看回溯详情" :image-size="80" />
+          </section>
+        </div>
+      </el-tab-pane>
+
+      <!-- 案例库 -->
+      <el-tab-pane label="案例库" name="case">
+        <div class="page-card">
+          <div class="toolbar">
+            <el-input
+              v-model="caseKeyword"
+              placeholder="案例标题 / 摘要 / 关键字"
+              clearable
+              style="width: 240px"
+              @keyup.enter="loadCases"
+            />
+            <el-select
+              v-model="caseEventType"
+              placeholder="事件类别"
+              clearable
+              filterable
+              allow-create
+              default-first-option
+              style="width: 150px"
+            >
+              <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-button :icon="Search" @click="loadCases">查询</el-button>
+            <div class="toolbar-right">
+              <el-button :icon="Download" @click="exportCases">导出案例</el-button>
+              <el-button v-if="canCaseEdit" type="primary" :icon="Plus" @click="openCase()"
+                >新增案例</el-button
+              >
+            </div>
+          </div>
+          <el-table
+            v-loading="casesLoading"
+            :data="cases"
+            size="small"
+            row-key="caseId"
+            empty-text="暂无案例"
+          >
+            <el-table-column prop="title" label="案例标题" min-width="240" show-overflow-tooltip />
+            <el-table-column prop="eventType" label="事件类别" width="110" />
+            <el-table-column label="级别" width="80" align="center">
+              <template #default="{ row }">{{ text(row.level) }}</template>
+            </el-table-column>
+            <el-table-column label="日期" width="110" align="center">
+              <template #default="{ row }">{{ text(row.caseDate) }}</template>
+            </el-table-column>
+            <el-table-column label="地点" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.location) }}</template>
+            </el-table-column>
+            <el-table-column label="关联预案" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ planName(row.planId) }}</template>
+            </el-table-column>
+            <el-table-column label="处置时长" width="110" align="center">
+              <template #default="{ row }">{{ text(row.duration) }}</template>
+            </el-table-column>
+            <el-table-column label="摘要" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.summary) }}</template>
+            </el-table-column>
+            <el-table-column label="复盘结论" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.evaluation) }}</template>
+            </el-table-column>
+            <el-table-column label="关键字" width="160" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.keywords) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="130" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canCaseEdit" link type="primary" @click="openCase(row)"
+                  >编辑</el-button
+                >
+                <el-button v-if="canCaseEdit" link type="danger" @click="removeCase(row)"
+                  >删除</el-button
+                >
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
+
+    <!-- 专家评价 -->
+    <el-dialog v-model="reviewVisible" title="填写专家评价" width="520px">
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="专家姓名" required>
+              <el-input v-model="reviewForm.expertName" maxlength="50" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="专业领域">
+              <el-input v-model="reviewForm.expertField" maxlength="50" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="评分（0-100）">
+              <el-input-number
+                v-model="reviewForm.score"
+                :min="0"
+                :max="100"
+                :precision="1"
+                controls-position="right"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="评价日期">
+              <el-date-picker
+                v-model="reviewForm.reviewDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="评价意见" required>
+          <el-input
+            v-model="reviewForm.opinion"
+            type="textarea"
+            :rows="4"
+            maxlength="1000"
+            show-word-limit
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitReview">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 案例表单 -->
+    <el-dialog
+      v-model="caseDialog"
+      :title="caseForm.caseId ? '编辑案例' : '新增案例'"
+      width="860px"
+    >
+      <el-form label-position="top">
+        <el-row :gutter="12">
+          <el-col :span="16">
+            <el-form-item label="案例标题" required>
+              <el-input v-model="caseForm.title" maxlength="200" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="事件类别" required>
+              <el-select
+                v-model="caseForm.eventType"
+                filterable
+                allow-create
+                default-first-option
+                style="width: 100%"
+              >
+                <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="级别">
+              <el-select v-model="caseForm.level" clearable style="width: 100%">
+                <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="发生日期">
+              <el-date-picker
+                v-model="caseForm.caseDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="处置时长">
+              <el-input v-model="caseForm.duration" placeholder="如 3 小时 20 分" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="发生地点">
+              <el-input v-model="caseForm.location" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="关联预案">
+              <el-select v-model="caseForm.planId" clearable filterable style="width: 100%">
+                <el-option
+                  v-for="item in publishedPlans"
+                  :key="item.planId"
+                  :label="`${item.planName}（${item.version}）`"
+                  :value="item.planId"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="案例摘要">
+              <el-input v-model="caseForm.summary" type="textarea" :rows="2" maxlength="1000" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="使用资源">
+              <el-input v-model="caseForm.resources" placeholder="物资、队伍与运力使用情况" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="复盘结论">
+              <el-input v-model="caseForm.evaluation" type="textarea" :rows="2" maxlength="1000" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="关键字">
+              <el-input v-model="caseForm.keywords" placeholder="逗号分隔，用于匹配比对" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <div class="section-head">
+          <span>处置步骤</span>
+          <el-button size="small" :icon="Plus" @click="addCaseStep">增加步骤</el-button>
+        </div>
+        <el-table :data="caseSteps" size="small" empty-text="暂未登记处置步骤">
+          <el-table-column label="#" width="50" align="center">
+            <template #default="{ row }">{{ row.no }}</template>
+          </el-table-column>
+          <el-table-column label="步骤名称" min-width="150">
+            <template #default="{ row }">
+              <el-input v-model="row.name" size="small" maxlength="100" />
+            </template>
+          </el-table-column>
+          <el-table-column label="时间" width="120">
+            <template #default="{ row }">
+              <el-input v-model="row.time" size="small" maxlength="50" />
+            </template>
+          </el-table-column>
+          <el-table-column label="处置措施" min-width="170">
+            <template #default="{ row }">
+              <el-input v-model="row.action" size="small" maxlength="200" />
+            </template>
+          </el-table-column>
+          <el-table-column label="效果" min-width="140">
+            <template #default="{ row }">
+              <el-input v-model="row.effect" size="small" maxlength="200" />
+            </template>
+          </el-table-column>
+          <el-table-column label="差异" width="110">
+            <template #default="{ row }">
+              <el-input v-model="row.diff" size="small" maxlength="50" />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="80" align="center">
+            <template #default="{ $index }">
+              <el-button link type="danger" @click="removeCaseStep($index)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-form>
+      <template #footer>
+        <el-button @click="caseDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCase">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <PlanAttachmentDrawer
+      v-model="attachmentVisible"
+      biz-type="EVENT"
+      :biz-id="attachmentBizId"
+      :can-upload="attachmentCanUpload"
+      title="事件过程附件"
+    />
+  </section>
+</template>
+
+<style scoped>
+.plan-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.page-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 650;
+}
+.page-header p {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.header-actions,
+.toolbar,
+.toolbar-right,
+.detail-actions,
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.toolbar {
+  margin-bottom: 12px;
+}
+.toolbar-right {
+  margin-left: auto;
+}
+.trace-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.page-card {
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  background: var(--el-bg-color);
+}
+.event-list {
+  position: sticky;
+  top: 0;
+}
+.filter-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.event-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 640px;
+  overflow: auto;
+  padding-top: 10px;
+}
+.event-item {
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.event-item:hover {
+  border-color: var(--el-color-primary-light-5);
+}
+.event-item.active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.event-item-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.event-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.event-detail {
+  min-height: 320px;
+}
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.detail-head h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.event-desc {
+  margin-bottom: 8px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0 8px;
+  font-weight: 600;
+}
+.paragraph {
+  margin: 0;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.muted {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+@media (max-width: 1100px) {
+  .trace-layout {
+    grid-template-columns: 1fr;
+  }
+  .event-list {
+    position: static;
+  }
+}
+@media (max-width: 900px) {
+  .page-header {
+    flex-direction: column;
+  }
+}
+</style>

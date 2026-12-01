@@ -1,0 +1,375 @@
+export type PlanSnapshotRow = Record<string, string | number | boolean | null | undefined>
+
+export interface PlanNode {
+  no?: number
+  name: string
+  duration?: string
+  owner?: string
+  output?: string
+  standard?: string
+}
+
+export interface PlanTask {
+  no?: number
+  task: string
+  owner?: string
+  due?: string
+  standard?: string
+}
+
+export interface PlanResourceRef {
+  name: string
+  qty?: number
+  unit?: string
+  note?: string
+}
+
+export interface PlanStaffRule {
+  role: string
+  count?: number
+  post?: string
+  note?: string
+}
+
+export interface PlanVariable {
+  name: string
+  value?: string
+}
+
+export interface PlanCaseStep {
+  no?: number
+  name: string
+  time?: string
+  action?: string
+  effect?: string
+  diff?: string
+}
+
+export interface PlanBasisDoc {
+  docId?: number
+  orgId?: number
+  title: string
+  category?: string
+  issuer?: string
+  docNo?: string
+  docVersion?: string
+  issuedAt?: string
+  status?: string
+  summary?: string
+  fileName?: string
+  createTime?: string
+}
+
+export interface PlanVersion {
+  versionId: number
+  planId: number
+  version: string
+  status?: string
+  operator?: string
+  changeNote?: string
+  createTime?: string
+}
+
+export interface PlanDoc {
+  planId?: number
+  orgId?: number
+  orgName?: string
+  planCode?: string
+  planName: string
+  category: string
+  eventType: string
+  levels: string
+  impacts: string
+  impactScope?: string
+  roads: string
+  direction?: string
+  region: string
+  envFactors?: string
+  keywords?: string
+  templateId?: number | null
+  basisDocIds?: string
+  version?: string
+  status?: string
+  effectiveDate?: string
+  expireDate?: string
+  reviewDueDate?: string
+  ownerName?: string
+  ownerId?: number
+  description?: string
+  source?: string
+  publishBy?: string
+  publishTime?: string
+  approver?: string
+  approveTime?: string
+  approveRemark?: string
+  abolishReason?: string
+  nodes?: PlanNode[]
+  tasks?: PlanTask[]
+  resources?: PlanResourceRef[]
+  staff?: PlanStaffRule[]
+  basisDocs?: PlanBasisDoc[]
+  versions?: PlanVersion[]
+  createTime?: string
+  updateTime?: string
+}
+
+export interface PlanTemplate {
+  templateId?: number
+  orgId?: number
+  orgName?: string
+  templateCode?: string
+  templateName: string
+  category: string
+  eventType: string
+  levels?: string
+  impacts?: string
+  impactScope?: string
+  roads?: string
+  direction?: string
+  region?: string
+  envFactors?: string
+  keywords?: string
+  version?: string
+  status?: string
+  effectiveDate?: string
+  usageCount?: number
+  ownerName?: string
+  description?: string
+  nodes?: PlanNode[]
+  tasks?: PlanTask[]
+  resources?: PlanResourceRef[]
+  staff?: PlanStaffRule[]
+  variables?: PlanVariable[]
+  createTime?: string
+  updateTime?: string
+}
+
+export interface PlanTemplateLog {
+  logId: number
+  templateId: number
+  action: string
+  version?: string
+  operator?: string
+  note?: string
+  createTime?: string
+}
+
+export interface PlanTemplateFeedback {
+  feedbackId?: number
+  templateId?: number
+  userName?: string
+  roleName?: string
+  score?: number
+  content?: string
+  feedbackDate?: string
+}
+
+export interface PlanEvent {
+  eventId?: number
+  orgId?: number
+  orgName?: string
+  eventNo?: string
+  title: string
+  category: string
+  eventType?: string
+  level?: string
+  levelSource?: string
+  impactDegree?: string
+  impactSource?: string
+  impactScope?: string
+  road?: string
+  direction?: string
+  region?: string
+  location?: string
+  occurredAt?: string
+  sourceSystem?: string
+  reporter?: string
+  status?: string
+  description?: string
+  keywords?: string
+  casualties?: string
+  weather?: string
+  vehicles?: string
+  linkedPlanId?: number
+  linkedTemplateId?: number
+  generatedAt?: string
+  pushedAt?: string
+  receipt?: string
+  createTime?: string
+}
+
+export interface PlanEventLog {
+  logId: number
+  eventId: number
+  action: string
+  title: string
+  content?: string
+  operator?: string
+  logTime?: string
+}
+
+export interface PlanReview {
+  reviewId?: number
+  eventId: number
+  disposalId?: number
+  expertName: string
+  expertField?: string
+  score?: number
+  opinion: string
+  reviewDate?: string
+}
+
+export interface PlanDisposal {
+  disposalId: number
+  eventId: number
+  disposalNo: string
+  templateId?: number
+  planId?: number
+  planVersion?: string
+  status: string
+  createdByName?: string
+  nodes?: PlanSnapshotRow[]
+  tasks?: PlanSnapshotRow[]
+  resources?: PlanSnapshotRow[]
+  staff?: PlanSnapshotRow[]
+  adjustments?: PlanSnapshotRow[]
+  pushedAt?: string
+  pushTarget?: string
+  pushTasks?: number
+  pushNodes?: number
+  receipt?: string
+  createTime?: string
+}
+
+export interface PlanPush {
+  pushId: number
+  eventId: number
+  disposalId?: number
+  target?: string
+  tasks?: number
+  nodes?: number
+  operator?: string
+  pushTime?: string
+  status?: string
+  receipt?: string
+}
+
+export interface PlanEventDetail {
+  event: PlanEvent
+  disposal?: PlanDisposal | null
+  timeline: PlanEventLog[]
+  reviews: PlanReview[]
+  pushes: PlanPush[]
+}
+
+export interface PlanMatchCandidate {
+  template: PlanTemplate
+  score: number
+  nodes: PlanNode[]
+  tasks: PlanTask[]
+  resources: PlanSnapshotRow[]
+  staff: PlanSnapshotRow[]
+  staffGap: number
+}
+
+export interface PlanEventMatches {
+  event: PlanEvent
+  candidates: PlanMatchCandidate[]
+  excluded: number
+  plans: Array<{ plan: PlanDoc; score: number }>
+}
+
+export interface PlanCompareRow {
+  no: number
+  planName: string
+  planOwner: string
+  caseName: string
+  caseTime: string
+  caseAction: string
+  diff: string
+}
+
+export interface PlanCompareResult {
+  event: PlanEvent
+  plan?: PlanDoc | null
+  cases: PlanCase[]
+  case?: PlanCase | null
+  rows: PlanCompareRow[]
+}
+
+export interface PlanCase {
+  caseId?: number
+  orgId?: number
+  orgName?: string
+  title: string
+  eventType: string
+  level?: string
+  caseDate?: string
+  location?: string
+  planId?: number
+  duration?: string
+  summary?: string
+  resources?: string
+  evaluation?: string
+  keywords?: string
+  steps?: PlanCaseStep[]
+  createTime?: string
+}
+
+export interface PlanDrill {
+  drillId?: number
+  orgId?: number
+  orgName?: string
+  planId?: number | null
+  planName?: string
+  drillName: string
+  drillType?: string
+  plannedDate?: string
+  actualDate?: string
+  organizer?: string
+  participants?: string
+  status?: string
+  result?: string
+  issues?: string
+}
+
+export interface PlanAttachment {
+  attachmentId: number
+  bizType: string
+  bizId: number
+  category?: string
+  fileName: string
+  fileSize: number
+  contentType?: string
+  uploaderName?: string
+  createTime?: string
+}
+
+export interface PlanSetting {
+  settingId?: number
+  orgId?: number
+  reviewCycleMonths: number
+  reviewWarnDays: number
+  drillWarnDays: number
+  remark?: string
+}
+
+export interface PlanSummary {
+  plan: {
+    total: number
+    published: number
+    pending: number
+    drafts: number
+    abolished: number
+    reviewDue: number
+  }
+  event: {
+    total: number
+    pending: number
+    generated: number
+    pushed: number
+    closed: number
+  }
+  templatePublished: number
+  drillPlanned: number
+}

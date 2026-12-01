@@ -33,6 +33,7 @@ import {
 } from '@/api/dutyConfig'
 import PatrolPlansPanel from './PatrolPlansPanel.vue'
 import NoticeRulesPanel from './NoticeRulesPanel.vue'
+import PlanSettingsPanel from './PlanSettingsPanel.vue'
 import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -77,7 +78,15 @@ const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const switchingScope = ref(false)
 const activeTab = ref<
-  'shifts' | 'rule' | 'dates' | 'groups' | 'patrol' | 'notice' | 'resource' | 'template'
+  | 'shifts'
+  | 'rule'
+  | 'dates'
+  | 'groups'
+  | 'patrol'
+  | 'notice'
+  | 'resource'
+  | 'template'
+  | 'plan'
 >('shifts')
 const route = useRoute()
 
@@ -95,6 +104,7 @@ async function switchToLocal() {
 }
 const patrolPlans = ref<InstanceType<typeof PatrolPlansPanel>>()
 const noticeRules = ref<InstanceType<typeof NoticeRulesPanel>>()
+const planSettings = ref<InstanceType<typeof PlanSettingsPanel>>()
 const shifts = ref<DutyShift[]>([])
 const specialDates = ref<DutySpecialDate[]>([])
 const groups = ref<DutyGroup[]>([])
@@ -124,6 +134,7 @@ const dateForm = reactive<SpecialDateFormData>(createDateForm())
 const ruleForm = reactive<DutyAttendanceRuleSaveData>(createRuleForm())
 
 const canEditRule = computed(() => authStore.hasPermission('emg:config:duty:rule:edit'))
+const canPlanSetting = computed(() => authStore.hasPermission('plan:setting:edit'))
 const currentOrgName = computed(() => authStore.currentOrg?.orgName || '当前机构')
 
 const shiftRules: FormRules<ShiftFormData> = {
@@ -194,7 +205,8 @@ const groupRules: FormRules<GroupFormData> = {
 
 onMounted(() => {
   const queryTab = String(route.query.tab || '')
-  if (['shifts', 'rule', 'dates', 'groups', 'patrol', 'notice', 'resource', 'template'].includes(queryTab)) {
+  const tabs = ['shifts', 'rule', 'dates', 'groups', 'patrol', 'notice', 'resource', 'template', 'plan']
+  if (tabs.includes(queryTab) && (queryTab !== 'plan' || canPlanSetting.value)) {
     activeTab.value = queryTab as typeof activeTab.value
   }
   void loadShifts()
@@ -299,6 +311,10 @@ async function refreshAll() {
   }
   if (activeTab.value === 'notice') {
     await noticeRules.value?.load()
+    return
+  }
+  if (activeTab.value === 'plan') {
+    await planSettings.value?.load()
     return
   }
   await Promise.all([loadShifts(), loadRule(), loadSpecialDates()])
@@ -631,6 +647,7 @@ function dateTypeLabel(type: string) {
             <el-tab-pane label="通知配置" name="notice" />
             <el-tab-pane label="应急资源" name="resource" />
             <el-tab-pane label="模板管理" name="template" />
+            <el-tab-pane v-if="canPlanSetting" label="应急预案" name="plan" />
           </el-tabs>
         </div>
         <div class="card-actions">
@@ -707,6 +724,11 @@ function dateTypeLabel(type: string) {
           :key="authStore.scopeVersion"
         />
         <TemplatePanel v-if="activeTab === 'template'" :key="authStore.scopeVersion" />
+        <PlanSettingsPanel
+          v-if="activeTab === 'plan' && canPlanSetting"
+          :key="authStore.scopeVersion"
+          ref="planSettings"
+        />
         <el-table
           v-if="activeTab === 'shifts'"
           v-loading="shiftLoading"

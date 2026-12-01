@@ -1,0 +1,1461 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import {
+  abolishPlanDoc,
+  addPlanDrill,
+  addPlanRefDoc,
+  approvePlanDoc,
+  cancelPlanDrill,
+  deletePlanDoc,
+  deletePlanDrill,
+  deletePlanRefDoc,
+  editPlanDrill,
+  editPlanRefDoc,
+  exportPlanDocs,
+  finishPlanDrill,
+  getPlanDoc,
+  getPlanSummary,
+  listPlanDocs,
+  matchPlanDocs,
+  listPlanDrills,
+  listPlanRefDocs,
+  listPlanVersions,
+  publishPlanDoc,
+  submitPlanDoc,
+} from '@/api/plan'
+import { useAuthStore } from '@/stores/auth'
+import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
+import type { PlanBasisDoc, PlanDoc, PlanDrill, PlanSummary, PlanVersion } from '@/types/plan'
+
+const authStore = useAuthStore()
+const router = useRouter()
+const can = (permission: string) => authStore.hasPermission(permission)
+const canDocCreate = computed(() => can('plan:doc:create'))
+const canDocEdit = computed(() => can('plan:doc:edit'))
+const canDocDelete = computed(() => can('plan:doc:delete'))
+const canDocSubmit = computed(() => can('plan:doc:submit'))
+const canDocApprove = computed(() => can('plan:doc:approve'))
+const canDocPublish = computed(() => can('plan:doc:publish'))
+const canDocAbolish = computed(() => can('plan:doc:abolish'))
+const canDocExport = computed(() => can('plan:doc:export'))
+const canRefEdit = computed(() => can('plan:ref:edit'))
+const canDrillEdit = computed(() => can('plan:drill:edit'))
+
+const PLAN_CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
+const EVENT_TYPES = [
+  '综合',
+  '交通事故',
+  '恶劣天气',
+  '交通拥堵',
+  '隧道事故',
+  '桥梁事故',
+  '水毁灾害',
+  '危险货物运输',
+]
+const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
+const REF_CATEGORIES = ['总体预案参考', '指导意见', '管理办法', '工作指引']
+
+const DOC_STATUS: Record<string, string> = {
+  DRAFT: '草稿',
+  PENDING: '待审核',
+  TO_PUBLISH: '待发布',
+  PUBLISHED: '已发布',
+  ABOLISHED: '已废止',
+}
+const REF_STATUS: Record<string, string> = { CURRENT: '现行', ABOLISHED: '已废止' }
+const DRILL_STATUS: Record<string, string> = {
+  PLANNED: '待开展',
+  DONE: '已完成',
+  CANCELED: '已取消',
+}
+const DRILL_TYPE: Record<string, string> = { DRILL: '演练', TRAINING: '培训' }
+
+const tab = ref<'docs' | 'ref' | 'drill'>('docs')
+const loading = ref(false)
+const submitting = ref(false)
+const summary = reactive<PlanSummary>(createSummary())
+
+// ------------------------------------------------------------------ 预案库
+const docKeyword = ref('')
+const docCategory = ref('')
+const docEventType = ref('')
+const docLevel = ref('')
+const docStatus = ref('')
+const docs = ref<PlanDoc[]>([])
+const docsLoading = ref(false)
+
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailDoc = ref<PlanDoc>()
+const detailVersions = ref<PlanVersion[]>([])
+
+const publishVisible = ref(false)
+const publishDate = ref(today())
+const publishRow = ref<PlanDoc>()
+
+// ------------------------------------------------------------------ 参考文件
+const refKeyword = ref('')
+const refStatus = ref('')
+const refDocs = ref<PlanBasisDoc[]>([])
+const refLoading = ref(false)
+const refDialog = ref(false)
+const refForm = reactive<Partial<PlanBasisDoc>>({})
+
+// ------------------------------------------------------------------ 演练与培训
+const drillStatus = ref('')
+const drills = ref<PlanDrill[]>([])
+const drillLoading = ref(false)
+const publishedPlans = ref<PlanDoc[]>([])
+const drillDialog = ref(false)
+const drillForm = reactive<Partial<PlanDrill>>({})
+const finishVisible = ref(false)
+const finishRow = ref<PlanDrill>()
+const finishForm = reactive({ actualDate: today(), result: '', issues: '' })
+
+// ------------------------------------------------------------------ 附件
+const attachmentVisible = ref(false)
+const attachmentBizType = ref('BASIS_DOC')
+const attachmentBizId = ref<number>()
+const attachmentCanUpload = ref(false)
+const attachmentTitle = ref('附件')
+
+onMounted(() => {
+  void reload()
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    docs.value = []
+    refDocs.value = []
+    drills.value = []
+    Object.assign(summary, createSummary())
+    void reload()
+  },
+)
+
+function today() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+function createSummary(): PlanSummary {
+  return {
+    plan: { total: 0, published: 0, pending: 0, drafts: 0, abolished: 0, reviewDue: 0 },
+    event: { total: 0, pending: 0, generated: 0, pushed: 0, closed: 0 },
+    templatePublished: 0,
+    drillPlanned: 0,
+  }
+}
+
+async function reload() {
+  loading.value = true
+  try {
+    await Promise.all([loadSummary(), loadDocs(), loadRefDocs(), loadDrills(), loadPublishedPlans()])
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadSummary() {
+  try {
+    Object.assign(summary, await getPlanSummary())
+  } catch {
+    Object.assign(summary, createSummary())
+  }
+}
+
+async function loadDocs() {
+  docsLoading.value = true
+  try {
+    docs.value = await listPlanDocs({
+      keyword: docKeyword.value.trim(),
+      category: docCategory.value,
+      eventType: docEventType.value,
+      level: docLevel.value,
+      status: docStatus.value,
+    })
+  } catch {
+    docs.value = []
+  } finally {
+    docsLoading.value = false
+  }
+}
+
+async function loadPublishedPlans() {
+  try {
+    publishedPlans.value = await listPlanDocs({ status: 'PUBLISHED' })
+  } catch {
+    publishedPlans.value = []
+  }
+}
+
+async function exportDocs() {
+  try {
+    const blob = await exportPlanDocs()
+    saveBlob(blob, '应急预案台账.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function saveBlob(blob: globalThis.Blob, fileName: string) {
+  const url = globalThis.URL.createObjectURL(blob)
+  const anchor = globalThis.document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  anchor.click()
+  globalThis.URL.revokeObjectURL(url)
+}
+
+function openCreateDoc() {
+  void router.push('/plan/editor')
+}
+
+async function openEditDoc(row: PlanDoc) {
+  if (row.status === 'PUBLISHED') {
+    const confirmed = await ElMessageBox.confirm(
+      `「${row.planName}」已发布，编辑后将生成新的修订版本并重新走审核发布流程，确认继续？`,
+      '编辑已发布预案',
+      { type: 'warning' },
+    ).catch(() => false)
+    if (!confirmed) return
+  }
+  void router.push({ path: '/plan/editor', query: { planId: String(row.planId) } })
+}
+
+async function openDetail(row: PlanDoc) {
+  const planId = row.planId
+  if (!planId) return
+  detailVisible.value = true
+  detailLoading.value = true
+  detailDoc.value = undefined
+  detailVersions.value = []
+  try {
+    const [doc, versions] = await Promise.all([getPlanDoc(planId), listPlanVersions(planId)])
+    detailDoc.value = doc
+    detailVersions.value = versions
+  } catch {
+    /* request 层提示 */
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function submitDoc(row: PlanDoc) {
+  const planId = row.planId
+  if (!planId) return
+  const confirmed = await ElMessageBox.confirm(`确认提交「${row.planName}」审核？`, '提交审核', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await submitPlanDoc(planId)
+    ElMessage.success('已提交审核')
+    await loadDocs()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function approveDoc(row: PlanDoc, approved: boolean) {
+  const planId = row.planId
+  if (!planId) return
+  let remark: string
+  if (approved) {
+    const result = await ElMessageBox.prompt('审核意见（可选）', '审核通过', {
+      inputValue: '内容符合要求，同意发布',
+      confirmButtonText: '通过',
+    }).catch(() => undefined)
+    if (!result) return
+    remark = result.value?.trim() || ''
+  } else {
+    const result = await ElMessageBox.prompt('请填写退回原因', '审核退回', {
+      inputValidator: (value) => (value?.trim() ? true : '请填写退回原因'),
+    }).catch(() => undefined)
+    if (!result) return
+    remark = result.value.trim()
+  }
+  try {
+    await approvePlanDoc(planId, approved, remark)
+    ElMessage.success(approved ? '审核通过，待发布' : '已退回')
+    await loadDocs()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openPublish(row: PlanDoc) {
+  publishRow.value = row
+  publishDate.value = today()
+  publishVisible.value = true
+}
+
+async function submitPublish() {
+  const row = publishRow.value
+  if (!row?.planId) return
+  const confirmed = await ElMessageBox.confirm(
+    `确认发布「${row.planName}」？生效日期：${publishDate.value || '发布即生效'}。`,
+    '发布预案',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    await publishPlanDoc(row.planId, publishDate.value || undefined)
+    ElMessage.success('预案已发布')
+    publishVisible.value = false
+    await loadDocs()
+    await loadPublishedPlans()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function abolishDoc(row: PlanDoc) {
+  const planId = row.planId
+  if (!planId) return
+  const result = await ElMessageBox.prompt(`请填写废止「${row.planName}」的原因`, '废止预案', {
+    inputValidator: (value) => (value?.trim() ? true : '请填写废止原因'),
+    confirmButtonText: '确认废止',
+    type: 'warning',
+  }).catch(() => undefined)
+  if (!result) return
+  try {
+    await abolishPlanDoc(planId, result.value.trim())
+    ElMessage.success('预案已废止')
+    await loadDocs()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function removeDoc(row: PlanDoc) {
+  const planId = row.planId
+  if (!planId) return
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.planName}」？`, '删除预案', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deletePlanDoc(planId)
+    ElMessage.success('已删除')
+    await loadDocs()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 参考文件
+async function loadRefDocs() {
+  refLoading.value = true
+  try {
+    refDocs.value = await listPlanRefDocs({
+      keyword: refKeyword.value.trim(),
+      status: refStatus.value,
+    })
+  } catch {
+    refDocs.value = []
+  } finally {
+    refLoading.value = false
+  }
+}
+
+function openRef(row?: PlanBasisDoc) {
+  Object.assign(refForm, {
+    docId: row?.docId,
+    title: row?.title || '',
+    category: row?.category || '指导意见',
+    issuer: row?.issuer || '',
+    docNo: row?.docNo || '',
+    docVersion: row?.docVersion || '',
+    issuedAt: row?.issuedAt || '',
+    status: row?.status || 'CURRENT',
+    summary: row?.summary || '',
+    fileName: row?.fileName || '',
+  })
+  refDialog.value = true
+}
+
+async function submitRef() {
+  if (!refForm.title?.trim()) {
+    ElMessage.warning('请填写文件名称')
+    return
+  }
+  const confirmed = await ElMessageBox.confirm(
+    refForm.docId ? '确认保存参考文件修改？' : '确认新增该参考文件？',
+    '保存参考文件',
+  ).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    const payload: PlanBasisDoc = {
+      docId: refForm.docId,
+      title: refForm.title?.trim() || '',
+      category: refForm.category,
+      issuer: refForm.issuer,
+      docNo: refForm.docNo,
+      docVersion: refForm.docVersion,
+      issuedAt: refForm.issuedAt,
+      status: refForm.status,
+      summary: refForm.summary,
+      fileName: refForm.fileName,
+    }
+    if (payload.docId) await editPlanRefDoc(payload)
+    else await addPlanRefDoc(payload)
+    ElMessage.success(refForm.docId ? '参考文件已更新' : '参考文件已新增')
+    refDialog.value = false
+    await loadRefDocs()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeRef(row: PlanBasisDoc) {
+  const docId = row.docId
+  if (!docId) return
+  const confirmed = await ElMessageBox.confirm(`确认删除参考文件「${row.title}」？`, '删除参考文件', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deletePlanRefDoc(docId)
+    ElMessage.success('已删除')
+    await loadRefDocs()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 演练与培训
+async function loadDrills() {
+  drillLoading.value = true
+  try {
+    drills.value = await listPlanDrills({ status: drillStatus.value })
+  } catch {
+    drills.value = []
+  } finally {
+    drillLoading.value = false
+  }
+}
+
+function openDrill(row?: PlanDrill) {
+  Object.assign(drillForm, {
+    drillId: row?.drillId,
+    drillName: row?.drillName || '',
+    drillType: row?.drillType || 'DRILL',
+    planId: row?.planId ?? null,
+    plannedDate: row?.plannedDate || today(),
+    organizer: row?.organizer || '',
+    participants: row?.participants || '',
+    status: row?.status || 'PLANNED',
+  })
+  drillDialog.value = true
+}
+
+async function submitDrill() {
+  if (!drillForm.drillName?.trim() || !drillForm.plannedDate) {
+    ElMessage.warning('请填写名称与计划日期')
+    return
+  }
+  const confirmed = await ElMessageBox.confirm(
+    drillForm.drillId ? '确认保存演练计划修改？' : '确认新增该演练计划？',
+    '保存演练计划',
+  ).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    const payload: PlanDrill = {
+      drillId: drillForm.drillId,
+      drillName: drillForm.drillName?.trim() || '',
+      drillType: drillForm.drillType,
+      planId: drillForm.planId ?? null,
+      plannedDate: drillForm.plannedDate,
+      organizer: drillForm.organizer,
+      participants: drillForm.participants,
+      status: drillForm.status,
+    }
+    if (payload.drillId) await editPlanDrill(payload)
+    else await addPlanDrill(payload)
+    ElMessage.success(drillForm.drillId ? '演练计划已更新' : '演练计划已新增')
+    drillDialog.value = false
+    await loadDrills()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openFinish(row: PlanDrill) {
+  finishRow.value = row
+  finishForm.actualDate = today()
+  finishForm.result = ''
+  finishForm.issues = ''
+  finishVisible.value = true
+}
+
+async function submitFinish() {
+  const row = finishRow.value
+  if (!row?.drillId) return
+  const confirmed = await ElMessageBox.confirm(`确认登记「${row.drillName}」完成情况？`, '完成登记', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    await finishPlanDrill(row.drillId, {
+      actualDate: finishForm.actualDate || undefined,
+      result: finishForm.result.trim(),
+      issues: finishForm.issues.trim(),
+    })
+    ElMessage.success('已完成登记')
+    finishVisible.value = false
+    await loadDrills()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function cancelDrill(row: PlanDrill) {
+  const drillId = row.drillId
+  if (!drillId) return
+  const confirmed = await ElMessageBox.confirm(`确认取消「${row.drillName}」？`, '取消演练计划', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await cancelPlanDrill(drillId)
+    ElMessage.success('已取消')
+    await loadDrills()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function removeDrill(row: PlanDrill) {
+  const drillId = row.drillId
+  if (!drillId) return
+  const confirmed = await ElMessageBox.confirm(`确认删除「${row.drillName}」？`, '删除演练计划', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deletePlanDrill(drillId)
+    ElMessage.success('已删除')
+    await loadDrills()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 附件
+function openAttachments(
+  bizType: string,
+  bizId: number | undefined,
+  canUpload: boolean,
+  title: string,
+) {
+  if (!bizId) {
+    ElMessage.warning('请先保存记录后再维护附件')
+    return
+  }
+  attachmentBizType.value = bizType
+  attachmentBizId.value = bizId
+  attachmentCanUpload.value = canUpload
+  attachmentTitle.value = title
+  attachmentVisible.value = true
+}
+
+// ------------------------------------------------------------------ 预案匹配
+const matchVisible = ref(false)
+const matchLoading = ref(false)
+const matchRows = ref<Array<{ plan: PlanDoc; score: number }>>([])
+const matchForm = reactive({
+  category: '',
+  level: '',
+  impact: '',
+  road: '',
+  region: '',
+  keyword: '',
+})
+
+function openMatch() {
+  Object.assign(matchForm, { category: '', level: '', impact: '', road: '', region: '', keyword: '' })
+  matchRows.value = []
+  matchVisible.value = true
+}
+
+async function runMatch() {
+  matchLoading.value = true
+  try {
+    matchRows.value = await matchPlanDocs({ ...matchForm })
+  } catch {
+    matchRows.value = []
+  } finally {
+    matchLoading.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 展示
+function docStatusLabel(status?: string) {
+  return status ? DOC_STATUS[status] || status : '—'
+}
+function docStatusTag(status?: string) {
+  if (status === 'PUBLISHED') return 'success'
+  if (status === 'PENDING' || status === 'TO_PUBLISH') return 'warning'
+  return 'info'
+}
+function refStatusLabel(status?: string) {
+  return status ? REF_STATUS[status] || status : '—'
+}
+function drillStatusLabel(status?: string) {
+  return status ? DRILL_STATUS[status] || status : '—'
+}
+function drillStatusTag(status?: string) {
+  if (status === 'DONE') return 'success'
+  if (status === 'CANCELED') return 'info'
+  return 'warning'
+}
+function drillTypeLabel(type?: string) {
+  return type ? DRILL_TYPE[type] || type : '—'
+}
+function text(value?: string | number | null) {
+  return value === undefined || value === null || value === '' ? '—' : String(value)
+}
+</script>
+
+<template>
+  <section class="plan-page">
+    <header class="page-header">
+      <div>
+        <h2>预案库</h2>
+        <p>预案编制、审核发布、版本与复审管理，并归集编制依据文件与演练培训记录。</p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button :icon="Search" @click="openMatch">预案匹配</el-button>
+        <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
+        <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
+          >新增预案</el-button
+        >
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span>预案总数</span>
+        <b>{{ summary.plan.total }}<small>个</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>已发布</span>
+        <b>{{ summary.plan.published }}<small>个</small></b>
+      </div>
+      <div class="kpi-card warn">
+        <span>待审核待发布</span>
+        <b>{{ summary.plan.pending }}<small>个</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>草稿</span>
+        <b>{{ summary.plan.drafts }}<small>个</small></b>
+      </div>
+      <div class="kpi-card warn">
+        <span>待复审</span>
+        <b>{{ summary.plan.reviewDue }}<small>个</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>模板已发布</span>
+        <b>{{ summary.templatePublished }}<small>个</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>事件待生成</span>
+        <b>{{ summary.event.pending }}<small>起</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>演练待办</span>
+        <b>{{ summary.drillPlanned }}<small>项</small></b>
+      </div>
+    </div>
+
+    <div class="page-card">
+      <el-tabs v-model="tab">
+        <!-- 预案库 -->
+        <el-tab-pane label="预案库" name="docs">
+          <div class="toolbar">
+            <el-input
+              v-model="docKeyword"
+              placeholder="预案名称 / 编号 / 关键字"
+              clearable
+              style="width: 220px"
+              @keyup.enter="loadDocs"
+            />
+            <el-select v-model="docCategory" placeholder="类型" clearable style="width: 130px">
+              <el-option v-for="item in PLAN_CATEGORIES" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-select
+              v-model="docEventType"
+              placeholder="事件类别"
+              clearable
+              filterable
+              allow-create
+              default-first-option
+              style="width: 140px"
+            >
+              <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-select v-model="docLevel" placeholder="级别" clearable style="width: 100px">
+              <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-select v-model="docStatus" placeholder="状态" clearable style="width: 120px">
+              <el-option label="草稿" value="DRAFT" />
+              <el-option label="待审核" value="PENDING" />
+              <el-option label="待发布" value="TO_PUBLISH" />
+              <el-option label="已发布" value="PUBLISHED" />
+              <el-option label="已废止" value="ABOLISHED" />
+            </el-select>
+            <el-button :icon="Search" @click="loadDocs">查询</el-button>
+          </div>
+          <el-table
+            v-loading="docsLoading"
+            :data="docs"
+            size="small"
+            row-key="planId"
+            empty-text="暂无预案"
+            @row-click="openDetail"
+          >
+            <el-table-column label="预案名称" min-width="260">
+              <template #default="{ row }">
+                <el-button link type="primary" @click.stop="openDetail(row)">{{
+                  row.planName
+                }}</el-button>
+                <div class="muted">{{ row.planCode || '—' }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="category" label="类型" width="110" />
+            <el-table-column prop="eventType" label="事件类别" width="110" />
+            <el-table-column label="适用级别" width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.levels) }}</template>
+            </el-table-column>
+            <el-table-column label="影响程度" width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.impacts) }}</template>
+            </el-table-column>
+            <el-table-column label="适用路段 / 区域" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ text(row.roads) }}
+                <span class="muted">｜{{ text(row.region) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="version" label="版本" width="80" align="center" />
+            <el-table-column label="状态" width="95" align="center">
+              <template #default="{ row }">
+                <el-tag :type="docStatusTag(row.status)" size="small">{{
+                  docStatusLabel(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="更新人 / 时间" width="170">
+              <template #default="{ row }">
+                <div>{{ text(row.ownerName) }}</div>
+                <span class="muted">{{ text(row.updateTime) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="330" fixed="right">
+              <template #default="{ row }">
+                <div class="cell-actions" @click.stop>
+                  <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+                  <el-button
+                    v-if="canDocEdit && ['DRAFT', 'PENDING', 'TO_PUBLISH', 'PUBLISHED'].includes(row.status)"
+                    link
+                    type="primary"
+                    @click="openEditDoc(row)"
+                    >编辑</el-button
+                  >
+                  <el-button
+                    v-if="canDocSubmit && row.status === 'DRAFT'"
+                    link
+                    type="success"
+                    @click="submitDoc(row)"
+                    >提交审核</el-button
+                  >
+                  <template v-if="canDocApprove && row.status === 'PENDING'">
+                    <el-button link type="success" @click="approveDoc(row, true)">通过</el-button>
+                    <el-button link type="warning" @click="approveDoc(row, false)">退回</el-button>
+                  </template>
+                  <el-button
+                    v-if="canDocPublish && row.status === 'TO_PUBLISH'"
+                    link
+                    type="primary"
+                    @click="openPublish(row)"
+                    >发布</el-button
+                  >
+                  <el-button
+                    v-if="canDocAbolish && row.status === 'PUBLISHED'"
+                    link
+                    type="warning"
+                    @click="abolishDoc(row)"
+                    >废止</el-button
+                  >
+                  <el-button
+                    v-if="canDocDelete && ['DRAFT', 'ABOLISHED'].includes(row.status)"
+                    link
+                    type="danger"
+                    @click="removeDoc(row)"
+                    >删除</el-button
+                  >
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 参考文件 -->
+        <el-tab-pane label="参考文件" name="ref">
+          <div class="toolbar">
+            <el-input
+              v-model="refKeyword"
+              placeholder="文件名称 / 发文单位 / 发文字号"
+              clearable
+              style="width: 240px"
+              @keyup.enter="loadRefDocs"
+            />
+            <el-select v-model="refStatus" placeholder="状态" clearable style="width: 120px">
+              <el-option label="现行" value="CURRENT" />
+              <el-option label="已废止" value="ABOLISHED" />
+            </el-select>
+            <el-button :icon="Search" @click="loadRefDocs">查询</el-button>
+            <div class="toolbar-right">
+              <el-button v-if="canRefEdit" type="primary" :icon="Plus" @click="openRef()"
+                >新增参考文件</el-button
+              >
+            </div>
+          </div>
+          <el-table
+            v-loading="refLoading"
+            :data="refDocs"
+            size="small"
+            row-key="docId"
+            empty-text="暂无参考文件"
+          >
+            <el-table-column prop="title" label="文件名称" min-width="260" show-overflow-tooltip />
+            <el-table-column prop="category" label="类型" width="130" />
+            <el-table-column prop="issuer" label="发文单位" min-width="170" />
+            <el-table-column prop="docNo" label="发文字号" width="180" show-overflow-tooltip />
+            <el-table-column label="版本" width="100" align="center">
+              <template #default="{ row }">{{ text(row.docVersion) }}</template>
+            </el-table-column>
+            <el-table-column label="发布日期" width="110" align="center">
+              <template #default="{ row }">{{ text(row.issuedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="85" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'CURRENT' ? 'success' : 'info'" size="small">{{
+                  refStatusLabel(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="摘要" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.summary) }}</template>
+            </el-table-column>
+            <el-table-column label="附件" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.fileName) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="200" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  @click="openAttachments('BASIS_DOC', row.docId, canRefEdit, '参考文件附件')"
+                  >附件</el-button
+                >
+                <el-button v-if="canRefEdit" link type="primary" @click="openRef(row)">编辑</el-button>
+                <el-button v-if="canRefEdit" link type="danger" @click="removeRef(row)"
+                  >删除</el-button
+                >
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 演练与培训 -->
+        <el-tab-pane label="演练与培训" name="drill">
+          <div class="toolbar">
+            <el-select
+              v-model="drillStatus"
+              placeholder="状态"
+              clearable
+              style="width: 120px"
+              @change="loadDrills"
+            >
+              <el-option label="待开展" value="PLANNED" />
+              <el-option label="已完成" value="DONE" />
+              <el-option label="已取消" value="CANCELED" />
+            </el-select>
+            <el-button :icon="Search" @click="loadDrills">查询</el-button>
+            <div class="toolbar-right">
+              <el-button v-if="canDrillEdit" type="primary" :icon="Plus" @click="openDrill()"
+                >新增演练 / 培训</el-button
+              >
+            </div>
+          </div>
+          <el-table
+            v-loading="drillLoading"
+            :data="drills"
+            size="small"
+            row-key="drillId"
+            empty-text="暂无演练与培训计划"
+          >
+            <el-table-column prop="drillName" label="名称" min-width="220" show-overflow-tooltip />
+            <el-table-column label="类型" width="80" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.drillType === 'TRAINING' ? 'info' : 'primary'" size="small">{{
+                  drillTypeLabel(row.drillType)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="关联预案" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.planName) }}</template>
+            </el-table-column>
+            <el-table-column label="计划日期" width="110" align="center">
+              <template #default="{ row }">{{ text(row.plannedDate) }}</template>
+            </el-table-column>
+            <el-table-column label="实际日期" width="110" align="center">
+              <template #default="{ row }">{{ text(row.actualDate) }}</template>
+            </el-table-column>
+            <el-table-column label="组织单位" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.organizer) }}</template>
+            </el-table-column>
+            <el-table-column label="参加人员" width="160" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.participants) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="drillStatusTag(row.status)" size="small">{{
+                  drillStatusLabel(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="结果 / 问题" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.result || row.issues) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="240" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canDrillEdit" link type="primary" @click="openDrill(row)"
+                  >编辑</el-button
+                >
+                <el-button
+                  v-if="canDrillEdit && row.status === 'PLANNED'"
+                  link
+                  type="success"
+                  @click="openFinish(row)"
+                  >完成登记</el-button
+                >
+                <el-button
+                  v-if="canDrillEdit && row.status === 'PLANNED'"
+                  link
+                  type="warning"
+                  @click="cancelDrill(row)"
+                  >取消</el-button
+                >
+                <el-button v-if="canDrillEdit" link type="danger" @click="removeDrill(row)"
+                  >删除</el-button
+                >
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <!-- 预案详情 -->
+    <el-drawer v-model="detailVisible" title="预案详情" size="min(920px, 96vw)">
+      <div v-loading="detailLoading" class="detail-body">
+        <template v-if="detailDoc">
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="预案名称">{{ detailDoc.planName }}</el-descriptions-item>
+            <el-descriptions-item label="预案编号">{{ text(detailDoc.planCode) }}</el-descriptions-item>
+            <el-descriptions-item label="类型">{{ detailDoc.category }}</el-descriptions-item>
+            <el-descriptions-item label="事件类别">{{ detailDoc.eventType }}</el-descriptions-item>
+            <el-descriptions-item label="版本">{{ text(detailDoc.version) }}</el-descriptions-item>
+            <el-descriptions-item label="状态">{{
+              docStatusLabel(detailDoc.status)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="适用级别">{{ text(detailDoc.levels) }}</el-descriptions-item>
+            <el-descriptions-item label="影响程度">{{ text(detailDoc.impacts) }}</el-descriptions-item>
+            <el-descriptions-item label="影响范围">{{
+              text(detailDoc.impactScope)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="适用路段">{{ text(detailDoc.roads) }}</el-descriptions-item>
+            <el-descriptions-item label="行车方向">{{ text(detailDoc.direction) }}</el-descriptions-item>
+            <el-descriptions-item label="管辖区域">{{ text(detailDoc.region) }}</el-descriptions-item>
+            <el-descriptions-item label="环境因素">{{
+              text(detailDoc.envFactors)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="关键字">{{ text(detailDoc.keywords) }}</el-descriptions-item>
+            <el-descriptions-item label="生效日期">{{
+              text(detailDoc.effectiveDate)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="下次复审">{{
+              text(detailDoc.reviewDueDate)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="编制人">{{ text(detailDoc.ownerName) }}</el-descriptions-item>
+            <el-descriptions-item label="审核人 / 意见">
+              {{ text(detailDoc.approver) }}｜{{ text(detailDoc.approveRemark) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="发布人 / 时间">
+              {{ text(detailDoc.publishBy) }}｜{{ text(detailDoc.publishTime) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="废止原因">{{
+              text(detailDoc.abolishReason)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="说明" :span="2">{{
+              text(detailDoc.description)
+            }}</el-descriptions-item>
+          </el-descriptions>
+
+          <div class="section-head"><span>适用条件与处置流程</span></div>
+          <el-table :data="detailDoc.nodes || []" size="small" empty-text="暂无处置流程节点">
+            <el-table-column prop="no" label="#" width="50" align="center" />
+            <el-table-column prop="name" label="节点" min-width="140" />
+            <el-table-column prop="duration" label="时限" width="110" />
+            <el-table-column prop="owner" label="责任岗位" width="150" />
+            <el-table-column prop="output" label="输出" width="130" />
+            <el-table-column prop="standard" label="标准" min-width="220" show-overflow-tooltip />
+          </el-table>
+
+          <div class="section-head"><span>任务规则</span></div>
+          <el-table :data="detailDoc.tasks || []" size="small" empty-text="暂无任务规则">
+            <el-table-column prop="no" label="#" width="50" align="center" />
+            <el-table-column prop="task" label="任务" min-width="160" />
+            <el-table-column prop="owner" label="责任岗位" width="150" />
+            <el-table-column prop="due" label="时限" width="110" />
+            <el-table-column prop="standard" label="标准" min-width="220" show-overflow-tooltip />
+          </el-table>
+
+          <div class="section-head"><span>联动物资</span></div>
+          <el-table :data="detailDoc.resources || []" size="small" empty-text="暂无联动物资">
+            <el-table-column prop="name" label="物资" min-width="160" />
+            <el-table-column prop="qty" label="数量" width="90" align="right" />
+            <el-table-column prop="unit" label="单位" width="90" />
+            <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
+          </el-table>
+
+          <div class="section-head"><span>人员规则</span></div>
+          <el-table :data="detailDoc.staff || []" size="small" empty-text="暂无联动人员规则">
+            <el-table-column prop="role" label="角色" min-width="160" />
+            <el-table-column prop="count" label="人数" width="80" align="right" />
+            <el-table-column prop="post" label="岗位" width="140" />
+            <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
+          </el-table>
+
+          <div class="section-head"><span>编制依据文件</span></div>
+          <el-table :data="detailDoc.basisDocs || []" size="small" empty-text="暂无编制依据文件">
+            <el-table-column prop="title" label="文件名称" min-width="240" show-overflow-tooltip />
+            <el-table-column prop="docNo" label="发文字号" width="180" show-overflow-tooltip />
+            <el-table-column prop="issuer" label="发文单位" width="160" />
+            <el-table-column label="状态" width="90" align="center">
+              <template #default="{ row }">{{ refStatusLabel(row.status) }}</template>
+            </el-table-column>
+          </el-table>
+
+          <div class="section-head"><span>版本记录</span></div>
+          <el-table :data="detailVersions" size="small" empty-text="暂无版本记录">
+            <el-table-column prop="version" label="版本" width="90" align="center" />
+            <el-table-column label="状态" width="100" align="center">
+              <template #default="{ row }">{{ docStatusLabel(row.status) }}</template>
+            </el-table-column>
+            <el-table-column prop="operator" label="操作人" width="110" />
+            <el-table-column prop="changeNote" label="变更说明" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="createTime" label="时间" width="170" />
+          </el-table>
+        </template>
+        <el-empty v-else-if="!detailLoading" description="暂无预案详情" />
+      </div>
+    </el-drawer>
+
+    <!-- 发布 -->
+    <el-dialog v-model="publishVisible" title="发布预案" width="420px">
+      <el-form label-position="top">
+        <el-form-item label="生效日期">
+          <el-date-picker
+            v-model="publishDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            clearable
+            placeholder="留空为发布即生效"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <p class="muted">发布后预案可用于事件匹配与处置方案生成。</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="publishVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitPublish">确认发布</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 参考文件表单 -->
+    <el-dialog
+      v-model="refDialog"
+      :title="refForm.docId ? '编辑参考文件' : '新增参考文件'"
+      width="640px"
+    >
+      <el-form label-position="top">
+        <el-form-item label="文件名称" required>
+          <el-input v-model="refForm.title" maxlength="200" />
+        </el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="类型">
+              <el-select
+                v-model="refForm.category"
+                filterable
+                allow-create
+                default-first-option
+                style="width: 100%"
+              >
+                <el-option v-for="item in REF_CATEGORIES" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="发文单位">
+              <el-input v-model="refForm.issuer" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="发文字号">
+              <el-input v-model="refForm.docNo" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="版本">
+              <el-input v-model="refForm.docVersion" placeholder="如 V1.0 / 2026 修订" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="发布日期">
+              <el-date-picker
+                v-model="refForm.issuedAt"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="状态">
+              <el-select v-model="refForm.status" style="width: 100%">
+                <el-option label="现行" value="CURRENT" />
+                <el-option label="已废止" value="ABOLISHED" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="摘要">
+          <el-input v-model="refForm.summary" type="textarea" :rows="3" maxlength="1000" />
+        </el-form-item>
+        <el-form-item label="附件名称">
+          <el-input v-model="refForm.fileName" placeholder="如 应急预案（指导稿）.pdf" />
+        </el-form-item>
+        <p class="muted">保存后可在列表中维护附件（上传、下载与删除）。</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="refDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitRef">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 演练表单 -->
+    <el-dialog
+      v-model="drillDialog"
+      :title="drillForm.drillId ? '编辑演练 / 培训' : '新增演练 / 培训'"
+      width="620px"
+    >
+      <el-form label-position="top">
+        <el-form-item label="名称" required>
+          <el-input v-model="drillForm.drillName" maxlength="200" />
+        </el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="类型">
+              <el-select v-model="drillForm.drillType" style="width: 100%">
+                <el-option label="演练" value="DRILL" />
+                <el-option label="培训" value="TRAINING" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="状态">
+              <el-select v-model="drillForm.status" style="width: 100%">
+                <el-option label="待开展" value="PLANNED" />
+                <el-option label="已完成" value="DONE" />
+                <el-option label="已取消" value="CANCELED" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="关联预案（可选）">
+              <el-select
+                v-model="drillForm.planId"
+                filterable
+                clearable
+                placeholder="仅可选择已发布预案"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in publishedPlans"
+                  :key="item.planId"
+                  :label="`${item.planName}（${item.version}）`"
+                  :value="item.planId"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="计划日期" required>
+              <el-date-picker
+                v-model="drillForm.plannedDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="组织单位">
+              <el-input v-model="drillForm.organizer" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="参加人员">
+              <el-input v-model="drillForm.participants" placeholder="如 养护工区 12 人、高速交警 4 人" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="drillDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitDrill">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 完成登记 -->
+    <el-dialog v-model="finishVisible" title="演练完成登记" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="实际日期">
+          <el-date-picker
+            v-model="finishForm.actualDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="演练结果">
+          <el-input v-model="finishForm.result" type="textarea" :rows="3" maxlength="1000" />
+        </el-form-item>
+        <el-form-item label="发现问题与改进">
+          <el-input v-model="finishForm.issues" type="textarea" :rows="3" maxlength="1000" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="finishVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitFinish">登记完成</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 预案匹配 -->
+    <el-dialog v-model="matchVisible" title="按事件特征匹配预案" width="760px">
+      <el-form label-position="top" class="match-form">
+        <el-form-item label="事件类别">
+          <el-select v-model="matchForm.category" clearable placeholder="全部类别">
+            <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="事件级别">
+          <el-select v-model="matchForm.level" clearable placeholder="全部级别">
+            <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="影响程度">
+          <el-select v-model="matchForm.impact" clearable placeholder="全部程度">
+            <el-option v-for="item in ['严重', '较严重', '一般']" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="路段">
+          <el-input v-model="matchForm.road" placeholder="如：G4 京港澳高速" />
+        </el-form-item>
+        <el-form-item label="区域">
+          <el-input v-model="matchForm.region" placeholder="如：保定段" />
+        </el-form-item>
+        <el-form-item label="关键字">
+          <el-input v-model="matchForm.keyword" placeholder="如：追尾、雾、清障" />
+        </el-form-item>
+      </el-form>
+      <div class="match-actions">
+        <el-button type="primary" :loading="matchLoading" :icon="Search" @click="runMatch"
+          >开始匹配</el-button
+        >
+        <span class="muted">按事件类别、级别、影响程度、路段和关键字在已发布预案中匹配。</span>
+      </div>
+      <el-table v-loading="matchLoading" :data="matchRows" size="small" empty-text="暂无匹配结果">
+        <el-table-column label="预案" min-width="220">
+          <template #default="{ row }">
+            <b>{{ row.plan.planName }}</b>
+            <div class="muted">{{ row.plan.planCode }} · {{ row.plan.version }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="plan.category" label="类型" width="110" />
+        <el-table-column prop="plan.eventType" label="事件类别" width="100" />
+        <el-table-column prop="plan.levels" label="适用级别" width="130" />
+        <el-table-column prop="plan.roads" label="适用路段" min-width="150" show-overflow-tooltip />
+        <el-table-column label="匹配分值" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.score >= 50 ? 'success' : 'info'">{{ row.score }}</el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="matchVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <PlanAttachmentDrawer
+      v-model="attachmentVisible"
+      :biz-type="attachmentBizType"
+      :biz-id="attachmentBizId"
+      :can-upload="attachmentCanUpload"
+      :title="attachmentTitle"
+    />
+  </section>
+</template>
+
+<style scoped>
+.plan-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.page-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 650;
+}
+.page-header p {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.header-actions,
+.toolbar,
+.toolbar-right,
+.cell-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.toolbar {
+  margin-bottom: 12px;
+}
+.toolbar-right {
+  margin-left: auto;
+}
+.cell-actions {
+  gap: 4px;
+}
+.page-card {
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  background: var(--el-bg-color);
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  background: var(--el-bg-color);
+}
+.kpi-card span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.kpi-card b {
+  font-size: 24px;
+  font-weight: 600;
+}
+.kpi-card b small {
+  margin-left: 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.kpi-card.warn b {
+  color: var(--el-color-warning);
+}
+.detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 120px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+.muted {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.match-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.match-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+@media (max-width: 900px) {
+  .page-header {
+    flex-direction: column;
+  }
+  .match-form {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
