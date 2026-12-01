@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Collection, Download, Refresh, Tickets } from '@element-plus/icons-vue'
 import {
@@ -22,6 +23,7 @@ import AttendanceApplications from './components/AttendanceApplications.vue'
 import AttendanceRegistry from './components/AttendanceRegistry.vue'
 
 const auth = useAuthStore()
+const route = useRoute()
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 const date = ref(today)
 const month = ref(today.slice(0, 7))
@@ -122,6 +124,15 @@ watch(
     void load()
   },
 )
+
+onMounted(async () => {
+  if (route.query.applications !== '1') return
+  await nextTick()
+  applications.value?.open(undefined, {
+    team: route.query.team === '1',
+    status: 'PENDING',
+  })
+})
 
 const sourceLabel = (row: DutyAttendance) =>
   row.dataSource === 'DEMO' ? '初始化' : row.attendanceId == null ? '待同步' : '外部同步'

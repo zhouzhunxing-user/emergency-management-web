@@ -88,11 +88,11 @@ watch(
   },
 )
 
-function open(record?: DutyAttendance) {
+function open(record?: DutyAttendance, options?: { team?: boolean; status?: AttendanceApplicationStatus | '' }) {
   visible.value = true
-  team.value = !canApply.value && !!canApprove.value
+  team.value = options?.team === true && canApprove.value
   month.value = currentMonth()
-  status.value = ''
+  status.value = options?.status ?? ''
   if (record) startForm(record)
 }
 defineExpose({ open })

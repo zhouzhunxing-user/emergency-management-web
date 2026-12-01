@@ -5,7 +5,7 @@ export interface DutyDocument {
   recipientCount?:number; receivedCount?:number; recipients?:{userId:number;userName:string;receivedAt:string|null;receiptRemark:string|null}[]
   timeline?:{action:string;actorName:string;remark:string|null;fromStatus:string|null;toStatus:string;createTime:string}[]
 }
-export const listDocuments=(keyword='',type='',status='')=>request.get<DutyDocument[]>(`/emgDutyDocument/list?${new URLSearchParams({keyword,type,status})}`)
+export const listDocuments=(keyword='',type='',status='',ack=false)=>request.get<DutyDocument[]>(`/emgDutyDocument/list?${new URLSearchParams({keyword,type,status,ack:String(ack)})}`)
 export const getDocument=(id:number)=>request.get<DutyDocument>(`/emgDutyDocument/${id}`)
 export const getDocumentCandidates=()=>request.get<{userId:number;nickName:string}[]>('/emgDutyDocument/candidates')
 export const createDocument=(data:Omit<DutyDocument,'documentId'|'status'|'version'|'createBy'|'createTime'>)=>request.post<DutyDocument>('/emgDutyDocument',data)

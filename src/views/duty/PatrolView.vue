@@ -156,6 +156,7 @@ const canReview = computed(
 )
 
 onMounted(async () => {
+  if (route.query.review === '1') statusFilter.value = 'PLAN_PENDING'
   void loadCameras()
   void loadUsers()
   await loadTasks()

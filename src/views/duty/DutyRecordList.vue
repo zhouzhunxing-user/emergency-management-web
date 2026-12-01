@@ -155,6 +155,12 @@ onMounted(() => {
   void loadCounts()
   void loadUsers()
   const recordId = Number(route.query.recordId)
+  if (route.query.documents === '1') {
+    void documentsPanel.value?.open({
+      status: String(route.query.documentStatus || ''),
+      ack: route.query.documentScope === 'ack',
+    })
+  }
   if (recordId) {
     void openDetail(recordId)
   } else if (route.query.action === 'create' && !authStore.readOnly) {

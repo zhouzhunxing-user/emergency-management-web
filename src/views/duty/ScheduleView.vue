@@ -6,7 +6,6 @@ import {
   ArrowRight,
   ArrowUp,
   CircleCheck,
-  CopyDocument,
   MagicStick,
   Refresh,
   Setting,
@@ -598,10 +597,6 @@ async function confirmGenerate() {
   }
 }
 
-function copyLastMonth() {
-  ElMessage.info('将按上月排班方案生成草稿，生成后重新检查班组冲突')
-}
-
 function shiftLabel(shiftId: number | null) {
   return allShiftDefinitions.value.find((shift) => shift.shiftId === shiftId)?.label || '班次'
 }
@@ -634,7 +629,6 @@ function groupMemberCount(groupId: number) {
         <el-tag type="info" effect="plain" size="small">{{ monthLabel }}</el-tag>
       </div>
       <div class="header-actions">
-        <el-button v-if="!authStore.readOnly" :icon="CopyDocument" @click="copyLastMonth">复制上月</el-button>
         <el-button
           v-if="!authStore.readOnly"
           v-permission="'emg:duty:schedule:generate'"
