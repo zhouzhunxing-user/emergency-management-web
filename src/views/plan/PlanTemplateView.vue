@@ -124,6 +124,7 @@ function createForm(): TemplateForm {
 
 const form = ref<TemplateForm>(createForm())
 const dialogVisible = ref(false)
+const editingPublished = ref(false)
 const activeTab = ref('base')
 
 const viewVisible = ref(false)
@@ -214,6 +215,7 @@ async function openTemplate(row?: PlanTemplate) {
     try {
       const detail = await getPlanTemplate(row.templateId!)
       fillForm(detail)
+      editingPublished.value = detail.status === 'PUBLISHED'
     } catch {
       return
     }
@@ -223,6 +225,7 @@ async function openTemplate(row?: PlanTemplate) {
       return
     }
     form.value = createForm()
+    editingPublished.value = false
   }
   activeTab.value = 'base'
   dialogVisible.value = true
@@ -330,7 +333,11 @@ async function submitTemplate() {
   try {
     if (payload.templateId) {
       await editPlanTemplate(payload)
-      ElMessage.success('模板已更新，版本自动升级')
+      ElMessage.success(
+        editingPublished.value
+          ? '模板已修改并转为草稿，请重新发布后生效'
+          : '模板已更新，版本自动升级',
+      )
     } else {
       await addPlanTemplate(payload)
       ElMessage.success('模板已创建，状态为草稿')
