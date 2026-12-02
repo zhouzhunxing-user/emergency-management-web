@@ -33,6 +33,10 @@ export interface DutyAttendanceRule {
   overtimeMonthlyLimit: number
   checkinRequired: number
   reminderEnabled: number
+  /** 交接是否需要主管审核：1是，0否 */
+  handoverReviewRequired: number
+  /** 考勤考核达标线（百分比） */
+  assessmentPassRate: number
 }
 
 export interface DutyAttendanceRuleSaveData {
@@ -40,6 +44,8 @@ export interface DutyAttendanceRuleSaveData {
   earlyToleranceMinutes: number
   overtimeMonthlyLimit: number
   reminderEnabled: number
+  handoverReviewRequired: number
+  assessmentPassRate: number
 }
 
 export interface DutySpecialDate {

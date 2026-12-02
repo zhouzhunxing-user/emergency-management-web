@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage, genFileId, type UploadFile, type UploadInstance, type UploadRawFile } from 'element-plus'
+import { ElMessage, ElMessageBox, genFileId, type UploadFile, type UploadInstance, type UploadRawFile } from 'element-plus'
 import { Download, Upload } from '@element-plus/icons-vue'
 import {
   downloadIntegrationTemplate,
@@ -8,6 +8,7 @@ import {
   getIntegrationSyncLogs,
   importIntegrationData,
 } from '@/api/integration'
+import { generateAttendanceSamples } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
 import type {
   IntegrationCapability,
@@ -29,6 +30,7 @@ const importing = ref(false)
 const importTarget = ref<IntegrationCapability>()
 const selectedFile = ref<globalThis.File>()
 const uploadRef = ref<UploadInstance>()
+const generatingDemo = ref(false)
 
 onMounted(() => {
   void load()
@@ -117,8 +119,26 @@ async function downloadTemplate() {
   }
 }
 
-async function submitImport() {
-  if (!importTarget.value || !selectedFile.value) {
+async function generateDemo() {
+  if (readOnly.value || generatingDemo.value) return
+  const confirmed = await ElMessageBox.confirm(
+    '为今天生成演示考勤数据？演示数据只用于演练，正式环境请关闭演示开关。',
+    '生成演示考勤',
+    { type: 'warning', confirmButtonText: '生成' },
+  ).catch(() => false)
+  if (!confirmed) return
+  generatingDemo.value = true
+  try {
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+    const count = await generateAttendanceSamples(today)
+    ElMessage.success(count ? `已生成 ${count} 条演示考勤` : '没有符合条件的未同步班次')
+    await load()
+  } finally {
+    generatingDemo.value = false
+  }
+}
+
+async function submitImport() {  if (!importTarget.value || !selectedFile.value) {
     ElMessage.warning('请先选择要导入的 CSV 文件')
     return
   }
@@ -207,7 +227,7 @@ defineExpose({ load })
             <span v-else class="muted">{{ resultText(row.lastResult) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="170" align="center" class-name="operation-cell">
+        <el-table-column label="操作" width="250" align="center" class-name="operation-cell">
           <template #default="{ row }">
             <div class="cell-actions">
               <el-button
@@ -227,6 +247,17 @@ defineExpose({ load })
                 :disabled="readOnly"
                 @click="openImport(row)"
                 >手工导入</el-button
+              >
+              <el-button
+                v-if="row.demoEnabled"
+                v-permission="'emg:duty:attendance:handle'"
+                link
+                type="warning"
+                size="small"
+                :loading="generatingDemo"
+                :disabled="readOnly"
+                @click="generateDemo()"
+                >生成演示考勤</el-button
               >
             </div>
           </template>

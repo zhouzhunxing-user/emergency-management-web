@@ -68,6 +68,7 @@ function itemStatusLabel(item: HandoverItemLike) {
     : getStatusLabel(item.recordStatus)
 }
 import { useAuthStore } from '@/stores/auth'
+import { getDutyAttendanceRule } from '@/api/dutyConfig'
 import { printDocument } from '@/utils/printDocument'
 import type { UserOption } from '@/types/system'
 import type {
@@ -232,7 +233,18 @@ onMounted(() => {
   void loadAll()
   if (authStore.hasPermission('emg:duty:handover:assign')) void loadUsers()
   void loadShiftContext()
+  void loadReviewSetting()
 })
+
+const reviewRequired = ref(false)
+
+async function loadReviewSetting() {
+  try {
+    reviewRequired.value = (await getDutyAttendanceRule()).handoverReviewRequired === 1
+  } catch {
+    reviewRequired.value = false
+  }
+}
 
 async function loadShiftContext() {
   try {
@@ -916,7 +928,10 @@ function formatFileSize(size: number) {
     <header class="page-header">
       <div>
         <h2>交接班</h2>
-        <p>汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理。</p>
+        <p v-if="reviewRequired">
+          汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理。
+        </p>
+        <p v-else>汇总未闭环事项，按「交班提交 → 接班核对签字 → 指派跟进」办理。</p>
       </div>
       <div class="header-actions">
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
@@ -1024,7 +1039,7 @@ function formatFileSize(size: number) {
 
       <el-steps :active="stepActive" simple class="handover-steps">
         <el-step title="交班提交" />
-        <el-step title="主管审核" />
+        <el-step v-if="reviewRequired" title="主管审核" />
         <el-step title="接班核对" />
         <el-step title="归档与指派" />
       </el-steps>

@@ -70,7 +70,7 @@ const SCHEDULE_TEMPLATES: ScheduleTemplateSpec[] = [
 
 const authStore = useAuthStore()
 const router = useRouter()
-const activeMonth = ref(nextMonth())
+const activeMonth = ref(currentMonth())
 const viewMode = ref<ViewMode>('matrix')
 const meta = ref<DutyScheduleMeta>({ shifts: [], groups: [] })
 const schedule = ref<DutySchedule | null>(null)
@@ -239,6 +239,26 @@ async function loadSchedule() {
   } finally {
     loading.value = false
   }
+  void checkNextMonth()
+}
+
+const nextMonthNotice = ref(false)
+
+async function checkNextMonth() {
+  nextMonthNotice.value = false
+  if (activeMonth.value !== currentMonth() || !schedule.value?.published) {
+    return
+  }
+  try {
+    const next = await getDutySchedule(nextMonth())
+    nextMonthNotice.value = !next?.published
+  } catch {
+    nextMonthNotice.value = false
+  }
+}
+
+function switchToNextMonth() {
+  activeMonth.value = nextMonth()
 }
 
 function buildScheduleDays(month: string): ScheduleDay[] {
@@ -319,6 +339,11 @@ function countGroupAssignments(days: Array<{ cells: Record<number, number[]> }>)
 function formatMonth(month: string) {
   const [year, monthNumber] = month.split('-')
   return `${year}年${Number(monthNumber)}月`
+}
+
+function currentMonth() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 
 function nextMonth() {
@@ -696,6 +721,11 @@ function groupMemberCount(groupId: number) {
           >导出排班</el-button
         >
       </div>
+    </div>
+
+    <div v-if="nextMonthNotice" class="next-month-tip">
+      <span>当前月排班已发布，下月排班尚未生成。</span>
+      <el-button link type="primary" @click="switchToNextMonth">切换到下月</el-button>
     </div>
 
     <div v-if="!metaLoading && (!meta.shifts.length || !meta.groups.length)" class="setup-alert">
@@ -1339,6 +1369,20 @@ function groupMemberCount(groupId: number) {
   min-height: 0;
   flex-direction: column;
   gap: 10px;
+}
+
+.next-month-tip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  color: var(--ink-3);
+  font-size: 12.5px;
 }
 
 .page-header {

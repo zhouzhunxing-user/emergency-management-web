@@ -3,6 +3,7 @@ import type {
   AttendanceApplication,
   AttendanceApplicationType,
   AttendanceAssessment,
+  AttendanceSourceStatus,
   AttendanceSyncLog,
   DutyAttendance,
   DutyAttendanceSummary,
@@ -10,6 +11,10 @@ import type {
 
 export function getAttendanceDaily(date: string) {
   return request.get<DutyAttendanceSummary>(`/emgDutyAttendance/daily?date=${date}`)
+}
+
+export function getAttendanceSourceStatus() {
+  return request.get<AttendanceSourceStatus>('/emgDutyAttendance/source-status')
 }
 
 export function generateAttendanceSamples(date: string) {

@@ -172,7 +172,7 @@ const CONFIG_GROUPS: Array<{ value: ConfigGroup; label: string }> = [
 
 const CONFIG_TABS: ConfigTab[] = [
   { name: 'shifts', label: '班次设置', group: 'duty' },
-  { name: 'rule', label: '考勤规则', group: 'duty' },
+  { name: 'rule', label: '值守规则', group: 'duty' },
   { name: 'dates', label: '特殊日期', group: 'duty' },
   { name: 'groups', label: '班组与人员', group: 'duty' },
   { name: 'patrol', label: '巡查计划', group: 'duty' },
@@ -320,6 +320,8 @@ function createRuleForm(): DutyAttendanceRuleSaveData {
     earlyToleranceMinutes: 10,
     overtimeMonthlyLimit: 36,
     reminderEnabled: 1,
+    handoverReviewRequired: 0,
+    assessmentPassRate: 95,
   }
 }
 
@@ -487,13 +489,21 @@ async function submitRule() {
   if (!valid) return
   ruleSubmitting.value = true
   try {
-    const { lateToleranceMinutes, earlyToleranceMinutes, overtimeMonthlyLimit, reminderEnabled } =
-      ruleForm
+    const {
+      lateToleranceMinutes,
+      earlyToleranceMinutes,
+      overtimeMonthlyLimit,
+      reminderEnabled,
+      handoverReviewRequired,
+      assessmentPassRate,
+    } = ruleForm
     await saveDutyAttendanceRule({
       lateToleranceMinutes,
       earlyToleranceMinutes,
       overtimeMonthlyLimit,
       reminderEnabled,
+      handoverReviewRequired,
+      assessmentPassRate,
     })
     ElMessage.success('考勤规则保存成功')
     await loadRule()
@@ -935,6 +945,26 @@ function dateTypeLabel(type: string) {
               controls-position="right"
               :disabled="!canEditRule"
             />
+          </el-form-item>
+          <el-form-item label="考核达标线（%）" prop="assessmentPassRate">
+            <el-input-number
+              v-model="ruleForm.assessmentPassRate"
+              :min="0"
+              :max="100"
+              controls-position="right"
+              :disabled="!canEditRule"
+            />
+          </el-form-item>
+          <el-form-item label="交接主管审核">
+            <el-switch
+              v-model="ruleForm.handoverReviewRequired"
+              :active-value="1"
+              :inactive-value="0"
+              :disabled="!canEditRule"
+            />
+            <div class="rule-form-tip">
+              关闭后交接单提交直接进入待接班确认，由接班人签字；开启后须由交接双方以外的授权人员审核。
+            </div>
           </el-form-item>
           <el-form-item label="考勤异常提醒">
             <el-switch

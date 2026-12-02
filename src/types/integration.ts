@@ -15,6 +15,7 @@ export interface IntegrationCapability {
   importable: boolean
   importFormat: string | null
   note: string | null
+  demoEnabled: boolean
 }
 
 export interface IntegrationSyncLog {

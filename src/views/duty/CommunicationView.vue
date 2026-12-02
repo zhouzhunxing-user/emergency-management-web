@@ -3,7 +3,6 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DutyComplaintsPanel from './DutyComplaintsPanel.vue'
 import DutyDirectoryPanel from './DutyDirectoryPanel.vue'
-import DutyTransferPanel from './DutyTransferPanel.vue'
 import DutyVoiceStatsDrawer from './DutyVoiceStatsDrawer.vue'
 import { ElMessage } from 'element-plus'
 import { DataAnalysis, Microphone, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
@@ -30,7 +29,7 @@ const route = useRoute()
 const authStore = useAuthStore()
 const compact = useCompactViewport()
 const loading = ref(false)
-const tab = ref<DutyCallChannel | 'COMPLAINTS' | 'DIRECTORY' | 'TRANSFER'>('VOICE')
+const tab = ref<DutyCallChannel | 'COMPLAINTS' | 'DIRECTORY'>('VOICE')
 const activeChannel = ref<DutyCallChannel>('VOICE')
 const complaintFocus = ref<string>()
 const range = ref<[string, string]>([today(), today()])
@@ -63,7 +62,6 @@ const canRegister = computed(
 )
 
 const canViewDirectory = computed(() => authStore.hasPermission('emg:duty:directory:list'))
-const canViewTransfers = computed(() => authStore.hasPermission('emg:duty:comm:list'))
 const isCallTab = computed(() => tab.value === 'VOICE' || tab.value === 'CUSTOMER')
 
 watch(canViewDirectory, (allowed) => {
@@ -73,19 +71,11 @@ watch(canViewDirectory, (allowed) => {
   }
 })
 
-watch(canViewTransfers, (allowed) => {
-  if (!allowed && tab.value === 'TRANSFER') {
-    tab.value = 'VOICE'
-    changeTab()
-  }
-})
-
 onMounted(() => {
   const tabQuery = String(route.query.tab || '')
   const allowed =
     ['VOICE', 'CUSTOMER', 'COMPLAINTS'].includes(tabQuery) ||
-    (tabQuery === 'DIRECTORY' && canViewDirectory.value) ||
-    (tabQuery === 'TRANSFER' && canViewTransfers.value)
+    (tabQuery === 'DIRECTORY' && canViewDirectory.value)
   if (allowed) {
     tab.value = tabQuery as typeof tab.value
     changeTab()
@@ -134,7 +124,7 @@ function resetFilters() {
 function changeTab() {
   closeRegister()
   numberDrilldown.value = undefined
-  if (tab.value === 'COMPLAINTS' || tab.value === 'DIRECTORY' || tab.value === 'TRANSFER') {
+  if (tab.value === 'COMPLAINTS' || tab.value === 'DIRECTORY') {
     ++sequence
     loading.value = false
     return
@@ -288,23 +278,6 @@ function viewRecord(recordId: number | null) {
 function formatDuration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
-function playDemoRecording() {
-  try {
-    const context = new globalThis.AudioContext()
-    const oscillator = context.createOscillator()
-    const gain = context.createGain()
-    oscillator.type = 'sine'
-    oscillator.frequency.value = 440
-    gain.gain.value = 0.04
-    oscillator.connect(gain).connect(context.destination)
-    oscillator.onended = () => void context.close()
-    oscillator.start()
-    oscillator.stop(context.currentTime + 1.2)
-    ElMessage.info('演示音频：真实录音回放需接入语音网关')
-  } catch {
-    ElMessage.warning('当前浏览器不支持音频播放')
-  }
-}
 </script>
 
 <template>
@@ -328,9 +301,11 @@ function playDemoRecording() {
         <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
           语音统计
         </el-button>
-        <el-button v-if="tab === 'VOICE'" :icon="Microphone" @click="playDemoRecording"
-          >录音回放（演示）</el-button
-        >
+        <el-tooltip v-if="tab === 'VOICE'" content="依赖融合通信服务，尚未接入" placement="bottom">
+          <span>
+            <el-button :icon="Microphone" disabled>录音回放</el-button>
+          </span>
+        </el-tooltip>
       </div>
     </header>
 
@@ -342,7 +317,6 @@ function playDemoRecording() {
             label="投诉工单"
             name="COMPLAINTS"
           />
-          <el-tab-pane v-if="canViewTransfers" label="转接咨诉" name="TRANSFER" />
           <el-tab-pane v-if="canViewDirectory" label="通讯录" name="DIRECTORY" />
         </el-tabs>
         <div v-if="isCallTab" class="call-filters">
@@ -392,7 +366,6 @@ function playDemoRecording() {
       </div>
 
       <DutyComplaintsPanel v-if="tab === 'COMPLAINTS'" :focus="complaintFocus" />
-      <DutyTransferPanel v-else-if="tab === 'TRANSFER' && canViewTransfers" />
       <DutyDirectoryPanel v-else-if="tab === 'DIRECTORY' && canViewDirectory" />
       <template v-else-if="isCallTab"
         ><div class="table-body">

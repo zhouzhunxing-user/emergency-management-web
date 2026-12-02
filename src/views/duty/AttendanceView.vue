@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { Clock, Collection, Download, Refresh, Tickets, TrendCharts } from '@element-plus/icons-vue'
 import {
-  generateAttendanceSamples,
   getAttendanceAssessment,
   getAttendanceDaily,
   getAttendanceList,
+  getAttendanceSourceStatus,
   getAttendanceSyncLogs,
   handleAttendanceException,
   makeupAttendance,
@@ -16,6 +16,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import type {
   AttendanceAssessment,
+  AttendanceSourceStatus,
   AttendanceSyncLog,
   DutyAttendance,
   DutyAttendanceSummary,
@@ -32,6 +33,7 @@ import AttendanceRegistry from './components/AttendanceRegistry.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
+const router = useRouter()
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 const date = ref(today)
 const month = ref(today.slice(0, 7))
@@ -42,8 +44,8 @@ const records = ref<DutyAttendance[]>([])
 const dailySummary = ref<DutyAttendanceSummary>()
 const loading = ref(false)
 const failed = ref(false)
-const samplesAllowed = ref(false)
-const fillingSamples = ref(false)
+const sourceStatus = ref<AttendanceSourceStatus>()
+const canImportAttendance = computed(() => auth.hasPermission('emg:config:integration:import'))
 const cell = ref<{ title: string; date: string; rows: DutyAttendance[] }>()
 const handling = ref<DutyAttendance>()
 const remark = ref('')
@@ -113,18 +115,19 @@ async function load() {
   loading.value = true
   failed.value = false
   records.value = []
-  samplesAllowed.value = false
   try {
     if (mode.value === 'daily') {
       const day = await getAttendanceDaily(date.value)
       if (current === generation) {
         records.value = day.records
         dailySummary.value = day
-        samplesAllowed.value = day.canGenerateDemo
       }
     } else {
       const rows = await getAttendanceList(month.value)
       if (current === generation) records.value = rows
+    }
+    if (current === generation) {
+      sourceStatus.value = await getAttendanceSourceStatus().catch(() => undefined)
     }
   } catch {
     if (current === generation) failed.value = true
@@ -160,31 +163,42 @@ onMounted(async () => {
   })
 })
 
-const sourceLabel = (row: DutyAttendance) =>
-  row.dataSource === 'DEMO' ? '初始化' : row.attendanceId == null ? '待同步' : '外部同步'
+const sourceLabel = (row: DutyAttendance) => {
+  if (row.attendanceId == null) return '排班底表'
+  if (row.dataSource === 'DEMO') return '演示数据'
+  if (row.dataSource === 'IMPORT') return '手工导入'
+  if (row.dataSource === 'EXTERNAL') return '数据中台'
+  return row.dataSource || '—'
+}
 
-async function fillSamples() {
-  if (!canHandle.value || !samplesAllowed.value) return
-  const selected = date.value
-  const scope = auth.scopeVersion
-  try {
-    await ElMessageBox.confirm(
-      `为 ${selected} 本级已发布、已结束且未同步的班次写入初始化打卡记录？现有记录不会被覆盖。`,
-      '补齐考勤数据',
-      { type: 'warning', confirmButtonText: '确认入库' },
-    )
-  } catch {
-    return
-  }
-  if (scope !== auth.scopeVersion || selected !== date.value || mode.value !== 'daily') return
-  fillingSamples.value = true
-  try {
-    const count = await generateAttendanceSamples(selected)
-    ElMessage.success(count ? `已写入 ${count} 条考勤` : '没有符合条件的未同步班次')
-    await load()
-  } finally {
-    fillingSamples.value = false
-  }
+const businessStatusLabel = (row: DutyAttendance) =>
+  row.businessStatus ||
+  attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']]
+
+function matrixLabels(rows: DutyAttendance[]) {
+  return [
+    ...new Set(
+      rows
+        .filter(matches)
+        .map(
+          (row) =>
+            row.businessStatus ||
+            attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']],
+        ),
+    ),
+  ]
+}
+
+const sourceResultText = computed(() => {
+  const status = sourceStatus.value?.lastStatus
+  if (status === 'SUCCESS') return '成功'
+  if (status === 'PARTIAL') return '部分成功'
+  if (status === 'FAILED') return '失败'
+  return '—'
+})
+
+function goImport() {
+  void router.push('/config?tab=integration')
 }
 
 const dateTime = (value: string | null) => value?.replace('T', ' ').slice(0, 16) || '—'
@@ -324,7 +338,7 @@ function exportCurrent() {
       row.nickName,
       row.externalEmployeeNo,
       row.shiftName,
-      attendanceLabels[row.attendanceStatus],
+      businessStatusLabel(row),
       dateTime(row.checkInTime),
       dateTime(row.checkOutTime),
       row.workMinutes,
@@ -385,6 +399,18 @@ function exportCurrent() {
       </div>
     </header>
 
+    <div class="source-bar">
+      <div class="source-main">
+        <span class="source-label">考勤数据来源</span>
+        <b>{{ sourceStatus?.provider || '物联中台' }}</b>
+        <span v-if="sourceStatus?.lastSyncTime">
+          最近同步 {{ sourceStatus.lastSyncTime }} · {{ sourceResultText }}
+        </span>
+        <span v-else class="source-empty">尚未收到同步数据，请等待物联中台推送或导入打卡数据</span>
+      </div>
+      <el-button v-if="canImportAttendance" size="small" @click="goImport">导入打卡数据</el-button>
+    </div>
+
     <div class="summary" aria-label="考勤汇总">
       <div
         v-for="stat in summary"
@@ -434,12 +460,6 @@ function exportCurrent() {
           />
         </el-select>
         <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
-        <el-button
-          v-if="mode === 'daily' && canHandle && samplesAllowed && date <= today"
-          :loading="fillingSamples"
-          @click="fillSamples"
-          >补齐初始化考勤</el-button
-        >
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
       </div>
 
@@ -467,7 +487,7 @@ function exportCurrent() {
         <el-table-column label="状态" width="95"
           ><template #default="{ row }"
             ><el-tag :type="statusType(row.attendanceStatus)" size="small">{{
-              attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']]
+              businessStatusLabel(row)
             }}</el-tag></template
           ></el-table-column
         >
@@ -535,14 +555,10 @@ function exportCurrent() {
               @click="cell = { title: row.nickName, date: day, rows: row.days[day] }"
             >
               <span
-                v-for="status in new Set<DutyAttendance['attendanceStatus']>(
-                  row.days[day]
-                    .filter(matches)
-                    .map((entry: DutyAttendance) => entry.attendanceStatus),
-                )"
-                :key="status"
-                :class="`tone-${statusType(status)}`"
-                >{{ attendanceLabels[status] }}</span
+                v-for="label in matrixLabels(row.days[day])"
+                :key="label"
+                class="tone-info"
+                >{{ label }}</span
               >
               <small v-if="row.days[day].length > 1">{{ row.days[day].length }} 班</small>
             </button>
@@ -580,9 +596,7 @@ function exportCurrent() {
           ><template #default="{ row }">{{ dateTime(row.checkOutTime) }}</template></el-table-column
         >
         <el-table-column label="状态" width="90"
-          ><template #default="{ row }">{{
-            attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']]
-          }}</template></el-table-column
+          ><template #default="{ row }">{{ businessStatusLabel(row) }}</template></el-table-column
         >
         <el-table-column label="来源" width="92">
           <template #default="{ row }">{{ sourceLabel(row) }}</template>
@@ -714,6 +728,30 @@ function exportCurrent() {
 .attendance-page {
   display: grid;
   gap: 16px;
+}
+.source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+.source-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.source-label {
+  color: var(--ink-4);
+}
+.source-empty {
+  color: var(--warning, #d97706);
 }
 .assessment-tools {
   display: flex;

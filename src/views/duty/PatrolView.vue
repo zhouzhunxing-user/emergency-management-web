@@ -701,7 +701,7 @@ async function openStats() {
     <div v-if="sourceView === 'cameras'" class="page-card camera-card">
       <div class="card-head">
         <span class="card-title">视频点位目录</span
-        ><small class="muted">样片仅用于演练，不代表现场实时画面</small>
+        ><small class="muted">演示视频源，外部视频监控服务尚未接入</small>
       </div>
       <el-table :data="cameras" row-key="cameraId" empty-text="当前范围尚无视频点位" stripe>
         <el-table-column v-if="authStore.includeChildren" label="机构" width="130"

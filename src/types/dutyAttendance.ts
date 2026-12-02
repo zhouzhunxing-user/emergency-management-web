@@ -1,6 +1,6 @@
 export interface DutyAttendance {
   attendanceId: number | null
-  dataSource?: 'DEMO' | 'EXTERNAL' | null
+  dataSource?: 'DEMO' | 'EXTERNAL' | 'IMPORT' | 'BASE' | null
   plannedKey?: string | null
   orgId: number
   userId: number
@@ -15,6 +15,10 @@ export interface DutyAttendance {
   checkInTime: string | null
   checkOutTime: string | null
   attendanceStatus: 'NORMAL' | 'LATE' | 'EARLY' | 'ABSENT' | 'LEAVE' | 'NOT_SYNCED'
+  /** 业务状态：未到班/无打卡记录/正常/迟到/早退/缺勤/请假/申诉通过 */
+  businessStatus?: string
+  /** 申诉是否已通过：1是，0否 */
+  appealPassed?: number | null
   lateMinutes: number | null
   earlyMinutes: number | null
   workMinutes: number | null
@@ -85,4 +89,12 @@ export interface AttendanceSyncLog {
   failedCount: number
   message: string | null
   syncTime: string
+}
+
+export interface AttendanceSourceStatus {
+  provider: string
+  lastSyncTime: string | null
+  lastStatus: string | null
+  lastMessage: string | null
+  demoEnabled: boolean
 }

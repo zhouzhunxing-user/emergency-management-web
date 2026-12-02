@@ -7,8 +7,12 @@ export const TYPE_OPTIONS = [
   { label: '基层零报告', value: 'ZERO' },
   { label: '天气预警', value: 'WEATHER' },
   { label: '值班日志', value: 'SHIFT_LOG' },
-  { label: '保障任务', value: 'ASSURANCE_TASK' },
 ] as const
+
+/** 已停用的历史记录类型，仅用于旧数据显示 */
+const LEGACY_TYPE_LABELS: Record<string, string> = {
+  ASSURANCE_TASK: '保障任务（历史）',
+}
 
 export const SOURCE_OPTIONS = [
   { label: '手工登记', value: 'MANUAL' },
@@ -27,7 +31,12 @@ export const STATUS_OPTIONS = [
 ] as const
 
 export function getTypeLabel(value: string | null): string {
-  return TYPE_OPTIONS.find((item) => item.value === value)?.label || value || '-'
+  return (
+    TYPE_OPTIONS.find((item) => item.value === value)?.label ||
+    LEGACY_TYPE_LABELS[value || ''] ||
+    value ||
+    '-'
+  )
 }
 
 export function getSourceLabel(value: string | null): string {

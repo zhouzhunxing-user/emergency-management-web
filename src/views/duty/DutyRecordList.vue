@@ -43,6 +43,7 @@ import {
   getTypeLabel,
 } from '@/config/duty'
 import DutyDocumentsPanel from './DutyDocumentsPanel.vue'
+import DutyTransferPanel from './DutyTransferPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { linkDutyRecordEvent } from '@/api/event'
 import { listPlanEvents } from '@/api/plan'
@@ -73,6 +74,9 @@ const showGroupTab = computed(() => !isLeader.value && !isAdmin.value)
 const showReviewScope = computed(() => authStore.hasPermission('emg:duty:record:review'))
 
 const documentsPanel = ref<InstanceType<typeof DutyDocumentsPanel>>()
+const transferVisible = ref(false)
+const canViewTransfers = computed(() => authStore.hasPermission('emg:duty:comm:list'))
+const canViewAssurance = computed(() => authStore.hasPermission('emg:duty:assurance:list'))
 const records = ref<DutyRecord[]>([])
 const loading = ref(false)
 const total = ref(0)
@@ -878,31 +882,25 @@ function formatFileSize(size: number) {
 <template>
   <section class="record-page">
     <DutyDocumentsPanel ref="documentsPanel" />
+
+    <el-drawer v-model="transferVisible" title="转接咨诉" size="86%">
+      <DutyTransferPanel v-if="transferVisible" />
+    </el-drawer>
     <header class="page-header">
       <div class="page-title">
         <h2>信息记录</h2>
         <el-tag type="info" effect="plain" size="small">八类记录统一台账</el-tag>
       </div>
       <div class="header-actions">
-        <el-button v-permission="'emg:duty:document:list'" @click="documentsPanel?.open()"
-          >收发文中心</el-button
-        >
-        <el-button
-          v-if="!authStore.readOnly"
-          v-permission="'emg:duty:record:create'"
-          @click="openCreate('SHIFT_LOG')"
-          >写值班日志</el-button
-        >
-        <el-button
-          v-if="!authStore.readOnly"
-          v-permission="'emg:duty:record:create'"
-          @click="openCreate('ASSURANCE_TASK')"
-          >新建保障任务</el-button
-        >
         <el-dropdown trigger="click">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item
+                v-permission="'emg:duty:document:list'"
+                @click="documentsPanel?.open()"
+                >收发文中心</el-dropdown-item
+              >
               <el-dropdown-item
                 v-permission="'emg:duty:record:export'"
                 @click="exportRecords"
@@ -922,8 +920,8 @@ function formatFileSize(size: number) {
           v-permission="'emg:duty:record:create'"
           type="primary"
           :icon="Plus"
-          @click="openCreate()"
-          >登记事项</el-button
+          @click="openCreate(query.recordType || 'VISITOR')"
+          >登记</el-button
         >
       </div>
     </header>
@@ -957,6 +955,23 @@ function formatFileSize(size: number) {
             @click.stop="openCreate(item.value)"
             >+</span
           >
+        </button>
+        <div class="rail-sep">其他登记</div>
+        <button
+          v-if="canViewTransfers"
+          type="button"
+          class="rail-row"
+          @click="transferVisible = true"
+        >
+          <span class="rn">转接咨诉</span><b>›</b>
+        </button>
+        <button
+          v-if="canViewAssurance"
+          type="button"
+          class="rail-row"
+          @click="router.push('/duty/assurance')"
+        >
+          <span class="rn">保障任务</span><b>›</b>
         </button>
         <div class="rail-sep">待办</div>
         <button type="button" class="rail-row" :class="{ on: openOnly }" @click="pickOpen">
@@ -1104,7 +1119,7 @@ function formatFileSize(size: number) {
           </div>
           <el-empty
             v-if="!records.length && !loading"
-            description="当前筛选下暂无记录，点击「登记事项」开始"
+            description="当前筛选下暂无记录，点击「登记」开始"
             :image-size="70"
           />
           <div v-if="total > query.pageSize" class="desk-pager">

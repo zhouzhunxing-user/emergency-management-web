@@ -5,13 +5,14 @@ export function attendanceRate(records: DutyAttendance[]) {
     ({ attendanceStatus }) => attendanceStatus !== 'LEAVE' && attendanceStatus !== 'NOT_SYNCED',
   )
   if (!applicable.length) return null
-  return (
-    (100 * applicable.filter(({ attendanceStatus }) => attendanceStatus !== 'ABSENT').length) /
-    applicable.length
-  )
+  const absent = applicable.filter(
+    ({ attendanceStatus, appealPassed }) => attendanceStatus === 'ABSENT' && appealPassed !== 1,
+  ).length
+  return (100 * (applicable.length - absent)) / applicable.length
 }
 
 export function isAttendanceException(record: DutyAttendance) {
+  if (record.appealPassed === 1) return false
   return (
     ['LATE', 'EARLY', 'ABSENT'].includes(record.attendanceStatus) ||
     (record.attendanceStatus === 'NORMAL' &&
@@ -25,7 +26,7 @@ export const attendanceLabels: Record<DutyAttendance['attendanceStatus'], string
   EARLY: '早退',
   ABSENT: '缺勤',
   LEAVE: '请假',
-  NOT_SYNCED: '未同步',
+  NOT_SYNCED: '未打卡',
 }
 
 export function formatAttendanceRate(records: DutyAttendance[]) {
