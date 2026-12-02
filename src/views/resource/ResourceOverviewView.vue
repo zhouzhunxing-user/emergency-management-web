@@ -6,6 +6,7 @@ import { Box, Download, OfficeBuilding, Plus, Refresh, WarningFilled } from '@el
 import { exportResourceOverview, getResourceDistribution, getResourceSummary } from '@/api/resource'
 import ResourceMap from './ResourceMap.vue'
 import { useAuthStore } from '@/stores/auth'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { ResourceMapPoint, ResourceSummary } from '@/types/resource'
 
 const router = useRouter()
@@ -26,7 +27,10 @@ const layers = [
 ]
 
 const canExport = computed(() => authStore.hasPermission('resource:overview:export'))
-const canCreateMaterial = computed(() => authStore.hasPermission('resource:material:create'))
+const readOnly = computed(() => authStore.readOnly)
+const canCreateMaterial = computed(
+  () => !readOnly.value && authStore.hasPermission('resource:material:create'),
+)
 const todoTotal = computed(() => Object.values(summary.value.todo).reduce((sum, value) => sum + (value || 0), 0))
 const todoItems = computed(() => [
   {
@@ -161,6 +165,8 @@ function warningText() {
         <el-button :icon="OfficeBuilding" @click="warningText">地图说明</el-button>
       </div>
     </header>
+
+    <ReadOnlyAlert v-if="readOnly" />
 
     <div v-loading="loading" class="kpi-grid">
       <div class="kpi-card">

@@ -23,6 +23,7 @@ import {
   planEventToTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import type {
   PlanCase,
@@ -37,13 +38,17 @@ import type {
 } from '@/types/plan'
 
 const authStore = useAuthStore()
+const readOnly = computed(() => authStore.readOnly)
 const can = (permission: string) => authStore.hasPermission(permission)
 const canTraceExport = computed(() => can('plan:trace:export'))
-const canCaseEdit = computed(() => can('plan:case:edit'))
-const canTemplateCreate = computed(() => can('plan:template:create'))
-const canEventClose = computed(() => can('plan:event:close'))
-const canEventReview = computed(() => can('plan:event:review'))
-const canEventUpload = computed(() => can('plan:event:push') || can('plan:event:close'))
+const canCaseExport = computed(() => can('plan:case:export'))
+const canCaseEdit = computed(() => !readOnly.value && can('plan:case:edit'))
+const canTemplateCreate = computed(() => !readOnly.value && can('plan:template:create'))
+const canEventClose = computed(() => !readOnly.value && can('plan:event:close'))
+const canEventReview = computed(() => !readOnly.value && can('plan:event:review'))
+const canEventUpload = computed(
+  () => !readOnly.value && (can('plan:event:push') || can('plan:event:close')),
+)
 
 const EVENT_TYPES = [
   '综合',
@@ -559,6 +564,8 @@ function templateName(id?: number) {
       </div>
     </header>
 
+    <ReadOnlyAlert v-if="readOnly" />
+
     <el-tabs v-model="pageTab" class="main-tabs">
       <el-tab-pane label="回溯与比对" name="trace">
         <div class="trace-layout">
@@ -903,7 +910,9 @@ function templateName(id?: number) {
             <el-button type="primary" plain :icon="Search" @click="loadCases">查询</el-button>
             <el-button @click="resetCases">重置</el-button>
             <div class="toolbar-right">
-              <el-button :icon="Download" @click="exportCases">导出案例</el-button>
+              <el-button v-if="canCaseExport" :icon="Download" @click="exportCases"
+                >导出案例</el-button
+              >
               <el-button v-if="canCaseEdit" type="primary" :icon="Plus" @click="openCase()"
                 >新增案例</el-button
               >

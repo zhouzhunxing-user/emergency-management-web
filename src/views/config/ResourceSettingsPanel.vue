@@ -24,12 +24,13 @@ import type {
 } from '@/types/resource'
 
 const authStore = useAuthStore()
+const readOnly = computed(() => authStore.readOnly)
 const loading = ref(false)
 const submitting = ref(false)
-const canSetting = computed(() => authStore.hasPermission('resource:setting:edit'))
-const canCategory = computed(() => authStore.hasPermission('resource:category:edit'))
-const canWarehouse = computed(() => authStore.hasPermission('resource:warehouse:edit'))
-const canRule = computed(() => authStore.hasPermission('resource:share:rule'))
+const canSetting = computed(() => !readOnly.value && authStore.hasPermission('resource:setting:edit'))
+const canCategory = computed(() => !readOnly.value && authStore.hasPermission('resource:category:edit'))
+const canWarehouse = computed(() => !readOnly.value && authStore.hasPermission('resource:warehouse:edit'))
+const canRule = computed(() => !readOnly.value && authStore.hasPermission('resource:share:rule'))
 
 const setting = reactive<ResourceSetting>({ certWarnDays: 60, checkCycle: 'NONE' })
 const categories = ref<ResourceCategory[]>([])

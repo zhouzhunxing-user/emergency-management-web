@@ -11,7 +11,8 @@ import { useAuthStore } from '@/stores/auth'
 import type { ResourceTemplate } from '@/types/resource'
 
 const authStore = useAuthStore()
-const canEdit = computed(() => authStore.hasPermission('resource:template:edit'))
+const readOnly = computed(() => authStore.readOnly)
+const canEdit = computed(() => !readOnly.value && authStore.hasPermission('resource:template:edit'))
 const loading = ref(false)
 const submitting = ref(false)
 const type = ref('')

@@ -21,6 +21,9 @@ interface RuleForm {
 
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
+const canEditNotice = computed(
+  () => !readOnly.value && authStore.hasPermission('emg:config:duty:notice:edit'),
+)
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 
 const loading = ref(false)
@@ -212,7 +215,7 @@ defineExpose({ load })
       </el-table-column>
       <el-table-column label="操作" width="80" align="center">
         <template #default="{ row }">
-          <el-button link type="primary" :disabled="readOnly" @click="openEdit(row)">
+          <el-button v-if="canEditNotice" link type="primary" @click="openEdit(row)">
             配置
           </el-button>
         </template>

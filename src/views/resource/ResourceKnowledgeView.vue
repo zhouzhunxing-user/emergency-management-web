@@ -21,6 +21,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type {
   KnowledgeDoc,
   KnowledgeVersion,
@@ -37,11 +38,13 @@ const loading = ref(false)
 const submitting = ref(false)
 
 const can = (permission: string) => authStore.hasPermission(permission)
-const canCreate = computed(() => can('resource:knowledge:create'))
-const canEdit = computed(() => can('resource:knowledge:edit'))
-const canDelete = computed(() => can('resource:knowledge:delete'))
-const canReview = computed(() => can('resource:knowledge:review'))
-const canShare = computed(() => can('resource:share:export'))
+const readOnly = computed(() => authStore.readOnly)
+const canWrite = (permission: string) => !readOnly.value && can(permission)
+const canCreate = computed(() => canWrite('resource:knowledge:create'))
+const canEdit = computed(() => canWrite('resource:knowledge:edit'))
+const canDelete = computed(() => canWrite('resource:knowledge:delete'))
+const canReview = computed(() => canWrite('resource:knowledge:review'))
+const canShare = computed(() => canWrite('resource:share:export'))
 
 const docCategories = ['处置经验', '技术规范', '案例汇编', '管理制度', '培训教材', '其他']
 const docKeyword = ref('')
@@ -349,6 +352,8 @@ function shareModeLabel(mode: string) {
         <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
       </template>
     </AppPageHeader>
+
+    <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
       <el-tabs v-model="tab">

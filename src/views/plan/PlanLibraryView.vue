@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   abolishPlanDoc,
@@ -35,17 +36,20 @@ import type { PlanBasisDoc, PlanDoc, PlanDrill, PlanSummary, PlanVersion } from 
 
 const authStore = useAuthStore()
 const router = useRouter()
+const readOnly = computed(() => authStore.readOnly)
 const can = (permission: string) => authStore.hasPermission(permission)
-const canDocCreate = computed(() => can('plan:doc:create'))
-const canDocEdit = computed(() => can('plan:doc:edit'))
-const canDocDelete = computed(() => can('plan:doc:delete'))
-const canDocSubmit = computed(() => can('plan:doc:submit'))
-const canDocApprove = computed(() => can('plan:doc:approve'))
-const canDocPublish = computed(() => can('plan:doc:publish'))
-const canDocAbolish = computed(() => can('plan:doc:abolish'))
+const canWrite = (permission: string) => !readOnly.value && can(permission)
+const canDocCreate = computed(() => canWrite('plan:doc:create'))
+const canDocEdit = computed(() => canWrite('plan:doc:edit'))
+const canDocDelete = computed(() => canWrite('plan:doc:delete'))
+const canDocSubmit = computed(() => canWrite('plan:doc:submit'))
+const canDocApprove = computed(() => canWrite('plan:doc:approve'))
+const canDocPublish = computed(() => canWrite('plan:doc:publish'))
+const canDocAbolish = computed(() => canWrite('plan:doc:abolish'))
 const canDocExport = computed(() => can('plan:doc:export'))
-const canRefEdit = computed(() => can('plan:ref:edit'))
-const canDrillEdit = computed(() => can('plan:drill:edit'))
+const canRefEdit = computed(() => canWrite('plan:ref:edit'))
+const canDrillEdit = computed(() => canWrite('plan:drill:edit'))
+const canMatch = computed(() => can('plan:event:match'))
 
 const PLAN_CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
 const EVENT_TYPES = [
@@ -707,13 +711,15 @@ function text(value?: string | number | null) {
       </div>
       <div class="header-actions">
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-        <el-button :icon="Search" @click="openMatch">预案匹配</el-button>
+        <el-button v-if="canMatch" :icon="Search" @click="openMatch">预案匹配</el-button>
         <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
         <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
           >新增预案</el-button
         >
       </div>
     </header>
+
+    <ReadOnlyAlert v-if="readOnly" />
 
     <div class="kpi-grid">
       <div class="kpi-card">

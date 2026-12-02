@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Plus, Refresh, Right } from '@element-plus/icons-vue'
 import {
@@ -109,6 +109,39 @@ function createForm(): EditorForm {
 }
 
 const form = ref<EditorForm>(createForm())
+const dirty = ref(false)
+
+watch(
+  form,
+  () => {
+    if (!loading.value) {
+      dirty.value = true
+    }
+  },
+  { deep: true, flush: 'sync' },
+)
+
+onBeforeRouteLeave(async () => {
+  if (!dirty.value || submitting.value) {
+    return true
+  }
+  return Boolean(
+    await ElMessageBox.confirm('当前内容尚未保存，确定离开吗？', '离开确认', {
+      type: 'warning',
+      confirmButtonText: '离开',
+      cancelButtonText: '继续编辑',
+    }).catch(() => false),
+  )
+})
+
+function onBeforeUnload(event: { preventDefault: () => void; returnValue: string }) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
 const planVersion = ref('')
 const planStatus = ref('')
 const planCode = ref('')
@@ -371,6 +404,7 @@ async function savePlan(withSubmit: boolean) {
       await submitPlanDoc(planId)
       ElMessage.success('预案已提交审核')
     }
+    dirty.value = false
     router.push('/plan/library')
   } catch {
     /* request 层提示 */
@@ -405,6 +439,7 @@ async function generateFromTemplate() {
     }
     const planId = await createPlanFromTemplate(payload)
     ElMessage.success('已基于模板生成预案初稿，请继续补全并提交审核')
+    dirty.value = false
     router.push({ path: '/plan/editor', query: { planId: String(planId) } })
   } catch {
     /* request 层提示 */

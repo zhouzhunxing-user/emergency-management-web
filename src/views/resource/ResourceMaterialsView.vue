@@ -35,6 +35,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import ResourceAttachmentDrawer from './ResourceAttachmentDrawer.vue'
 import type {
   ResourceCategory,
@@ -55,21 +56,24 @@ const loading = ref(false)
 const submitting = ref(false)
 
 const can = (permission: string) => authStore.hasPermission(permission)
-const canMaterialCreate = computed(() => can('resource:material:create'))
-const canMaterialEdit = computed(() => can('resource:material:edit'))
-const canMaterialDelete = computed(() => can('resource:material:delete'))
+const readOnly = computed(() => authStore.readOnly)
+const canWrite = (permission: string) => !readOnly.value && can(permission)
+const canMaterialCreate = computed(() => canWrite('resource:material:create'))
+const canMaterialEdit = computed(() => canWrite('resource:material:edit'))
+const canMaterialDelete = computed(() => canWrite('resource:material:delete'))
 const canMaterialExport = computed(() => can('resource:material:export'))
-const canMaterialImport = computed(() => can('resource:material:import'))
-const canStockIn = computed(() => can('resource:stock:in'))
-const canStockOut = computed(() => can('resource:stock:out'))
-const canStockApprove = computed(() => can('resource:stock:approve'))
-const canTransferCreate = computed(() => can('resource:transfer:create'))
-const canTransferApprove = computed(() => can('resource:transfer:approve'))
-const canTransferOutbound = computed(() => can('resource:transfer:outbound'))
-const canTransferSign = computed(() => can('resource:transfer:sign'))
-const canTransferReturn = computed(() => can('resource:transfer:return'))
-const canCheckCreate = computed(() => can('resource:check:create'))
-const canCheckApprove = computed(() => can('resource:check:approve'))
+const canMaterialImport = computed(() => canWrite('resource:material:import'))
+const canStockIn = computed(() => canWrite('resource:stock:in'))
+const canStockOut = computed(() => canWrite('resource:stock:out'))
+const canStockApprove = computed(() => canWrite('resource:stock:approve'))
+const canTransferCreate = computed(() => canWrite('resource:transfer:create'))
+const canTransferApprove = computed(() => canWrite('resource:transfer:approve'))
+const canTransferOutbound = computed(() => canWrite('resource:transfer:outbound'))
+const canTransferSign = computed(() => canWrite('resource:transfer:sign'))
+const canTransferReturn = computed(() => canWrite('resource:transfer:return'))
+const canTransferException = computed(() => canWrite('resource:transfer:exception'))
+const canCheckCreate = computed(() => canWrite('resource:check:create'))
+const canCheckApprove = computed(() => canWrite('resource:check:approve'))
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 
 const categories = ref<ResourceCategory[]>([])
@@ -759,6 +763,8 @@ function isToOrg(row: ResourceTransfer) {
         >
       </template>
     </AppPageHeader>
+
+    <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
       <el-tabs v-model="tab">
@@ -1490,7 +1496,7 @@ function isToOrg(row: ResourceTransfer) {
         type="warning"
         :closable="false"
       />
-      <div class="exception-box">
+      <div v-if="canTransferException" class="exception-box">
         <el-input
           v-model="exceptionNote"
           type="textarea"

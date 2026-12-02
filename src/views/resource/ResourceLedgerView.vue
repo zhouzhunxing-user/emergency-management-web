@@ -52,6 +52,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type {
   EmergencyExpert,
   EmergencyOrg,
@@ -74,29 +75,33 @@ const loading = ref(false)
 const submitting = ref(false)
 
 const can = (permission: string) => authStore.hasPermission(permission)
-const canOrgCreate = computed(() => can('resource:org:create'))
-const canOrgEdit = computed(() => can('resource:org:edit'))
-const canOrgDelete = computed(() => can('resource:org:delete'))
-const canOrgAudit = computed(() => can('resource:org:audit'))
-const canOrgImport = computed(() => can('resource:org:import'))
+const readOnly = computed(() => authStore.readOnly)
+const canWrite = (permission: string) => !readOnly.value && can(permission)
+const canOrgCreate = computed(() => canWrite('resource:org:create'))
+const canOrgEdit = computed(() => canWrite('resource:org:edit'))
+const canOrgDelete = computed(() => canWrite('resource:org:delete'))
+const canOrgAudit = computed(() => canWrite('resource:org:audit'))
+const canOrgImport = computed(() => canWrite('resource:org:import'))
 const canOrgExport = computed(() => can('resource:org:export'))
-const canOrgLink = computed(() => can('resource:org:link'))
-const canTeamCreate = computed(() => can('resource:team:create'))
-const canTeamEdit = computed(() => can('resource:team:edit'))
-const canTeamAudit = computed(() => can('resource:team:audit'))
-const canStaffCreate = computed(() => can('resource:staff:create'))
-const canStaffEdit = computed(() => can('resource:staff:edit'))
-const canStaffAudit = computed(() => can('resource:staff:audit'))
-const canStaffCert = computed(() => can('resource:staff:cert'))
-const canStaffTask = computed(() => can('resource:staff:task'))
-const canExpertCreate = computed(() => can('resource:expert:create'))
-const canExpertEdit = computed(() => can('resource:expert:edit'))
-const canExpertDelete = computed(() => can('resource:expert:delete'))
-const canExpertAudit = computed(() => can('resource:expert:audit'))
+const canOrgLink = computed(() => canWrite('resource:org:link'))
+const canTeamCreate = computed(() => canWrite('resource:team:create'))
+const canTeamEdit = computed(() => canWrite('resource:team:edit'))
+const canTeamAudit = computed(() => canWrite('resource:team:audit'))
+const canStaffCreate = computed(() => canWrite('resource:staff:create'))
+const canStaffEdit = computed(() => canWrite('resource:staff:edit'))
+const canStaffAudit = computed(() => canWrite('resource:staff:audit'))
+const canStaffCert = computed(() => canWrite('resource:staff:cert'))
+const canStaffTask = computed(() => canWrite('resource:staff:task'))
+const canStaffExport = computed(() => can('resource:staff:export'))
+const canExpertCreate = computed(() => canWrite('resource:expert:create'))
+const canExpertEdit = computed(() => canWrite('resource:expert:edit'))
+const canExpertDelete = computed(() => canWrite('resource:expert:delete'))
+const canExpertAudit = computed(() => canWrite('resource:expert:audit'))
 const canExpertExport = computed(() => can('resource:expert:export'))
-const canTransportCreate = computed(() => can('resource:transport:create'))
-const canTransportEdit = computed(() => can('resource:transport:edit'))
-const canTransportAudit = computed(() => can('resource:transport:audit'))
+const canTransportCreate = computed(() => canWrite('resource:transport:create'))
+const canTransportEdit = computed(() => canWrite('resource:transport:edit'))
+const canTransportAudit = computed(() => canWrite('resource:transport:audit'))
+const canTransportExport = computed(() => can('resource:transport:export'))
 
 // ------------------------------------------------------------------ 机构
 const orgKeyword = ref('')
@@ -1026,6 +1031,8 @@ function vehicleStatusLabel(status: string) {
       </template>
     </AppPageHeader>
 
+    <ReadOnlyAlert v-if="readOnly" />
+
     <div class="page-card">
       <el-tabs v-model="tab">
         <!-- ------------------------------------------------------------------ 机构 -->
@@ -1214,7 +1221,9 @@ function vehicleStatusLabel(status: string) {
                   <el-button v-if="canStaffCreate" :icon="Download" @click="downloadStaffTemplateFile"
                     >模板</el-button
                   >
-                  <el-button :icon="Download" @click="exportStaffFile">导出</el-button>
+                  <el-button v-if="canStaffExport" :icon="Download" @click="exportStaffFile"
+                    >导出</el-button
+                  >
                   <el-button v-if="canStaffTask" :icon="Plus" @click="openTask">派发任务</el-button>
                   <el-button v-if="canStaffCreate" type="primary" :icon="Plus" @click="openStaff()"
                     >新增人员</el-button
@@ -1445,7 +1454,9 @@ function vehicleStatusLabel(status: string) {
                     @click="downloadVehicleTemplateFile"
                     >模板</el-button
                   >
-                  <el-button :icon="Download" @click="exportVehicleFile">导出</el-button>
+                  <el-button v-if="canTransportExport" :icon="Download" @click="exportVehicleFile"
+                    >导出</el-button
+                  >
                   <el-button v-if="canTransportCreate" type="primary" :icon="Plus" @click="openVehicle()"
                     >新增车辆</el-button
                   >
