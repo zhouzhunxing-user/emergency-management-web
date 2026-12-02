@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import {
   approveTransfer,
   auditStockCheck,
@@ -14,6 +14,8 @@ import {
   exportCheckDiff,
   exportMaterials,
   exportTransferPlan,
+  downloadMaterialTemplate,
+  importMaterials,
   getCheckReport,
   getStockCheckDetail,
   listCategories,
@@ -22,6 +24,7 @@ import {
   listStockMoves,
   listTransferLogs,
   listTransfers,
+  listTransferTargets,
   listWarehouses,
   markTransferException,
   outboundTransfer,
@@ -54,6 +57,7 @@ const canMaterialCreate = computed(() => can('resource:material:create'))
 const canMaterialEdit = computed(() => can('resource:material:edit'))
 const canMaterialDelete = computed(() => can('resource:material:delete'))
 const canMaterialExport = computed(() => can('resource:material:export'))
+const canMaterialImport = computed(() => can('resource:material:import'))
 const canStockIn = computed(() => can('resource:stock:in'))
 const canStockOut = computed(() => can('resource:stock:out'))
 const canStockApprove = computed(() => can('resource:stock:approve'))
@@ -91,8 +95,16 @@ const moveForm = reactive<Partial<ResourceStockMove>>({})
 const transferDialog = ref(false)
 const transferForm = reactive<Partial<ResourceTransfer>>({})
 const checkDialog = ref(false)
-const checkForm = reactive<{ warehouseId?: number; checkDate: string; note: string }>({
+const checkForm = reactive<{
+  warehouseId?: number
+  checkDate: string
+  checkMethod: string
+  assignee: string
+  note: string
+}>({
   checkDate: today(),
+  checkMethod: 'FULL',
+  assignee: '',
   note: '',
 })
 const checkItems = ref<
@@ -101,7 +113,7 @@ const checkItems = ref<
 const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
 
-const orgOptions = computed(() => authStore.userInfo?.orgOptions || [])
+const transferTargets = ref<Array<{ orgId: number; orgName: string; orgLevel?: number }>>([])
 
 onMounted(() => {
   const queryTab = String(route.query.tab || '')
@@ -145,12 +157,18 @@ async function reload() {
 
 async function loadBase() {
   try {
-    const [categoryRows, warehouseRows] = await Promise.all([listCategories(), listWarehouses()])
+    const [categoryRows, warehouseRows, targetRows] = await Promise.all([
+      listCategories(),
+      listWarehouses(),
+      listTransferTargets(),
+    ])
     categories.value = categoryRows
     warehouses.value = warehouseRows
+    transferTargets.value = targetRows
   } catch {
     categories.value = []
     warehouses.value = []
+    transferTargets.value = []
   }
 }
 
@@ -254,6 +272,25 @@ async function exportMaterialCsv() {
   try {
     const blob = await exportMaterials()
     saveBlob(blob, '应急物资台账.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function downloadMaterialImportTemplate() {
+  try {
+    const blob = await downloadMaterialTemplate()
+    saveBlob(blob, '应急物资导入模板.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function importMaterialFile(options: UploadRequestOptions) {
+  try {
+    const count = await importMaterials(options.file)
+    ElMessage.success(`已导入 ${count} 条物资`)
+    await loadMaterials()
   } catch {
     /* request 层提示 */
   }
@@ -429,6 +466,8 @@ async function doReturn(row: ResourceTransfer) {
 function openCheck() {
   checkForm.warehouseId = undefined
   checkForm.checkDate = today()
+  checkForm.checkMethod = 'FULL'
+  checkForm.assignee = ''
   checkForm.note = ''
   checkItems.value = []
   checkDialog.value = true
@@ -468,6 +507,8 @@ async function submitCheck() {
     await createStockCheck({
       warehouseId: checkForm.warehouseId,
       checkDate: checkForm.checkDate,
+      checkMethod: checkForm.checkMethod,
+      assignee: checkForm.assignee.trim() || undefined,
       note: checkForm.note,
       items: checkItems.value.map((item) => ({ materialId: item.materialId, realQty: item.realQty })),
     })
@@ -729,6 +770,17 @@ function isToOrg(row: ResourceTransfer) {
             <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
             <el-button :icon="Search" @click="loadMaterials">查询</el-button>
             <div class="toolbar-right">
+              <el-button v-if="canMaterialImport" :icon="Download" @click="downloadMaterialImportTemplate"
+                >导入模板</el-button
+              >
+              <el-upload
+                v-if="canMaterialImport"
+                :show-file-list="false"
+                :http-request="importMaterialFile"
+                accept=".csv"
+              >
+                <el-button :icon="Upload">导入物资</el-button>
+              </el-upload>
               <el-button
                 v-if="canMaterialCreate"
                 type="primary"
@@ -972,7 +1024,15 @@ function isToOrg(row: ResourceTransfer) {
             <el-table-column prop="checkNo" label="盘点单" width="150" />
             <el-table-column prop="warehouseName" label="仓库" min-width="180" />
             <el-table-column prop="checkDate" label="盘点日期" width="120" />
+            <el-table-column label="方法" width="80" align="center">
+              <template #default="{ row }">
+                {{ row.checkMethod === 'SAMPLE' ? '抽盘' : '全盘' }}
+              </template>
+            </el-table-column>
             <el-table-column prop="checker" label="盘点人" width="100" />
+            <el-table-column label="负责人" width="100">
+              <template #default="{ row }">{{ row.assignee || '—' }}</template>
+            </el-table-column>
             <el-table-column label="结果" min-width="140">
               <template #default="{ row }"
                 >共 {{ row.itemCount }} 项，差异 {{ row.diffCount }} 项</template
@@ -1179,7 +1239,7 @@ function isToOrg(row: ResourceTransfer) {
             ><el-form-item label="调入机构" required>
               <el-select v-model="transferForm.toOrgId" filterable style="width: 100%">
                 <el-option
-                  v-for="item in orgOptions"
+                  v-for="item in transferTargets"
                   :key="item.orgId"
                   :label="item.orgName + (item.orgId === currentOrgId ? '（本机构）' : '')"
                   :value="item.orgId"
@@ -1222,7 +1282,7 @@ function isToOrg(row: ResourceTransfer) {
     <el-dialog v-model="checkDialog" title="新建盘点" width="720px">
       <el-form label-position="top">
         <el-row :gutter="12">
-          <el-col :span="10"
+          <el-col :span="8"
             ><el-form-item label="盘点仓库" required>
               <el-select v-model="checkForm.warehouseId" style="width: 100%" @change="loadCheckItems">
                 <el-option
@@ -1233,15 +1293,26 @@ function isToOrg(row: ResourceTransfer) {
                 />
               </el-select></el-form-item
           ></el-col>
-          <el-col :span="8"
+          <el-col :span="5"
             ><el-form-item label="盘点日期"
               ><el-date-picker v-model="checkForm.checkDate" type="date" value-format="YYYY-MM-DD" style="width: 100%"
             /></el-form-item>
           ></el-col>
+          <el-col :span="5"
+            ><el-form-item label="盘点方法">
+              <el-select v-model="checkForm.checkMethod" style="width: 100%">
+                <el-option label="全盘" value="FULL" />
+                <el-option label="抽盘" value="SAMPLE" />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="6"
-            ><el-form-item label="备注"><el-input v-model="checkForm.note" /></el-form-item>
-          </el-col>
+            ><el-form-item label="盘点负责人">
+              <el-input v-model="checkForm.assignee" placeholder="默认当前操作人" /></el-form-item
+          ></el-col>
         </el-row>
+        <el-form-item label="备注">
+          <el-input v-model="checkForm.note" maxlength="300" />
+        </el-form-item>
         <el-table :data="checkItems" size="small" max-height="320" empty-text="选择仓库后自动带出物资">
           <el-table-column prop="name" label="物资" min-width="180" />
           <el-table-column prop="bookQty" label="账面数量" width="110" align="right" />
@@ -1269,6 +1340,10 @@ function isToOrg(row: ResourceTransfer) {
           <el-descriptions-item label="盘点单">{{ checkDetail.check.checkNo }}</el-descriptions-item>
           <el-descriptions-item label="仓库">{{ checkDetail.check.warehouseName }}</el-descriptions-item>
           <el-descriptions-item label="盘点人">{{ checkDetail.check.checker }}</el-descriptions-item>
+          <el-descriptions-item label="方法 / 负责人">
+            {{ checkDetail.check.checkMethod === 'SAMPLE' ? '抽盘' : '全盘' }} /
+            {{ checkDetail.check.assignee || '—' }}
+          </el-descriptions-item>
           <el-descriptions-item label="状态">{{ checkStatusLabel(checkDetail.check.status) }}</el-descriptions-item>
         </el-descriptions>
         <el-table :data="checkDetail.items" size="small" class="check-table">

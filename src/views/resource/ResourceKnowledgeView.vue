@@ -53,6 +53,18 @@ const detailVersions = ref<KnowledgeVersion[]>([])
 
 const materials = ref<ResourceMaterial[]>([])
 const shareSelection = ref<ResourceMaterial[]>([])
+const shareKeyword = ref('')
+const shareMaterials = computed(() => {
+  const key = shareKeyword.value.trim()
+  if (!key) return materials.value
+  return materials.value.filter(
+    (item) =>
+      item.materialName?.includes(key) ||
+      item.categoryName?.includes(key) ||
+      item.location?.includes(key) ||
+      item.ownerName?.includes(key),
+  )
+})
 const shareTarget = ref('')
 const shareChannel = ref('业务版移动端')
 const shareFormat = ref('CSV')
@@ -431,8 +443,17 @@ function shareModeLabel(mode: string) {
                   </el-form-item>
                 </el-col>
               </el-row>
+              <div class="share-filter">
+                <el-input
+                  v-model="shareKeyword"
+                  placeholder="按物资名称、分类、位置、负责人筛选"
+                  clearable
+                  :prefix-icon="Search"
+                />
+                <span class="muted">已选 {{ shareSelection.length }} 项</span>
+              </div>
               <el-table
-                :data="materials"
+                :data="shareMaterials"
                 size="small"
                 row-key="materialId"
                 max-height="380"
@@ -586,6 +607,15 @@ function shareModeLabel(mode: string) {
 }
 .share-form {
   margin-bottom: 8px;
+}
+.share-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.share-filter .el-input {
+  max-width: 360px;
 }
 .muted {
   color: var(--el-text-color-secondary);

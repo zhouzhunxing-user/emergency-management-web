@@ -109,7 +109,9 @@ export interface ResourceStockCheck {
   checkNo: string
   warehouseId: number
   checkDate: string
+  checkMethod?: string
   checker: string | null
+  assignee?: string | null
   status: string
   approver: string | null
   approvedAt: string | null

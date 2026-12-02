@@ -969,6 +969,19 @@ function staffStatusLabel(status: string) {
   return STAFF_STATUS_LABELS[status] || status
 }
 
+function ageOf(birthMonth?: string | null) {
+  if (!birthMonth) return '—'
+  const parts = birthMonth.split('-')
+  if (parts.length < 1) return '—'
+  const year = Number(parts[0])
+  const month = parts.length > 1 ? Number(parts[1]) : 1
+  if (!year || Number.isNaN(year)) return '—'
+  const now = new Date()
+  let age = now.getFullYear() - year
+  if (now.getMonth() + 1 < month) age--
+  return age > 0 ? `${age} 岁` : '—'
+}
+
 function companyName(id: number | null | undefined) {
   return companies.value.find((item) => item.companyId === id)?.companyName || '—'
 }
@@ -1183,6 +1196,9 @@ function vehicleStatusLabel(status: string) {
                   <template #default="{ row }">{{ row.teamName || teamName(row.teamId) }}</template>
                 </el-table-column>
                 <el-table-column prop="post" label="岗位" width="120" />
+                <el-table-column label="年龄" width="70" align="center">
+                  <template #default="{ row }">{{ ageOf(row.birthMonth) }}</template>
+                </el-table-column>
                 <el-table-column prop="phone" label="联系方式" width="130" />
                 <el-table-column label="资质" width="100" align="center">
                   <template #default="{ row }">

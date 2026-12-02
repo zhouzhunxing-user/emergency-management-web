@@ -386,6 +386,16 @@ export function exportMaterials() {
   return request.download('/emgResourceMaterial/materials/export')
 }
 
+export function downloadMaterialTemplate() {
+  return request.download('/emgResourceMaterial/materials/template')
+}
+
+export function importMaterials(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.upload<number>('/emgResourceMaterial/materials/import', form)
+}
+
 export function listStockMoves(params: { moveType?: string; status?: string; keyword?: string }) {
   const query = new URLSearchParams()
   if (params.moveType) query.set('moveType', params.moveType)
@@ -415,6 +425,12 @@ export function listTransfers(params: { status?: string; keyword?: string }) {
 
 export function createTransfer(data: Partial<ResourceTransfer>) {
   return request.post<number>('/emgResourceMaterial/transfers', data)
+}
+
+export function listTransferTargets() {
+  return request.get<Array<{ orgId: number; orgName: string; parentId?: number; orgLevel?: number }>>(
+    '/emgResourceMaterial/transfers/targets',
+  )
 }
 
 export function approveTransfer(id: number, data: AuditPayload) {
@@ -448,6 +464,8 @@ export function getStockCheckDetail(id: number) {
 export function createStockCheck(data: {
   warehouseId: number
   checkDate: string
+  checkMethod?: string
+  assignee?: string
   note?: string
   items: { materialId: number; realQty: number }[]
 }) {
