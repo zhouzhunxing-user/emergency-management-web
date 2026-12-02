@@ -539,7 +539,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
   min-height: calc(100vh - var(--top-h));
   margin-top: var(--top-h);
   margin-left: var(--sidebar-width);
-  padding: 14px 20px 18px;
+  padding: 16px 20px 20px;
   transition: margin-left 0.2s ease;
 }
 

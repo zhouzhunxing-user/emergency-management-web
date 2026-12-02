@@ -1,11 +1,5 @@
 :root {
-  font-family:
-    Inter,
-    'PingFang SC',
-    'Microsoft YaHei',
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
   font-synthesis: none;
@@ -13,7 +7,7 @@
   -webkit-font-smoothing: antialiased;
   --brand-color: var(--brand);
   --border-color: var(--line);
-  --text-secondary: #6b7789;
+  --text-secondary: var(--ink-3);
 }
 
 * {
@@ -38,22 +32,6 @@ input,
 textarea,
 select {
   font: inherit;
-}
-
-.el-table {
-  --el-table-header-bg-color: #f8fafc;
-  --el-table-header-text-color: #475569;
-}
-
-.el-drawer__header {
-  margin: 0;
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.el-drawer__title {
-  font-size: 16px;
-  font-weight: 600;
 }
 
 @media (max-width: 768px) {

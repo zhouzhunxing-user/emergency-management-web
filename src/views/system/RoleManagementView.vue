@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Edit, Plus, Refresh, Search, SwitchButton, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
   addRole,
   assignRoleMenus,
@@ -17,7 +19,7 @@ import PermissionTree from '@/components/system/PermissionTree.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { MenuNode, Org, Role, RoleSaveData } from '@/types/system'
-import { flattenTree, formatSystemDateTime, statusLabel, statusTagType } from '@/utils/system'
+import { flattenTree, formatSystemDateTime } from '@/utils/system'
 
 interface RoleFormData {
   orgId: number | undefined
@@ -102,6 +104,17 @@ const filteredRoles = computed(() => {
     if (query.status !== undefined && role.status !== query.status) return false
     return true
   })
+})
+const rolePage = ref(1)
+const rolePageSize = ref(20)
+const pagedRoles = computed(() =>
+  filteredRoles.value.slice(
+    (rolePage.value - 1) * rolePageSize.value,
+    rolePage.value * rolePageSize.value,
+  ),
+)
+watch(filteredRoles, () => {
+  rolePage.value = 1
 })
 const isEdit = computed(() => Boolean(editingRole.value))
 
@@ -284,7 +297,7 @@ function viewUsers(role: Role) {
   <section class="system-page">
     <SystemPageHeader title="角色管理" description="维护角色数据范围、启用状态和菜单按钮权限。">
       <template #default>
-        <el-button :icon="Refresh" :loading="loading" @click="loadRoles">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadRoles" />
         <el-button v-permission="'sys:role:create'" type="primary" :icon="Plus" @click="openCreate"
           >新增角色</el-button
         >
@@ -345,7 +358,7 @@ function viewUsers(role: Role) {
       </div>
       <el-table
         v-loading="loading"
-        :data="filteredRoles"
+        :data="pagedRoles"
         row-key="roleId"
         empty-text="暂无符合条件的角色"
       >
@@ -366,9 +379,7 @@ function viewUsers(role: Role) {
         <el-table-column prop="menuCount" label="权限数" width="90" />
         <el-table-column label="状态" width="95"
           ><template #default="{ row }"
-            ><el-tag :type="statusTagType(row.status)" effect="light">{{
-              statusLabel(row.status)
-            }}</el-tag></template
+            ><AppStatusTag :status="row.status === 1 ? '启用' : '停用'" /></template
           ></el-table-column
         >
         <el-table-column label="创建时间" width="175"
@@ -414,7 +425,11 @@ function viewUsers(role: Role) {
           </template>
         </el-table-column>
       </el-table>
-      <div class="table-footer">共 {{ filteredRoles.length }} 条</div>
+      <AppPagination
+        v-model:page="rolePage"
+        v-model:page-size="rolePageSize"
+        :total="filteredRoles.length"
+      />
     </div>
 
     <el-drawer

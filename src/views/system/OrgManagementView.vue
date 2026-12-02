@@ -197,7 +197,7 @@ async function handleDelete(org: Org) {
       description="机构由系统统一维护，这里只做查看、编辑与启停，不支持手工新增。"
     >
       <template #default>
-        <el-button :icon="Refresh" :loading="loading" @click="loadOrgs">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadOrgs" />
       </template>
     </SystemPageHeader>
 

@@ -368,10 +368,9 @@ async function exportContacts() {
           :value="filter.category"
         />
       </el-select>
-      <el-button :icon="Search" @click="search">查询</el-button>
-      <el-button :icon="Refresh" @click="personal ? refreshPersonal(false) : load()"
-        >刷新</el-button
-      >
+      <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+      <el-button @click="resetDirectory">重置</el-button>
+      <el-button :icon="Refresh" circle title="刷新" @click="personal ? refreshPersonal(false) : load()" />
       <el-button v-if="personal && canEdit" link type="primary" @click="downloadTemplate"
         >下载导入模板</el-button
       >

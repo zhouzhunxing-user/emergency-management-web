@@ -153,7 +153,7 @@ function warningText() {
         <p>汇总本级及下级应急机构、队伍人员、专家、运力与物资库存，支撑快速调度。</p>
       </div>
       <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button v-if="canCreateMaterial" type="primary" :icon="Plus" @click="openQuickCreate"
           >快速录入资源</el-button
         >

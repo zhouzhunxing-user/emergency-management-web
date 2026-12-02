@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppPagination from '@/components/common/AppPagination.vue'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanTemplate,
@@ -74,6 +75,14 @@ const keyword = ref('')
 const eventType = ref('')
 const status = ref('')
 const templates = ref<PlanTemplate[]>([])
+const templatePage = ref(1)
+const templatePageSize = ref(20)
+const pagedTemplates = computed(() =>
+  templates.value.slice(
+    (templatePage.value - 1) * templatePageSize.value,
+    templatePage.value * templatePageSize.value,
+  ),
+)
 
 interface TemplateForm {
   templateId?: number
@@ -152,6 +161,14 @@ onMounted(() => {
 
 function today() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+function resetFilters() {
+  keyword.value = ''
+  eventType.value = ''
+  status.value = ''
+  templatePage.value = 1
+  void loadTemplates()
 }
 
 async function loadTemplates() {
@@ -505,7 +522,7 @@ async function submitFeedback() {
         <p>沉淀处置流程、任务规则、联动物资与人员规则；模板发布后可直接用于预案编制和事件匹配。</p>
       </div>
       <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openTemplate()"
           >新建模板</el-button
         >
@@ -540,12 +557,13 @@ async function submitFeedback() {
             :value="value"
           />
         </el-select>
-        <el-button :icon="Search" @click="loadTemplates">查询</el-button>
+        <el-button type="primary" plain :icon="Search" @click="loadTemplates">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
       </div>
 
       <el-table
         v-loading="loading"
-        :data="templates"
+        :data="pagedTemplates"
         size="small"
         row-key="templateId"
         empty-text="暂无预案模板"
@@ -579,38 +597,44 @@ async function submitFeedback() {
         </el-table-column>
         <el-table-column prop="ownerName" label="维护人" width="90" />
         <el-table-column prop="updateTime" label="更新时间" width="165" />
-        <el-table-column label="操作" width="330" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openView(row)">查看</el-button>
             <el-button v-if="canEdit" link type="primary" @click="openTemplate(row)">编辑</el-button>
-            <el-button
-              v-if="canPublish && row.status !== 'PUBLISHED'"
-              link
-              type="success"
-              @click="openPublish(row)"
-              >发布</el-button
-            >
-            <el-button
-              v-if="canPublish && row.status === 'PUBLISHED'"
-              link
-              type="warning"
-              @click="doDisable(row)"
-              >停用</el-button
-            >
-            <el-button
-              v-if="canDelete && row.status !== 'PUBLISHED'"
-              link
-              type="danger"
-              @click="doDelete(row)"
-              >删除</el-button
-            >
-            <el-button link type="primary" @click="openLogs(row)">修改记录</el-button>
-            <el-button v-if="canFeedback" link type="primary" @click="openFeedback(row)"
-              >反馈</el-button
-            >
+            <el-dropdown trigger="click">
+              <el-button link type="primary">更多</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-if="canPublish && row.status !== 'PUBLISHED'"
+                    @click="openPublish(row)"
+                    >发布</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="canPublish && row.status === 'PUBLISHED'"
+                    @click="doDisable(row)"
+                    >停用</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="canDelete && row.status !== 'PUBLISHED'"
+                    @click="doDelete(row)"
+                    >删除</el-dropdown-item
+                  >
+                  <el-dropdown-item @click="openLogs(row)">修改记录</el-dropdown-item>
+                  <el-dropdown-item v-if="canFeedback" @click="openFeedback(row)"
+                    >反馈</el-dropdown-item
+                  >
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
+      <AppPagination
+        v-model:page="templatePage"
+        v-model:page-size="templatePageSize"
+        :total="templates.length"
+      />
     </div>
 
     <!-- 新建 / 编辑 -->
@@ -1075,8 +1099,8 @@ async function submitFeedback() {
 .page-header h2 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 .page-header p {
   margin: 0;

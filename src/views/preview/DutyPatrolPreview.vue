@@ -200,7 +200,7 @@ function refreshTasks() {
       <div class="panel-toolbar">
         <div class="panel-title">巡查任务</div>
         <div class="toolbar-actions">
-          <el-button :icon="Refresh" @click="refreshTasks">刷新</el-button>
+          <el-button :icon="Refresh" circle title="刷新" @click="refreshTasks" />
         </div>
       </div>
 
@@ -321,7 +321,7 @@ function refreshTasks() {
   align-items: center;
   gap: 8px;
   margin: 0 0 6px;
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .page-header p {

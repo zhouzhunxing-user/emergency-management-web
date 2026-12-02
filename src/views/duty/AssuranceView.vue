@@ -159,6 +159,14 @@ function search() {
   void load()
 }
 
+function resetFilters() {
+  keywordInput.value = ''
+  query.status = ''
+  query.mine = false
+  query.todo = false
+  search()
+}
+
 function resetCreate() {
   Object.assign(createForm, {
     category: '重要活动保障',
@@ -417,8 +425,9 @@ function formatTime(value?: string | null) {
         </el-select>
         <el-checkbox v-model="query.mine" @change="page = 1; load()">只看我承办</el-checkbox>
         <el-checkbox v-model="query.todo" @change="page = 1; load()">只看待我办理</el-checkbox>
-        <el-button :icon="Search" @click="search">查询</el-button>
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
+        <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="load" />
       </div>
 
       <el-table

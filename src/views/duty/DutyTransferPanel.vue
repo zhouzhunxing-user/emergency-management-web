@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import { actDutyTransfer, createDutyTransfer, getDutyTransfer, getDutyTransferCandidates, listDutyTransfers } from '@/api/duty'
 import { useAuthStore } from '@/stores/auth'
+import AppPagination from '@/components/common/AppPagination.vue'
 import type { DutyTransferCandidate, DutyTransferDetail, DutyTransferStatus, DutyTransferTask } from '@/types/duty'
 
 const auth = useAuthStore()
@@ -11,7 +12,7 @@ const loading = ref(false)
 const tasks = ref<DutyTransferTask[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 20
+const size = ref(20)
 const status = ref('')
 const keywordInput = ref('')
 const keyword = ref('')
@@ -45,12 +46,13 @@ const overdue = (task: DutyTransferTask) => !['CLOSED', 'CANCELLED'].includes(ta
 async function load() {
   loading.value = true
   try {
-    const result = await listDutyTransfers({ status: status.value || undefined, keyword: keyword.value || undefined, page: page.value, size })
+    const result = await listDutyTransfers({ status: status.value || undefined, keyword: keyword.value || undefined, page: page.value, size: size.value })
     tasks.value = result.records
     total.value = result.total
   } finally { loading.value = false }
 }
 function search() { keyword.value = keywordInput.value.trim(); page.value = 1; void load() }
+function resetFilters() { status.value = ''; keywordInput.value = ''; search() }
 function resetCreate() {
   Object.assign(form, { taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: localDateTime(new Date(Date.now() + 24 * 60 * 60 * 1000)), assigneeId: undefined })
 }
@@ -106,8 +108,8 @@ onMounted(() => { void load() })
         <el-select v-model="status" clearable placeholder="全部状态" @change="page = 1; load()">
           <el-option v-for="(label, key) in statusLabels" :key="key" :label="label" :value="key" />
         </el-select>
-        <el-button :icon="Search" @click="search">查询</el-button>
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
+        <el-button type="primary" plain :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="load" />
       </div>
       <el-button v-if="canDispatch" type="primary" :icon="Plus" @click="openCreate">新建转办</el-button>
     </div>
@@ -122,7 +124,9 @@ onMounted(() => { void load() })
       <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看流程</el-button><el-button v-if="row.status === 'PENDING_APPROVAL' && canDispatch && isRequester(row)" link type="danger" @click.stop="cancelTask(row)">撤回</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
-    <div class="pager"><span>共 {{ total }} 项转办任务</span><el-pagination v-model:current-page="page" :page-size="size" :total="total" layout="prev, pager, next" @current-change="load" /></div>
+    <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
+      共 {{ total }} 项转办任务
+    </AppPagination>
 
     <el-dialog v-model="createVisible" title="新建转接咨诉任务" width="620px" destroy-on-close>
       <el-form label-width="96px"><el-form-item label="任务类型" required><el-radio-group v-model="form.taskType"><el-radio-button value="CONSULTATION">咨询转办</el-radio-button><el-radio-button value="COORDINATION">工作协调</el-radio-button><el-radio-button value="TRANSFER">事项转接</el-radio-button></el-radio-group></el-form-item>

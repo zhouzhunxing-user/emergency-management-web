@@ -28,6 +28,11 @@ const typeOptions = [
 
 onMounted(load)
 
+function resetFilters() {
+  type.value = ''
+  void load()
+}
+
 async function load() {
   loading.value = true
   try {
@@ -99,8 +104,9 @@ defineExpose({ load })
       <el-select v-model="type" placeholder="全部类型" clearable style="width: 180px" @change="load">
         <el-option v-for="item in typeOptions" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
-      <el-button :icon="Search" @click="load">查询</el-button>
-      <el-button :icon="Refresh" @click="load">刷新</el-button>
+      <el-button type="primary" plain :icon="Search" @click="load">查询</el-button>
+      <el-button @click="resetFilters">重置</el-button>
+      <el-button :icon="Refresh" circle title="刷新" @click="load" />
       <div class="toolbar-right">
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="open()">新增模板</el-button>
       </div>

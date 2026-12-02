@@ -49,6 +49,9 @@ import {
   saveVehicle,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import type {
   EmergencyExpert,
   EmergencyOrg,
@@ -100,6 +103,11 @@ const orgKeyword = ref('')
 const orgType = ref('')
 const orgAudit = ref('')
 const orgs = ref<EmergencyOrg[]>([])
+const orgPage = ref(1)
+const orgPageSize = ref(20)
+const pagedOrgs = computed(() =>
+  orgs.value.slice((orgPage.value - 1) * orgPageSize.value, orgPage.value * orgPageSize.value),
+)
 const orgDialog = ref(false)
 const orgForm = reactive<Partial<EmergencyOrg>>({})
 const orgTypes = ['指挥机构', '救援机构', '医疗救援', '消防支队', '救援队伍', '养护单位', '其他']
@@ -198,7 +206,15 @@ async function reload() {
 
 // ------------------------------------------------------------------ 数据加载
 
+function resetOrgs() {
+  orgKeyword.value = ''
+  orgType.value = ''
+  orgAudit.value = ''
+  void loadOrgs()
+}
+
 async function loadOrgs() {
+  orgPage.value = 1
   try {
     orgs.value = await listResourceOrgs({
       keyword: orgKeyword.value.trim(),
@@ -1001,15 +1017,14 @@ function vehicleStatusLabel(status: string) {
 
 <template>
   <section class="resource-page">
-    <header class="page-header">
-      <div>
-        <h2>资源台账</h2>
-        <p>应急机构、救援队伍与人员、专家库、运输企业车辆驾驶员；新增与变更需审核后生效。</p>
-      </div>
-      <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
-      </div>
-    </header>
+    <AppPageHeader
+      title="资源台账"
+      description="应急机构、救援队伍与人员、专家库、运输企业车辆驾驶员；新增与变更需审核后生效。"
+    >
+      <template #actions>
+        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
+      </template>
+    </AppPageHeader>
 
     <div class="page-card">
       <el-tabs v-model="tab">
@@ -1031,7 +1046,8 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已审核" value="APPROVED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button :icon="Search" @click="loadOrgs">查询</el-button>
+            <el-button type="primary" plain :icon="Search" @click="loadOrgs">查询</el-button>
+            <el-button @click="resetOrgs">重置</el-button>
             <div class="toolbar-right">
               <el-upload
                 v-if="canOrgImport"
@@ -1048,7 +1064,7 @@ function vehicleStatusLabel(status: string) {
               >
             </div>
           </div>
-          <el-table v-loading="loading" :data="orgs" size="small" row-key="emergencyOrgId" empty-text="暂无机构">
+          <el-table v-loading="loading" :data="pagedOrgs" size="small" row-key="emergencyOrgId" empty-text="暂无机构">
             <el-table-column prop="orgName" label="机构名称" min-width="220" show-overflow-tooltip />
             <el-table-column prop="orgType" label="类型" width="100" />
             <el-table-column prop="leader" label="负责人" width="120">
@@ -1060,12 +1076,12 @@ function vehicleStatusLabel(status: string) {
                 {{ row.duties || '—' }}<span class="muted">｜{{ row.coverage || '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="审核" width="90" align="center">
+            <el-table-column label="审核" width="90" align="center" fixed="right">
               <template #default="{ row }">
-                <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
+                <AppStatusTag :status="auditLabel(row.auditStatus)" />
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="220" fixed="right">
+            <el-table-column label="操作" width="200" fixed="right">
               <template #default="{ row }">
                 <el-button v-if="canOrgEdit" link type="primary" @click="openOrgEdit(row)">编辑</el-button>
                 <el-button
@@ -1075,17 +1091,32 @@ function vehicleStatusLabel(status: string) {
                   @click="auditRow('org', row.emergencyOrgId, true)"
                   >通过</el-button
                 >
-                <el-button
-                  v-if="canOrgAudit && row.auditStatus === 'PENDING'"
-                  link
-                  type="warning"
-                  @click="auditRow('org', row.emergencyOrgId, false)"
-                  >退回</el-button
+                <el-dropdown
+                  v-if="(canOrgAudit && row.auditStatus === 'PENDING') || canOrgDelete"
+                  trigger="click"
                 >
-                <el-button v-if="canOrgDelete" link type="danger" @click="removeOrg(row)">删除</el-button>
+                  <el-button link type="primary">更多</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item
+                        v-if="canOrgAudit && row.auditStatus === 'PENDING'"
+                        @click="auditRow('org', row.emergencyOrgId, false)"
+                        >退回</el-dropdown-item
+                      >
+                      <el-dropdown-item v-if="canOrgDelete" divided @click="removeOrg(row)"
+                        >删除</el-dropdown-item
+                      >
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
             </el-table-column>
           </el-table>
+          <AppPagination
+            v-model:page="orgPage"
+            v-model:page-size="orgPageSize"
+            :total="orgs.length"
+          />
 
           <div class="section-head">
             <span>机构协同关系</span>
@@ -1213,7 +1244,7 @@ function vehicleStatusLabel(status: string) {
                     <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="250" fixed="right">
+                <el-table-column label="操作" width="200" fixed="right">
                   <template #default="{ row }">
                     <el-button v-if="canStaffEdit" link type="primary" @click="openStaff(row)">编辑</el-button>
                     <el-button link type="primary" @click="openCerts(row)">资质</el-button>
@@ -1224,14 +1255,24 @@ function vehicleStatusLabel(status: string) {
                       @click="auditRow('staff', row.staffId, true)"
                       >通过</el-button
                     >
-                    <el-button
-                      v-if="canStaffAudit && row.auditStatus === 'PENDING'"
-                      link
-                      type="warning"
-                      @click="auditRow('staff', row.staffId, false)"
-                      >退回</el-button
+                    <el-dropdown
+                      v-if="(canStaffAudit && row.auditStatus === 'PENDING') || canStaffEdit"
+                      trigger="click"
                     >
-                    <el-button v-if="canStaffEdit" link type="danger" @click="removeStaff(row)">删除</el-button>
+                      <el-button link type="primary">更多</el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item
+                            v-if="canStaffAudit && row.auditStatus === 'PENDING'"
+                            @click="auditRow('staff', row.staffId, false)"
+                            >退回</el-dropdown-item
+                          >
+                          <el-dropdown-item v-if="canStaffEdit" divided @click="removeStaff(row)"
+                            >删除</el-dropdown-item
+                          >
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </template>
                 </el-table-column>
               </el-table>
@@ -1950,7 +1991,7 @@ function vehicleStatusLabel(status: string) {
 .resource-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 .header-actions {
   display: flex;

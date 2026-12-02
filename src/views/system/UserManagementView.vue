@@ -3,15 +3,15 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   Edit,
-  Key,
   Plus,
   Refresh,
   Search,
-  SwitchButton,
   UserFilled,
   View,
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
   addUser,
   assignUserRoles,
@@ -149,6 +149,17 @@ const filteredUsers = computed(() => {
     if (query.status !== undefined && user.status !== query.status) return false
     return true
   })
+})
+const userPage = ref(1)
+const userPageSize = ref(20)
+const pagedUsers = computed(() =>
+  filteredUsers.value.slice(
+    (userPage.value - 1) * userPageSize.value,
+    userPage.value * userPageSize.value,
+  ),
+)
+watch(filteredUsers, () => {
+  userPage.value = 1
 })
 const formRoleOptions = computed(() =>
   formData.orgId === undefined ? [] : roles.value.filter((role) => role.orgId === formData.orgId),
@@ -447,7 +458,7 @@ function roleNames(ids: number[]) {
       description="维护系统用户、所属机构与部门，并分配角色和登录状态。"
     >
       <template #default>
-        <el-button :icon="Refresh" @click="loadUsers">刷新</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="loadUsers" />
         <el-button v-permission="'sys:user:create'" type="primary" :icon="Plus" @click="openCreate">
           新增用户
         </el-button>
@@ -571,7 +582,7 @@ function roleNames(ids: number[]) {
       />
       <el-table
         v-loading="loading"
-        :data="filteredUsers"
+        :data="pagedUsers"
         row-key="userId"
         empty-text="暂无符合条件的用户"
       >
@@ -606,15 +617,13 @@ function roleNames(ids: number[]) {
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag :type="statusTagType(row.status)" effect="light">{{
-              statusLabel(row.status)
-            }}</el-tag>
+            <AppStatusTag :status="row.status === 1 ? '启用' : '停用'" />
           </template>
         </el-table-column>
         <el-table-column label="创建时间" width="175">
           <template #default="{ row }">{{ formatSystemDateTime(row.createTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="310" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-tooltip
@@ -651,62 +660,40 @@ function roleNames(ids: number[]) {
                 >
               </span>
             </el-tooltip>
-            <el-tooltip
-              :disabled="canManage(row)"
-              :content="manageDisabledReason(row)"
-              placement="top"
-            >
-              <span>
-                <el-button
-                  v-permission="'sys:user:edit'"
-                  link
-                  type="warning"
-                  :icon="Key"
-                  :disabled="!canManage(row)"
-                  @click="openResetPassword(row)"
-                  >重置密码</el-button
-                >
-              </span>
-            </el-tooltip>
-            <el-tooltip
-              :disabled="canManage(row)"
-              :content="manageDisabledReason(row)"
-              placement="top"
-            >
-              <span>
-                <el-button
-                  v-permission="'sys:user:edit'"
-                  link
-                  :type="row.status === 1 ? 'warning' : 'success'"
-                  :icon="SwitchButton"
-                  :disabled="!canManage(row)"
-                  :loading="operatingId === row.userId"
-                  @click="toggleStatus(row)"
-                  >{{ row.status === 1 ? '停用' : '启用' }}</el-button
-                >
-              </span>
-            </el-tooltip>
-            <el-tooltip
-              :disabled="canManage(row)"
-              :content="manageDisabledReason(row)"
-              placement="top"
-            >
-              <span>
-                <el-button
-                  v-permission="'sys:user:delete'"
-                  link
-                  type="danger"
-                  :disabled="!canManage(row)"
-                  :loading="operatingId === row.userId"
-                  @click="handleDelete(row)"
-                  >删除</el-button
-                >
-              </span>
-            </el-tooltip>
+            <el-dropdown trigger="click">
+              <el-button link type="primary">更多</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-permission="'sys:user:edit'"
+                    :disabled="!canManage(row)"
+                    @click="openResetPassword(row)"
+                    >重置密码</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-permission="'sys:user:edit'"
+                    :disabled="!canManage(row)"
+                    @click="toggleStatus(row)"
+                    >{{ row.status === 1 ? '停用' : '启用' }}</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-permission="'sys:user:delete'"
+                    :disabled="!canManage(row)"
+                    divided
+                    @click="handleDelete(row)"
+                    >删除</el-dropdown-item
+                  >
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
-      <div class="table-footer">共 {{ filteredUsers.length }} 条</div>
+      <AppPagination
+        v-model:page="userPage"
+        v-model:page-size="userPageSize"
+        :total="filteredUsers.length"
+      />
     </div>
 
     <el-drawer

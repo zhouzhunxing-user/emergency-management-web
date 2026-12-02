@@ -1,0 +1,91 @@
+<script setup lang="ts">
+withDefaults(
+  defineProps<{
+    items: Array<{
+      label: string
+      value: string | number
+      tone?: 'default' | 'primary' | 'success' | 'warning' | 'danger'
+      hint?: string
+    }>
+    columns?: number
+  }>(),
+  {
+    columns: 0,
+  },
+)
+</script>
+
+<template>
+  <section
+    class="app-kpi-strip"
+    :style="columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined"
+  >
+    <div v-for="item in items" :key="item.label" class="app-kpi-strip__item">
+      <span class="app-kpi-strip__label">{{ item.label }}</span>
+      <strong class="app-kpi-strip__value" :class="`is-${item.tone || 'default'}`">
+        {{ item.value }}
+      </strong>
+      <span v-if="item.hint" class="app-kpi-strip__hint">{{ item.hint }}</span>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.app-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--border-divider);
+  box-shadow: var(--shadow-card);
+}
+
+.app-kpi-strip__item {
+  display: flex;
+  min-height: 78px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 18px;
+  background: var(--bg-card);
+}
+
+.app-kpi-strip__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.app-kpi-strip__value {
+  color: var(--text-primary);
+  font-family: var(--num-font);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-kpi-strip__value.is-primary {
+  color: var(--primary);
+}
+
+.app-kpi-strip__value.is-success {
+  color: var(--success);
+}
+
+.app-kpi-strip__value.is-warning {
+  color: var(--warning);
+}
+
+.app-kpi-strip__value.is-danger {
+  color: var(--danger);
+}
+
+.app-kpi-strip__hint {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+</style>

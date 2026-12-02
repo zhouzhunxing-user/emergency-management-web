@@ -258,7 +258,7 @@ function replay(call: PreviewCall) {
           <el-tab-pane label="客服受理" name="CUSTOMER" />
         </el-tabs>
         <div class="toolbar-actions">
-          <el-button :icon="Refresh" @click="refreshCalls">刷新</el-button>
+          <el-button :icon="Refresh" circle title="刷新" @click="refreshCalls" />
           <el-button type="primary" :icon="Plus" @click="simulateCall">样片新来电</el-button>
         </div>
       </div>
@@ -381,7 +381,7 @@ function replay(call: PreviewCall) {
   align-items: center;
   gap: 8px;
   margin: 0 0 6px;
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .page-header p {

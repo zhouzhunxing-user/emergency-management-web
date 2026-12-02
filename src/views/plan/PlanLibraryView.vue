@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   abolishPlanDoc,
@@ -97,6 +99,11 @@ const docEventType = ref('')
 const docLevel = ref('')
 const docStatus = ref('')
 const docs = ref<PlanDoc[]>([])
+const planPage = ref(1)
+const planPageSize = ref(20)
+const pagedDocs = computed(() =>
+  docs.value.slice((planPage.value - 1) * planPageSize.value, planPage.value * planPageSize.value),
+)
 const docsLoading = ref(false)
 
 const detailVisible = ref(false)
@@ -181,6 +188,16 @@ async function loadSummary() {
   } catch {
     Object.assign(summary, createSummary())
   }
+}
+
+function resetDocs() {
+  docKeyword.value = ''
+  docCategory.value = ''
+  docEventType.value = ''
+  docLevel.value = ''
+  docStatus.value = ''
+  planPage.value = 1
+  void loadDocs()
 }
 
 async function loadDocs() {
@@ -662,11 +679,6 @@ function docStatusLabel(status?: string) {
 function versionActionLabel(action?: string) {
   return action ? VERSION_ACTIONS[action] || action : '—'
 }
-function docStatusTag(status?: string) {
-  if (status === 'PUBLISHED') return 'success'
-  if (status === 'PENDING' || status === 'TO_PUBLISH') return 'warning'
-  return 'info'
-}
 function refStatusLabel(status?: string) {
   return status ? REF_STATUS[status] || status : '—'
 }
@@ -694,7 +706,7 @@ function text(value?: string | number | null) {
         <p>预案编制、审核发布、版本与复审管理，并归集编制依据文件与演练培训记录。</p>
       </div>
       <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button :icon="Search" @click="openMatch">预案匹配</el-button>
         <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
         <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
@@ -774,11 +786,12 @@ function text(value?: string | number | null) {
               <el-option label="已发布" value="PUBLISHED" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
-            <el-button :icon="Search" @click="loadDocs">查询</el-button>
+            <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
+            <el-button @click="resetDocs">重置</el-button>
           </div>
           <el-table
             v-loading="docsLoading"
-            :data="docs"
+            :data="pagedDocs"
             size="small"
             row-key="planId"
             empty-text="暂无预案"
@@ -810,9 +823,7 @@ function text(value?: string | number | null) {
             <el-table-column prop="version" label="版本" width="80" align="center" />
             <el-table-column label="状态" width="95" align="center">
               <template #default="{ row }">
-                <el-tag :type="docStatusTag(row.status)" size="small">{{
-                  docStatusLabel(row.status)
-                }}</el-tag>
+                <AppStatusTag :status="docStatusLabel(row.status)" />
               </template>
             </el-table-column>
             <el-table-column label="更新人 / 时间" width="170">
@@ -821,7 +832,7 @@ function text(value?: string | number | null) {
                 <span class="muted">{{ text(row.updateTime) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="330" fixed="right">
+            <el-table-column label="操作" width="180" fixed="right">
               <template #default="{ row }">
                 <div class="cell-actions" @click.stop>
                   <el-button link type="primary" @click="openDetail(row)">详情</el-button>
@@ -832,42 +843,53 @@ function text(value?: string | number | null) {
                     @click="openEditDoc(row)"
                     >编辑</el-button
                   >
-                  <el-button
-                    v-if="canDocSubmit && row.status === 'DRAFT'"
-                    link
-                    type="success"
-                    @click="submitDoc(row)"
-                    >提交审核</el-button
-                  >
-                  <template v-if="canDocApprove && row.status === 'PENDING'">
-                    <el-button link type="success" @click="approveDoc(row, true)">通过</el-button>
-                    <el-button link type="warning" @click="approveDoc(row, false)">退回</el-button>
-                  </template>
-                  <el-button
-                    v-if="canDocPublish && row.status === 'TO_PUBLISH'"
-                    link
-                    type="primary"
-                    @click="openPublish(row)"
-                    >发布</el-button
-                  >
-                  <el-button
-                    v-if="canDocAbolish && row.status === 'PUBLISHED'"
-                    link
-                    type="warning"
-                    @click="abolishDoc(row)"
-                    >废止</el-button
-                  >
-                  <el-button
-                    v-if="canDocDelete && ['DRAFT', 'ABOLISHED'].includes(row.status)"
-                    link
-                    type="danger"
-                    @click="removeDoc(row)"
-                    >删除</el-button
-                  >
+                  <el-dropdown trigger="click">
+                    <el-button link type="primary">更多</el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item
+                          v-if="canDocSubmit && row.status === 'DRAFT'"
+                          @click="submitDoc(row)"
+                          >提交审核</el-dropdown-item
+                        >
+                        <el-dropdown-item
+                          v-if="canDocApprove && row.status === 'PENDING'"
+                          @click="approveDoc(row, true)"
+                          >审核通过</el-dropdown-item
+                        >
+                        <el-dropdown-item
+                          v-if="canDocApprove && row.status === 'PENDING'"
+                          @click="approveDoc(row, false)"
+                          >审核退回</el-dropdown-item
+                        >
+                        <el-dropdown-item
+                          v-if="canDocPublish && row.status === 'TO_PUBLISH'"
+                          @click="openPublish(row)"
+                          >发布</el-dropdown-item
+                        >
+                        <el-dropdown-item
+                          v-if="canDocAbolish && row.status === 'PUBLISHED'"
+                          @click="abolishDoc(row)"
+                          >废止</el-dropdown-item
+                        >
+                        <el-dropdown-item
+                          v-if="canDocDelete && ['DRAFT', 'ABOLISHED'].includes(row.status)"
+                          divided
+                          @click="removeDoc(row)"
+                          >删除</el-dropdown-item
+                        >
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
                 </div>
               </template>
             </el-table-column>
           </el-table>
+          <AppPagination
+            v-model:page="planPage"
+            v-model:page-size="planPageSize"
+            :total="docs.length"
+          />
         </el-tab-pane>
 
         <!-- 参考文件 -->
@@ -1435,8 +1457,8 @@ function text(value?: string | number | null) {
 }
 .page-header h2 {
   margin: 0 0 4px;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 .page-header p {
   margin: 0;

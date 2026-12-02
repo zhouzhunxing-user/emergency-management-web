@@ -578,7 +578,7 @@ async function sinkTemplate() {
         <p>登记或接收突发事件后确认级别、匹配预案模板，自动生成处置方案并推送协同调度，闭环后沉淀案例。</p>
       </div>
       <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reloadAll">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reloadAll" />
         <el-button v-if="canCreateEvent" type="primary" :icon="Plus" @click="openRegister"
           >登记事件</el-button
         >
@@ -1213,8 +1213,8 @@ async function sinkTemplate() {
 .page-header h2 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 .page-header p {
   margin: 0;

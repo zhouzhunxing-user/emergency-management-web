@@ -3,8 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import {
-  Document,
-  Download,
+  ArrowDown,
   Plus,
   Printer,
   Refresh,
@@ -816,19 +815,8 @@ function formatFileSize(size: number) {
         <el-tag type="info" effect="plain" size="small">八类记录统一台账</el-tag>
       </div>
       <div class="header-actions">
-        <el-button v-permission="'emg:duty:document:list'" @click="documentsPanel?.open()">收发文中心</el-button>
-        <el-button :icon="Refresh" @click="refreshAll">刷新</el-button>
-        <el-button
-          v-permission="'emg:duty:record:export'"
-          :icon="Download"
-          @click="exportRecords"
-          >导出</el-button
-        >
-        <el-button
-          v-permission="'emg:duty:record:export'"
-          :icon="Document"
-          @click="exportShiftSummary"
-          >值班总结</el-button
+        <el-button v-permission="'emg:duty:document:list'" @click="documentsPanel?.open()"
+          >收发文中心</el-button
         >
         <el-button
           v-if="!authStore.readOnly"
@@ -839,14 +827,32 @@ function formatFileSize(size: number) {
         <el-button
           v-if="!authStore.readOnly"
           v-permission="'emg:duty:record:create'"
-          type="primary"
-          :icon="Plus"
           @click="openCreate('ASSURANCE_TASK')"
           >新建保障任务</el-button
         >
+        <el-dropdown trigger="click">
+          <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-permission="'emg:duty:record:export'"
+                @click="exportRecords"
+                >导出记录</el-dropdown-item
+              >
+              <el-dropdown-item
+                v-permission="'emg:duty:record:export'"
+                @click="exportShiftSummary"
+                >值班总结</el-dropdown-item
+              >
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button :icon="Refresh" circle title="刷新" @click="refreshAll" />
         <el-button
           v-if="!authStore.readOnly"
           v-permission="'emg:duty:record:create'"
+          type="primary"
+          :icon="Plus"
           @click="openCreate()"
           >登记事项</el-button
         >
@@ -1449,8 +1455,8 @@ function formatFileSize(size: number) {
 .page-title h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .header-actions {

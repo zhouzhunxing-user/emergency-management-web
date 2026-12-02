@@ -33,6 +33,8 @@ import {
   signTransfer,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import ResourceAttachmentDrawer from './ResourceAttachmentDrawer.vue'
 import type {
   ResourceCategory,
@@ -73,6 +75,14 @@ const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 const categories = ref<ResourceCategory[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
 const materials = ref<ResourceMaterial[]>([])
+const materialPage = ref(1)
+const materialPageSize = ref(20)
+const pagedMaterials = computed(() =>
+  materials.value.slice(
+    (materialPage.value - 1) * materialPageSize.value,
+    materialPage.value * materialPageSize.value,
+  ),
+)
 const moves = ref<ResourceStockMove[]>([])
 const transfers = ref<ResourceTransfer[]>([])
 const checks = ref<ResourceStockCheck[]>([])
@@ -175,7 +185,16 @@ async function loadBase() {
   }
 }
 
+function resetMaterials() {
+  materialKeyword.value = ''
+  materialCategory.value = undefined
+  materialWarehouse.value = undefined
+  materialWarnOnly.value = false
+  void loadMaterials()
+}
+
 async function loadMaterials() {
+  materialPage.value = 1
   try {
     materials.value = await listMaterials({
       keyword: materialKeyword.value.trim(),
@@ -729,18 +748,17 @@ function isToOrg(row: ResourceTransfer) {
 
 <template>
   <section class="resource-page">
-    <header class="page-header">
-      <div>
-        <h2>物资装备</h2>
-        <p>物资分类、仓库、库存台账、出入库、跨机构调拨与盘点；库存变动均留痕。</p>
-      </div>
-      <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+    <AppPageHeader
+      title="物资装备"
+      description="物资分类、仓库、库存台账、出入库、跨机构调拨与盘点；库存变动均留痕。"
+    >
+      <template #actions>
+        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
         <el-button v-if="canMaterialExport" :icon="Download" @click="exportMaterialCsv"
           >导出物资</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <div class="page-card">
       <el-tabs v-model="tab">
@@ -771,7 +789,8 @@ function isToOrg(row: ResourceTransfer) {
               />
             </el-select>
             <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
-            <el-button :icon="Search" @click="loadMaterials">查询</el-button>
+            <el-button type="primary" plain :icon="Search" @click="loadMaterials">查询</el-button>
+            <el-button @click="resetMaterials">重置</el-button>
             <div class="toolbar-right">
               <el-button v-if="canMaterialImport" :icon="Download" @click="downloadMaterialImportTemplate"
                 >导入模板</el-button
@@ -795,7 +814,7 @@ function isToOrg(row: ResourceTransfer) {
           </div>
           <el-table
             v-loading="loading"
-            :data="materials"
+            :data="pagedMaterials"
             size="small"
             row-key="materialId"
             empty-text="暂无物资"
@@ -826,7 +845,7 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="ownerName" label="负责人" width="100" />
-            <el-table-column label="操作" width="320" fixed="right">
+            <el-table-column label="操作" width="240" fixed="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -844,18 +863,30 @@ function isToOrg(row: ResourceTransfer) {
                 <el-button v-if="canStockOut" link type="warning" @click="openMove('OUT', row)"
                   >出库</el-button
                 >
-                <el-button v-if="canTransferCreate" link type="primary" @click="openTransfer(row)"
-                  >调拨</el-button
-                >
-                <el-button v-if="canMaterialEdit" link type="primary" @click="openMaterial(row)"
-                  >编辑</el-button
-                >
-                <el-button v-if="canMaterialDelete" link type="danger" @click="removeMaterial(row)"
-                  >删除</el-button
-                >
+                <el-dropdown v-if="canTransferCreate || canMaterialEdit || canMaterialDelete" trigger="click">
+                  <el-button link type="primary">更多</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-if="canTransferCreate" @click="openTransfer(row)"
+                        >调拨</el-dropdown-item
+                      >
+                      <el-dropdown-item v-if="canMaterialEdit" @click="openMaterial(row)"
+                        >编辑</el-dropdown-item
+                      >
+                      <el-dropdown-item v-if="canMaterialDelete" divided @click="removeMaterial(row)"
+                        >删除</el-dropdown-item
+                      >
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
             </el-table-column>
           </el-table>
+          <AppPagination
+            v-model:page="materialPage"
+            v-model:page-size="materialPageSize"
+            :total="materials.length"
+          />
         </el-tab-pane>
 
         <!-- 出入库 -->
@@ -904,7 +935,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="220" fixed="right">
+            <el-table-column label="操作" width="220">
               <template #default="{ row }">
                 <el-button
                   link
@@ -974,7 +1005,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="260" fixed="right">
+            <el-table-column label="操作" width="260">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openProgress(row)">进度</el-button>
                 <template v-if="canTransferApprove && row.status === 'PENDING' && isFromOrg(row)">
@@ -1048,7 +1079,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="260" fixed="right">
+            <el-table-column label="操作" width="260">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openReport(row)">报告</el-button>
                 <el-button link type="primary" @click="openCheckDetail(row)">明细</el-button>
@@ -1502,7 +1533,7 @@ function isToOrg(row: ResourceTransfer) {
 .resource-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 .header-actions,
 .toolbar,

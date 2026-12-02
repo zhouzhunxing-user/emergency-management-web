@@ -96,6 +96,14 @@ function search() {
   page.value = 1
   void load()
 }
+
+function resetFilters() {
+  status.value = ''
+  keywordInput.value = ''
+  keyword.value = ''
+  page.value = 1
+  void load()
+}
 async function loadDetail(id: number) {
   const token = ++detailRequest
   detailLoading.value = true
@@ -246,8 +254,8 @@ onMounted(syncFocus)
         @clear="search"
       />
       <el-checkbox v-model="mine" @change="search">仅看我承办</el-checkbox>
-      <el-button :icon="Search" @click="search">查询</el-button>
-      <el-button :icon="Refresh" @click="load">刷新</el-button>
+      <el-button type="primary" plain :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
+      <el-button :icon="Refresh" circle title="刷新" @click="load" />
     </div>
     <div class="complaint-table">
       <el-table

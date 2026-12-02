@@ -205,7 +205,7 @@ async function confirmArchive() {
         <el-tag type="info" effect="plain" size="small">只读留痕</el-tag>
       </div>
       <div class="header-actions">
-        <el-button :icon="Refresh" @click="loadLogs">刷新</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="loadLogs" />
         <el-button v-permission="'sys:audit:export'" :icon="Download" @click="handleExport"
           >导出</el-button
         >

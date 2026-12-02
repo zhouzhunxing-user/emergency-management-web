@@ -230,7 +230,7 @@ defineExpose({ load })
     <section class="setting-block">
       <div class="block-head">
         <span>资源规则</span>
-        <el-button :icon="Refresh" size="small" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" size="small" circle title="刷新" @click="load" />
       </div>
       <el-form label-position="top" class="setting-form">
         <el-form-item label="资质到期提醒（天）">

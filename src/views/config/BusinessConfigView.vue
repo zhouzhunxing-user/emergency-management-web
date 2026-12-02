@@ -37,6 +37,7 @@ import PlanSettingsPanel from './PlanSettingsPanel.vue'
 import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
 import type {
   DutyAttendanceRuleSaveData,
@@ -181,6 +182,11 @@ const groupTabs = computed(() =>
     (tab) => tab.name !== 'plan' || canPlanSetting.value,
   ),
 )
+
+function selectTab(group: ConfigGroup, tab: ConfigTabName) {
+  activeGroup.value = group
+  activeTab.value = tab
+}
 
 watch(activeGroup, () => {
   const tabs = groupTabs.value
@@ -662,59 +668,60 @@ function dateTypeLabel(type: string) {
 
 <template>
   <section class="module-page config-page">
-    <div class="page-header">
-      <el-tooltip
-        content="统一维护各业务模块的规则、模板和阈值；业务台账与办理记录仍在各业务模块。"
-        placement="bottom-start"
-        :show-after="200"
-      >
-        <h2>业务配置</h2>
-      </el-tooltip>
-      <div class="header-actions">
-        <el-tag type="info" effect="plain">{{ currentOrgName }}</el-tag>
-        <el-button :icon="Refresh" @click="refreshAll">刷新</el-button>
-      </div>
-    </div>
+    <AppPageHeader
+      title="业务配置"
+      description="统一维护各业务模块的规则、模板和阈值；业务台账与办理记录仍在各业务模块。"
+    >
+      <template #actions>
+        <el-tooltip content="刷新配置" placement="bottom">
+          <el-button :icon="Refresh" circle @click="refreshAll" />
+        </el-tooltip>
+      </template>
+    </AppPageHeader>
 
-    <div class="white-card">
-      <el-alert
-        v-if="readOnly"
-        class="readonly-alert"
-        type="warning"
-        :closable="false"
-        show-icon
-        title="当前为含下级监管视图，配置只读"
-      >
-        <div class="readonly-body">
-          <span>需要修改班次、考勤规则、特殊日期、班组或巡查计划时，请切换到本级。</span>
-          <el-button
-            size="small"
-            type="primary"
-            plain
-            :loading="switchingScope"
-            @click="switchToLocal"
-            >切换为本级</el-button
+    <div class="config-layout">
+      <aside class="config-nav white-card">
+        <div v-for="group in CONFIG_GROUPS" :key="group.value" class="config-nav__group">
+          <div class="config-nav__title">{{ group.label }}</div>
+          <button
+            v-for="tab in CONFIG_TABS.filter(
+              (item) => item.group === group.value && (item.name !== 'plan' || canPlanSetting),
+            )"
+            :key="tab.name"
+            type="button"
+            class="config-nav__item"
+            :class="{ 'is-active': activeTab === tab.name }"
+            @click="selectTab(group.value, tab.name)"
           >
+            {{ tab.label }}
+          </button>
         </div>
-      </el-alert>
-      <div class="card-toolbar">
-        <div class="filter-group config-toolbar-left">
-          <el-segmented
-            v-model="activeGroup"
-            :options="CONFIG_GROUPS"
-            size="small"
-            class="config-groups"
-          />
-          <el-tabs v-model="activeTab" class="config-tabs">
-            <el-tab-pane
-              v-for="tab in groupTabs"
-              :key="tab.name"
-              :label="tab.label"
-              :name="tab.name"
-            />
-          </el-tabs>
-        </div>
-        <div class="card-actions">
+      </aside>
+
+      <div class="white-card">
+        <el-alert
+          v-if="readOnly"
+          class="readonly-alert"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="当前为含下级监管视图，配置只读"
+        >
+          <div class="readonly-body">
+            <span>需要修改班次、考勤规则、特殊日期、班组或巡查计划时，请切换到本级。</span>
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :loading="switchingScope"
+              @click="switchToLocal"
+              >切换为本级</el-button
+            >
+          </div>
+        </el-alert>
+        <div class="card-toolbar">
+          <div class="filter-group config-toolbar-left"></div>
+          <div class="card-actions">
           <el-upload
             v-if="activeTab === 'shifts' && !readOnly"
             v-permission="'emg:config:duty:shift:create'"
@@ -1058,6 +1065,7 @@ function dateTypeLabel(type: string) {
         <span>{{ currentOrgName }}</span>
       </div>
     </div>
+    </div>
 
     <el-drawer
       v-model="shiftVisible"
@@ -1305,9 +1313,9 @@ function dateTypeLabel(type: string) {
   cursor: help;
   margin: 0;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
-  line-height: 28px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
 }
 
 .header-actions {
@@ -1349,29 +1357,54 @@ function dateTypeLabel(type: string) {
   gap: 16px;
 }
 
-.config-groups {
-  flex: 0 0 auto;
-  padding: 3px;
-  border-radius: 9px;
-  background: #eef3fb;
+.config-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
 }
 
-.config-groups :deep(.el-segmented__group) {
-  gap: 2px;
+.config-nav {
+  display: flex;
+  flex: 0 0 196px;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 12px 10px;
 }
 
-.config-groups :deep(.el-segmented__item) {
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 7px;
-  color: var(--ink-3);
-  font-size: 13px;
-}
-
-.config-groups :deep(.el-segmented__item.is-selected) {
-  color: var(--brand);
+.config-nav__title {
+  padding: 0 10px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 2px 6px -2px rgb(31 42 50 / 18%);
+  line-height: 18px;
+}
+
+.config-nav__item {
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-regular);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.config-nav__item:hover {
+  background: var(--bg-hover);
+}
+
+.config-nav__item.is-active {
+  border-left-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .config-tabs {

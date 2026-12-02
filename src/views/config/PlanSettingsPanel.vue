@@ -71,7 +71,7 @@ defineExpose({ load })
     <section class="setting-block">
       <div class="block-head">
         <span>预案复审与演练提醒</span>
-        <el-button :icon="Refresh" size="small" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" size="small" circle title="刷新" @click="load" />
       </div>
       <el-form label-position="top" class="setting-form">
         <el-form-item label="复审周期（月）">

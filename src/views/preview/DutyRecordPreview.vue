@@ -777,7 +777,7 @@ onMounted(() => {
           <el-option label="值班长 · 马晓东" value="LEADER" />
           <el-option label="管理员 · 只读" value="ADMIN" />
         </el-select>
-        <el-button :icon="Refresh" @click="resetFilters">刷新</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="resetFilters" />
         <el-button :icon="DataAnalysis" @click="statsVisible = true">统计</el-button>
         <el-button :icon="Download" @click="exportRecords">导出</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate"
@@ -1365,8 +1365,8 @@ onMounted(() => {
 .page-title h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 28px;
 }
 

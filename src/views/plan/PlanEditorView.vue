@@ -1061,8 +1061,8 @@ const summaryRows = computed(() => [
 .page-header h2 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 .page-header p {
   margin: 0;

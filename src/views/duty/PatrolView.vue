@@ -151,6 +151,17 @@ const visibleTasks = computed(() =>
     return task.taskStatus === statusFilter.value
   }),
 )
+const patrolPage = ref(1)
+const patrolPageSize = ref(20)
+const pagedTasks = computed(() =>
+  visibleTasks.value.slice(
+    (patrolPage.value - 1) * patrolPageSize.value,
+    patrolPage.value * patrolPageSize.value,
+  ),
+)
+watch(visibleTasks, () => {
+  patrolPage.value = 1
+})
 const summary = computed(() => ({
   total: tasks.value.length,
   approval: tasks.value.filter((task) => task.planReviewStatus === 'PENDING').length,
@@ -678,7 +689,7 @@ async function openStats() {
           @change="loadTasks"
         />
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">巡查统计</el-button>
-        <el-button :icon="Refresh" @click="refresh">刷新</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="refresh" />
       </div>
     </header>
 
@@ -785,7 +796,7 @@ async function openStats() {
         <el-table
           ref="patrolTableRef"
           v-loading="loading"
-          :data="visibleTasks"
+          :data="pagedTasks"
           row-key="taskId"
           height="100%"
           stripe
@@ -881,8 +892,13 @@ async function openStats() {
         </el-table>
       </div>
       <div class="card-footer">
-        <span>共 {{ tasks.length }} 个任务</span>
-        <span>异常处理在信息记录中办结</span>
+        <AppPagination
+          v-model:page="patrolPage"
+          v-model:page-size="patrolPageSize"
+          :total="visibleTasks.length"
+        >
+          共 {{ visibleTasks.length }} 个任务，异常处理在信息记录中办结
+        </AppPagination>
       </div>
     </div>
 
@@ -1421,8 +1437,8 @@ async function openStats() {
 .page-header h2 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .page-header p {

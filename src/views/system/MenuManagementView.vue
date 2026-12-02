@@ -324,7 +324,7 @@ async function handleDelete(menu: MenuNode) {
       description="维护目录、页面和按钮权限；其他业务模块保持原有停用状态。"
     >
       <template #default>
-        <el-button :icon="Refresh" :loading="loading" @click="loadMenus">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadMenus" />
         <el-button
           v-permission="'sys:menu:create'"
           type="primary"

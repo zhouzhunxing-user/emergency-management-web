@@ -134,13 +134,10 @@ async function readAllNotices() {
       <div>
         <div class="eyebrow">{{ data?.date || '' }} {{ data?.weekday || '' }}</div>
         <h1>值守工作台</h1>
-        <p>
-          {{ data?.orgName || authStore.currentOrg?.orgName || '' }}
-          <template v-if="data?.roleLabel"> · 当前为「{{ data.roleLabel }}」视角</template>
-        </p>
+        <p v-if="data?.roleLabel">当前为「{{ data.roleLabel }}」视角</p>
       </div>
       <div class="head-actions">
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="load" />
         <el-button :icon="Document" @click="go('/duty/records')">信息记录</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate">
           新增记录
@@ -411,7 +408,7 @@ async function readAllNotices() {
 
 h1 {
   margin: 0 0 6px;
-  font-size: 26px;
+  font-size: 18px;
 }
 
 .page-head p {

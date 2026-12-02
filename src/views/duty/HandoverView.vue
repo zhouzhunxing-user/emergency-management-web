@@ -230,7 +230,7 @@ const stepActive = computed(() => {
 
 onMounted(() => {
   void loadAll()
-  void loadUsers()
+  if (authStore.hasPermission('emg:duty:handover:assign')) void loadUsers()
   void loadShiftContext()
 })
 
@@ -370,6 +370,13 @@ function changeTrackStatus() {
 }
 
 function searchTracking() {
+  trackPage.value = 1
+  void loadTracking()
+}
+
+function resetTracking() {
+  trackStatus.value = 'open'
+  trackKeyword.value = ''
   trackPage.value = 1
   void loadTracking()
 }
@@ -913,7 +920,7 @@ function formatFileSize(size: number) {
       </div>
       <div class="header-actions">
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
-        <el-button :icon="Refresh" @click="loadAll">刷新</el-button>
+        <el-button :icon="Refresh" circle title="刷新" @click="loadAll" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
           >发起交接</el-button
         >
@@ -1284,8 +1291,9 @@ function formatFileSize(size: number) {
                 <el-option label="已闭环" value="closed" />
                 <el-option label="全部" value="all" />
               </el-select>
-              <el-button :icon="Search" @click="searchTracking">查询</el-button>
-              <el-button :icon="Refresh" @click="loadTracking">刷新</el-button>
+              <el-button type="primary" plain :icon="Search" @click="searchTracking">查询</el-button>
+              <el-button @click="resetTracking">重置</el-button>
+              <el-button :icon="Refresh" circle title="刷新" @click="loadTracking" />
             </div>
           </div>
           <el-table
@@ -1840,8 +1848,8 @@ function formatFileSize(size: number) {
 .page-header h2 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 22px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .page-header p {

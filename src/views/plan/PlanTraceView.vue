@@ -112,6 +112,11 @@ const reviewForm = reactive({
 
 // ------------------------------------------------------------------ 案例库
 const cases = ref<PlanCase[]>([])
+const casePage = ref(1)
+const casePageSize = ref(20)
+const pagedCases = computed(() =>
+  cases.value.slice((casePage.value - 1) * casePageSize.value, casePage.value * casePageSize.value),
+)
 const casesLoading = ref(false)
 const caseKeyword = ref('')
 const caseEventType = ref('')
@@ -386,6 +391,13 @@ async function submitReview() {
 }
 
 // ------------------------------------------------------------------ 案例库
+function resetCases() {
+  caseKeyword.value = ''
+  caseEventType.value = ''
+  casePage.value = 1
+  void loadCases()
+}
+
 async function loadCases() {
   casesLoading.value = true
   try {
@@ -543,7 +555,7 @@ function templateName(id?: number) {
         <p>事件处置过程全要素留痕，预案与历史案例逐节点比对，支撑复盘与版本迭代。</p>
       </div>
       <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
       </div>
     </header>
 
@@ -888,7 +900,8 @@ function templateName(id?: number) {
             >
               <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-button :icon="Search" @click="loadCases">查询</el-button>
+            <el-button type="primary" plain :icon="Search" @click="loadCases">查询</el-button>
+            <el-button @click="resetCases">重置</el-button>
             <div class="toolbar-right">
               <el-button :icon="Download" @click="exportCases">导出案例</el-button>
               <el-button v-if="canCaseEdit" type="primary" :icon="Plus" @click="openCase()"
@@ -898,7 +911,7 @@ function templateName(id?: number) {
           </div>
           <el-table
             v-loading="casesLoading"
-            :data="cases"
+            :data="pagedCases"
             size="small"
             row-key="caseId"
             empty-text="暂无案例"
@@ -1154,8 +1167,8 @@ function templateName(id?: number) {
 }
 .page-header h2 {
   margin: 0 0 4px;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
 }
 .page-header p {
   margin: 0;

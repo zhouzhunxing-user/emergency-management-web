@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppPagination from '@/components/common/AppPagination.vue'
 import { Clock, Collection, Download, Refresh, Tickets, TrendCharts } from '@element-plus/icons-vue'
 import {
   generateAttendanceSamples,
@@ -71,6 +72,18 @@ const filtered = computed(() => records.value.filter(matches))
 const matrix = computed(() =>
   buildAttendanceMatrix(records.value).filter((row) => row.records.some(matches)),
 )
+
+const attendancePage = ref(1)
+const attendancePageSize = ref(20)
+const pagedFiltered = computed(() =>
+  filtered.value.slice(
+    (attendancePage.value - 1) * attendancePageSize.value,
+    attendancePage.value * attendancePageSize.value,
+  ),
+)
+watch(filtered, () => {
+  attendancePage.value = 1
+})
 const dates = computed(() => attendanceDates(month.value))
 const summary = computed(() => {
   const counts = dailySummary.value
@@ -344,9 +357,7 @@ function exportCurrent() {
     <header class="page-header">
       <div>
         <h2>考勤管理</h2>
-        <span class="scope"
-          >{{ auth.currentOrg?.orgName }}{{ auth.includeChildren ? ' · 含下级（只读）' : '' }}</span
-        >
+        <span v-if="auth.includeChildren" class="scope">含下级（只读）</span>
       </div>
       <div class="tools">
         <el-button
@@ -429,13 +440,13 @@ function exportCurrent() {
           @click="fillSamples"
           >补齐初始化考勤</el-button
         >
-        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
       </div>
 
       <el-table
         v-if="mode === 'daily'"
         v-loading="loading"
-        :data="filtered"
+        :data="pagedFiltered"
         :row-key="rowKey"
         max-height="620"
         :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
@@ -540,9 +551,17 @@ function exportCurrent() {
         </el-table-column>
       </el-table>
       <footer class="sheet-footer">
-        <span>{{
-          mode === 'daily' ? `${filtered.length} 条明细` : `${matrix.length} 人`
-        }}</span><span>出勤率按已同步的非请假班次计算</span>
+        <AppPagination
+          v-if="mode === 'daily'"
+          v-model:page="attendancePage"
+          v-model:page-size="attendancePageSize"
+          :total="filtered.length"
+        >
+          共 {{ filtered.length }} 条明细，出勤率按已同步的非请假班次计算
+        </AppPagination>
+        <template v-else>
+          <span>{{ matrix.length }} 人</span><span>出勤率按已同步的非请假班次计算</span>
+        </template>
       </footer>
     </main>
 
@@ -652,7 +671,7 @@ function exportCurrent() {
           :clearable="false"
           @change="loadAssessment"
         />
-        <el-button :icon="Refresh" :loading="assessmentLoading" @click="loadAssessment">刷新</el-button>
+        <el-button :icon="Refresh" :loading="assessmentLoading" circle title="刷新" @click="loadAssessment" />
         <el-button :icon="Download" :disabled="!assessmentRows.length" @click="exportAssessment"
           >导出考核</el-button
         >
@@ -715,12 +734,15 @@ function exportCurrent() {
 }
 .page-header h2 {
   margin: 0 0 4px;
-  font-size: 21px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
 }
 .scope,
 .sheet-footer,
 .matrix-org {
-  color: #62717b;
+  color: var(--ink-4);
   font-size: 12px;
 }
 .tools :deep(.el-button + .el-button) {

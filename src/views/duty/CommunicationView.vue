@@ -123,6 +123,14 @@ function search() {
   resetPage()
 }
 
+function resetFilters() {
+  range.value = [today(), today()]
+  callStatus.value = undefined
+  keywordInput.value = ''
+  numberDrilldown.value = undefined
+  search()
+}
+
 function changeTab() {
   closeRegister()
   numberDrilldown.value = undefined
@@ -323,7 +331,6 @@ function playDemoRecording() {
         <el-button v-if="tab === 'VOICE'" :icon="Microphone" @click="playDemoRecording"
           >录音回放（演示）</el-button
         >
-        <el-button v-if="isCallTab" :icon="Refresh" @click="loadCalls">刷新</el-button>
       </div>
     </header>
 
@@ -341,6 +348,7 @@ function playDemoRecording() {
         <div v-if="isCallTab" class="call-filters">
           <el-date-picker
             v-model="range"
+            class="date-filter"
             type="daterange"
             value-format="YYYY-MM-DD"
             start-placeholder="开始日期"
@@ -371,7 +379,8 @@ function playDemoRecording() {
             @clear="search"
             @keyup.enter="search"
           />
-          <el-button :icon="Search" @click="search">查询</el-button>
+          <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+          <el-button @click="resetFilters">重置</el-button>
           <el-tag v-if="numberDrilldown" closable @close="search">
             {{
               numberDrilldown.missingNumber
@@ -471,14 +480,18 @@ function playDemoRecording() {
         </div>
 
         <div class="card-footer">
-          <el-pagination
-            v-model:current-page="page"
-            :page-size="pageSize"
-            :total="total"
-            layout="total, prev, pager, next"
-            @current-change="loadCalls"
-          />
           <span>投诉在「投诉工单」办理，其他来电可通过信息记录追溯</span>
+          <div class="footer-right">
+            <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
+            <el-pagination
+              v-model:current-page="page"
+              :page-size="pageSize"
+              :total="total"
+              background
+              layout="total, prev, pager, next"
+              @current-change="loadCalls"
+            />
+          </div>
         </div></template
       >
     </div>
@@ -615,8 +628,9 @@ function playDemoRecording() {
 .page-header h2 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
 }
 
 .page-header p {
@@ -632,7 +646,7 @@ function playDemoRecording() {
 }
 
 .date-filter {
-  width: 150px;
+  width: 250px;
 }
 
 .summary-strip {
@@ -728,10 +742,18 @@ function playDemoRecording() {
   flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line-2);
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-3);
   color: var(--ink-4);
   font-size: 12px;
+}
+
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .call-card {

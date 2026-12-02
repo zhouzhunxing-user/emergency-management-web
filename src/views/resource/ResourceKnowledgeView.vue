@@ -18,6 +18,9 @@ import {
   submitKnowledgeDoc,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import type {
   KnowledgeDoc,
   KnowledgeVersion,
@@ -45,6 +48,11 @@ const docKeyword = ref('')
 const docCategory = ref('')
 const docStatus = ref('')
 const docs = ref<KnowledgeDoc[]>([])
+const docPage = ref(1)
+const docPageSize = ref(20)
+const pagedDocs = computed(() =>
+  docs.value.slice((docPage.value - 1) * docPageSize.value, docPage.value * docPageSize.value),
+)
 const docDialog = ref(false)
 const docForm = reactive<Partial<KnowledgeDoc>>({})
 const detailVisible = ref(false)
@@ -117,6 +125,7 @@ async function reload() {
 }
 
 async function loadDocs() {
+  docPage.value = 1
   try {
     docs.value = await listKnowledgeDocs({
       keyword: docKeyword.value.trim(),
@@ -126,6 +135,13 @@ async function loadDocs() {
   } catch {
     docs.value = []
   }
+}
+
+function resetDocs() {
+  docKeyword.value = ''
+  docCategory.value = ''
+  docStatus.value = ''
+  void loadDocs()
 }
 
 async function loadMaterials() {
@@ -315,12 +331,6 @@ function saveBlob(blob: globalThis.Blob, fileName: string) {
 function docStatusLabel(status: string) {
   return DOC_STATUS[status] || status
 }
-function docStatusTag(status: string) {
-  if (status === 'PUBLISHED') return 'success'
-  if (status === 'REJECTED') return 'danger'
-  if (status === 'PENDING') return 'warning'
-  return 'info'
-}
 function shareStatusLabel(status: string) {
   return SHARE_STATUS[status] || status
 }
@@ -331,15 +341,14 @@ function shareModeLabel(mode: string) {
 
 <template>
   <section class="resource-page">
-    <header class="page-header">
-      <div>
-        <h2>知识文献</h2>
-        <p>应急资料建档、审核发布、版本管理与共享；共享记录与规则可追溯。</p>
-      </div>
-      <div class="header-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
-      </div>
-    </header>
+    <AppPageHeader
+      title="知识文献"
+      description="应急资料建档、审核发布、版本管理与共享；共享记录与规则可追溯。"
+    >
+      <template #actions>
+        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
+      </template>
+    </AppPageHeader>
 
     <div class="page-card">
       <el-tabs v-model="tab">
@@ -361,14 +370,15 @@ function shareModeLabel(mode: string) {
               <el-option label="已发布" value="PUBLISHED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button :icon="Search" @click="loadDocs">查询</el-button>
+            <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
+            <el-button @click="resetDocs">重置</el-button>
             <div class="toolbar-right">
               <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()"
                 >新建文献</el-button
               >
             </div>
           </div>
-          <el-table v-loading="loading" :data="docs" size="small" row-key="docId" empty-text="暂无文献">
+          <el-table v-loading="loading" :data="pagedDocs" size="small" row-key="docId" empty-text="暂无文献">
             <el-table-column label="文献标题" min-width="280">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDetail(row)">{{ row.title }}</el-button>
@@ -379,9 +389,7 @@ function shareModeLabel(mode: string) {
             <el-table-column prop="version" label="版本" width="80" align="center" />
             <el-table-column label="状态" width="95" align="center">
               <template #default="{ row }">
-                <el-tag :type="docStatusTag(row.docStatus)" size="small">{{
-                  docStatusLabel(row.docStatus)
-                }}</el-tag>
+                <AppStatusTag :status="docStatusLabel(row.docStatus)" />
               </template>
             </el-table-column>
             <el-table-column label="共享" width="70" align="center">
@@ -389,7 +397,7 @@ function shareModeLabel(mode: string) {
             </el-table-column>
             <el-table-column prop="ownerName" label="上传人" width="90" />
             <el-table-column prop="downloads" label="查看" width="70" align="center" />
-            <el-table-column label="操作" width="230" fixed="right">
+            <el-table-column label="操作" width="220" fixed="right">
               <template #default="{ row }">
                 <el-button v-if="canEdit" link type="primary" @click="openDoc(row)">编辑</el-button>
                 <el-button
@@ -401,12 +409,33 @@ function shareModeLabel(mode: string) {
                 >
                 <template v-if="canReview && row.docStatus === 'PENDING'">
                   <el-button link type="success" @click="reviewDoc(row, true)">发布</el-button>
-                  <el-button link type="warning" @click="reviewDoc(row, false)">退回</el-button>
                 </template>
-                <el-button v-if="canDelete" link type="danger" @click="removeDoc(row)">删除</el-button>
+                <el-dropdown
+                  v-if="(canReview && row.docStatus === 'PENDING') || canDelete"
+                  trigger="click"
+                >
+                  <el-button link type="primary">更多</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item
+                        v-if="canReview && row.docStatus === 'PENDING'"
+                        @click="reviewDoc(row, false)"
+                        >退回</el-dropdown-item
+                      >
+                      <el-dropdown-item v-if="canDelete" divided @click="removeDoc(row)"
+                        >删除</el-dropdown-item
+                      >
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
             </el-table-column>
           </el-table>
+          <AppPagination
+            v-model:page="docPage"
+            v-model:page-size="docPageSize"
+            :total="docs.length"
+          />
         </el-tab-pane>
 
         <el-tab-pane label="资源共享" name="share">
@@ -589,7 +618,7 @@ function shareModeLabel(mode: string) {
 .resource-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 .header-actions,
 .toolbar,

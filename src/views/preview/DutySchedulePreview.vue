@@ -956,8 +956,8 @@ function groupShiftLabel(day: ScheduleDay, groupId: string) {
 .page-title h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 28px;
 }
 
