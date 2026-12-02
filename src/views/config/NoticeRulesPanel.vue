@@ -12,6 +12,7 @@ interface RuleForm {
   sceneName: string
   level: string
   enabled: boolean
+  channels: string[]
   receiverRoles: string[]
   receiverUserIds: number[]
   escalateMinutes: number
@@ -33,6 +34,7 @@ const form = reactive<RuleForm>({
   sceneName: '',
   level: 'WARN',
   enabled: true,
+  channels: ['SITE'],
   receiverRoles: [],
   receiverUserIds: [],
   escalateMinutes: 0,
@@ -86,6 +88,7 @@ function openEdit(row: NoticeRule) {
     sceneName: row.sceneName,
     level: row.level,
     enabled: row.enabled,
+    channels: row.channels?.length ? [...row.channels] : ['SITE'],
     receiverRoles: [...row.receiverRoles],
     receiverUserIds: [...row.receiverUserIds],
     escalateMinutes: row.escalateMinutes || 0,
@@ -106,7 +109,7 @@ async function submit() {
       enabled: form.enabled,
       receiverRoles: form.receiverRoles,
       receiverUserIds: form.receiverUserIds,
-      channels: ['SITE'],
+      channels: form.channels.length ? form.channels : ['SITE'],
       escalateMinutes: form.escalateMinutes,
       escalateRoles: form.escalateMinutes > 0 ? form.escalateRoles : [],
     })
@@ -136,6 +139,18 @@ function receiverText(row: NoticeRule) {
     ...row.receiverUserIds.map((id) => userNames.value.get(id)).filter(Boolean),
   ]
   return names.length ? names.join('、') : '仅业务经办人'
+}
+
+const CHANNEL_LABELS: Record<string, string> = {
+  SITE: '站内信',
+  SMS: '短信',
+  EMAIL: '邮件',
+  WECHAT: '企业微信',
+}
+
+function channelText(channels: string[]) {
+  if (!channels?.length) return '站内信'
+  return channels.map((channel) => CHANNEL_LABELS[channel] || channel).join('、')
 }
 
 function escalateText(row: NoticeRule) {
@@ -180,8 +195,8 @@ defineExpose({ load })
           <span class="receiver-text">{{ receiverText(row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="通知方式" width="90" align="center">
-        <span>站内信</span>
+      <el-table-column label="通知方式" width="150" align="center">
+        <template #default="{ row }">{{ channelText(row.channels) }}</template>
       </el-table-column>
       <el-table-column label="超时升级" min-width="150">
         <template #default="{ row }">
@@ -270,13 +285,15 @@ defineExpose({ load })
         </el-form-item>
 
         <el-form-item label="通知方式">
-          <div class="channel-row">
-            <el-checkbox :model-value="true" disabled>站内信</el-checkbox>
-            <el-checkbox :model-value="false" disabled>短信（待接入）</el-checkbox>
-            <el-checkbox :model-value="false" disabled>邮件（待接入）</el-checkbox>
-            <el-checkbox :model-value="false" disabled>企业微信（待接入）</el-checkbox>
+          <el-checkbox-group v-model="form.channels" :disabled="readOnly" class="channel-row">
+            <el-checkbox value="SITE">站内信</el-checkbox>
+            <el-checkbox value="SMS">短信</el-checkbox>
+            <el-checkbox value="EMAIL">邮件</el-checkbox>
+            <el-checkbox value="WECHAT">企业微信</el-checkbox>
+          </el-checkbox-group>
+          <div class="field-hint">
+            短信、邮件、企业微信由业务中台提供；未接入时按模拟记录出站日志，不实际送达。
           </div>
-          <div class="field-hint">当前只发站内信，其他通道接口就绪后在此勾选即可，通知代码不用改。</div>
         </el-form-item>
 
         <el-form-item label="超时升级">

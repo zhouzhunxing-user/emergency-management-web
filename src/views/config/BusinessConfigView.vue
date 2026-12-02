@@ -36,6 +36,7 @@ import NoticeRulesPanel from './NoticeRulesPanel.vue'
 import PlanSettingsPanel from './PlanSettingsPanel.vue'
 import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
+import IntegrationPanel from './IntegrationPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
@@ -88,6 +89,7 @@ const activeTab = ref<
   | 'resource'
   | 'template'
   | 'plan'
+  | 'integration'
 >('shifts')
 const route = useRoute()
 
@@ -108,6 +110,7 @@ const noticeRules = ref<InstanceType<typeof NoticeRulesPanel>>()
 const planSettings = ref<InstanceType<typeof PlanSettingsPanel>>()
 const resourceSettings = ref<InstanceType<typeof ResourceSettingsPanel>>()
 const templatePanel = ref<InstanceType<typeof TemplatePanel>>()
+const integrationPanel = ref<InstanceType<typeof IntegrationPanel>>()
 const shifts = ref<DutyShift[]>([])
 const specialDates = ref<DutySpecialDate[]>([])
 const groups = ref<DutyGroup[]>([])
@@ -140,7 +143,7 @@ const canEditRule = computed(() => authStore.hasPermission('emg:config:duty:rule
 const canPlanSetting = computed(() => authStore.hasPermission('plan:setting:edit'))
 const currentOrgName = computed(() => authStore.currentOrg?.orgName || '当前机构')
 
-type ConfigGroup = 'duty' | 'resource' | 'plan'
+type ConfigGroup = 'duty' | 'resource' | 'plan' | 'integration'
 type ConfigTabName =
   | 'shifts'
   | 'rule'
@@ -151,17 +154,20 @@ type ConfigTabName =
   | 'resource'
   | 'template'
   | 'plan'
+  | 'integration'
 
 interface ConfigTab {
   name: ConfigTabName
   label: string
   group: ConfigGroup
+  perm?: string
 }
 
 const CONFIG_GROUPS: Array<{ value: ConfigGroup; label: string }> = [
   { value: 'duty', label: '应急值守' },
   { value: 'resource', label: '应急资源' },
   { value: 'plan', label: '应急预案' },
+  { value: 'integration', label: '平台接入' },
 ]
 
 const CONFIG_TABS: ConfigTab[] = [
@@ -174,14 +180,26 @@ const CONFIG_TABS: ConfigTab[] = [
   { name: 'resource', label: '资源参数与规则', group: 'resource' },
   { name: 'template', label: '预案模板', group: 'plan' },
   { name: 'plan', label: '复审与演练', group: 'plan' },
+  {
+    name: 'integration',
+    label: '外部接入',
+    group: 'integration',
+    perm: 'emg:config:integration:view',
+  },
 ]
 
 const activeGroup = ref<ConfigGroup>('duty')
-const groupTabs = computed(() =>
-  CONFIG_TABS.filter((tab) => tab.group === activeGroup.value).filter(
-    (tab) => tab.name !== 'plan' || canPlanSetting.value,
-  ),
-)
+
+function tabsOf(group: ConfigGroup) {
+  return CONFIG_TABS.filter(
+    (tab) =>
+      tab.group === group &&
+      (!tab.perm || authStore.hasPermission(tab.perm)) &&
+      (tab.name !== 'plan' || canPlanSetting.value),
+  )
+}
+
+const groupTabs = computed(() => tabsOf(activeGroup.value))
 
 function selectTab(group: ConfigGroup, tab: ConfigTabName) {
   activeGroup.value = group
@@ -265,7 +283,11 @@ const groupRules: FormRules<GroupFormData> = {
 onMounted(() => {
   const queryTab = String(route.query.tab || '')
   const matched = CONFIG_TABS.find((tab) => tab.name === queryTab)
-  if (matched && (matched.name !== 'plan' || canPlanSetting.value)) {
+  if (
+    matched &&
+    (!matched.perm || authStore.hasPermission(matched.perm)) &&
+    (matched.name !== 'plan' || canPlanSetting.value)
+  ) {
     activeGroup.value = matched.group
     activeTab.value = matched.name
   }
@@ -383,6 +405,10 @@ async function refreshAll() {
   }
   if (activeTab.value === 'template') {
     await templatePanel.value?.load()
+    return
+  }
+  if (activeTab.value === 'integration') {
+    await integrationPanel.value?.load()
     return
   }
   await Promise.all([loadShifts(), loadRule(), loadSpecialDates()])
@@ -684,9 +710,7 @@ function dateTypeLabel(type: string) {
         <div v-for="group in CONFIG_GROUPS" :key="group.value" class="config-nav__group">
           <div class="config-nav__title">{{ group.label }}</div>
           <button
-            v-for="tab in CONFIG_TABS.filter(
-              (item) => item.group === group.value && (item.name !== 'plan' || canPlanSetting),
-            )"
+            v-for="tab in tabsOf(group.value)"
             :key="tab.name"
             type="button"
             class="config-nav__item"
@@ -798,6 +822,11 @@ function dateTypeLabel(type: string) {
         <TemplatePanel
           v-if="activeTab === 'template'"
           ref="templatePanel"
+          :key="authStore.scopeVersion"
+        />
+        <IntegrationPanel
+          v-if="activeTab === 'integration'"
+          ref="integrationPanel"
           :key="authStore.scopeVersion"
         />
         <PlanSettingsPanel
@@ -1062,6 +1091,7 @@ function dateTypeLabel(type: string) {
         <span v-else-if="activeTab === 'plan'">复审与演练提醒由调度每日扫描生成</span>
         <span v-else-if="activeTab === 'patrol'">巡查计划用于生成日常巡查任务</span>
         <span v-else-if="activeTab === 'notice'">通知规则按场景匹配接收角色</span>
+        <span v-else-if="activeTab === 'integration'">外部能力状态与同步记录按实际接入情况显示</span>
         <span>{{ currentOrgName }}</span>
       </div>
     </div>

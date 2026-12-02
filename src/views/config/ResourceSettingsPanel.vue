@@ -135,7 +135,6 @@ function openWarehouse(row?: ResourceWarehouse) {
     phone: row?.phone || '',
     longitude: row?.longitude,
     latitude: row?.latitude,
-    iotStatus: row?.iotStatus || 'UNKNOWN',
     status: row?.status ?? 1,
   })
   warehouseDialog.value = true
@@ -222,6 +221,10 @@ function shareModeLabel(mode: string) {
   return { MANUAL: '人工导出', AUTO: '自动推送', AGREEMENT: '协议推送' }[mode] || mode
 }
 
+function iotLabel(status: string) {
+  return { ONLINE: '在线', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
+}
+
 defineExpose({ load })
 </script>
 
@@ -292,7 +295,7 @@ defineExpose({ load })
         <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
         <el-table-column prop="manager" label="负责人" width="100" />
         <el-table-column label="物联网" width="90" align="center">
-          <template #default="{ row }">{{ row.iotStatus }}</template>
+          <template #default="{ row }">{{ iotLabel(row.iotStatus) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="130" fixed="right">
           <template #default="{ row }">
@@ -354,15 +357,6 @@ defineExpose({ load })
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="联系电话"><el-input v-model="warehouseForm.phone" /></el-form-item
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="物联网状态">
-              <el-select v-model="warehouseForm.iotStatus" style="width: 100%">
-                <el-option label="在线" value="ONLINE" />
-                <el-option label="告警" value="ALARM" />
-                <el-option label="离线" value="OFFLINE" />
-                <el-option label="未接入" value="UNKNOWN" />
-              </el-select></el-form-item
           ></el-col>
         </el-row>
       </el-form>
