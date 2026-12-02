@@ -221,6 +221,8 @@ async function removeRule(row: ResourceShareRule) {
 function shareModeLabel(mode: string) {
   return { MANUAL: '人工导出', AUTO: '自动推送', AGREEMENT: '协议推送' }[mode] || mode
 }
+
+defineExpose({ load })
 </script>
 
 <template>

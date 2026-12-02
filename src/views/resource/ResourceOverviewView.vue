@@ -13,15 +13,16 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const summary = ref<ResourceSummary>({ kpi: {}, todo: {}, categories: [], warehouses: [] })
 const distribution = ref<ResourceMapPoint[]>([])
-const activeLayer = ref('material')
+const activeLayer = ref('')
+const mapRef = ref<InstanceType<typeof ResourceMap>>()
 const selectedPoint = ref<ResourceMapPoint>()
 const layers = [
-  { key: 'material', label: '物资', char: '物' },
-  { key: 'warehouse', label: '仓库', char: '仓' },
-  { key: 'org', label: '机构', char: '机' },
-  { key: 'team', label: '队伍', char: '队' },
-  { key: 'vehicle', label: '运力', char: '运' },
-  { key: 'expert', label: '专家', char: '专' },
+  { key: 'material', label: '物资', char: '物', color: '#38bdf8' },
+  { key: 'warehouse', label: '仓库', char: '仓', color: '#34d399' },
+  { key: 'org', label: '机构', char: '机', color: '#a78bfa' },
+  { key: 'team', label: '队伍', char: '队', color: '#fbbf24' },
+  { key: 'vehicle', label: '运力', char: '运', color: '#22d3ee' },
+  { key: 'expert', label: '专家', char: '专', color: '#f472b6' },
 ]
 
 const canExport = computed(() => authStore.hasPermission('resource:overview:export'))
@@ -188,10 +189,13 @@ function warningText() {
       </div>
     </div>
 
-    <section class="page-card">
-      <div class="card-title">
-        <span>应急资源空间分布</span>
-        <small>离线行政区底图 · 点位来自资源台账 · 物联网实时坐标未接入</small>
+    <section class="page-card map-panel">
+      <div class="map-panel__head">
+        <div>
+          <span class="map-panel__title">应急资源空间分布</span>
+          <small>离线行政区底图 · 点位来自资源台账 · 物联网实时坐标未接入</small>
+        </div>
+        <el-button class="map-reset" size="small" text @click="mapRef?.fit()">复位视野</el-button>
       </div>
       <div class="map-toolbar">
         <button
@@ -201,7 +205,7 @@ function warningText() {
           :class="{ active: activeLayer === layer.key }"
           @click="activeLayer = layer.key"
         >
-          <i>{{ layer.char }}</i>
+          <i :style="{ background: layer.color }">{{ layer.char }}</i>
           <span>{{ layer.label }}</span>
           <b>{{ layerCount(layer.key) }}</b>
         </button>
@@ -211,6 +215,7 @@ function warningText() {
         </button>
       </div>
       <ResourceMap
+        ref="mapRef"
         :points="distribution"
         :active-layer="activeLayer"
         @select="selectedPoint = $event"
@@ -303,7 +308,52 @@ function warningText() {
   gap: 8px;
   flex-wrap: wrap;
 }
+.page-card {
+  position: relative;
+  padding: 16px 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.map-panel {
+  overflow: hidden;
+  padding: 18px 18px 12px;
+  border: 1px solid rgb(56 189 248 / 18%);
+  border-radius: 12px;
+  background:
+    radial-gradient(90% 60% at 85% 0%, rgb(30 94 140 / 45%) 0%, transparent 60%),
+    linear-gradient(160deg, #071a2c 0%, #0a2438 55%, #05131f 100%);
+  box-shadow: 0 20px 44px -30px rgb(2 10 20 / 75%);
+}
+.map-panel__head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.map-panel__title {
+  color: #e6f6ff;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+.map-panel__head small {
+  display: block;
+  margin-top: 3px;
+  color: rgb(148 190 220 / 75%);
+  font-size: 12px;
+}
+.map-reset {
+  flex: 0 0 auto;
+  color: #7fd4ff !important;
+}
 .map-toolbar {
+  position: relative;
+  z-index: 1;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -314,11 +364,12 @@ function warningText() {
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid rgb(56 189 248 / 22%);
   border-radius: 8px;
-  background: transparent;
+  background: rgb(255 255 255 / 4%);
   cursor: pointer;
-  color: var(--el-text-color-regular);
+  color: #b9d9ef;
+  transition: all 0.15s ease;
 }
 .map-layer i {
   display: grid;
@@ -326,19 +377,29 @@ function warningText() {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #1487fe;
-  color: #fff;
+  background: #38bdf8;
+  color: #04202f;
   font-size: 11px;
   font-style: normal;
+  font-weight: 700;
 }
 .map-layer b {
+  color: rgb(148 190 220 / 80%);
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-weight: 500;
+}
+.map-layer:hover {
+  border-color: rgb(95 208 255 / 55%);
+  background: rgb(95 208 255 / 10%);
 }
 .map-layer.active {
-  border-color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  border-color: #5fd0ff;
+  background: rgb(95 208 255 / 16%);
+  box-shadow: inset 0 0 0 1px rgb(95 208 255 / 25%);
+  color: #eaf8ff;
+}
+.map-layer.active b {
+  color: #8fe1ff;
 }
 .map-detail {
   display: flex;
@@ -347,8 +408,10 @@ function warningText() {
   gap: 12px;
   margin-top: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid rgb(56 189 248 / 22%);
   border-radius: 8px;
+  background: rgb(255 255 255 / 4%);
+  color: #dff2ff;
 }
 .map-detail div {
   display: flex;
@@ -356,8 +419,11 @@ function warningText() {
   gap: 2px;
 }
 .map-detail span {
-  color: var(--el-text-color-secondary);
+  color: rgb(166 205 232 / 80%);
   font-size: 12px;
+}
+.map-panel .map-note {
+  color: rgb(140 180 210 / 72%);
 }
 .kpi-grid {
   display: grid;

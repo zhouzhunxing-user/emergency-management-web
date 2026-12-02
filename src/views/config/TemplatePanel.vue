@@ -89,6 +89,8 @@ async function remove(row: ResourceTemplate) {
 function typeLabel(value: string) {
   return typeOptions.find((item) => item.value === value)?.label || value
 }
+
+defineExpose({ load })
 </script>
 
 <template>

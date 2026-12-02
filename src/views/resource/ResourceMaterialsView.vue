@@ -114,6 +114,9 @@ const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
 
 const transferTargets = ref<Array<{ orgId: number; orgName: string; orgLevel?: number }>>([])
+const transferMaterial = computed(() =>
+  materials.value.find((item) => item.materialId === transferForm.materialId),
+)
 
 onMounted(() => {
   const queryTab = String(route.query.tab || '')
@@ -1106,15 +1109,23 @@ function isToOrg(row: ResourceTransfer) {
     </div>
 
     <!-- 物资表单 -->
-    <el-dialog v-model="materialDialog" :title="materialForm.materialId ? '编辑物资' : '新增物资'" width="620px">
+    <el-dialog
+      v-model="materialDialog"
+      :title="materialForm.materialId ? '编辑物资' : '新增物资'"
+      width="640px"
+      :close-on-click-modal="false"
+      class="emg-form-dialog"
+    >
       <el-form label-position="top">
-        <el-row :gutter="12">
+        <el-row :gutter="16">
           <el-col :span="16"
-            ><el-form-item label="物资名称" required><el-input v-model="materialForm.materialName" /></el-form-item
-          ></el-col>
+            ><el-form-item label="物资名称" required
+              ><el-input v-model="materialForm.materialName" placeholder="如 环保融雪剂"
+            /></el-form-item>
+          </el-col>
           <el-col :span="8"
             ><el-form-item label="分类" required>
-              <el-select v-model="materialForm.categoryId" style="width: 100%">
+              <el-select v-model="materialForm.categoryId" placeholder="请选择分类" style="width: 100%">
                 <el-option
                   v-for="item in categories"
                   :key="item.categoryId"
@@ -1124,15 +1135,28 @@ function isToOrg(row: ResourceTransfer) {
               </el-select></el-form-item
           ></el-col>
           <el-col :span="8"
-            ><el-form-item label="规格型号"><el-input v-model="materialForm.spec" /></el-form-item
-          ></el-col>
-          <el-col :span="8"
-            ><el-form-item label="计量单位" required><el-input v-model="materialForm.unit" /></el-form-item
-          ></el-col>
-          <el-col :span="8"
-            ><el-form-item label="可回收"
-              ><el-switch v-model="materialForm.returnable" :active-value="1" :inactive-value="0"
+            ><el-form-item label="规格型号"
+              ><el-input v-model="materialForm.spec" placeholder="如 50kg/袋"
             /></el-form-item>
+          </el-col>
+          <el-col :span="8"
+            ><el-form-item label="计量单位" required
+              ><el-input v-model="materialForm.unit" placeholder="如 袋 / 台 / 套"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="是否可回收">
+              <div class="switch-line">
+                <el-switch
+                  v-model="materialForm.returnable"
+                  :active-value="1"
+                  :inactive-value="0"
+                />
+                <span class="switch-hint">{{
+                  materialForm.returnable === 1 ? '可回收复用' : '一次性消耗'
+                }}</span>
+              </div>
+            </el-form-item>
           </el-col>
           <el-col :span="12"
             ><el-form-item label="库存数量"
@@ -1141,12 +1165,20 @@ function isToOrg(row: ResourceTransfer) {
           </el-col>
           <el-col :span="12"
             ><el-form-item label="预警阈值"
-              ><el-input-number v-model="materialForm.warnThreshold" :min="0" style="width: 100%"
+              ><el-input-number
+                v-model="materialForm.warnThreshold"
+                :min="0"
+                style="width: 100%"
             /></el-form-item>
           </el-col>
           <el-col :span="12"
             ><el-form-item label="存放仓库">
-              <el-select v-model="materialForm.warehouseId" clearable style="width: 100%">
+              <el-select
+                v-model="materialForm.warehouseId"
+                clearable
+                placeholder="请选择存放仓库"
+                style="width: 100%"
+              >
                 <el-option
                   v-for="item in warehouses"
                   :key="item.warehouseId"
@@ -1156,14 +1188,20 @@ function isToOrg(row: ResourceTransfer) {
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
-            ><el-form-item label="库区货位"><el-input v-model="materialForm.location" /></el-form-item
-          ></el-col>
+            ><el-form-item label="库区货位"
+              ><el-input v-model="materialForm.location" placeholder="如 A 区-03 货位"
+            /></el-form-item>
+          </el-col>
           <el-col :span="12"
-            ><el-form-item label="负责人"><el-input v-model="materialForm.ownerName" /></el-form-item
-          ></el-col>
+            ><el-form-item label="负责人"
+              ><el-input v-model="materialForm.ownerName" placeholder="请输入负责人"
+            /></el-form-item>
+          </el-col>
           <el-col :span="12"
-            ><el-form-item label="联系方式"><el-input v-model="materialForm.ownerPhone" /></el-form-item
-          ></el-col>
+            ><el-form-item label="联系方式"
+              ><el-input v-model="materialForm.ownerPhone" placeholder="请输入联系电话"
+            /></el-form-item>
+          </el-col>
         </el-row>
       </el-form>
       <template #footer>
@@ -1208,10 +1246,21 @@ function isToOrg(row: ResourceTransfer) {
     </el-dialog>
 
     <!-- 调拨表单 -->
-    <el-dialog v-model="transferDialog" title="发起调拨" width="560px">
+    <el-dialog
+      v-model="transferDialog"
+      title="发起调拨"
+      width="620px"
+      :close-on-click-modal="false"
+      class="emg-form-dialog"
+    >
       <el-form label-position="top">
-        <el-form-item label="物资" required>
-          <el-select v-model="transferForm.materialId" filterable style="width: 100%">
+        <el-form-item label="调拨物资" required>
+          <el-select
+            v-model="transferForm.materialId"
+            filterable
+            placeholder="请选择需要调拨的物资"
+            style="width: 100%"
+          >
             <el-option
               v-for="item in materials"
               :key="item.materialId"
@@ -1219,49 +1268,74 @@ function isToOrg(row: ResourceTransfer) {
               :value="item.materialId"
             />
           </el-select>
+          <div v-if="transferMaterial" class="field-hint">
+            当前库存
+            <b>{{ transferMaterial.quantity }}{{ transferMaterial.unit }}</b>
+            <span v-if="transferMaterial.warehouseName">
+              · 存放于 {{ transferMaterial.warehouseName }}</span
+            >
+          </div>
         </el-form-item>
-        <el-row :gutter="12">
+        <el-row :gutter="16">
           <el-col :span="12"
-            ><el-form-item label="数量" required
-              ><el-input-number v-model="transferForm.quantity" :min="0.01" style="width: 100%"
+            ><el-form-item label="调拨数量" required
+              ><el-input-number
+                v-model="transferForm.quantity"
+                :min="0.01"
+                :precision="2"
+                style="width: 100%"
             /></el-form-item>
           </el-col>
           <el-col :span="12"
             ><el-form-item label="优先级">
-              <el-select v-model="transferForm.priority" style="width: 100%">
+              <el-select
+                v-model="transferForm.priority"
+                placeholder="请选择优先级"
+                style="width: 100%"
+              >
                 <el-option label="普通" value="NORMAL" />
                 <el-option label="高" value="HIGH" />
                 <el-option label="紧急" value="URGENT" />
                 <el-option label="低" value="LOW" />
               </el-select></el-form-item
           ></el-col>
-          <el-col :span="24"
-            ><el-form-item label="调入机构" required>
-              <el-select v-model="transferForm.toOrgId" filterable style="width: 100%">
-                <el-option
-                  v-for="item in transferTargets"
-                  :key="item.orgId"
-                  :label="item.orgName + (item.orgId === currentOrgId ? '（本机构）' : '')"
-                  :value="item.orgId"
-                />
-              </el-select></el-form-item
-          ></el-col>
-          <el-col :span="24"
-            ><el-form-item label="调入位置" required
-              ><el-input v-model="transferForm.toLocation" placeholder="如 K245 现场 / 某仓库"
-            /></el-form-item>
-          ></el-col>
-          <el-col :span="24"
-            ><el-form-item label="调拨原因"
-              ><el-input v-model="transferForm.reason" type="textarea" :rows="2"
-            /></el-form-item>
-          ></el-col>
+        </el-row>
+        <el-form-item label="调入机构" required>
+          <el-select
+            v-model="transferForm.toOrgId"
+            filterable
+            placeholder="请选择调入机构（支持跨集团）"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in transferTargets"
+              :key="item.orgId"
+              :label="item.orgName + (item.orgId === currentOrgId ? '（本机构）' : '')"
+              :value="item.orgId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="调入位置" required>
+          <el-input v-model="transferForm.toLocation" placeholder="如 K245 现场 / 某仓库" />
+        </el-form-item>
+        <el-form-item label="调拨原因">
+          <el-input
+            v-model="transferForm.reason"
+            type="textarea"
+            :rows="3"
+            maxlength="200"
+            show-word-limit
+            placeholder="请说明调拨用途与紧急程度"
+          />
+        </el-form-item>
+        <el-row :gutter="16">
           <el-col :span="12"
             ><el-form-item label="计划送达时间"
               ><el-date-picker
                 v-model="transferForm.planTime"
                 type="datetime"
                 value-format="YYYY-MM-DD HH:mm:ss"
+                placeholder="请选择计划送达时间"
                 style="width: 100%"
             /></el-form-item>
           ></el-col>
@@ -1463,5 +1537,25 @@ function isToOrg(row: ResourceTransfer) {
   gap: 8px;
   align-items: flex-end;
   margin-top: 16px;
+}
+.switch-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+}
+.switch-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.field-hint {
+  margin-top: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.field-hint b {
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 </style>

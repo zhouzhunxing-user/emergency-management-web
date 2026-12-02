@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Calendar, Check, Clock, Delete, Document, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import {
@@ -105,6 +105,8 @@ async function switchToLocal() {
 const patrolPlans = ref<InstanceType<typeof PatrolPlansPanel>>()
 const noticeRules = ref<InstanceType<typeof NoticeRulesPanel>>()
 const planSettings = ref<InstanceType<typeof PlanSettingsPanel>>()
+const resourceSettings = ref<InstanceType<typeof ResourceSettingsPanel>>()
+const templatePanel = ref<InstanceType<typeof TemplatePanel>>()
 const shifts = ref<DutyShift[]>([])
 const specialDates = ref<DutySpecialDate[]>([])
 const groups = ref<DutyGroup[]>([])
@@ -136,6 +138,57 @@ const ruleForm = reactive<DutyAttendanceRuleSaveData>(createRuleForm())
 const canEditRule = computed(() => authStore.hasPermission('emg:config:duty:rule:edit'))
 const canPlanSetting = computed(() => authStore.hasPermission('plan:setting:edit'))
 const currentOrgName = computed(() => authStore.currentOrg?.orgName || '当前机构')
+
+type ConfigGroup = 'duty' | 'resource' | 'plan'
+type ConfigTabName =
+  | 'shifts'
+  | 'rule'
+  | 'dates'
+  | 'groups'
+  | 'patrol'
+  | 'notice'
+  | 'resource'
+  | 'template'
+  | 'plan'
+
+interface ConfigTab {
+  name: ConfigTabName
+  label: string
+  group: ConfigGroup
+}
+
+const CONFIG_GROUPS: Array<{ value: ConfigGroup; label: string }> = [
+  { value: 'duty', label: '应急值守' },
+  { value: 'resource', label: '应急资源' },
+  { value: 'plan', label: '应急预案' },
+]
+
+const CONFIG_TABS: ConfigTab[] = [
+  { name: 'shifts', label: '班次设置', group: 'duty' },
+  { name: 'rule', label: '考勤规则', group: 'duty' },
+  { name: 'dates', label: '特殊日期', group: 'duty' },
+  { name: 'groups', label: '班组与人员', group: 'duty' },
+  { name: 'patrol', label: '巡查计划', group: 'duty' },
+  { name: 'notice', label: '通知配置', group: 'duty' },
+  { name: 'resource', label: '资源参数与规则', group: 'resource' },
+  { name: 'template', label: '预案模板', group: 'plan' },
+  { name: 'plan', label: '复审与演练', group: 'plan' },
+]
+
+const activeGroup = ref<ConfigGroup>('duty')
+const groupTabs = computed(() =>
+  CONFIG_TABS.filter((tab) => tab.group === activeGroup.value).filter(
+    (tab) => tab.name !== 'plan' || canPlanSetting.value,
+  ),
+)
+
+watch(activeGroup, () => {
+  const tabs = groupTabs.value
+  if (tabs.length && !tabs.some((tab) => tab.name === activeTab.value)) {
+    activeTab.value = tabs[0].name
+  }
+})
+
 
 const shiftRules: FormRules<ShiftFormData> = {
   shiftName: [
@@ -205,9 +258,10 @@ const groupRules: FormRules<GroupFormData> = {
 
 onMounted(() => {
   const queryTab = String(route.query.tab || '')
-  const tabs = ['shifts', 'rule', 'dates', 'groups', 'patrol', 'notice', 'resource', 'template', 'plan']
-  if (tabs.includes(queryTab) && (queryTab !== 'plan' || canPlanSetting.value)) {
-    activeTab.value = queryTab as typeof activeTab.value
+  const matched = CONFIG_TABS.find((tab) => tab.name === queryTab)
+  if (matched && (matched.name !== 'plan' || canPlanSetting.value)) {
+    activeGroup.value = matched.group
+    activeTab.value = matched.name
   }
   void loadShifts()
   void loadRule()
@@ -315,6 +369,14 @@ async function refreshAll() {
   }
   if (activeTab.value === 'plan') {
     await planSettings.value?.load()
+    return
+  }
+  if (activeTab.value === 'resource') {
+    await resourceSettings.value?.load()
+    return
+  }
+  if (activeTab.value === 'template') {
+    await templatePanel.value?.load()
     return
   }
   await Promise.all([loadShifts(), loadRule(), loadSpecialDates()])
@@ -637,17 +699,19 @@ function dateTypeLabel(type: string) {
       </el-alert>
       <div class="card-toolbar">
         <div class="filter-group config-toolbar-left">
-          <span class="config-module">应急值守</span>
+          <el-segmented
+            v-model="activeGroup"
+            :options="CONFIG_GROUPS"
+            size="small"
+            class="config-groups"
+          />
           <el-tabs v-model="activeTab" class="config-tabs">
-            <el-tab-pane label="班次设置" name="shifts" />
-            <el-tab-pane label="考勤规则" name="rule" />
-            <el-tab-pane label="特殊日期" name="dates" />
-            <el-tab-pane label="班组与人员" name="groups" />
-            <el-tab-pane label="巡查计划" name="patrol" />
-            <el-tab-pane label="通知配置" name="notice" />
-            <el-tab-pane label="应急资源" name="resource" />
-            <el-tab-pane label="模板管理" name="template" />
-            <el-tab-pane v-if="canPlanSetting" label="应急预案" name="plan" />
+            <el-tab-pane
+              v-for="tab in groupTabs"
+              :key="tab.name"
+              :label="tab.label"
+              :name="tab.name"
+            />
           </el-tabs>
         </div>
         <div class="card-actions">
@@ -721,9 +785,14 @@ function dateTypeLabel(type: string) {
         />
         <ResourceSettingsPanel
           v-if="activeTab === 'resource'"
+          ref="resourceSettings"
           :key="authStore.scopeVersion"
         />
-        <TemplatePanel v-if="activeTab === 'template'" :key="authStore.scopeVersion" />
+        <TemplatePanel
+          v-if="activeTab === 'template'"
+          ref="templatePanel"
+          :key="authStore.scopeVersion"
+        />
         <PlanSettingsPanel
           v-if="activeTab === 'plan' && canPlanSetting"
           :key="authStore.scopeVersion"
@@ -981,6 +1050,11 @@ function dateTypeLabel(type: string) {
         <span v-else-if="activeTab === 'dates'">共 {{ specialDates.length }} 个特殊日期</span>
         <span v-else-if="activeTab === 'groups'">共 {{ groups.length }} 个班组</span>
         <span v-else-if="activeTab === 'rule'">规则修改后点击“保存规则”生效</span>
+        <span v-else-if="activeTab === 'resource'">资质提醒、盘点周期、分类仓库与共享规则</span>
+        <span v-else-if="activeTab === 'template'">模板修改后回到草稿，需重新发布生效</span>
+        <span v-else-if="activeTab === 'plan'">复审与演练提醒由调度每日扫描生成</span>
+        <span v-else-if="activeTab === 'patrol'">巡查计划用于生成日常巡查任务</span>
+        <span v-else-if="activeTab === 'notice'">通知规则按场景匹配接收角色</span>
         <span>{{ currentOrgName }}</span>
       </div>
     </div>
@@ -1272,16 +1346,32 @@ function dateTypeLabel(type: string) {
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 
-.config-module {
+.config-groups {
   flex: 0 0 auto;
-  padding-right: 14px;
-  border-right: 1px solid #e8edf1;
-  color: var(--ink-2);
+  padding: 3px;
+  border-radius: 9px;
+  background: #eef3fb;
+}
+
+.config-groups :deep(.el-segmented__group) {
+  gap: 2px;
+}
+
+.config-groups :deep(.el-segmented__item) {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 7px;
+  color: var(--ink-3);
   font-size: 13px;
+}
+
+.config-groups :deep(.el-segmented__item.is-selected) {
+  color: var(--brand);
   font-weight: 600;
+  box-shadow: 0 2px 6px -2px rgb(31 42 50 / 18%);
 }
 
 .config-tabs {
@@ -1434,12 +1524,7 @@ function dateTypeLabel(type: string) {
     width: 100%;
     flex-direction: column;
     align-items: flex-start;
-    gap: 6px;
-  }
-
-  .config-module {
-    padding-right: 0;
-    border-right: 0;
+    gap: 8px;
   }
 
   .config-tabs {

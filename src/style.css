@@ -46,13 +46,13 @@ select {
 }
 
 .el-drawer__header {
-  margin-bottom: 20px;
-  padding: 22px 24px;
+  margin: 0;
+  padding: 18px 24px;
   border-bottom: 1px solid var(--border-color);
 }
 
 .el-drawer__title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
 }
 
