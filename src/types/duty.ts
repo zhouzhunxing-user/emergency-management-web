@@ -39,6 +39,8 @@ export interface DutyRecord {
   shiftName: string | null
   recordTitle: string
   recordType: DutyRecordType | null
+  eventId: number | null
+  eventNo: string | null
   recordContent: string | null
   source: DutySourceType | null
   sourceNo: string | null

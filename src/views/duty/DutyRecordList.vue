@@ -44,7 +44,10 @@ import {
 } from '@/config/duty'
 import DutyDocumentsPanel from './DutyDocumentsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import { linkDutyRecordEvent } from '@/api/event'
+import { listPlanEvents } from '@/api/plan'
 import type { UserOption } from '@/types/system'
+import type { PlanEvent } from '@/types/plan'
 import type {
   DutyRecord,
   DutyRecordAttachment,
@@ -96,6 +99,20 @@ const query = reactive({
 
 const detailVisible = ref(false)
 const detailRecord = ref<DutyRecord>()
+const linkDialog = ref(false)
+const linkSaving = ref(false)
+const linkEvents = ref<PlanEvent[]>([])
+const linkForm = reactive({
+  mode: 'existing' as 'existing' | 'new',
+  eventId: undefined as number | undefined,
+  title: '',
+  category: '交通事故',
+  level: '',
+  occurredAt: '',
+  location: '',
+  description: '',
+})
+const canLinkEvent = computed(() => !authStore.readOnly && authStore.hasPermission('event:link'))
 const detailLoading = ref(false)
 
 const formVisible = ref(false)
@@ -331,6 +348,58 @@ async function openDetail(id: number) {
     detailVisible.value = false
   } finally {
     detailLoading.value = false
+  }
+}
+
+async function openLinkEvent() {
+  const record = detailRecord.value
+  if (!record) return
+  linkForm.mode = 'existing'
+  linkForm.eventId = undefined
+  linkForm.title = record.recordTitle || ''
+  linkForm.category = '交通事故'
+  linkForm.level = ''
+  linkForm.occurredAt = record.happenTime || ''
+  linkForm.location = record.location || ''
+  linkForm.description = record.recordContent || ''
+  linkDialog.value = true
+  try {
+    linkEvents.value = await listPlanEvents()
+  } catch {
+    linkEvents.value = []
+  }
+}
+
+async function submitLinkEvent() {
+  const record = detailRecord.value
+  if (!record) return
+  if (linkForm.mode === 'existing' && !linkForm.eventId) {
+    ElMessage.warning('请选择要关联的事件')
+    return
+  }
+  if (linkForm.mode === 'new' && (!linkForm.title.trim() || !linkForm.category)) {
+    ElMessage.warning('请填写事件标题与事件类别')
+    return
+  }
+  linkSaving.value = true
+  try {
+    await linkDutyRecordEvent(record.recordId, {
+      eventId: linkForm.mode === 'existing' ? linkForm.eventId : undefined,
+      title: linkForm.mode === 'new' ? linkForm.title.trim() : undefined,
+      category: linkForm.mode === 'new' ? linkForm.category : undefined,
+      level: linkForm.mode === 'new' ? linkForm.level || undefined : undefined,
+      occurredAt: linkForm.mode === 'new' ? linkForm.occurredAt || undefined : undefined,
+      location: linkForm.mode === 'new' ? linkForm.location || undefined : undefined,
+      description: linkForm.mode === 'new' ? linkForm.description || undefined : undefined,
+    })
+    ElMessage.success('已关联事件')
+    linkDialog.value = false
+    await openDetail(record.recordId)
+    await loadRecords()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    linkSaving.value = false
   }
 }
 
@@ -1195,6 +1264,15 @@ function formatFileSize(size: number) {
               </div>
             </div>
             <div class="detail-actions">
+              <el-tag v-if="detailRecord.eventNo" type="success" effect="plain">
+                事件 {{ detailRecord.eventNo }}
+              </el-tag>
+              <el-button
+                v-if="canLinkEvent && !detailRecord.eventId"
+                size="small"
+                @click="openLinkEvent"
+                >关联事件</el-button
+              >
               <el-button
                 v-if="canFocus(detailRecord)"
                 size="small"
@@ -1236,6 +1314,9 @@ function formatFileSize(size: number) {
             </el-descriptions-item>
             <el-descriptions-item label="录入时间">
               {{ formatDateTime(detailRecord.createTime) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="关联事件">
+              {{ detailRecord.eventNo || '未关联' }}
             </el-descriptions-item>
           </el-descriptions>
 
@@ -1351,6 +1432,92 @@ function formatFileSize(size: number) {
         </template>
       </template>
     </el-drawer>
+
+    <el-dialog v-model="linkDialog" title="关联事件" width="560px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="关联方式">
+          <el-radio-group v-model="linkForm.mode">
+            <el-radio-button value="existing">选择已有事件</el-radio-button>
+            <el-radio-button value="new">登记为新事件</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <template v-if="linkForm.mode === 'existing'">
+          <el-form-item label="事件" required>
+            <el-select
+              v-model="linkForm.eventId"
+              filterable
+              placeholder="请选择要关联的事件"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="item in linkEvents"
+                :key="item.eventId"
+                :label="`${item.eventNo} ${item.title}`"
+                :value="item.eventId"
+              />
+            </el-select>
+            <div v-if="!linkEvents.length" class="link-empty">
+              暂无可关联事件，可切换为“登记为新事件”。
+            </div>
+          </el-form-item>
+        </template>
+        <template v-else>
+          <el-row :gutter="16">
+            <el-col :span="16">
+              <el-form-item label="事件标题" required>
+                <el-input v-model="linkForm.title" maxlength="200" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="事件类别" required>
+                <el-select v-model="linkForm.category" style="width: 100%">
+                  <el-option label="交通事故" value="交通事故" />
+                  <el-option label="恶劣天气" value="恶劣天气" />
+                  <el-option label="危化品泄漏" value="危化品泄漏" />
+                  <el-option label="隧道事故" value="隧道事故" />
+                  <el-option label="防汛排涝" value="防汛排涝" />
+                  <el-option label="其他" value="其他" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="事件级别">
+                <el-select v-model="linkForm.level" clearable style="width: 100%">
+                  <el-option label="Ⅰ级" value="Ⅰ级" />
+                  <el-option label="Ⅱ级" value="Ⅱ级" />
+                  <el-option label="Ⅲ级" value="Ⅲ级" />
+                  <el-option label="Ⅳ级" value="Ⅳ级" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="发生时间">
+                <el-date-picker
+                  v-model="linkForm.occurredAt"
+                  type="datetime"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  style="width: 100%"
+                />
+              </el-form-item>
+            </el-col>
+            <el-col :span="24">
+              <el-form-item label="位置">
+                <el-input v-model="linkForm.location" maxlength="200" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="24">
+              <el-form-item label="描述">
+                <el-input v-model="linkForm.description" type="textarea" :rows="3" />
+              </el-form-item>
+            </el-col>
+          </el-row>
+        </template>
+      </el-form>
+      <template #footer>
+        <el-button @click="linkDialog = false">取消</el-button>
+        <el-button type="primary" :loading="linkSaving" @click="submitLinkEvent">确定</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="processVisible" title="处理事项" width="560px">
       <div v-if="processRecord" class="dialog-body">
@@ -2234,6 +2401,12 @@ function formatFileSize(size: number) {
     grid-template-columns: 1fr;
     gap: 3px;
   }
+}
+
+.link-empty {
+  margin-top: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 </style>
 

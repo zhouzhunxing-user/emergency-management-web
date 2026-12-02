@@ -184,6 +184,17 @@ export interface PlanEvent {
   region?: string
   location?: string
   occurredAt?: string
+  sourceType?: string
+  externalEventNo?: string
+  recordId?: number
+  recordNo?: string
+  reportedAt?: string
+  confirmedAt?: string
+  startedAt?: string
+  closedAt?: string
+  isHistory?: number
+  dataSource?: string
+  outcomeStatus?: string
   sourceSystem?: string
   reporter?: string
   status?: string

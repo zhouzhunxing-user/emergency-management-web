@@ -19,6 +19,8 @@ import {
   pushPlanEvent,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
+import type { EventOutcome } from '@/types/event'
 import type {
   PlanEvent,
   PlanEventDetail,
@@ -69,6 +71,11 @@ const canConfirm = computed(() => writable.value && can('plan:event:confirm'))
 const canGenerate = computed(() => writable.value && can('plan:event:generate'))
 const canPush = computed(() => writable.value && can('plan:event:push'))
 const canClose = computed(() => writable.value && can('plan:event:close'))
+const canEditOutcome = computed(() => writable.value && can('event:outcome:edit'))
+const outcome = ref<EventOutcome>()
+const outcomeDialog = ref(false)
+const outcomeSaving = ref(false)
+const outcomeForm = reactive<EventOutcome>({ eventId: 0 })
 const canReview = computed(() => writable.value && can('plan:event:review'))
 const canCase = computed(() => writable.value && can('plan:case:edit'))
 const canTemplate = computed(() => writable.value && can('plan:template:create'))
@@ -237,6 +244,7 @@ async function loadDetail(eventId: number) {
     confirmForm.level = data.event.level || ''
     confirmForm.impactDegree = data.event.impactDegree || ''
     await loadReviews(eventId)
+    await loadOutcome(eventId)
   } catch {
     detail.value = undefined
   } finally {
@@ -249,6 +257,90 @@ async function loadReviews(eventId: number) {
     reviews.value = await listPlanEventReviews(eventId)
   } catch {
     reviews.value = []
+  }
+}
+
+async function loadOutcome(eventId: number) {
+  try {
+    outcome.value = (await getEventOutcome(eventId)) || undefined
+  } catch {
+    outcome.value = undefined
+  }
+}
+
+function openOutcome() {
+  const event = currentEvent.value
+  if (!event) return
+  const base = outcome.value
+  Object.assign(outcomeForm, {
+    outcomeId: base?.outcomeId,
+    eventId: event.eventId,
+    reportedAt: base?.reportedAt || event.reportedAt || event.occurredAt,
+    arrivedAt: base?.arrivedAt,
+    recoveredAt: base?.recoveredAt,
+    closedAt: base?.closedAt,
+    targetArriveMinutes: base?.targetArriveMinutes,
+    deathCount: base?.deathCount ?? 0,
+    injuryCount: base?.injuryCount ?? 0,
+    vehicleCount: base?.vehicleCount ?? 0,
+    directLoss: base?.directLoss,
+    indirectLoss: base?.indirectLoss,
+    tollLoss: base?.tollLoss,
+    affectedLanes: base?.affectedLanes,
+    congestionKm: base?.congestionKm,
+    causeJudged: base?.causeJudged,
+    causeInvestigated: base?.causeInvestigated,
+    trendForecast: base?.trendForecast,
+    trendActual: base?.trendActual,
+    secondaryForecast: base?.secondaryForecast,
+    secondaryActual: base?.secondaryActual,
+    monitoredBefore: base?.monitoredBefore ?? 0,
+    monitoredDuring: base?.monitoredDuring,
+    satisfaction: base?.satisfaction,
+    disposalSummary: base?.disposalSummary,
+    remark: '',
+  })
+  outcomeDialog.value = true
+}
+
+async function submitOutcome() {
+  if (!outcomeForm.closedAt) {
+    ElMessage.warning('请填写处置结束时间')
+    return
+  }
+  outcomeSaving.value = true
+  try {
+    await saveEventOutcome({ ...outcomeForm })
+    ElMessage.success('处置结果已保存')
+    outcomeDialog.value = false
+    await loadDetail(outcomeForm.eventId)
+    await loadEvents()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    outcomeSaving.value = false
+  }
+}
+
+async function confirmOutcome() {
+  const outcomeId = outcome.value?.outcomeId
+  const eventId = currentEvent.value?.eventId
+  if (!outcomeId || !eventId) return
+  const confirmed = await ElMessageBox.confirm(
+    '确认处置结果？确认后可用于评估与统计。',
+    '确认处置结果',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  outcomeSaving.value = true
+  try {
+    await confirmEventOutcome(outcomeId)
+    ElMessage.success('处置结果已确认')
+    await loadDetail(eventId)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    outcomeSaving.value = false
   }
 }
 
@@ -472,6 +564,11 @@ async function doStart() {
 async function doClose() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
+  if (!outcome.value) {
+    ElMessage.warning('请先登记处置结果（到场、恢复、结束时间与伤亡损失）再闭环')
+    openOutcome()
+    return
+  }
   const confirmed = await ElMessageBox.confirm(
     '确认事件处置完成并闭环？闭环后可沉淀历史案例或预案模板。',
     '事件闭环',
@@ -997,6 +1094,54 @@ async function sinkTemplate() {
             </el-table>
           </div>
 
+          <!-- 处置结果 -->
+          <div v-if="currentEvent" class="section">
+            <div class="section-head">
+              <span>处置结果</span>
+              <div class="section-actions">
+                <el-tag v-if="outcome?.confirmed === 1" type="success" size="small">已确认</el-tag>
+                <el-button
+                  v-if="canEditOutcome"
+                  size="small"
+                  type="primary"
+                  plain
+                  @click="openOutcome"
+                  >{{ outcome ? '编辑处置结果' : '登记处置结果' }}</el-button
+                >
+                <el-button
+                  v-if="canEditOutcome && outcome && outcome.confirmed !== 1"
+                  size="small"
+                  type="success"
+                  :loading="outcomeSaving"
+                  @click="confirmOutcome"
+                  >确认处置结果</el-button
+                >
+              </div>
+            </div>
+            <el-descriptions v-if="outcome" :column="3" border size="small">
+              <el-descriptions-item label="上报时间">{{ outcome.reportedAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="到场时间">{{ outcome.arrivedAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="恢复通行">{{ outcome.recoveredAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="处置结束">{{ outcome.closedAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="伤亡">
+                死亡 {{ outcome.deathCount ?? 0 }} / 受伤 {{ outcome.injuryCount ?? 0 }}
+              </el-descriptions-item>
+              <el-descriptions-item label="直接损失">
+                {{ outcome.directLoss ?? '—' }} 万元
+              </el-descriptions-item>
+              <el-descriptions-item label="初判原因" :span="2">
+                {{ outcome.causeJudged || '—' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="满意度">{{ outcome.satisfaction ?? '—' }}</el-descriptions-item>
+              <el-descriptions-item label="处置摘要" :span="3">
+                {{ outcome.disposalSummary || '—' }}
+              </el-descriptions-item>
+            </el-descriptions>
+            <p v-else class="muted">
+              事件闭环前必须登记处置结果（到场、恢复、结束时间与伤亡损失），登记后才能闭环并进入评估。
+            </p>
+          </div>
+
           <!-- 专家评价 -->
           <div class="section">
             <div class="section-head"><span>专家评价</span></div>
@@ -1193,6 +1338,210 @@ async function sinkTemplate() {
       <template #footer>
         <el-button @click="registerVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitRegister">登记</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="outcomeDialog"
+      title="处置结果登记"
+      width="760px"
+      class="outcome-dialog"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :span="6">
+            <el-form-item label="上报时间">
+              <el-date-picker
+                v-model="outcomeForm.reportedAt"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                placeholder="上报时间"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="6">
+            <el-form-item label="救援力量到场">
+              <el-date-picker
+                v-model="outcomeForm.arrivedAt"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                placeholder="到场时间"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="6">
+            <el-form-item label="恢复通行">
+              <el-date-picker
+                v-model="outcomeForm.recoveredAt"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                placeholder="恢复时间"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="6">
+            <el-form-item label="处置结束" required>
+              <el-date-picker
+                v-model="outcomeForm.closedAt"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                placeholder="结束时间"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="死亡人数">
+              <el-input-number v-model="outcomeForm.deathCount" :min="0" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="受伤人数">
+              <el-input-number v-model="outcomeForm.injuryCount" :min="0" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="涉及车辆数">
+              <el-input-number v-model="outcomeForm.vehicleCount" :min="0" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="直接损失（万元）">
+              <el-input-number
+                v-model="outcomeForm.directLoss"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="间接损失（万元）">
+              <el-input-number
+                v-model="outcomeForm.indirectLoss"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="通行费损失（万元）">
+              <el-input-number
+                v-model="outcomeForm.tollLoss"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="受影响车道">
+              <el-input v-model="outcomeForm.affectedLanes" placeholder="如 北京方向 2 条" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="拥堵长度（公里）">
+              <el-input-number
+                v-model="outcomeForm.congestionKm"
+                :min="0"
+                :precision="1"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="公众满意度">
+              <el-input-number
+                v-model="outcomeForm.satisfaction"
+                :min="0"
+                :max="100"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="事前监测预警">
+              <el-switch
+                v-model="outcomeForm.monitoredBefore"
+                :active-value="1"
+                :inactive-value="0"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="事中现场数据">
+              <el-select v-model="outcomeForm.monitoredDuring" placeholder="请选择" style="width: 100%">
+                <el-option label="充分" value="FULL" />
+                <el-option label="部分" value="PART" />
+                <el-option label="无" value="NONE" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="到场时限目标（分钟）">
+              <el-input-number
+                v-model="outcomeForm.targetArriveMinutes"
+                :min="0"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="处置时初判原因">
+              <el-input v-model="outcomeForm.causeJudged" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="调查报告认定原因">
+              <el-input v-model="outcomeForm.causeInvestigated" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="预测事态趋势">
+              <el-input v-model="outcomeForm.trendForecast" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="实际事态趋势">
+              <el-input v-model="outcomeForm.trendActual" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="预测次生灾害">
+              <el-input v-model="outcomeForm.secondaryForecast" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="实际次生灾害">
+              <el-input v-model="outcomeForm.secondaryActual" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="处置过程摘要">
+              <el-input
+                v-model="outcomeForm.disposalSummary"
+                type="textarea"
+                :rows="3"
+                maxlength="2000"
+                show-word-limit
+              />
+            </el-form-item>
+          </el-col>
+          <el-col v-if="currentEvent?.status === 'CLOSED'" :span="24">
+            <el-form-item label="修改说明（闭环后修改预判字段时必填）">
+              <el-input v-model="outcomeForm.remark" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="outcomeDialog = false">取消</el-button>
+        <el-button type="primary" :loading="outcomeSaving" @click="submitOutcome">保存</el-button>
       </template>
     </el-dialog>
   </section>
@@ -1440,5 +1789,12 @@ async function sinkTemplate() {
   .event-list {
     max-height: 320px;
   }
+}
+</style>
+
+<style>
+.outcome-dialog .el-dialog__body {
+  max-height: 62vh;
+  overflow-y: auto;
 }
 </style>
