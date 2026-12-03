@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global File, FormData */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -77,6 +78,12 @@ const DIMENSION_OPTIONS = [
   { label: '按事件等级', value: 'LEVEL' },
 ]
 
+const EDIT_SECTIONS: Array<{ key: 'conclusion' | 'problems' | 'suggestions'; label: string }> = [
+  { key: 'conclusion', label: '评估结论' },
+  { key: 'problems', label: '主要问题' },
+  { key: 'suggestions', label: '工作建议' },
+]
+
 const template = ref<StatTemplate>('STAT_MONTH')
 const statMonth = ref(`${currentYear}-${String(new Date().getMonth() + 1).padStart(2, '0')}`)
 const statYear = ref(String(currentYear))
@@ -147,7 +154,7 @@ function printStat() {
     { heading: '统计结果', columns: preview.value.headers, rows },
     {
       heading: '编制信息',
-      text: `编制单位：${preview.value.orgName}　编制时间：${preview.value.compiledAt}`,
+      text: `编制单位：${preview.value.orgName}，编制时间：${preview.value.compiledAt}`,
     },
   ])
 }
@@ -671,7 +678,7 @@ function changePageSize(value: number) {
               />
             </div>
 
-            <div class="page-card detail-card" v-loading="detailLoading">
+            <div v-loading="detailLoading" class="page-card detail-card">
               <template v-if="selected">
                 <div class="detail-head">
                   <div>
@@ -865,34 +872,20 @@ function changePageSize(value: number) {
             </el-form-item>
           </el-form>
 
-          <div v-for="section in [
-            { key: 'conclusion', label: '评估结论' },
-            { key: 'problems', label: '主要问题' },
-            { key: 'suggestions', label: '工作建议' },
-          ]" :key="section.key" class="edit-section">
+          <div v-for="section in EDIT_SECTIONS" :key="section.key" class="edit-section">
             <div class="edit-section__head">
               <span>{{ section.label }}</span>
-              <el-button size="small" @click="addItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'])">
-                添加条目
-              </el-button>
+              <el-button size="small" @click="addItem(editForm[section.key])">添加条目</el-button>
             </div>
-            <div
-              v-for="(_, index) in editForm[section.key as 'conclusion' | 'problems' | 'suggestions']"
-              :key="index"
-              class="edit-item"
-            >
-              <el-input
-                v-model="editForm[section.key as 'conclusion' | 'problems' | 'suggestions'][index]"
-                type="textarea"
-                :rows="2"
-              />
+            <div v-for="(_, index) in editForm[section.key]" :key="index" class="edit-item">
+              <el-input v-model="editForm[section.key][index]" type="textarea" :rows="2" />
               <div class="edit-item__actions">
-                <el-button link size="small" @click="moveItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'], index, -1)">上移</el-button>
-                <el-button link size="small" @click="moveItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'], index, 1)">下移</el-button>
-                <el-button link size="small" type="danger" @click="removeItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'], index)">删除</el-button>
+                <el-button link size="small" @click="moveItem(editForm[section.key], index, -1)">上移</el-button>
+                <el-button link size="small" @click="moveItem(editForm[section.key], index, 1)">下移</el-button>
+                <el-button link size="small" type="danger" @click="removeItem(editForm[section.key], index)">删除</el-button>
               </div>
             </div>
-            <p v-if="!editForm[section.key as 'conclusion' | 'problems' | 'suggestions'].length" class="muted">暂无条目</p>
+            <p v-if="!editForm[section.key].length" class="muted">暂无条目</p>
           </div>
 
           <div v-if="editForm.tables.length" class="edit-section">

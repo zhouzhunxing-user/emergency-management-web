@@ -85,19 +85,19 @@ onMounted(async () => {
       leaflet
         .geoJSON(window.HEBEI_GEO.province, {
           interactive: false,
-          style: { fill: false, color: theme().province, weight: 11, opacity: 0.14 },
+          style: { fill: false, color: palette().province, weight: 11, opacity: 0.14 },
         })
         .addTo(map)
       leaflet
         .geoJSON(window.HEBEI_GEO.province, {
           interactive: false,
-          style: { fill: false, color: theme().province, weight: 3.5, opacity: 0.32 },
+          style: { fill: false, color: palette().province, weight: 3.5, opacity: 0.32 },
         })
         .addTo(map)
       leaflet
         .geoJSON(window.HEBEI_GEO.province, {
           interactive: false,
-          style: { fill: false, color: theme().province, weight: 1.4, opacity: 0.95 },
+          style: { fill: false, color: palette().province, weight: 1.4, opacity: 0.95 },
         })
         .addTo(map)
     }
@@ -142,7 +142,7 @@ onBeforeUnmount(() => {
   labelLayer = null
 })
 
-function theme() {
+function palette() {
   return props.theme === 'dark' ? THEME.dark : THEME.light
 }
 
@@ -186,12 +186,12 @@ function loadScript(src: string) {
 }
 
 function cityStyle() {
-  const palette = theme()
+  const colors = palette()
   return {
-    color: palette.cityBorder,
+    color: colors.cityBorder,
     weight: 1,
     opacity: 0.85,
-    fillColor: palette.cityFill,
+    fillColor: colors.cityFill,
     fillOpacity: props.theme === 'dark' ? 0.94 : 1,
   }
 }
@@ -200,8 +200,8 @@ function bindCityHover(_feature: unknown, layer: any) {
   layer.on({
     mouseover: () => {
       layer.setStyle({
-        fillColor: theme().cityHoverFill,
-        color: theme().cityHoverBorder,
+        fillColor: palette().cityHoverFill,
+        color: palette().cityHoverBorder,
         weight: 1.4,
       })
     },

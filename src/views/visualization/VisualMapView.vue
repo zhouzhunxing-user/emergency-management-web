@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global Blob */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BaseMap from '@/components/common/BaseMap.vue'

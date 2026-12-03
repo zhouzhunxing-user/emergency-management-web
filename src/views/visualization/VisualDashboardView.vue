@@ -420,7 +420,7 @@ function goImport() {
           <span>区域风险明细</span>
           <span class="muted">点击“事件数”查看该区域事件</span>
         </div>
-        <el-table :data="regions" size="small" v-loading="loading">
+        <el-table v-loading="loading" :data="regions" size="small">
           <el-table-column prop="region" label="区域" min-width="120" />
           <el-table-column prop="eventCount" label="事件数" width="100">
             <template #default="{ row }">

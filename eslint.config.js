@@ -15,6 +15,15 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         window: 'readonly',
+        document: 'readonly',
+        localStorage: 'readonly',
+        globalThis: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        HTMLDivElement: 'readonly',
+        HTMLScriptElement: 'readonly',
+        ResizeObserver: 'readonly',
+        URL: 'readonly',
       },
       parserOptions: {
         parser: tseslint.parser,
