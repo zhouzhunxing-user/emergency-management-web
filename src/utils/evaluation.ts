@@ -1,0 +1,116 @@
+export const EVAL_TYPE_LABELS: Record<string, string> = {
+  SYSTEM: '应急体系评估',
+  CAPABILITY: '应急能力评估',
+  PLAN: '预案评估',
+  EFFECT: '处置效果评估',
+  LOSS: '灾害损失评估',
+}
+
+export const EVAL_STATUS_LABELS: Record<string, string> = {
+  DRAFT: '草稿',
+  CONFIRMED: '已确认',
+  REPORTED: '已生成报告',
+  ARCHIVED: '已归档',
+  CANCELLED: '已取消',
+}
+
+export const REPLAY_STATUS_LABELS: Record<string, string> = {
+  NOT_REQUIRED: '无需再现',
+  NONE: '未再现',
+  REPLAYED: '已再现',
+}
+
+export const VERIFY_STATUS_LABELS: Record<string, string> = {
+  NONE: '未建账',
+  PENDING: '待核定',
+  CONFIRMED: '已核定',
+}
+
+export const COST_CATEGORY_LABELS: Record<string, string> = {
+  MATERIAL: '物资',
+  EQUIPMENT: '装备',
+  LABOR: '人员',
+  VEHICLE: '车辆',
+  OTHER: '其他',
+}
+
+export const LOSS_CATEGORY_LABELS: Record<string, string> = {
+  CASUALTY: '人员伤亡',
+  ROAD_PROPERTY: '路产损失',
+  VEHICLE: '车辆损失',
+  TOLL: '通行费损失',
+  ENVIRONMENT: '环境影响',
+  SOCIAL: '社会影响',
+}
+
+export const DEGREE_LABELS: Record<string, string> = {
+  LIGHT: '轻微',
+  GENERAL: '一般',
+  LARGER: '较大',
+  MAJOR: '重大',
+}
+
+export const REWARD_STATUS_LABELS: Record<string, string> = {
+  PENDING: '待确认',
+  CONFIRMED: '已确认',
+  ADJUSTED: '已调整',
+  REVOKED: '已撤销',
+}
+
+export const REWARD_KIND_LABELS: Record<string, string> = {
+  REWARD: '奖励建议',
+  DUTY: '责任认定建议',
+}
+
+export const REWARD_TARGET_LABELS: Record<string, string> = {
+  UNIT: '单位',
+  PERSON: '个人',
+}
+
+export const STRATEGY_STATUS_LABELS: Record<string, string> = {
+  DRAFT: '草稿',
+  ACTIVE: '已启用',
+  DISABLED: '已停用',
+}
+
+export const SCENARIO_OPTIONS = [
+  '交通事故',
+  '恶劣天气',
+  '施工占道',
+  '设施故障',
+  '交通拥堵',
+  '危险货物运输',
+]
+
+export const SCORE_TYPE_LABELS: Record<string, string> = {
+  MANUAL: '人工打分',
+  GRADE: '按档位判定',
+  CHECKLIST: '对照检查',
+  FORMULA: '自动取数',
+}
+
+export function scoreText(value?: number | null) {
+  return value === null || value === undefined ? '—' : Number(value).toFixed(1)
+}
+
+export function amountText(value?: number | null, digits = 2) {
+  return value === null || value === undefined ? '—' : Number(value).toFixed(digits)
+}
+
+export function parseGradeOptions(text?: string | null): Array<{ name: string; score?: number }> {
+  if (!text) return []
+  try {
+    const rows = JSON.parse(text)
+    return Array.isArray(rows) ? rows : []
+  } catch {
+    return []
+  }
+}
+
+export function statusTone(status: string) {
+  if (['CONFIRMED', 'ARCHIVED', 'ACTIVE'].includes(status)) return 'success'
+  if (['REPORTED', 'ADJUSTED'].includes(status)) return 'primary'
+  if (['DRAFT', 'PENDING', 'NONE', 'DISABLED'].includes(status)) return 'info'
+  if (['CANCELLED', 'REVOKED'].includes(status)) return 'danger'
+  return 'info'
+}

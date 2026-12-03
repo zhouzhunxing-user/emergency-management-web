@@ -1,10 +1,28 @@
 import request from '@/utils/request'
 import type {
+  EvalCostItem,
+  EvalImprovement,
   EvalIndicatorSystem,
+  EvalLossDetail,
+  EvalLossItem,
+  EvalLossStandard,
+  EvalObject,
+  EvalOutcome,
+  EvalOverview,
+  EvalPage,
   EvalReplayDetail,
   EvalReplayNode,
   EvalReplayNodeRequest,
+  EvalReward,
+  EvalRewardLog,
+  EvalScoreRequest,
   EvalSetting,
+  EvalStrategy,
+  EvalStrategyDiff,
+  EvalStrategyRequest,
+  EvalTask,
+  EvalTaskDetail,
+  EvalTaskPageRequest,
 } from '@/types/evaluation'
 
 // ------------------------------------------------------------------ 指标体系
@@ -92,4 +110,204 @@ export function confirmEvalReplay(taskId: number) {
 
 export function reopenEvalReplay(taskId: number) {
   return request.post<EvalReplayDetail>(`/emgEvalReplay/${taskId}/reopen`)
+}
+
+// ------------------------------------------------------------------ 评估任务
+
+export function pageEvalTasks(data: EvalTaskPageRequest) {
+  return request.post<EvalPage<EvalTask>>('/emgEvalTask/page', data)
+}
+
+export function getEvalOverview(period?: string) {
+  return request.get<EvalOverview>(
+    `/emgEvalTask/overview${period ? `?period=${encodeURIComponent(period)}` : ''}`,
+  )
+}
+
+export function getEvalObjects(evalType: string, keyword?: string) {
+  const query = new URLSearchParams({ evalType })
+  if (keyword) query.set('keyword', keyword)
+  return request.get<EvalObject[]>(`/emgEvalTask/objects?${query.toString()}`)
+}
+
+export function addEvalTask(data: { evalType: string; objectId?: number; period?: string }) {
+  return request.post<number>('/emgEvalTask', data)
+}
+
+export function getEvalTaskDetail(id: number) {
+  return request.get<EvalTaskDetail>(`/emgEvalTask/${id}`)
+}
+
+export function calculateEvalTask(id: number) {
+  return request.post<EvalTaskDetail>(`/emgEvalTask/${id}/calculate`)
+}
+
+export function saveEvalScores(id: number, data: EvalScoreRequest) {
+  return request.put<EvalTaskDetail>(`/emgEvalTask/${id}/scores`, data)
+}
+
+export function confirmEvalTask(id: number) {
+  return request.post<void>(`/emgEvalTask/${id}/confirm`)
+}
+
+export function revokeEvalTask(id: number) {
+  return request.post<void>(`/emgEvalTask/${id}/revoke`)
+}
+
+export function cancelEvalTask(id: number, reason: string) {
+  return request.post<void>(`/emgEvalTask/${id}/cancel`, { reason })
+}
+
+export function downloadEvalTask(id: number) {
+  return request.download(`/emgEvalTask/${id}/export`)
+}
+
+export function getPreviousEvalTask(id: number) {
+  return request.get<{ task?: EvalTask; scores?: unknown[] }>(`/emgEvalTask/${id}/previous`)
+}
+
+export function getEvalPlanScore(planId: number) {
+  return request.get<number | null>(`/emgEvalTask/plan-score?planId=${planId}`)
+}
+
+export function listEvalPlanEvents(planId: number) {
+  return request.get<
+    Array<{
+      eventId: number
+      title: string
+      level: string | null
+      occurredAt: string | null
+      closedAt: string | null
+      status: string
+    }>
+  >(`/emgEvalTask/plan-events?planId=${planId}`)
+}
+
+export function transferEvalImprovements(
+  taskId: number,
+  data: { suggestions: string[]; ownerId: number; dueAt: string },
+) {
+  return request.post<EvalImprovement[]>(`/emgEvalTask/${taskId}/improvements`, data)
+}
+
+export function listEvalImprovements(taskId: number) {
+  return request.get<EvalImprovement[]>(`/emgEvalTask/${taskId}/improvements`)
+}
+
+// ------------------------------------------------------------------ 灾害损失
+
+export function getEvalLossDetail(taskId: number) {
+  return request.get<EvalLossDetail>(`/emgEvalLoss/${taskId}`)
+}
+
+export function prefillEvalCost(taskId: number) {
+  return request.post<EvalCostItem[]>(`/emgEvalLoss/${taskId}/cost/prefill`)
+}
+
+export function saveEvalCost(
+  taskId: number,
+  data: { items: EvalCostItem[]; reason?: string | null },
+) {
+  return request.put<EvalCostItem[]>(`/emgEvalLoss/${taskId}/cost`, data)
+}
+
+export function confirmEvalCost(taskId: number) {
+  return request.post<void>(`/emgEvalLoss/${taskId}/cost/confirm`)
+}
+
+export function revokeEvalCost(taskId: number, note: string) {
+  return request.post<void>(`/emgEvalLoss/${taskId}/cost/revoke`, { note })
+}
+
+export function saveEvalLoss(
+  taskId: number,
+  data: { items: EvalLossItem[]; reason?: string | null },
+) {
+  return request.put<EvalLossItem[]>(`/emgEvalLoss/${taskId}/loss`, data)
+}
+
+export function confirmEvalLoss(taskId: number) {
+  return request.post<void>(`/emgEvalLoss/${taskId}/loss/confirm`)
+}
+
+export function revokeEvalLoss(taskId: number, note: string) {
+  return request.post<void>(`/emgEvalLoss/${taskId}/loss/revoke`, { note })
+}
+
+export function listEvalLossStandards(category?: string) {
+  return request.get<EvalLossStandard[]>(
+    `/emgEvalLoss/standards${category ? `?category=${encodeURIComponent(category)}` : ''}`,
+  )
+}
+
+export function saveEvalLossStandard(data: EvalLossStandard) {
+  return request.put<number>('/emgEvalLoss/standards', data)
+}
+
+export function addEvalReward(
+  taskId: number,
+  data: Partial<EvalReward> & { kind: string; targetType: string; targetName: string; deed: string },
+) {
+  return request.post<number>(`/emgEvalLoss/${taskId}/rewards`, data)
+}
+
+export function editEvalReward(id: number, data: Partial<EvalReward>) {
+  return request.put<void>(`/emgEvalLoss/rewards/${id}`, data)
+}
+
+export function confirmEvalReward(id: number) {
+  return request.post<void>(`/emgEvalLoss/rewards/${id}/confirm`)
+}
+
+export function adjustEvalReward(
+  id: number,
+  data: { measure: string; basis: string; note?: string | null },
+) {
+  return request.post<void>(`/emgEvalLoss/rewards/${id}/adjust`, data)
+}
+
+export function revokeEvalReward(id: number, note: string) {
+  return request.post<void>(`/emgEvalLoss/rewards/${id}/revoke`, { note })
+}
+
+export function listEvalRewardLogs(id: number) {
+  return request.get<EvalRewardLog[]>(`/emgEvalLoss/rewards/${id}/logs`)
+}
+
+export function listEvalOutcome(eventId: number) {
+  return request.get<EvalOutcome | null>(`/emgEventOutcome/by-event/${eventId}`)
+}
+
+// ------------------------------------------------------------------ 评估策略
+
+export function listEvalStrategies(params: { status?: string; keyword?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.keyword) query.set('keyword', params.keyword)
+  const text = query.toString()
+  return request.get<EvalStrategy[]>(`/emgEvalStrategy/list${text ? `?${text}` : ''}`)
+}
+
+export function getEvalStrategyDiff(id: number) {
+  return request.get<EvalStrategyDiff>(`/emgEvalStrategy/${id}/diff`)
+}
+
+export function addEvalStrategy(data: EvalStrategyRequest) {
+  return request.post<number>('/emgEvalStrategy', data)
+}
+
+export function editEvalStrategy(id: number, data: EvalStrategyRequest) {
+  return request.put<void>(`/emgEvalStrategy/${id}`, data)
+}
+
+export function enableEvalStrategy(id: number) {
+  return request.post<void>(`/emgEvalStrategy/${id}/enable`)
+}
+
+export function disableEvalStrategy(id: number) {
+  return request.post<void>(`/emgEvalStrategy/${id}/disable`)
+}
+
+export function deleteEvalStrategy(id: number) {
+  return request.delete<void>(`/emgEvalStrategy/${id}`)
 }

@@ -1,0 +1,309 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import { getEvalOverview, pageEvalTasks } from '@/api/evaluation'
+import { useAuthStore } from '@/stores/auth'
+import {
+  EVAL_STATUS_LABELS,
+  EVAL_TYPE_LABELS,
+  VERIFY_STATUS_LABELS,
+  scoreText,
+  statusTone,
+} from '@/utils/evaluation'
+import type { EvalOverview, EvalTask } from '@/types/evaluation'
+
+const router = useRouter()
+const authStore = useAuthStore()
+const readOnly = computed(() => authStore.readOnly)
+
+const currentYear = new Date().getFullYear()
+const yearOptions = [currentYear, currentYear - 1, currentYear - 2, currentYear - 3]
+const filter = reactive({ period: String(currentYear), evalType: '' })
+const loading = ref(false)
+const overview = ref<EvalOverview | null>(null)
+const todoTasks = ref<EvalTask[]>([])
+const coverageTasks = ref<EvalTask[]>([])
+
+const typeOrder = ['SYSTEM', 'CAPABILITY', 'PLAN', 'EFFECT', 'LOSS']
+
+const kpiItems = computed(() => [
+  { label: '已闭环事件', value: overview.value?.closedEvents ?? 0 },
+  { label: '应评估事件', value: overview.value?.shouldEvaluate ?? 0 },
+  {
+    label: '处置效果覆盖率',
+    value: overview.value?.coverageRate === null || overview.value?.coverageRate === undefined
+      ? '—'
+      : `${overview.value.coverageRate}%`,
+    tone: 'primary' as const,
+  },
+  {
+    label: '平均评估得分',
+    value: overview.value?.avgScore === null || overview.value?.avgScore === undefined
+      ? '—'
+      : Number(overview.value.avgScore).toFixed(1),
+    tone: 'success' as const,
+  },
+  { label: '评估任务总数', value: overview.value?.total ?? 0 },
+  { label: '逾期任务', value: overview.value?.overdue ?? 0, tone: 'danger' as const },
+])
+
+function todoReason(task: EvalTask) {
+  if (task.overdue) return '已逾期'
+  if (task.replayStatus === 'NONE') return '待过程再现'
+  if (task.costStatus === 'PENDING' || task.lossStatus === 'PENDING') return '待核定'
+  if (task.conclusion) return '待确认结果'
+  return '待评分'
+}
+
+const todoRows = computed(() =>
+  todoTasks.value
+    .filter((task) => (filter.evalType ? task.evalType === filter.evalType : true))
+    .map((task) => ({ ...task, reason: todoReason(task) })),
+)
+
+onMounted(() => void load())
+
+async function load() {
+  loading.value = true
+  try {
+    const [summary, todoPage, coveragePage] = await Promise.all([
+      getEvalOverview(filter.period || undefined),
+      pageEvalTasks({ page: 1, pageSize: 100, status: 'DRAFT' }),
+      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT' }),
+    ])
+    overview.value = summary
+    todoTasks.value = todoPage.records
+    coverageTasks.value = coveragePage.records
+  } catch {
+    overview.value = null
+    todoTasks.value = []
+    coverageTasks.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function reset() {
+  filter.period = String(currentYear)
+  filter.evalType = ''
+  void load()
+}
+
+function taskPath(task: EvalTask) {
+  return taskPathForType(task.evalType)
+}
+
+function taskPathForType(evalType: string) {
+  return {
+    SYSTEM: '/evaluation/system',
+    CAPABILITY: '/evaluation/capability',
+    PLAN: '/evaluation/plan',
+    EFFECT: '/evaluation/effect',
+    LOSS: '/evaluation/loss',
+  }[evalType] || '/evaluation/overview'
+}
+
+function openTask(task: EvalTask) {
+  void router.push(taskPath(task))
+}
+</script>
+
+<template>
+  <section class="eval-page">
+    <AppPageHeader
+      title="评估总览"
+      description="汇总五类评估的开展情况、待办任务与事件评估覆盖，点击指标进入对应页面。"
+    />
+
+    <ReadOnlyAlert v-if="readOnly" />
+
+    <div class="page-card">
+      <AppFilterBar>
+        <el-select v-model="filter.period" placeholder="评估期间" style="width: 160px">
+          <el-option label="全部期间" value="" />
+          <el-option v-for="year in yearOptions" :key="year" :label="`${year} 年度`" :value="String(year)" />
+        </el-select>
+        <el-select v-model="filter.evalType" placeholder="评估类型" clearable style="width: 180px">
+          <el-option
+            v-for="type in typeOrder"
+            :key="type"
+            :label="EVAL_TYPE_LABELS[type]"
+            :value="type"
+          />
+        </el-select>
+        <template #actions>
+          <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+          <el-button @click="reset">重置</el-button>
+        </template>
+      </AppFilterBar>
+    </div>
+
+    <AppKpiStrip :items="kpiItems" />
+
+    <div class="type-cards">
+      <div
+        v-for="type in typeOrder"
+        :key="type"
+        class="type-card"
+        @click="router.push(taskPathForType(type))"
+      >
+        <div class="type-card__name">{{ EVAL_TYPE_LABELS[type] }}</div>
+        <div class="type-card__value">{{ scoreText(overview?.byTypeAvg?.[type]) }}</div>
+        <div class="type-card__meta">已评估 {{ overview?.byType?.[type] ?? 0 }} 条</div>
+      </div>
+    </div>
+
+    <div class="page-card">
+      <div class="section-head">
+        <span>评估待办</span>
+        <span class="muted">共 {{ todoRows.length }} 条</span>
+      </div>
+      <el-table v-loading="loading" :data="todoRows" size="small" empty-text="暂无待办评估任务">
+        <el-table-column prop="title" label="评估任务" min-width="240" show-overflow-tooltip />
+        <el-table-column label="类型" width="140">
+          <template #default="{ row }">{{ EVAL_TYPE_LABELS[row.evalType] || row.evalType }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <AppStatusTag
+              :status="EVAL_STATUS_LABELS[row.status] || row.status"
+              :type="statusTone(row.status)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="待办原因" width="130">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.reason === '已逾期' ? 'danger' : 'warning'">
+              {{ row.reason }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="deadline" label="截止时间" width="160" />
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openTask(row)">办理</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <div class="page-card">
+      <div class="section-head">
+        <span>事件评估覆盖明细</span>
+        <span class="muted">处置效果评估与灾害损失核定状态</span>
+      </div>
+      <el-table v-loading="loading" :data="coverageTasks" size="small" empty-text="暂无事件评估任务">
+        <el-table-column prop="objectName" label="事件" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="eventLevel" label="级别" width="80" />
+        <el-table-column prop="eventClosedAt" label="结束时间" width="160" />
+        <el-table-column label="处置效果得分" width="130" align="right">
+          <template #default="{ row }">{{ scoreText(row.totalScore) }}</template>
+        </el-table-column>
+        <el-table-column label="处置效果状态" width="120">
+          <template #default="{ row }">
+            <AppStatusTag
+              :status="EVAL_STATUS_LABELS[row.status] || row.status"
+              :type="statusTone(row.status)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="灾害损失核定" width="130">
+          <template #default="{ row }">
+            <AppStatusTag
+              :status="VERIFY_STATUS_LABELS[row.relatedLossStatus] || '未建账'"
+              :type="statusTone(row.relatedLossStatus || 'NONE')"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openTask(row)">查看</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <div class="page-card">
+      <div class="section-head">
+        <span>最近评估报告</span>
+        <span class="muted">报告生成与归档在报告管理中查看</span>
+      </div>
+      <el-empty description="暂无评估报告" :image-size="60" />
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.eval-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.type-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.type-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+}
+
+.type-card:hover {
+  border-color: var(--primary-line);
+}
+
+.type-card__name {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.type-card__value {
+  margin-top: 6px;
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-card__meta {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+</style>

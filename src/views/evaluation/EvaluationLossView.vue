@@ -1,0 +1,1189 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import type { EChartsOption } from 'echarts'
+import {
+  addEvalReward,
+  adjustEvalReward,
+  confirmEvalCost,
+  confirmEvalLoss,
+  confirmEvalReward,
+  getEvalLossDetail,
+  listEvalRewardLogs,
+  listEvalLossStandards,
+  pageEvalTasks,
+  prefillEvalCost,
+  revokeEvalCost,
+  revokeEvalLoss,
+  revokeEvalReward,
+  saveEvalCost,
+  saveEvalLoss,
+} from '@/api/evaluation'
+import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ChartPanel from '@/components/common/ChartPanel.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import {
+  COST_CATEGORY_LABELS,
+  DEGREE_LABELS,
+  LOSS_CATEGORY_LABELS,
+  REWARD_KIND_LABELS,
+  REWARD_STATUS_LABELS,
+  REWARD_TARGET_LABELS,
+  VERIFY_STATUS_LABELS,
+  amountText,
+  statusTone,
+} from '@/utils/evaluation'
+import type {
+  EvalCostItem,
+  EvalLossDetail,
+  EvalLossItem,
+  EvalLossStandard,
+  EvalReward,
+  EvalRewardLog,
+  EvalTask,
+} from '@/types/evaluation'
+
+interface CostRow {
+  costItemId?: number
+  category: string
+  itemName: string
+  spec: string
+  quantity: number
+  unit: string
+  unitPrice: number
+  sourceType: string
+  sourceRef: string
+  editedFlag: number
+  note: string
+}
+
+interface LossRow {
+  lossItemId?: number
+  category: string
+  itemName: string
+  degree: string
+  quantity: number
+  unit: string
+  amount: number
+  standardId?: number | null
+  basis: string
+  note: string
+}
+
+const route = useRoute()
+const authStore = useAuthStore()
+const readOnly = computed(() => authStore.readOnly)
+const loading = ref(false)
+const tasks = ref<EvalTask[]>([])
+const selectedId = ref<number>()
+const detail = ref<EvalLossDetail | null>(null)
+const activeTab = ref<'cost' | 'loss' | 'reward'>('cost')
+const costRows = ref<CostRow[]>([])
+const lossRows = ref<LossRow[]>([])
+const standards = ref<EvalLossStandard[]>([])
+const saving = ref(false)
+const prefilling = ref(false)
+
+const canCostEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:cost:edit'))
+const canCostConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:cost:confirm'))
+const canLossEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:loss:edit'))
+const canLossConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:loss:confirm'))
+const canRewardEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:edit'))
+const canRewardConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:confirm'))
+const editable = computed(() => detail.value?.editable === true && !readOnly.value)
+
+const costTotal = computed(() =>
+  costRows.value.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unitPrice || 0), 0),
+)
+const lossTotal = computed(() => lossRows.value.reduce((sum, row) => sum + Number(row.amount || 0), 0))
+const rewardCount = computed(() => detail.value?.rewards.length ?? 0)
+const rewards = computed(() => detail.value?.rewards ?? [])
+const rewardGroupsList = computed(() => [
+  {
+    kind: 'REWARD' as const,
+    label: REWARD_KIND_LABELS.REWARD,
+    items: rewards.value.filter((item) => item.kind === 'REWARD'),
+  },
+  {
+    kind: 'DUTY' as const,
+    label: REWARD_KIND_LABELS.DUTY,
+    items: rewards.value.filter((item) => item.kind === 'DUTY'),
+  },
+])
+
+const costChartOption = computed<EChartsOption>(() => {
+  const entries = Object.keys(COST_CATEGORY_LABELS)
+    .map((code) => ({
+      name: COST_CATEGORY_LABELS[code],
+      value: costRows.value
+        .filter((row) => row.category === code)
+        .reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unitPrice || 0), 0),
+    }))
+    .filter((item) => item.value > 0)
+  return {
+    tooltip: { trigger: 'axis' },
+    grid: { left: 60, right: 20, top: 20, bottom: 40 },
+    xAxis: { type: 'category', data: entries.map((item) => item.name) },
+    yAxis: { type: 'value', name: '元' },
+    series: [
+      {
+        type: 'bar',
+        data: entries.map((item) => item.value),
+        barMaxWidth: 40,
+        itemStyle: { color: '#1677FF', borderRadius: [4, 4, 0, 0] },
+      },
+    ],
+  }
+})
+
+const lossChartOption = computed<EChartsOption>(() => {
+  const entries = Object.keys(LOSS_CATEGORY_LABELS)
+    .map((code) => ({
+      name: LOSS_CATEGORY_LABELS[code],
+      value: lossRows.value
+        .filter((row) => row.category === code)
+        .reduce((sum, row) => sum + Number(row.amount || 0), 0),
+    }))
+    .filter((item) => item.value > 0)
+  return {
+    tooltip: { trigger: 'item' },
+    legend: { bottom: 0 },
+    series: [
+      {
+        type: 'pie',
+        radius: ['45%', '65%'],
+        center: ['50%', '45%'],
+        data: entries,
+        label: { formatter: '{b}\n{c} 万元' },
+      },
+    ],
+  }
+})
+
+onMounted(() => void loadTasks())
+
+async function loadTasks() {
+  loading.value = true
+  try {
+    const page = await pageEvalTasks({ page: 1, pageSize: 200, evalType: 'LOSS' })
+    tasks.value = page.records
+    const queryEventId = Number(route.query.eventId)
+    const current =
+      tasks.value.find((item) => item.taskId === selectedId.value) ??
+      (queryEventId ? tasks.value.find((item) => item.eventId === queryEventId) : undefined) ??
+      tasks.value[0]
+    if (current?.taskId) await selectTask(current)
+  } catch {
+    tasks.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function selectTask(task: EvalTask) {
+  selectedId.value = task.taskId
+  await loadDetail()
+}
+
+async function loadDetail() {
+  if (!selectedId.value) return
+  loading.value = true
+  try {
+    detail.value = await getEvalLossDetail(selectedId.value)
+    costRows.value = detail.value.costItems.map(mapCost)
+    lossRows.value = detail.value.lossItems.map(mapLoss)
+    if (!standards.value.length) {
+      standards.value = await listEvalLossStandards()
+    }
+  } catch {
+    detail.value = null
+  } finally {
+    loading.value = false
+  }
+}
+
+function mapCost(item: EvalCostItem): CostRow {
+  return {
+    costItemId: item.costItemId,
+    category: item.category,
+    itemName: item.itemName,
+    spec: item.spec ?? '',
+    quantity: Number(item.quantity ?? 0),
+    unit: item.unit ?? '',
+    unitPrice: Number(item.unitPrice ?? 0),
+    sourceType: item.sourceType ?? 'MANUAL',
+    sourceRef: item.sourceRef ?? '',
+    editedFlag: item.editedFlag ?? 0,
+    note: item.note ?? '',
+  }
+}
+
+function mapLoss(item: EvalLossItem): LossRow {
+  return {
+    lossItemId: item.lossItemId,
+    category: item.category,
+    itemName: item.itemName,
+    degree: item.degree ?? '',
+    quantity: Number(item.quantity ?? 0),
+    unit: item.unit ?? '',
+    amount: Number(item.amount ?? 0),
+    standardId: item.standardId ?? null,
+    basis: item.basis ?? '',
+    note: item.note ?? '',
+  }
+}
+
+function addCostRow() {
+  costRows.value.push({
+    category: 'OTHER',
+    itemName: '',
+    spec: '',
+    quantity: 1,
+    unit: '',
+    unitPrice: 0,
+    sourceType: 'MANUAL',
+    sourceRef: '',
+    editedFlag: 0,
+    note: '',
+  })
+}
+
+function removeCostRow(index: number) {
+  costRows.value.splice(index, 1)
+}
+
+function rowAmount(row: CostRow) {
+  return Number(row.quantity || 0) * Number(row.unitPrice || 0)
+}
+
+async function prefill() {
+  if (!selectedId.value) return
+  prefilling.value = true
+  try {
+    await prefillEvalCost(selectedId.value)
+    ElMessage.success('已自动带入成本明细，人工录入的行已保留')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    prefilling.value = false
+  }
+}
+
+async function costReason() {
+  if (detail.value?.costStatus !== 'CONFIRMED') return null
+  const result = await ElMessageBox.prompt('成本已核定，修改明细必须填写说明', '修改说明', {
+    inputValidator: (value) => (value && value.trim() ? true : '请填写修改说明'),
+  }).catch(() => null)
+  return result ? result.value.trim() : null
+}
+
+async function saveCost() {
+  if (!selectedId.value) return
+  const reason = await costReason()
+  if (reason === null && detail.value?.costStatus === 'CONFIRMED') return
+  saving.value = true
+  try {
+    await saveEvalCost(selectedId.value, {
+      items: costRows.value as unknown as EvalCostItem[],
+      reason,
+    })
+    ElMessage.success('处置成本已保存')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmCost() {
+  if (!selectedId.value) return
+  const confirmed = await ElMessageBox.confirm(
+    '核定后作为事件评估和报告的依据，确认核定处置成本？',
+    '确认核定',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await confirmEvalCost(selectedId.value)
+    ElMessage.success('处置成本已核定')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function revokeCost() {
+  if (!selectedId.value) return
+  const result = await ElMessageBox.prompt('请填写撤销原因', '撤销核定', {
+    inputValidator: (value) => (value && value.trim() ? true : '请填写撤销原因'),
+  }).catch(() => null)
+  if (!result) return
+  try {
+    await revokeEvalCost(selectedId.value, result.value.trim())
+    ElMessage.success('已撤销核定')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 灾害损失
+const lossDialogVisible = ref(false)
+const lossForm = reactive({
+  category: 'CASUALTY',
+  itemName: '',
+  degree: '',
+  quantity: 1,
+  unit: '',
+  amount: 0,
+  standardId: undefined as number | undefined,
+  basis: '',
+  note: '',
+})
+
+function openLossDialog() {
+  lossForm.category = 'CASUALTY'
+  lossForm.itemName = ''
+  lossForm.degree = ''
+  lossForm.quantity = 1
+  lossForm.unit = ''
+  lossForm.amount = 0
+  lossForm.standardId = undefined
+  lossForm.basis = ''
+  lossForm.note = ''
+  lossDialogVisible.value = true
+}
+
+function applyStandard(standardId?: number) {
+  const standard = standards.value.find((item) => item.standardId === standardId)
+  if (!standard) return
+  lossForm.category = standard.category
+  lossForm.itemName = standard.itemName
+  lossForm.unit = standard.unit ?? ''
+  lossForm.amount = Number(standard.unitAmount ?? 0)
+  lossForm.basis = standard.basisDesc ?? ''
+}
+
+function addLossRow() {
+  if (!lossForm.itemName.trim()) {
+    ElMessage.warning('请填写损失项目')
+    return
+  }
+  lossRows.value.push({
+    category: lossForm.category,
+    itemName: lossForm.itemName.trim(),
+    degree: lossForm.degree,
+    quantity: Number(lossForm.quantity || 0),
+    unit: lossForm.unit,
+    amount: Number(lossForm.amount || 0),
+    standardId: lossForm.standardId ?? null,
+    basis: lossForm.basis,
+    note: lossForm.note,
+  })
+  lossDialogVisible.value = false
+}
+
+function removeLossRow(index: number) {
+  lossRows.value.splice(index, 1)
+}
+
+async function saveLoss() {
+  if (!selectedId.value) return
+  let reason: string | null = null
+  if (detail.value?.lossStatus === 'CONFIRMED') {
+    const result = await ElMessageBox.prompt('损失已核定，修改明细必须填写说明', '修改说明', {
+      inputValidator: (value) => (value && value.trim() ? true : '请填写修改说明'),
+    }).catch(() => null)
+    if (!result) return
+    reason = result.value.trim()
+  }
+  saving.value = true
+  try {
+    await saveEvalLoss(selectedId.value, {
+      items: lossRows.value as unknown as EvalLossItem[],
+      reason,
+    })
+    ElMessage.success('灾害损失已保存')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmLoss() {
+  if (!selectedId.value) return
+  const confirmed = await ElMessageBox.confirm(
+    '核定后作为事件评估和报告的依据，确认核定灾害损失？',
+    '确认核定',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await confirmEvalLoss(selectedId.value)
+    ElMessage.success('灾害损失已核定')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function revokeLoss() {
+  if (!selectedId.value) return
+  const result = await ElMessageBox.prompt('请填写撤销原因', '撤销核定', {
+    inputValidator: (value) => (value && value.trim() ? true : '请填写撤销原因'),
+  }).catch(() => null)
+  if (!result) return
+  try {
+    await revokeEvalLoss(selectedId.value, result.value.trim())
+    ElMessage.success('已撤销核定')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 奖励与责任
+const rewardDialogVisible = ref(false)
+const rewardKind = ref<'REWARD' | 'DUTY'>('REWARD')
+const rewardForm = reactive({
+  targetType: 'UNIT' as 'UNIT' | 'PERSON',
+  targetName: '',
+  deed: '',
+  basis: '',
+  measure: '',
+})
+const adjustVisible = ref(false)
+const adjustForm = reactive({ rewardId: 0, measure: '', basis: '', note: '' })
+const logVisible = ref(false)
+const rewardLogs = ref<EvalRewardLog[]>([])
+const logTitle = ref('')
+
+function openRewardDialog(kind: 'REWARD' | 'DUTY') {
+  rewardKind.value = kind
+  rewardForm.targetType = kind === 'REWARD' ? 'UNIT' : 'PERSON'
+  rewardForm.targetName = ''
+  rewardForm.deed = ''
+  rewardForm.basis = ''
+  rewardForm.measure = ''
+  rewardDialogVisible.value = true
+}
+
+async function createReward() {
+  if (!selectedId.value) return
+  if (!rewardForm.targetName.trim() || !rewardForm.deed.trim()) {
+    ElMessage.warning('请填写对象和主要事迹或主要问题')
+    return
+  }
+  try {
+    await addEvalReward(selectedId.value, {
+      kind: rewardKind.value,
+      targetType: rewardForm.targetType,
+      targetName: rewardForm.targetName.trim(),
+      deed: rewardForm.deed.trim(),
+      basis: rewardForm.basis || null,
+      measure: rewardForm.measure || null,
+    })
+    rewardDialogVisible.value = false
+    ElMessage.success('建议已登记')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function confirmReward(reward: EvalReward) {
+  if (!reward.rewardId) return
+  try {
+    await confirmEvalReward(reward.rewardId)
+    ElMessage.success('建议已确认')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openAdjust(reward: EvalReward) {
+  if (!reward.rewardId) return
+  adjustForm.rewardId = reward.rewardId
+  adjustForm.measure = reward.measure ?? ''
+  adjustForm.basis = reward.basis ?? ''
+  adjustForm.note = ''
+  adjustVisible.value = true
+}
+
+async function submitAdjust() {
+  if (!adjustForm.measure.trim() || !adjustForm.basis.trim()) {
+    ElMessage.warning('请填写调整后的建议措施和依据')
+    return
+  }
+  try {
+    await adjustEvalReward(adjustForm.rewardId, {
+      measure: adjustForm.measure.trim(),
+      basis: adjustForm.basis.trim(),
+      note: adjustForm.note || null,
+    })
+    adjustVisible.value = false
+    ElMessage.success('建议已调整')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function revokeReward(reward: EvalReward) {
+  if (!reward.rewardId) return
+  const result = await ElMessageBox.prompt('请填写撤销原因', '撤销建议', {
+    inputValidator: (value) => (value && value.trim() ? true : '请填写撤销原因'),
+  }).catch(() => null)
+  if (!result) return
+  try {
+    await revokeEvalReward(reward.rewardId, result.value.trim())
+    ElMessage.success('建议已撤销')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function showLogs(reward: EvalReward) {
+  if (!reward.rewardId) return
+  logTitle.value = `${REWARD_KIND_LABELS[reward.kind]} · ${reward.targetName}`
+  try {
+    rewardLogs.value = await listEvalRewardLogs(reward.rewardId)
+    logVisible.value = true
+  } catch {
+    rewardLogs.value = []
+  }
+}
+
+function statusLabel(status: string) {
+  return VERIFY_STATUS_LABELS[status] || status
+}
+</script>
+
+<template>
+  <section class="eval-page">
+    <AppPageHeader
+      title="灾害损失评估"
+      description="处置成本按事件关联的出入库与调拨自动带入；成本、损失核定后作为评估与报告依据。"
+    >
+      <template #actions>
+        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="loadDetail" />
+      </template>
+    </AppPageHeader>
+
+    <ReadOnlyAlert v-if="readOnly" />
+
+    <div class="page-card">
+      <div class="event-bar">
+        <span class="event-bar__label">评估事件</span>
+        <el-select
+          v-model="selectedId"
+          filterable
+          placeholder="选择已闭环事件"
+          style="width: 420px"
+          @change="loadDetail"
+        >
+          <el-option
+            v-for="task in tasks"
+            :key="task.taskId"
+            :label="`${task.objectName || task.title}${task.eventLevel ? ` · ${task.eventLevel}` : ''}`"
+            :value="task.taskId!"
+          />
+        </el-select>
+        <span v-if="detail" class="event-bar__meta">
+          {{ detail.event?.eventNo || '—' }} · 结束时间 {{ detail.event?.closedAt || detail.task.eventClosedAt || '—' }}
+        </span>
+      </div>
+
+      <div v-if="detail" class="loss-body">
+        <div class="kpi-row">
+          <div class="kpi"><span>处置成本（元）</span><strong>{{ amountText(costTotal) }}</strong></div>
+          <div class="kpi"><span>灾害损失（万元）</span><strong>{{ amountText(lossTotal) }}</strong></div>
+          <div class="kpi"><span>两者合计（万元）</span><strong>{{ amountText(costTotal / 10000 + lossTotal) }}</strong></div>
+          <div class="kpi"><span>奖励与责任</span><strong>{{ rewardCount }} 条</strong></div>
+        </div>
+
+        <el-tabs v-model="activeTab">
+          <el-tab-pane name="cost">
+            <template #label>
+              处置成本
+              <AppStatusTag
+                :status="statusLabel(detail.costStatus)"
+                :type="statusTone(detail.costStatus)"
+              />
+            </template>
+            <div class="tab-toolbar">
+              <el-button v-if="canCostEdit && editable" :icon="Upload" :loading="prefilling" @click="prefill">
+                自动带入
+              </el-button>
+              <el-button v-if="canCostEdit && editable" :icon="Plus" @click="addCostRow">新增明细</el-button>
+              <el-button v-if="canCostEdit && editable" type="primary" :loading="saving" @click="saveCost">
+                保存
+              </el-button>
+              <el-button
+                v-if="canCostConfirm && editable && detail.costStatus === 'PENDING'"
+                @click="confirmCost"
+              >
+                确认核定
+              </el-button>
+              <el-button
+                v-if="canCostConfirm && editable && detail.costStatus === 'CONFIRMED'"
+                @click="revokeCost"
+              >
+                撤销核定
+              </el-button>
+            </div>
+            <el-table :data="costRows" size="small" border>
+              <el-table-column label="类别" width="110">
+                <template #default="{ row }">
+                  <el-select v-if="editable" v-model="row.category" size="small">
+                    <el-option
+                      v-for="(label, code) in COST_CATEGORY_LABELS"
+                      :key="code"
+                      :label="label"
+                      :value="code"
+                    />
+                  </el-select>
+                  <span v-else>{{ COST_CATEGORY_LABELS[row.category] || row.category }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="名称" min-width="170">
+                <template #default="{ row }">
+                  <el-input v-model="row.itemName" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="规格 / 说明" min-width="120">
+                <template #default="{ row }">
+                  <el-input v-model="row.spec" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="数量" width="120">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.quantity" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="单位" width="80">
+                <template #default="{ row }">
+                  <el-input v-model="row.unit" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="单价（元）" width="130">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.unitPrice" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="金额（元）" width="120" align="right">
+                <template #default="{ row }">{{ amountText(rowAmount(row)) }}</template>
+              </el-table-column>
+              <el-table-column label="来源" width="110">
+                <template #default="{ row }">
+                  <el-tag v-if="row.sourceType === 'AUTO'" size="small" type="info">
+                    自动{{ row.editedFlag ? '·已修改' : '' }}
+                  </el-tag>
+                  <el-tag v-else size="small">人工</el-tag>
+                  <div v-if="row.sourceRef" class="source-ref">{{ row.sourceRef }}</div>
+                </template>
+              </el-table-column>
+              <el-table-column label="说明" min-width="130">
+                <template #default="{ row }">
+                  <el-input v-model="row.note" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column v-if="editable" label="操作" width="70" fixed="right">
+                <template #default="{ $index }">
+                  <el-button link type="danger" :icon="Delete" @click="removeCostRow($index)" />
+                </template>
+              </el-table-column>
+            </el-table>
+            <div class="chart-block">
+              <div class="chart-title">各类别成本占比</div>
+              <ChartPanel :option="costChartOption" height="240px" />
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane name="loss">
+            <template #label>
+              灾害损失
+              <AppStatusTag
+                :status="statusLabel(detail.lossStatus)"
+                :type="statusTone(detail.lossStatus)"
+              />
+            </template>
+            <div class="tab-toolbar">
+              <el-button v-if="canLossEdit && editable" :icon="Plus" @click="openLossDialog">
+                新增损失项
+              </el-button>
+              <el-button v-if="canLossEdit && editable" type="primary" :loading="saving" @click="saveLoss">
+                保存
+              </el-button>
+              <el-button
+                v-if="canLossConfirm && editable && detail.lossStatus === 'PENDING'"
+                @click="confirmLoss"
+              >
+                确认核定
+              </el-button>
+              <el-button
+                v-if="canLossConfirm && editable && detail.lossStatus === 'CONFIRMED'"
+                @click="revokeLoss"
+              >
+                撤销核定
+              </el-button>
+            </div>
+            <el-table :data="lossRows" size="small" border>
+              <el-table-column label="类别" width="130">
+                <template #default="{ row }">
+                  <el-select v-if="editable" v-model="row.category" size="small">
+                    <el-option
+                      v-for="(label, code) in LOSS_CATEGORY_LABELS"
+                      :key="code"
+                      :label="label"
+                      :value="code"
+                    />
+                  </el-select>
+                  <span v-else>{{ LOSS_CATEGORY_LABELS[row.category] || row.category }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="损失项目" min-width="170">
+                <template #default="{ row }">
+                  <el-input v-model="row.itemName" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="损失程度" width="120">
+                <template #default="{ row }">
+                  <el-select v-if="editable" v-model="row.degree" size="small" clearable>
+                    <el-option
+                      v-for="(label, code) in DEGREE_LABELS"
+                      :key="code"
+                      :label="label"
+                      :value="code"
+                    />
+                  </el-select>
+                  <span v-else>{{ DEGREE_LABELS[row.degree] || '—' }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="数量" width="120">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.quantity" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="单位" width="80">
+                <template #default="{ row }">
+                  <el-input v-model="row.unit" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="金额（万元）" width="130">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.amount" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="核定依据" min-width="160">
+                <template #default="{ row }">
+                  <el-input v-model="row.basis" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column label="说明" min-width="130">
+                <template #default="{ row }">
+                  <el-input v-model="row.note" size="small" :disabled="!editable" />
+                </template>
+              </el-table-column>
+              <el-table-column v-if="editable" label="操作" width="70" fixed="right">
+                <template #default="{ $index }">
+                  <el-button link type="danger" :icon="Delete" @click="removeLossRow($index)" />
+                </template>
+              </el-table-column>
+            </el-table>
+            <div v-if="detail.outcome" class="loss-hint">
+              处置结果登记：直接经济损失 {{ amountText(detail.outcome.directLoss) }} 万元，
+              通行费损失 {{ amountText(detail.outcome.tollLoss) }} 万元，
+              死亡 {{ detail.outcome.deathCount ?? 0 }} 人、受伤 {{ detail.outcome.injuryCount ?? 0 }} 人。
+              <span v-if="detail.outcome.directLoss !== null && detail.outcome.directLoss !== undefined && Number(detail.outcome.directLoss) !== lossTotal" class="warn">
+                与直接经济损失合计不一致，请核对。
+              </span>
+            </div>
+            <div class="chart-block">
+              <div class="chart-title">各类别损失占比</div>
+              <ChartPanel :option="lossChartOption" height="240px" />
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="奖励与责任" name="reward">
+            <div class="tab-toolbar">
+              <el-button v-if="canRewardEdit && editable" :icon="Plus" @click="openRewardDialog('REWARD')">
+                新增奖励建议
+              </el-button>
+              <el-button v-if="canRewardEdit && editable" :icon="Plus" @click="openRewardDialog('DUTY')">
+                新增责任认定建议
+              </el-button>
+            </div>
+            <div class="reward-columns">
+              <div v-for="group in rewardGroupsList" :key="group.kind" class="reward-column">
+                <div class="reward-column__title">{{ group.label }}</div>
+                <div v-for="item in group.items" :key="item.rewardId" class="reward-card">
+                  <div class="reward-card__head">
+                    <strong>{{ item.targetName }}</strong>
+                    <AppStatusTag
+                      :status="REWARD_STATUS_LABELS[item.status] || item.status"
+                      :type="statusTone(item.status)"
+                    />
+                  </div>
+                  <div class="reward-card__meta">
+                    {{ REWARD_TARGET_LABELS[item.targetType] || item.targetType }}
+                    <span v-if="item.reviewedAt">· {{ item.reviewedAt }}</span>
+                  </div>
+                  <p class="reward-card__deed">{{ item.deed }}</p>
+                  <div v-if="item.measure" class="reward-card__line">建议措施：{{ item.measure }}</div>
+                  <div v-if="item.basis" class="reward-card__line">认定依据：{{ item.basis }}</div>
+                  <div class="reward-card__actions">
+                    <el-button
+                      v-if="canRewardConfirm && editable && item.status === 'PENDING'"
+                      link
+                      type="primary"
+                      @click="confirmReward(item)"
+                    >
+                      确认
+                    </el-button>
+                    <el-button
+                      v-if="canRewardConfirm && editable && ['PENDING', 'CONFIRMED'].includes(item.status)"
+                      link
+                      type="primary"
+                      @click="openAdjust(item)"
+                    >
+                      调整
+                    </el-button>
+                    <el-button
+                      v-if="canRewardConfirm && editable && ['PENDING', 'CONFIRMED'].includes(item.status)"
+                      link
+                      type="danger"
+                      @click="revokeReward(item)"
+                    >
+                      撤销
+                    </el-button>
+                    <el-button link @click="showLogs(item)">历史</el-button>
+                  </div>
+                </div>
+                <el-empty
+                  v-if="!group.items.length"
+                  description="暂无记录"
+                  :image-size="50"
+                />
+              </div>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+      <el-empty v-else description="请选择灾害损失评估任务" />
+    </div>
+
+    <el-dialog v-model="lossDialogVisible" title="新增损失项" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="引用核定参考标准">
+          <el-select
+            :model-value="lossForm.standardId"
+            clearable
+            filterable
+            placeholder="选择标准后自动带出单位与参考金额"
+            style="width: 100%"
+            @update:model-value="(value: number | undefined) => { lossForm.standardId = value; applyStandard(value) }"
+          >
+            <el-option
+              v-for="standard in standards"
+              :key="standard.standardId"
+              :label="`${LOSS_CATEGORY_LABELS[standard.category] || standard.category} · ${standard.itemName}`"
+              :value="standard.standardId!"
+            />
+          </el-select>
+        </el-form-item>
+        <div class="form-grid">
+          <el-form-item label="类别" required>
+            <el-select v-model="lossForm.category" style="width: 100%">
+              <el-option
+                v-for="(label, code) in LOSS_CATEGORY_LABELS"
+                :key="code"
+                :label="label"
+                :value="code"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="损失项目" required>
+            <el-input v-model="lossForm.itemName" maxlength="100" />
+          </el-form-item>
+          <el-form-item label="损失程度">
+            <el-select v-model="lossForm.degree" clearable style="width: 100%">
+              <el-option
+                v-for="(label, code) in DEGREE_LABELS"
+                :key="code"
+                :label="label"
+                :value="code"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="数量">
+            <el-input-number v-model="lossForm.quantity" :min="0" :precision="2" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="单位">
+            <el-input v-model="lossForm.unit" maxlength="20" />
+          </el-form-item>
+          <el-form-item label="金额（万元）">
+            <el-input-number v-model="lossForm.amount" :min="0" :precision="2" style="width: 100%" />
+          </el-form-item>
+        </div>
+        <el-form-item label="核定依据">
+          <el-input v-model="lossForm.basis" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="lossForm.note" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="lossDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="addLossRow">添加</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="rewardDialogVisible" :title="`新增${REWARD_KIND_LABELS[rewardKind]}`" width="560px">
+      <el-form label-position="top">
+        <div class="form-grid">
+          <el-form-item label="对象类型">
+            <el-select v-model="rewardForm.targetType" style="width: 100%">
+              <el-option label="单位" value="UNIT" />
+              <el-option label="个人" value="PERSON" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="对象名称" required>
+            <el-input v-model="rewardForm.targetName" maxlength="100" />
+          </el-form-item>
+        </div>
+        <el-form-item label="主要事迹或主要问题" required>
+          <el-input v-model="rewardForm.deed" type="textarea" :rows="3" maxlength="1000" show-word-limit />
+        </el-form-item>
+        <el-form-item label="认定依据">
+          <el-input v-model="rewardForm.basis" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="建议措施">
+          <el-input v-model="rewardForm.measure" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="rewardDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="createReward">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="adjustVisible" title="调整建议" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="调整后的建议措施" required>
+          <el-input v-model="adjustForm.measure" type="textarea" :rows="2" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="调整依据" required>
+          <el-input v-model="adjustForm.basis" type="textarea" :rows="2" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="调整说明">
+          <el-input v-model="adjustForm.note" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="adjustVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitAdjust">确认调整</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="logVisible" :title="`变更历史 · ${logTitle}`" width="620px">
+      <el-table :data="rewardLogs" size="small" empty-text="暂无变更记录">
+        <el-table-column prop="logTime" label="时间" width="160" />
+        <el-table-column prop="action" label="动作" width="90" />
+        <el-table-column label="状态变化" width="150">
+          <template #default="{ row }">
+            {{ row.statusFrom || '—' }} → {{ row.statusTo || '—' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="operator" label="操作人" width="90" />
+        <el-table-column prop="note" label="说明" min-width="160" show-overflow-tooltip />
+      </el-table>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.eval-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.event-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.event-bar__label {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.event-bar__meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.loss-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-subtle);
+}
+
+.kpi span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.kpi strong {
+  color: var(--text-primary);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chart-block {
+  margin-top: 12px;
+}
+
+.chart-title {
+  margin-bottom: 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.source-ref {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.loss-hint {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.warn {
+  color: var(--warning);
+}
+
+.reward-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.reward-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.reward-column__title {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reward-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+}
+
+.reward-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reward-card__meta {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.reward-card__deed {
+  margin: 8px 0 4px;
+  color: var(--text-regular);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.reward-card__line {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.reward-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+@media (max-width: 900px) {
+  .reward-columns,
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

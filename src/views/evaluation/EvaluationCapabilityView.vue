@@ -1,0 +1,710 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, Download, Plus } from '@element-plus/icons-vue'
+import type { EChartsOption } from 'echarts'
+import {
+  addEvalTask,
+  calculateEvalTask,
+  cancelEvalTask,
+  confirmEvalTask,
+  downloadEvalTask,
+  getEvalTaskDetail,
+  getPreviousEvalTask,
+  pageEvalTasks,
+  revokeEvalTask,
+  saveEvalScores,
+} from '@/api/evaluation'
+import { useAuthStore } from '@/stores/auth'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import ChartPanel from '@/components/common/ChartPanel.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
+import ScoreTable from '@/components/evaluation/ScoreTable.vue'
+import { EVAL_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
+import type {
+  EvalIndicatorNode,
+  EvalScore,
+  EvalScoreInput,
+  EvalTask,
+  EvalTaskDetail,
+} from '@/types/evaluation'
+
+const authStore = useAuthStore()
+const readOnly = computed(() => authStore.readOnly)
+const filter = reactive({ period: '', status: '', keyword: '' })
+const tasks = ref<EvalTask[]>([])
+const loading = ref(false)
+const selectedId = ref<number>()
+const detail = ref<EvalTaskDetail | null>(null)
+const previousTask = ref<EvalTask | null>(null)
+const previousScores = ref<Map<number, EvalScore>>(new Map())
+const conclusion = ref('')
+const problems = ref('')
+const suggestions = ref('')
+const dirty = ref(false)
+const saving = ref(false)
+const activeDimensionId = ref<number>()
+
+const editable = computed(() => detail.value?.editable === true && !readOnly.value)
+const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
+const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
+const canExport = computed(() => authStore.hasPermission('eval:export'))
+const dimensions = computed(() => detail.value?.dimensions ?? [])
+const activeDimensions = computed(() =>
+  activeDimensionId.value
+    ? dimensions.value.filter((item) => item.indicatorId === activeDimensionId.value)
+    : dimensions.value,
+)
+
+const createVisible = ref(false)
+const createPeriod = ref(String(new Date().getFullYear()))
+
+onMounted(() => void loadTasks())
+
+function dimensionScore(dimension: EvalIndicatorNode) {
+  const children = dimension.children ?? []
+  const applicable = children.filter(
+    (item) =>
+      item.score &&
+      item.score.notApplicable !== 1 &&
+      item.score.score !== null &&
+      item.score.score !== undefined,
+  )
+  const weight = applicable.reduce((sum, item) => sum + Number(item.weight || 0), 0)
+  if (!applicable.length || !weight) return null
+  return (
+    applicable.reduce(
+      (sum, item) => sum + Number(item.score?.score ?? 0) * Number(item.weight || 0),
+      0,
+    ) / weight
+  )
+}
+
+function previousDimensionScore(dimension: EvalIndicatorNode) {
+  const children = dimension.children ?? []
+  const applicable = children.filter((item) => {
+    const score = previousScores.value.get(item.indicatorId)
+    return score && score.notApplicable !== 1 && score.score !== null && score.score !== undefined
+  })
+  const weight = applicable.reduce((sum, item) => sum + Number(item.weight || 0), 0)
+  if (!applicable.length || !weight) return 0
+  return (
+    applicable.reduce(
+      (sum, item) =>
+        sum + Number(previousScores.value.get(item.indicatorId)?.score ?? 0) * Number(item.weight || 0),
+      0,
+    ) / weight
+  )
+}
+
+const radarOption = computed<EChartsOption>(() => {
+  const series: Array<{ value: number[]; name: string; areaStyle?: object }> = [
+    {
+      value: dimensions.value.map((item) => Number(scoreText(dimensionScore(item)) === '—' ? 0 : dimensionScore(item))),
+      name: '本期',
+      areaStyle: {},
+    },
+  ]
+  if (previousTask.value) {
+    series.push({
+      value: dimensions.value.map((item) => Number(previousDimensionScore(item).toFixed(1))),
+      name: '上期',
+    })
+  }
+  return {
+    tooltip: {},
+    legend: { data: previousTask.value ? ['本期', '上期'] : ['本期'] },
+    radar: {
+      radius: '65%',
+      indicator: dimensions.value.map((item) => ({ name: item.indicatorName, max: 100 })),
+    },
+    series: [{ type: 'radar', data: series }],
+  }
+})
+
+const changeText = computed(() => {
+  if (
+    !detail.value?.task.totalScore ||
+    previousTask.value?.totalScore === null ||
+    previousTask.value?.totalScore === undefined
+  ) {
+    return '—'
+  }
+  const diff = Number(detail.value.task.totalScore) - Number(previousTask.value.totalScore)
+  return `${diff > 0 ? '+' : ''}${diff.toFixed(1)}`
+})
+
+async function loadTasks() {
+  loading.value = true
+  try {
+    const result = await pageEvalTasks({
+      page: 1,
+      pageSize: 100,
+      evalType: 'CAPABILITY',
+      period: filter.period || undefined,
+      status: filter.status || undefined,
+      keyword: filter.keyword || undefined,
+    })
+    tasks.value = result.records
+    if (!tasks.value.length) {
+      selectedId.value = undefined
+      detail.value = null
+      return
+    }
+    const current = tasks.value.find((item) => item.taskId === selectedId.value)
+    await selectTask(current ?? tasks.value[0], true)
+  } catch {
+    tasks.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function selectTask(task: EvalTask, force = false) {
+  if (!force && dirty.value) {
+    const leave = await ElMessageBox.confirm('当前评估有未保存内容，确认切换任务？', '未保存提示', {
+      type: 'warning',
+    }).catch(() => false)
+    if (!leave) return
+  }
+  selectedId.value = task.taskId
+  try {
+    detail.value = await getEvalTaskDetail(task.taskId!)
+    conclusion.value = detail.value.task.conclusion ?? ''
+    problems.value = detail.value.task.problems ?? ''
+    suggestions.value = detail.value.task.suggestions ?? ''
+    activeDimensionId.value = detail.value.dimensions[0]?.indicatorId
+    dirty.value = false
+    const prev = await getPreviousEvalTask(task.taskId!)
+    previousTask.value = prev.task ?? null
+    previousScores.value = new Map(
+      ((prev.scores as EvalScore[] | undefined) ?? []).map((item) => [item.indicatorId, item]),
+    )
+  } catch {
+    detail.value = null
+  }
+}
+
+function markDirty() {
+  dirty.value = true
+}
+
+function scorePayload(): EvalScoreInput[] {
+  const rows: EvalScoreInput[] = []
+  for (const dimension of detail.value?.dimensions ?? []) {
+    for (const indicator of dimension.children ?? []) {
+      const score = indicator.score
+      rows.push({
+        indicatorId: indicator.indicatorId,
+        score: score?.score ?? null,
+        manualFlag: score?.manualFlag ?? 0,
+        overrideReason: score?.overrideReason ?? null,
+        notApplicable: score?.notApplicable ?? 0,
+        naReason: score?.naReason ?? null,
+        gradeLabel: score?.gradeLabel ?? null,
+        targetText: score?.targetText ?? null,
+        actualText: score?.actualText ?? null,
+        diffText: score?.diffText ?? null,
+        evidenceAttachmentIds: score?.evidenceAttachmentIds ?? null,
+        remark: score?.remark ?? null,
+      })
+    }
+  }
+  return rows
+}
+
+async function save(silent = false) {
+  if (!selectedId.value || !editable.value) return false
+  saving.value = true
+  try {
+    detail.value = await saveEvalScores(selectedId.value, {
+      scores: scorePayload(),
+      conclusion: conclusion.value,
+      problems: problems.value,
+      suggestions: suggestions.value,
+    })
+    dirty.value = false
+    const index = tasks.value.findIndex((item) => item.taskId === selectedId.value)
+    if (index >= 0 && detail.value) tasks.value[index] = detail.value.task
+    if (!silent) ElMessage.success('评估已保存')
+    return true
+  } catch {
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function calculate() {
+  if (!selectedId.value) return
+  try {
+    detail.value = await calculateEvalTask(selectedId.value)
+    dirty.value = false
+    ElMessage.success('自动取数指标已重新计算')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function confirm() {
+  if (!selectedId.value) return
+  if (dirty.value && !(await save(true))) return
+  const confirmed = await ElMessageBox.confirm('确认后评分与结论将冻结，确认结果？', '确认评估结果', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await confirmEvalTask(selectedId.value)
+    ElMessage.success('评估结果已确认')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function revoke() {
+  if (!selectedId.value) return
+  const confirmed = await ElMessageBox.confirm('撤回后任务回到草稿状态，可继续修改，确认撤回？', '撤回确认', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await revokeEvalTask(selectedId.value)
+    ElMessage.success('已撤回确认')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function cancel() {
+  if (!selectedId.value) return
+  const result = await ElMessageBox.prompt('请填写取消原因', '取消评估任务', {
+    inputValidator: (value) => (value && value.trim() ? true : '请填写取消原因'),
+  }).catch(() => null)
+  if (!result) return
+  try {
+    await cancelEvalTask(selectedId.value, result.value.trim())
+    ElMessage.success('评估任务已取消')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function exportTask() {
+  if (!selectedId.value) return
+  try {
+    const blob = await downloadEvalTask(selectedId.value)
+    const url = globalThis.URL.createObjectURL(blob)
+    const anchor = globalThis.document.createElement('a')
+    anchor.href = url
+    anchor.download = `${detail.value?.task.taskNo || 'eval-task'}.csv`
+    anchor.click()
+    globalThis.URL.revokeObjectURL(url)
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function createTask() {
+  if (!createPeriod.value) {
+    ElMessage.warning('请选择评估期间')
+    return
+  }
+  try {
+    await addEvalTask({ evalType: 'CAPABILITY', period: createPeriod.value })
+    createVisible.value = false
+    ElMessage.success('评估任务已创建')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function handleMore(command: string) {
+  if (command === 'calculate') void calculate()
+  else if (command === 'cancel') void cancel()
+  else if (command === 'export') void exportTask()
+}
+</script>
+
+<template>
+  <section class="eval-page">
+    <AppPageHeader
+      title="能力评估"
+      description="按队伍、资源、装备与技术四个维度评估应急能力，支持与上期对比。"
+    >
+      <template #actions>
+        <template v-if="detail">
+          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
+            保存草稿
+          </el-button>
+          <el-button
+            v-if="canConfirm && detail.task.status === 'DRAFT'"
+            :disabled="!editable"
+            @click="confirm"
+          >
+            确认结果
+          </el-button>
+          <el-button v-if="canConfirm && detail.task.status === 'CONFIRMED'" @click="revoke">
+            撤回确认
+          </el-button>
+          <el-dropdown trigger="click" @command="handleMore">
+            <el-button :icon="ArrowDown">更多</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="canScore && editable" command="calculate">
+                  重新计算
+                </el-dropdown-item>
+                <el-dropdown-item v-if="canExport" command="export" :icon="Download">
+                  导出评估数据
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canConfirm && detail.task.status === 'DRAFT'"
+                  command="cancel"
+                  divided
+                >
+                  取消评估任务
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </template>
+      </template>
+    </AppPageHeader>
+
+    <ReadOnlyAlert v-if="readOnly" />
+
+    <AppWorkspaceCard :padded="false">
+      <template #toolbar>
+        <AppFilterBar>
+          <el-date-picker v-model="filter.period" type="year" value-format="YYYY" placeholder="评估期间" />
+          <el-select v-model="filter.status" placeholder="状态" clearable>
+            <el-option label="草稿" value="DRAFT" />
+            <el-option label="已确认" value="CONFIRMED" />
+            <el-option label="已生成报告" value="REPORTED" />
+            <el-option label="已归档" value="ARCHIVED" />
+            <el-option label="已取消" value="CANCELLED" />
+          </el-select>
+          <el-input
+            v-model="filter.keyword"
+            class="app-filter-keyword"
+            placeholder="任务编号 / 评估对象"
+            clearable
+            @keyup.enter="loadTasks"
+          />
+          <template #actions>
+            <el-button type="primary" @click="loadTasks">查询</el-button>
+            <el-button
+              @click="
+                filter.period = '';
+                filter.status = '';
+                filter.keyword = '';
+                loadTasks();
+              "
+            >
+              重置
+            </el-button>
+          </template>
+        </AppFilterBar>
+      </template>
+
+      <div class="card-body">
+        <EvaluationWorkspace aside-title="能力评估任务" :loading="loading" flat>
+          <template #aside-actions>
+            <el-button v-if="canScore && !readOnly" :icon="Plus" size="small" @click="createVisible = true">
+              发起评估
+            </el-button>
+          </template>
+          <template #list>
+            <div
+              v-for="task in tasks"
+              :key="task.taskId"
+              class="task-item"
+              :class="{ 'is-active': task.taskId === selectedId }"
+              @click="selectTask(task)"
+            >
+              <div class="task-item__title">
+                <span>{{ task.period || '未设期间' }}</span>
+                <AppStatusTag
+                  :status="EVAL_STATUS_LABELS[task.status] || task.status"
+                  :type="statusTone(task.status)"
+                />
+              </div>
+              <div class="task-item__meta">
+                <span>得分 {{ scoreText(task.totalScore) }}</span>
+                <span v-if="task.overdue" class="text-danger">已逾期</span>
+              </div>
+            </div>
+            <el-empty v-if="!loading && !tasks.length" description="暂无评估任务" :image-size="60" />
+          </template>
+
+          <div v-if="detail" class="task-detail">
+            <div class="summary">
+              <div class="summary-main">
+                <div class="summary-title">
+                  {{ detail.task.objectName }}
+                  <AppStatusTag
+                    :status="EVAL_STATUS_LABELS[detail.task.status] || detail.task.status"
+                    :type="statusTone(detail.task.status)"
+                  />
+                </div>
+                <div class="summary-meta">
+                  <span>评估期间：{{ detail.task.period || '—' }}</span>
+                  <span>评估人：{{ detail.task.evaluatorName || '—' }}</span>
+                  <span>截止：{{ detail.task.deadline || '—' }}</span>
+                </div>
+              </div>
+              <div class="summary-score">
+                <div><span>总分</span><strong>{{ scoreText(detail.task.totalScore) }}</strong></div>
+                <div><span>等级</span><strong>{{ detail.task.grade || '—' }}</strong></div>
+                <div><span>上期</span><strong>{{ previousTask ? scoreText(previousTask.totalScore) : '—' }}</strong></div>
+                <div><span>变化</span><strong>{{ changeText }}</strong></div>
+              </div>
+            </div>
+
+            <div class="dimension-cards">
+              <div v-for="dimension in dimensions" :key="dimension.indicatorId" class="dimension-card">
+                <span>{{ dimension.indicatorName }}</span>
+                <strong>{{ scoreText(dimensionScore(dimension)) }}</strong>
+                <small>
+                  上期
+                  {{ previousTask ? previousDimensionScore(dimension).toFixed(1) : '—' }}
+                </small>
+              </div>
+            </div>
+
+            <ChartPanel :option="radarOption" height="300px" />
+
+            <el-tabs
+              :model-value="String(activeDimensionId ?? '')"
+              @update:model-value="(value: string | number) => (activeDimensionId = Number(value))"
+            >
+              <el-tab-pane
+                v-for="dimension in dimensions"
+                :key="dimension.indicatorId"
+                :label="dimension.indicatorName"
+                :name="String(dimension.indicatorId)"
+              />
+            </el-tabs>
+
+            <ScoreTable :dimensions="activeDimensions" :editable="editable" @change="markDirty" />
+
+            <div class="conclusion">
+              <el-form label-position="top">
+                <el-form-item label="评估结论">
+                  <el-input
+                    v-model="conclusion"
+                    type="textarea"
+                    :rows="2"
+                    maxlength="2000"
+                    show-word-limit
+                    :disabled="!editable"
+                    placeholder="填写评估结论"
+                    @input="markDirty"
+                  />
+                </el-form-item>
+                <el-form-item label="存在的问题（一行一条）">
+                  <el-input
+                    v-model="problems"
+                    type="textarea"
+                    :rows="2"
+                    :disabled="!editable"
+                    placeholder="每行一条问题"
+                    @input="markDirty"
+                  />
+                </el-form-item>
+                <el-form-item label="改进建议（一行一条）">
+                  <el-input
+                    v-model="suggestions"
+                    type="textarea"
+                    :rows="2"
+                    :disabled="!editable"
+                    placeholder="每行一条建议"
+                    @input="markDirty"
+                  />
+                </el-form-item>
+              </el-form>
+              <div class="conclusion-actions">
+                <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
+                  保存草稿
+                </el-button>
+              </div>
+            </div>
+          </div>
+          <el-empty v-else description="请选择评估任务" />
+        </EvaluationWorkspace>
+      </div>
+    </AppWorkspaceCard>
+
+    <el-dialog v-model="createVisible" title="发起能力评估" width="460px">
+      <el-form label-position="top">
+        <el-form-item label="评估期间" required>
+          <el-date-picker
+            v-model="createPeriod"
+            type="year"
+            value-format="YYYY"
+            placeholder="选择评估期间"
+            style="width: 100%"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" @click="createTask">发起评估</el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.eval-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-body {
+  padding: 12px 20px 16px;
+}
+
+.task-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.summary-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.summary-score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.summary-score div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summary-score span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.summary-score strong {
+  color: var(--text-primary);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dimension-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.dimension-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+}
+
+.dimension-card span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dimension-card strong {
+  color: var(--primary);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dimension-card small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.task-item {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.task-item:hover {
+  background: var(--bg-hover);
+}
+
+.task-item.is-active {
+  background: var(--primary-soft);
+}
+
+.task-item__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.task-item__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.text-danger {
+  color: var(--danger);
+}
+
+.conclusion {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-divider);
+}
+
+.conclusion-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+</style>

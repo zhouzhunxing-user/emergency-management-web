@@ -86,6 +86,10 @@ export interface EvalTask {
   reportId?: number | null
   orgName?: string | null
   overdue?: boolean | null
+  eventLevel?: string | null
+  eventOccurredAt?: string | null
+  eventClosedAt?: string | null
+  relatedLossStatus?: string | null
   createTime?: string
 }
 
@@ -151,4 +155,260 @@ export interface EvalReplayDetail {
   replay: EvalReplay | null
   nodes: EvalReplayNode[]
   editable: boolean
+}
+
+export interface EvalPage<T> {
+  records: T[]
+  total: number
+}
+
+export interface EvalTaskPageRequest {
+  page?: number
+  pageSize?: number
+  evalType?: string
+  status?: string
+  period?: string
+  objectName?: string
+  replayStatus?: string
+  overdue?: boolean
+  keyword?: string
+}
+
+export interface EvalScore {
+  scoreId?: number
+  taskId?: number
+  indicatorId: number
+  autoValueText?: string | null
+  autoScore?: number | null
+  score?: number | null
+  manualFlag: number
+  overrideReason?: string | null
+  notApplicable: number
+  naReason?: string | null
+  gradeLabel?: string | null
+  targetText?: string | null
+  actualText?: string | null
+  diffText?: string | null
+  evidenceAttachmentIds?: string | null
+  remark?: string | null
+}
+
+export interface EvalIndicatorNode {
+  indicatorId: number
+  indicatorName: string
+  level: number
+  weight: number
+  scoreType: EvalScoreType
+  calcCode?: string | null
+  gradeOptions?: string | null
+  standardDesc?: string | null
+  evidenceRequired?: number
+  children?: EvalIndicatorNode[]
+  score?: EvalScore | null
+}
+
+export interface EvalTaskDetail {
+  task: EvalTask
+  dimensions: EvalIndicatorNode[]
+  scores: EvalScore[]
+  editable: boolean
+}
+
+export interface EvalObject {
+  objectType: string
+  objectId: number
+  name: string
+  sub: string
+}
+
+export interface EvalOverview {
+  total: number
+  draft: number
+  confirmed: number
+  reported: number
+  cancelled: number
+  overdue: number
+  byType: Record<string, number>
+  byTypeAvg: Record<string, number | null>
+  avgScore: number | null
+  closedEvents: number
+  shouldEvaluate: number
+  confirmedEffect: number
+  coverageRate: number | null
+}
+
+export interface EvalScoreInput {
+  indicatorId: number
+  score?: number | null
+  manualFlag?: number
+  overrideReason?: string | null
+  notApplicable?: number
+  naReason?: string | null
+  gradeLabel?: string | null
+  targetText?: string | null
+  actualText?: string | null
+  diffText?: string | null
+  evidenceAttachmentIds?: string | null
+  remark?: string | null
+}
+
+export interface EvalScoreRequest {
+  scores: EvalScoreInput[]
+  conclusion?: string | null
+  problems?: string | null
+  suggestions?: string | null
+}
+
+export interface EvalCostItem {
+  costItemId?: number
+  taskId?: number
+  eventId?: number
+  orgId?: number
+  category: string
+  itemName: string
+  spec?: string | null
+  quantity: number
+  unit?: string | null
+  unitPrice: number
+  amount: number
+  sourceType?: 'AUTO' | 'MANUAL'
+  sourceRef?: string | null
+  editedFlag?: number
+  note?: string | null
+}
+
+export interface EvalLossItem {
+  lossItemId?: number
+  taskId?: number
+  eventId?: number
+  category: string
+  itemName: string
+  degree?: string | null
+  quantity: number
+  unit?: string | null
+  amount: number
+  standardId?: number | null
+  basis?: string | null
+  note?: string | null
+}
+
+export interface EvalLossStandard {
+  standardId?: number
+  category: string
+  itemName: string
+  unit?: string | null
+  unitAmount?: number | null
+  basisDesc?: string | null
+  status?: number
+}
+
+export interface EvalReward {
+  rewardId?: number
+  taskId?: number
+  eventId?: number
+  kind: 'REWARD' | 'DUTY'
+  targetType: 'UNIT' | 'PERSON'
+  targetName: string
+  deed: string
+  basis?: string | null
+  measure?: string | null
+  status: 'PENDING' | 'CONFIRMED' | 'ADJUSTED' | 'REVOKED'
+  reviewedBy?: number | null
+  reviewedAt?: string | null
+  createTime?: string
+}
+
+export interface EvalRewardLog {
+  logId: number
+  rewardId: number
+  action: string
+  statusFrom?: string | null
+  statusTo?: string | null
+  note?: string | null
+  operator?: string | null
+  logTime: string
+}
+
+export interface EvalOutcome {
+  outcomeId?: number
+  eventId?: number
+  reportedAt?: string | null
+  arrivedAt?: string | null
+  recoveredAt?: string | null
+  closedAt?: string | null
+  deathCount?: number | null
+  injuryCount?: number | null
+  directLoss?: number | null
+  indirectLoss?: number | null
+  tollLoss?: number | null
+  congestionKm?: number | null
+  satisfaction?: number | null
+}
+
+export interface EvalLossDetail {
+  task: EvalTask
+  event: EvalReplayEvent | null
+  outcome: EvalOutcome | null
+  costItems: EvalCostItem[]
+  lossItems: EvalLossItem[]
+  rewards: EvalReward[]
+  costStatus: string
+  lossStatus: string
+  costAmount: number
+  lossAmount: number
+  totalAmountWan: number
+  costByCategory: Record<string, number>
+  lossByCategory: Record<string, number>
+  editable: boolean
+}
+
+export interface EvalStrategy {
+  strategyId?: number
+  orgId?: number
+  name: string
+  scenarioCategory?: string | null
+  description?: string | null
+  linkedPlanId?: number | null
+  linkedPlanName?: string | null
+  preMetrics?: string | null
+  preMetricList?: Array<{ code: string; name: string; unit: string; expected?: number | string | null }>
+  status: 'DRAFT' | 'ACTIVE' | 'DISABLED'
+  createTime?: string
+}
+
+export interface EvalStrategyRequest {
+  name: string
+  scenarioCategory?: string | null
+  description?: string | null
+  linkedPlanId?: number | null
+  preMetrics?: Array<{ code: string; expected?: number | string | null }>
+}
+
+export interface EvalStrategyDiffRow {
+  code: string
+  name: string
+  unit: string
+  expected: number | null
+  actual: number | null
+  diff: number | null
+  sampleCount: number
+}
+
+export interface EvalStrategyDiff {
+  strategy: EvalStrategy
+  eventCount: number
+  rows: EvalStrategyDiffRow[]
+  hasData: boolean
+  message?: string | null
+}
+
+export interface EvalImprovement {
+  improvementId: number
+  suggestionText: string
+  assuranceTaskId: number | null
+  assuranceTaskNo: string | null
+  assuranceTaskStatus: string | null
+  assuranceOwnerName: string | null
+  assuranceDueAt: string | null
+  createdAt: string
 }

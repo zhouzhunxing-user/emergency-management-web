@@ -1,0 +1,345 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import EvalEvidenceDialog from './EvalEvidenceDialog.vue'
+import { parseGradeOptions, scoreText } from '@/utils/evaluation'
+import type { EvalIndicatorNode, EvalScore } from '@/types/evaluation'
+
+withDefaults(
+  defineProps<{
+    dimensions: EvalIndicatorNode[]
+    editable: boolean
+    showTarget?: boolean
+  }>(),
+  {
+    showTarget: false,
+  },
+)
+
+const emit = defineEmits<{ change: [] }>()
+
+const evidenceVisible = ref(false)
+const evidenceScoreId = ref<number>()
+const evidenceName = ref('')
+
+function ensureScore(indicator: EvalIndicatorNode): EvalScore {
+  if (!indicator.score) {
+    indicator.score = {
+      indicatorId: indicator.indicatorId,
+      manualFlag: 0,
+      notApplicable: 0,
+    }
+  }
+  return indicator.score
+}
+
+function setScore(indicator: EvalIndicatorNode, value: number | undefined | null) {
+  ensureScore(indicator).score = typeof value === 'number' ? value : null
+  emit('change')
+}
+
+function setText(
+  indicator: EvalIndicatorNode,
+  field: 'remark' | 'naReason' | 'overrideReason',
+  value: string,
+) {
+  ensureScore(indicator)[field] = value
+  emit('change')
+}
+
+function applyGrade(indicator: EvalIndicatorNode, label: string) {
+  const score = ensureScore(indicator)
+  score.gradeLabel = label
+  const option = parseGradeOptions(indicator.gradeOptions).find((item) => item.name === label)
+  score.score = option?.score ?? null
+  emit('change')
+}
+
+function applyChecklist(indicator: EvalIndicatorNode, label: string | number | boolean | undefined) {
+  const score = ensureScore(indicator)
+  const text = String(label ?? '')
+  score.gradeLabel = text
+  score.score = text === '是' ? 100 : text === '部分' ? 60 : text === '否' ? 0 : null
+  emit('change')
+}
+
+function toManual(indicator: EvalIndicatorNode) {
+  const score = ensureScore(indicator)
+  score.manualFlag = 1
+  if (score.score === null || score.score === undefined) {
+    score.score = score.autoScore ?? null
+  }
+  emit('change')
+}
+
+function toAuto(indicator: EvalIndicatorNode) {
+  const score = ensureScore(indicator)
+  score.manualFlag = 0
+  score.overrideReason = null
+  score.score = score.autoScore ?? null
+  emit('change')
+}
+
+function toggleNa(indicator: EvalIndicatorNode, value: boolean) {
+  const score = ensureScore(indicator)
+  score.notApplicable = value ? 1 : 0
+  if (value) {
+    score.score = null
+    score.manualFlag = 0
+  }
+  emit('change')
+}
+
+function dimensionScore(dimension: EvalIndicatorNode) {
+  const children = dimension.children ?? []
+  const applicable = children.filter(
+    (item) =>
+      item.score &&
+      item.score.notApplicable !== 1 &&
+      item.score.score !== null &&
+      item.score.score !== undefined,
+  )
+  const weight = applicable.reduce((sum, item) => sum + Number(item.weight || 0), 0)
+  if (!applicable.length || !weight) return null
+  const total = applicable.reduce(
+    (sum, item) => sum + Number(item.score?.score ?? 0) * Number(item.weight || 0),
+    0,
+  )
+  return total / weight
+}
+
+function openEvidence(indicator: EvalIndicatorNode) {
+  evidenceScoreId.value = ensureScore(indicator).scoreId
+  evidenceName.value = indicator.indicatorName
+  evidenceVisible.value = true
+}
+</script>
+
+<template>
+  <div class="score-table">
+    <section
+      v-for="dimension in dimensions"
+      :key="dimension.indicatorId"
+      class="score-dimension"
+    >
+      <header class="score-dimension__head">
+        <div class="score-dimension__title">
+          <strong>{{ dimension.indicatorName }}</strong>
+          <span class="muted">权重 {{ dimension.weight }}</span>
+        </div>
+        <span class="score-dimension__value">
+          维度得分 <strong>{{ scoreText(dimensionScore(dimension)) }}</strong>
+        </span>
+      </header>
+      <el-table :data="dimension.children || []" size="small" border>
+        <el-table-column label="指标" min-width="200">
+          <template #default="{ row }">
+            <div class="indicator-name">{{ row.indicatorName }}</div>
+            <div v-if="row.standardDesc" class="indicator-desc">{{ row.standardDesc }}</div>
+            <el-button
+              v-if="row.evidenceRequired"
+              link
+              type="primary"
+              size="small"
+              @click="openEvidence(row)"
+            >
+              佐证材料
+            </el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="权重" width="64" align="center">
+          <template #default="{ row }">{{ row.weight }}</template>
+        </el-table-column>
+        <template v-if="showTarget">
+          <el-table-column label="预判或目标" min-width="140">
+            <template #default="{ row }">{{ row.score?.targetText || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="实际" min-width="140">
+            <template #default="{ row }">{{ row.score?.actualText || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="差异" min-width="110">
+            <template #default="{ row }">{{ row.score?.diffText || '—' }}</template>
+          </el-table-column>
+        </template>
+        <el-table-column label="评分" min-width="220">
+          <template #default="{ row }">
+            <div v-if="row.score?.notApplicable === 1" class="muted">不适用</div>
+            <template v-else>
+              <el-input-number
+                v-if="row.scoreType === 'MANUAL' && editable"
+                :model-value="row.score?.score ?? undefined"
+                :min="0"
+                :max="100"
+                :precision="1"
+                size="small"
+                controls-position="right"
+                @update:model-value="(value: number | undefined) => setScore(row, value)"
+              />
+              <el-select
+                v-else-if="row.scoreType === 'GRADE' && editable"
+                :model-value="row.score?.gradeLabel ?? ''"
+                size="small"
+                placeholder="选择档位"
+                @update:model-value="(value: string) => applyGrade(row, value)"
+              >
+                <el-option
+                  v-for="option in parseGradeOptions(row.gradeOptions)"
+                  :key="option.name"
+                  :label="option.name"
+                  :value="option.name"
+                />
+              </el-select>
+              <el-radio-group
+                v-else-if="row.scoreType === 'CHECKLIST' && editable"
+                :model-value="row.score?.gradeLabel ?? ''"
+                size="small"
+                @update:model-value="(value: string | number | boolean | undefined) => applyChecklist(row, value)"
+              >
+                <el-radio-button value="是">是</el-radio-button>
+                <el-radio-button value="部分">部分</el-radio-button>
+                <el-radio-button value="否">否</el-radio-button>
+              </el-radio-group>
+              <div v-else class="formula">
+                <span>自动 {{ scoreText(row.score?.autoScore) }}</span>
+                <span v-if="row.score?.autoValueText" class="muted">
+                  {{ row.score.autoValueText }}
+                </span>
+                <template v-if="editable">
+                  <el-button
+                    v-if="row.score?.manualFlag !== 1"
+                    link
+                    type="primary"
+                    size="small"
+                    @click="toManual(row)"
+                  >
+                    改为人工
+                  </el-button>
+                  <template v-else>
+                    <el-input-number
+                      :model-value="row.score?.score ?? undefined"
+                      :min="0"
+                      :max="100"
+                      :precision="1"
+                      size="small"
+                      controls-position="right"
+                      @update:model-value="(value: number | undefined) => setScore(row, value)"
+                    />
+                    <el-input
+                      :model-value="row.score?.overrideReason ?? ''"
+                      size="small"
+                      placeholder="填写改为人工的理由"
+                      @update:model-value="(value: string) => setText(row, 'overrideReason', value)"
+                    />
+                    <el-button link size="small" @click="toAuto(row)">恢复自动</el-button>
+                  </template>
+                </template>
+                <span v-else class="muted">取数评分</span>
+              </div>
+            </template>
+          </template>
+        </el-table-column>
+        <el-table-column label="得分" width="80" align="center">
+          <template #default="{ row }">{{ scoreText(row.score?.score) }}</template>
+        </el-table-column>
+        <el-table-column label="不适用" width="150">
+          <template #default="{ row }">
+            <el-checkbox
+              :model-value="row.score?.notApplicable === 1"
+              :disabled="!editable"
+              @update:model-value="(value: string | number | boolean) => toggleNa(row, Boolean(value))"
+            >
+              不适用
+            </el-checkbox>
+            <el-input
+              v-if="row.score?.notApplicable === 1"
+              :model-value="row.score?.naReason ?? ''"
+              size="small"
+              placeholder="填写不适用理由"
+              :disabled="!editable"
+              @update:model-value="(value: string) => setText(row, 'naReason', value)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="说明" min-width="160">
+          <template #default="{ row }">
+            <el-input
+              :model-value="row.score?.remark ?? ''"
+              size="small"
+              placeholder="说明"
+              :disabled="!editable"
+              @update:model-value="(value: string) => setText(row, 'remark', value)"
+            />
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+    <EvalEvidenceDialog
+      v-model="evidenceVisible"
+      :score-id="evidenceScoreId"
+      :indicator-name="evidenceName"
+      :editable="editable"
+      @changed="emit('change')"
+    />
+  </div>
+</template>
+
+<style scoped>
+.score-table {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.score-dimension__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-light);
+  border-bottom: none;
+  border-radius: var(--r-card) var(--r-card) 0 0;
+  background: var(--bg-subtle);
+}
+
+.score-dimension__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.score-dimension__value {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.score-dimension__value strong {
+  color: var(--primary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.indicator-name {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.indicator-desc {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.formula {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+</style>
