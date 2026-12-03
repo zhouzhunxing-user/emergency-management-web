@@ -10,7 +10,9 @@ import {
   confirmEvalCost,
   confirmEvalLoss,
   confirmEvalReward,
+  generateEvalReport,
   getEvalLossDetail,
+  getEvalReport,
   listEvalRewardLogs,
   listEvalLossStandards,
   pageEvalTasks,
@@ -94,6 +96,7 @@ const canLossEdit = computed(() => !readOnly.value && authStore.hasPermission('e
 const canLossConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:loss:confirm'))
 const canRewardEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:edit'))
 const canRewardConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:confirm'))
+const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
 
 const costTotal = computed(() =>
@@ -450,6 +453,18 @@ async function revokeLoss() {
   }
 }
 
+async function generateReport() {
+  if (!selectedId.value) return
+  try {
+    const reportId = await generateEvalReport(selectedId.value)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 // ------------------------------------------------------------------ 奖励与责任
 const rewardDialogVisible = ref(false)
 const rewardKind = ref<'REWARD' | 'DUTY'>('REWARD')
@@ -641,6 +656,12 @@ function statusLabel(status: string) {
               >
                 撤销核定
               </el-button>
+              <el-button
+                v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+                @click="generateReport"
+              >
+                生成报告
+              </el-button>
             </div>
             <el-table :data="costRows" size="small" border>
               <el-table-column label="类别" width="110">
@@ -736,6 +757,12 @@ function statusLabel(status: string) {
                 @click="revokeLoss"
               >
                 撤销核定
+              </el-button>
+              <el-button
+                v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+                @click="generateReport"
+              >
+                生成报告
               </el-button>
             </div>
             <el-table :data="lossRows" size="small" border>

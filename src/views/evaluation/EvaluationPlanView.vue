@@ -7,7 +7,9 @@ import {
   cancelEvalTask,
   confirmEvalTask,
   downloadEvalTask,
+  generateEvalReport,
   getEvalObjects,
+  getEvalReport,
   getEvalTaskDetail,
   listEvalPlanEvents,
   pageEvalTasks,
@@ -21,6 +23,7 @@ import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
+import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
 import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
@@ -44,6 +47,8 @@ const saving = ref(false)
 const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
+const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const improvementVisible = ref(false)
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
 const selectedPlan = computed(() => plans.value.find((item) => item.objectId === selectedPlanId.value))
 const dimensions = computed(() => detail.value?.dimensions ?? [])
@@ -255,9 +260,22 @@ async function exportTask() {
   }
 }
 
+async function generateReport() {
+  if (!detail.value?.task.taskId) return
+  try {
+    const reportId = await generateEvalReport(detail.value.task.taskId)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
+    await loadAll()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 function handleMore(command: string) {
   if (command === 'cancel') void cancel()
   else if (command === 'export') void exportTask()
+  else if (command === 'report') void generateReport()
 }
 </script>
 
@@ -288,6 +306,12 @@ function handleMore(command: string) {
               <el-dropdown-menu>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+                  command="report"
+                >
+                  生成报告
                 </el-dropdown-item>
                 <el-dropdown-item
                   v-if="canConfirm && detail.task.status === 'DRAFT'"
@@ -395,6 +419,12 @@ function handleMore(command: string) {
                   </el-form-item>
                 </el-form>
                 <div class="conclusion-actions">
+                  <el-button
+                    v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                    @click="improvementVisible = true"
+                  >
+                    转办改进建议
+                  </el-button>
                   <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
                     保存草稿
                   </el-button>
@@ -423,6 +453,13 @@ function handleMore(command: string) {
         </EvaluationWorkspace>
       </div>
     </AppWorkspaceCard>
+
+    <ImprovementDialog
+      v-model="improvementVisible"
+      :task-id="detail?.task.taskId"
+      :suggestions="suggestions"
+      :can-transfer="canConfirm"
+    />
   </section>
 </template>
 

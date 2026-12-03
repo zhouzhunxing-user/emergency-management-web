@@ -9,6 +9,8 @@ import {
   cancelEvalTask,
   confirmEvalTask,
   downloadEvalTask,
+  generateEvalReport,
+  getEvalReport,
   getEvalTaskDetail,
   getPreviousEvalTask,
   pageEvalTasks,
@@ -23,6 +25,7 @@ import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
+import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
 import type {
@@ -53,6 +56,8 @@ const editable = computed(() => detail.value?.editable === true && !readOnly.val
 const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
+const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const improvementVisible = ref(false)
 const dimensions = computed(() => detail.value?.dimensions ?? [])
 const activeDimensions = computed(() =>
   activeDimensionId.value
@@ -311,6 +316,18 @@ async function exportTask() {
   }
 }
 
+async function generateReport() {
+  if (!selectedId.value) return
+  try {
+    const reportId = await generateEvalReport(selectedId.value)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function createTask() {
   if (!createPeriod.value) {
     ElMessage.warning('请选择评估期间')
@@ -330,6 +347,7 @@ function handleMore(command: string) {
   if (command === 'calculate') void calculate()
   else if (command === 'cancel') void cancel()
   else if (command === 'export') void exportTask()
+  else if (command === 'report') void generateReport()
 }
 </script>
 
@@ -363,6 +381,12 @@ function handleMore(command: string) {
                 </el-dropdown-item>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+                  command="report"
+                >
+                  生成报告
                 </el-dropdown-item>
                 <el-dropdown-item
                   v-if="canConfirm && detail.task.status === 'DRAFT'"
@@ -531,6 +555,12 @@ function handleMore(command: string) {
                 </el-form-item>
               </el-form>
               <div class="conclusion-actions">
+                <el-button
+                  v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                  @click="improvementVisible = true"
+                >
+                  转办改进建议
+                </el-button>
                 <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
                   保存草稿
                 </el-button>
@@ -559,6 +589,13 @@ function handleMore(command: string) {
         <el-button type="primary" @click="createTask">发起评估</el-button>
       </template>
     </el-dialog>
+
+    <ImprovementDialog
+      v-model="improvementVisible"
+      :task-id="selectedId"
+      :suggestions="suggestions"
+      :can-transfer="canConfirm"
+    />
   </section>
 </template>
 

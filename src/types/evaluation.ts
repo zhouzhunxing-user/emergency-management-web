@@ -412,3 +412,28 @@ export interface EvalImprovement {
   assuranceDueAt: string | null
   createdAt: string
 }
+
+export interface EvalReport {
+  reportId: number
+  reportNo: string
+  reportType: string
+  title: string
+  period?: string | null
+  status: string
+  summary?: string | null
+  contentJson?: string | null
+  dataStatusJson?: string | null
+  versionNo?: number
+  authorName?: string | null
+  createTime?: string
+  versions?: Array<{
+    versionId: number
+    versionNo: number
+    title: string
+    summary?: string | null
+    contentJson?: string | null
+    changeNote?: string | null
+    editorName?: string | null
+    editedAt?: string | null
+  }>
+}

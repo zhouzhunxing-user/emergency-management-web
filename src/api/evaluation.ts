@@ -13,6 +13,7 @@ import type {
   EvalReplayDetail,
   EvalReplayNode,
   EvalReplayNodeRequest,
+  EvalReport,
   EvalReward,
   EvalRewardLog,
   EvalScoreRequest,
@@ -192,6 +193,18 @@ export function transferEvalImprovements(
 
 export function listEvalImprovements(taskId: number) {
   return request.get<EvalImprovement[]>(`/emgEvalTask/${taskId}/improvements`)
+}
+
+export function generateEvalReport(taskId: number) {
+  return request.post<number>(`/emgEvalTask/${taskId}/report`)
+}
+
+export function generateReplayReport(taskId: number) {
+  return request.post<number>(`/emgEvalReplay/${taskId}/report`)
+}
+
+export function getEvalReport(reportId: number) {
+  return request.get<EvalReport>(`/emgReport/${reportId}`)
 }
 
 // ------------------------------------------------------------------ 灾害损失

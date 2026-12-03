@@ -3,17 +3,20 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Plus } from '@element-plus/icons-vue'
 import {
+  addEvalTask,
   calculateEvalTask,
   cancelEvalTask,
   confirmEvalTask,
   downloadEvalTask,
+  generateEvalReport,
+  generateReplayReport,
+  getEvalReport,
   getEvalReplay,
   getEvalTaskDetail,
   getPreviousEvalTask,
   pageEvalTasks,
   revokeEvalTask,
   saveEvalScores,
-  addEvalTask,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
@@ -22,6 +25,7 @@ import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
+import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import StrategyPanel from '@/components/evaluation/StrategyPanel.vue'
@@ -60,6 +64,8 @@ const selectedTask = computed(() => detail.value?.task ?? null)
 const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
+const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const improvementVisible = ref(false)
 
 const changeText = computed(() => {
   if (!detail.value?.task.totalScore || previous.value?.totalScore === null || previous.value?.totalScore === undefined) {
@@ -246,6 +252,30 @@ async function exportTask() {
   }
 }
 
+async function generateReport() {
+  if (!selectedId.value) return
+  try {
+    const reportId = await generateEvalReport(selectedId.value)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
+    await reloadCurrent()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function generateReplayReportAction() {
+  if (!replayTask.value?.taskId) return
+  try {
+    const reportId = await generateReplayReport(replayTask.value.taskId)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`再现报告草稿 ${report.reportNo} 已生成`)
+    await replayChanged()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function reloadCurrent() {
   if (selectedId.value) {
     const task = tasks.value.find((item) => item.taskId === selectedId.value)
@@ -275,6 +305,7 @@ function handleMore(command: string) {
   if (command === 'calculate') void calculate()
   else if (command === 'cancel') void cancel()
   else if (command === 'export') void exportTask()
+  else if (command === 'report') void generateReport()
 }
 
 // ------------------------------------------------------------------ 再现页签
@@ -356,6 +387,12 @@ function switchTab(name: string | number) {
                 </el-dropdown-item>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail?.task.status || '')"
+                  command="report"
+                >
+                  生成报告
                 </el-dropdown-item>
                 <el-dropdown-item
                   v-if="canConfirm && detail?.task.status === 'DRAFT'"
@@ -517,6 +554,12 @@ function switchTab(name: string | number) {
                 </el-form-item>
               </el-form>
               <div class="conclusion-actions">
+                <el-button
+                  v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                  @click="improvementVisible = true"
+                >
+                  转办改进建议
+                </el-button>
                 <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
                   保存草稿
                 </el-button>
@@ -574,6 +617,12 @@ function switchTab(name: string | number) {
             />
             <div>
               <el-button type="primary" @click="openReplay">打开过程再现</el-button>
+              <el-button
+                v-if="canReport && replayTask.replayStatus === 'REPLAYED'"
+                @click="generateReplayReportAction"
+              >
+                生成再现报告
+              </el-button>
             </div>
           </div>
           <el-empty v-else description="请选择事件" />
@@ -589,6 +638,13 @@ function switchTab(name: string | number) {
       v-model="replayVisible"
       :task-id="replayTask?.taskId"
       @changed="replayChanged"
+    />
+
+    <ImprovementDialog
+      v-model="improvementVisible"
+      :task-id="selectedId"
+      :suggestions="suggestions"
+      :can-transfer="canConfirm"
     />
 
     <el-dialog v-model="createVisible" title="发起体系评估" width="460px">

@@ -7,6 +7,8 @@ import {
   cancelEvalTask,
   confirmEvalTask,
   downloadEvalTask,
+  generateEvalReport,
+  getEvalReport,
   getEvalTaskDetail,
   getPreviousEvalTask,
   listEvalOutcome,
@@ -21,6 +23,7 @@ import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
+import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, REPLAY_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
@@ -47,6 +50,8 @@ const editable = computed(() => detail.value?.editable === true && !readOnly.val
 const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
+const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const improvementVisible = ref(false)
 const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
 
 const changeText = computed(() => {
@@ -225,6 +230,18 @@ function viewLoss() {
   void router.push({ path: '/evaluation/loss', query: { eventId: String(detail.value.task.eventId) } })
 }
 
+async function generateReport() {
+  if (!selectedId.value) return
+  try {
+    const reportId = await generateEvalReport(selectedId.value)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 function openReplay() {
   replayVisible.value = true
 }
@@ -239,6 +256,7 @@ function handleMore(command: string) {
   if (command === 'loss') viewLoss()
   else if (command === 'cancel') void cancel()
   else if (command === 'export') void exportTask()
+  else if (command === 'report') void generateReport()
 }
 </script>
 
@@ -270,6 +288,12 @@ function handleMore(command: string) {
                 <el-dropdown-item command="loss">查看灾害损失</el-dropdown-item>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+                  command="report"
+                >
+                  生成报告
                 </el-dropdown-item>
                 <el-dropdown-item
                   v-if="canConfirm && detail.task.status === 'DRAFT'"
@@ -410,6 +434,12 @@ function handleMore(command: string) {
                   </el-form-item>
                 </el-form>
                 <div class="conclusion-actions">
+                  <el-button
+                    v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                    @click="improvementVisible = true"
+                  >
+                    转办改进建议
+                  </el-button>
                   <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
                     保存草稿
                   </el-button>
@@ -423,6 +453,13 @@ function handleMore(command: string) {
     </AppWorkspaceCard>
 
     <ReplayDrawer v-model="replayVisible" :task-id="selectedId" @changed="replayChanged" />
+
+    <ImprovementDialog
+      v-model="improvementVisible"
+      :task-id="selectedId"
+      :suggestions="suggestions"
+      :can-transfer="canConfirm"
+    />
   </section>
 </template>
 
