@@ -10,7 +10,9 @@ import type {
   PlanEventDetail,
   PlanEventLog,
   PlanEventMatches,
+  PlanLinkOptions,
   PlanReview,
+  PlanScopeSummary,
   PlanSetting,
   PlanSummary,
   PlanTemplate,
@@ -75,6 +77,10 @@ export function listPlanTemplates(params: {
   if (params.eventType) query.set('eventType', params.eventType)
   if (params.status) query.set('status', params.status)
   return request.get<PlanTemplate[]>(`/emgPlanTemplate/list${qs(query)}`)
+}
+
+export function getPlanLinkOptions() {
+  return request.get<PlanLinkOptions>('/emgPlanTemplate/link-options')
 }
 
 export function getPlanTemplate(id: number) {
@@ -223,6 +229,10 @@ export function listPlanEvents(params: {
 
 export function getPlanEvent(id: number) {
   return request.get<PlanEventDetail>(`/emgPlanEvent/${id}`)
+}
+
+export function getPlanScopeSummary() {
+  return request.get<PlanScopeSummary>('/emgPlanEvent/scope-summary')
 }
 
 export function addPlanEvent(data: PlanEvent) {

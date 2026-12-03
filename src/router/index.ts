@@ -37,6 +37,12 @@ const router = createRouter({
           component: () => import('@/views/preview/DutyPatrolPreview.vue'),
           meta: { title: '日常巡查预览', module: '设计预览' },
         },
+        {
+          path: 'plan/editor',
+          name: 'PlanEditorHidden',
+          component: () => import('@/views/plan/PlanEditorView.vue'),
+          meta: { title: '预案编制', module: '应急预案', permission: 'plan:doc:compose' },
+        },
       ],
     },
     { path: '/login', name: 'Login', component: () => import('@/views/auth/LoginView.vue') },

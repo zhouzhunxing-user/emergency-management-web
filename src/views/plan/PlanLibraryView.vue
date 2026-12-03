@@ -168,6 +168,10 @@ function today() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 }
 
+function dataSourceLabel(source?: string) {
+  return { DEMO: '演示', IMPORT: '导入', MANUAL: '正式' }[source || ''] || '正式'
+}
+
 function createSummary(): PlanSummary {
   return {
     plan: { total: 0, published: 0, pending: 0, drafts: 0, abolished: 0, reviewDue: 0 },
@@ -827,6 +831,13 @@ function text(value?: string | number | null) {
               </template>
             </el-table-column>
             <el-table-column prop="version" label="版本" width="80" align="center" />
+            <el-table-column label="数据来源" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.dataSource === 'DEMO' ? 'info' : 'success'" size="small">{{
+                  dataSourceLabel(row.dataSource)
+                }}</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="状态" width="95" align="center">
               <template #default="{ row }">
                 <AppStatusTag :status="docStatusLabel(row.status)" />

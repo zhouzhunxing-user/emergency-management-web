@@ -10,6 +10,7 @@ import {
   disablePlanTemplate,
   editPlanTemplate,
   exportPlanTemplateLogs,
+  getPlanLinkOptions,
   getPlanTemplate,
   listPlanTemplateFeedbacks,
   listPlanTemplateLogs,
@@ -18,6 +19,7 @@ import {
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import type {
+  PlanLinkOptions,
   PlanNode,
   PlanResourceRef,
   PlanStaffRule,
@@ -148,6 +150,7 @@ const logsRow = ref<PlanTemplate>()
 const feedbackVisible = ref(false)
 const feedbackLoading = ref(false)
 const feedbacks = ref<PlanTemplateFeedback[]>([])
+const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
 const feedbackRow = ref<PlanTemplate>()
 const feedbackForm = reactive<PlanTemplateFeedback>({
   score: 5,
@@ -157,7 +160,16 @@ const feedbackForm = reactive<PlanTemplateFeedback>({
 
 onMounted(() => {
   void loadTemplates()
+  void loadLinkOptions()
 })
+
+async function loadLinkOptions() {
+  try {
+    linkOptions.value = await getPlanLinkOptions()
+  } catch {
+    linkOptions.value = { materials: [], staff: [], teams: [] }
+  }
+}
 
 function today() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
@@ -192,6 +204,10 @@ function reload() {
 
 function statusLabel(value: string | undefined) {
   return STATUS_MAP[value || ''] || value || '—'
+}
+
+function dataSourceLabel(source?: string) {
+  return { DEMO: '演示', IMPORT: '导入', MANUAL: '正式' }[source || ''] || '正式'
 }
 
 function statusTag(value: string | undefined) {
@@ -280,10 +296,29 @@ function addTask() {
   form.value.tasks.push({ task: '' })
 }
 function addResource() {
-  form.value.resources.push({ name: '', qty: 1, unit: '' })
+  form.value.resources.push({ materialId: null, name: '', qty: 1, unit: '' })
 }
 function addStaff() {
-  form.value.staff.push({ role: '', count: 1, post: '' })
+  form.value.staff.push({ role: '', count: 1, staffId: null, teamId: null, post: '' })
+}
+
+function onResourceLink(row: PlanResourceRef) {
+  const material = linkOptions.value.materials.find((item) => item.materialId === row.materialId)
+  if (material) {
+    row.name = material.materialName
+    row.unit = material.unit
+  }
+}
+
+function onStaffLink(row: PlanStaffRule) {
+  const staff = linkOptions.value.staff.find((item) => item.staffId === row.staffId)
+  if (staff) {
+    row.post = staff.post || row.post
+    row.teamId = staff.teamId
+    if (!row.role?.trim()) {
+      row.role = staff.staffName
+    }
+  }
 }
 function addVariable() {
   form.value.variables.push({ name: '', value: '' })
@@ -589,6 +624,13 @@ async function submitFeedback() {
           </template>
         </el-table-column>
         <el-table-column prop="version" label="版本" width="80" />
+        <el-table-column label="数据来源" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.dataSource === 'DEMO' ? 'info' : 'success'" size="small">{{
+              dataSourceLabel(row.dataSource)
+            }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="usageCount" label="使用次数" width="90" align="right" />
         <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
@@ -827,7 +869,26 @@ async function submitFeedback() {
               <el-button size="small" :icon="Plus" @click="addResource">新增物资</el-button>
             </div>
             <el-table :data="form.resources" size="small" empty-text="暂无联动物资">
-              <el-table-column label="名称" min-width="220">
+              <el-table-column label="关联物资" width="210">
+                <template #default="{ row }">
+                  <el-select
+                    v-model="row.materialId"
+                    clearable
+                    filterable
+                    placeholder="可选，优先精确匹配"
+                    style="width: 100%"
+                    @change="onResourceLink(row)"
+                  >
+                    <el-option
+                      v-for="item in linkOptions.materials"
+                      :key="item.materialId"
+                      :label="`${item.materialName}（${item.unit}）`"
+                      :value="item.materialId"
+                    />
+                  </el-select>
+                </template>
+              </el-table-column>
+              <el-table-column label="名称" min-width="200">
                 <template #default="{ row }">
                   <el-input v-model="row.name" placeholder="如 反光锥桶" />
                 </template>
@@ -861,7 +922,38 @@ async function submitFeedback() {
               <el-button size="small" :icon="Plus" @click="addStaff">新增人员规则</el-button>
             </div>
             <el-table :data="form.staff" size="small" empty-text="暂无人员规则">
-              <el-table-column label="角色" min-width="200">
+              <el-table-column label="关联人员" width="190">
+                <template #default="{ row }">
+                  <el-select
+                    v-model="row.staffId"
+                    clearable
+                    filterable
+                    placeholder="可选，优先精确匹配"
+                    style="width: 100%"
+                    @change="onStaffLink(row)"
+                  >
+                    <el-option
+                      v-for="item in linkOptions.staff"
+                      :key="item.staffId"
+                      :label="`${item.staffName}（${item.teamName}）`"
+                      :value="item.staffId"
+                    />
+                  </el-select>
+                </template>
+              </el-table-column>
+              <el-table-column label="关联队伍" width="170">
+                <template #default="{ row }">
+                  <el-select v-model="row.teamId" clearable filterable placeholder="可选" style="width: 100%">
+                    <el-option
+                      v-for="item in linkOptions.teams"
+                      :key="item.teamId"
+                      :label="item.teamName"
+                      :value="item.teamId"
+                    />
+                  </el-select>
+                </template>
+              </el-table-column>
+              <el-table-column label="角色" min-width="180">
                 <template #default="{ row }">
                   <el-input v-model="row.role" placeholder="如 养护人员" />
                 </template>

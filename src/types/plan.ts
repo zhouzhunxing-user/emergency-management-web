@@ -18,6 +18,7 @@ export interface PlanTask {
 }
 
 export interface PlanResourceRef {
+  materialId?: number | null
   name: string
   qty?: number
   unit?: string
@@ -27,6 +28,8 @@ export interface PlanResourceRef {
 export interface PlanStaffRule {
   role: string
   count?: number
+  staffId?: number | null
+  teamId?: number | null
   post?: string
   note?: string
 }
@@ -99,6 +102,7 @@ export interface PlanDoc {
   ownerId?: number
   description?: string
   source?: string
+  dataSource?: string
   publishBy?: string
   publishTime?: string
   approver?: string
@@ -133,6 +137,7 @@ export interface PlanTemplate {
   keywords?: string
   version?: string
   status?: string
+  dataSource?: string
   effectiveDate?: string
   usageCount?: number
   ownerName?: string
@@ -267,12 +272,42 @@ export interface PlanPush {
   receipt?: string
 }
 
+export interface PlanPushChannel {
+  capability: string
+  name: string
+  mode: string
+  status: string
+  statusText: string
+  lastResult?: string | null
+  lastMessage?: string | null
+  note?: string | null
+}
+
 export interface PlanEventDetail {
   event: PlanEvent
   disposal?: PlanDisposal | null
   timeline: PlanEventLog[]
   reviews: PlanReview[]
   pushes: PlanPush[]
+  pushChannel?: PlanPushChannel | null
+}
+
+export interface PlanScopeSummary {
+  localCount: number
+  childCount: number
+  includeChildren: boolean
+}
+
+export interface PlanLinkOptions {
+  materials: Array<{ materialId: number; materialName: string; unit: string }>
+  staff: Array<{
+    staffId: number
+    staffName: string
+    post: string | null
+    teamId: number | null
+    teamName: string
+  }>
+  teams: Array<{ teamId: number; teamName: string }>
 }
 
 export interface PlanMatchCandidate {

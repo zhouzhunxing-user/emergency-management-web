@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanCase,
-  addPlanReview,
-  closePlanEvent,
-  startPlanEvent,
   comparePlanEvent,
   deletePlanCase,
   editPlanCase,
   exportPlanCases,
   exportPlanEventTrace,
   getPlanEvent,
+  getPlanScopeSummary,
   listPlanCases,
   listPlanDocs,
   listPlanEventTimeline,
@@ -38,17 +37,32 @@ import type {
 } from '@/types/plan'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const readOnly = computed(() => authStore.readOnly)
 const can = (permission: string) => authStore.hasPermission(permission)
 const canTraceExport = computed(() => can('plan:trace:export'))
 const canCaseExport = computed(() => can('plan:case:export'))
 const canCaseEdit = computed(() => !readOnly.value && can('plan:case:edit'))
 const canTemplateCreate = computed(() => !readOnly.value && can('plan:template:create'))
-const canEventClose = computed(() => !readOnly.value && can('plan:event:close'))
-const canEventReview = computed(() => !readOnly.value && can('plan:event:review'))
+const canHandleEvent = computed(
+  () =>
+    !readOnly.value &&
+    (can('plan:event:close') || can('plan:event:push') || can('plan:event:generate')),
+)
 const canEventUpload = computed(
   () => !readOnly.value && (can('plan:event:push') || can('plan:event:close')),
 )
+const scopeSummary = ref<{ localCount: number; childCount: number; includeChildren: boolean }>()
+const showSwitchChildren = computed(
+  () => (scopeSummary.value?.childCount || 0) > 0 && !scopeSummary.value?.includeChildren,
+)
+const emptyDescription = computed(() => {
+  const childCount = scopeSummary.value?.childCount || 0
+  if (showSwitchChildren.value) {
+    return `本级暂无事件，下级单位有 ${childCount} 条事件`
+  }
+  return scopeSummary.value?.includeChildren ? '含下级范围内暂无事件' : '本级暂无事件'
+})
 
 const EVENT_TYPES = [
   '综合',
@@ -104,16 +118,6 @@ const detailLoading = ref(false)
 const compare = ref<PlanCompareResult>()
 const compareCaseId = ref<number>()
 const compareLoading = ref(false)
-
-// ------------------------------------------------------------------ 专家评价
-const reviewVisible = ref(false)
-const reviewForm = reactive({
-  expertName: '',
-  expertField: '',
-  score: 90,
-  reviewDate: today(),
-  opinion: '',
-})
 
 // ------------------------------------------------------------------ 案例库
 const cases = ref<PlanCase[]>([])
@@ -171,7 +175,7 @@ function today() {
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([loadBaseData(), loadEvents(), loadCases()])
+    await Promise.all([loadBaseData(), loadEvents(), loadCases(), loadScope()])
   } finally {
     loading.value = false
   }
@@ -321,78 +325,30 @@ async function sinkTemplate() {
   }
 }
 
-async function startEvent() {
+function goGenerate() {
   const eventId = selectedEventId.value
-  if (!eventId) return
-  const confirmed = await ElMessageBox.confirm('确认现场处置已启动？', '开始处置', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
-  try {
-    await startPlanEvent(eventId)
-    ElMessage.success('已进入处置中')
-    await loadEvents()
-    await reloadDetail()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
-async function closeEvent() {
-  const eventId = selectedEventId.value
-  if (!eventId) return
-  const confirmed = await ElMessageBox.confirm(
-    `确认闭环「${currentEvent.value?.title || '该事件'}」？闭环后处置过程留痕备查。`,
-    '事件闭环',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
-  try {
-    await closePlanEvent(eventId)
-    ElMessage.success('事件已闭环')
-    await loadEvents()
-    await reloadDetail()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
-function openReview() {
-  reviewForm.expertName = ''
-  reviewForm.expertField = ''
-  reviewForm.score = 90
-  reviewForm.reviewDate = today()
-  reviewForm.opinion = ''
-  reviewVisible.value = true
-}
-
-async function submitReview() {
-  const eventId = selectedEventId.value
-  if (!eventId) return
-  if (!reviewForm.expertName.trim() || !reviewForm.opinion.trim()) {
-    ElMessage.warning('请填写专家姓名与评价意见')
+  if (!eventId) {
+    ElMessage.warning('请先选择事件')
     return
   }
-  const confirmed = await ElMessageBox.confirm('确认提交专家评价？', '专家评价').catch(() => false)
-  if (!confirmed) return
-  submitting.value = true
+  void router.push({ path: '/plan/generate', query: { eventId: String(eventId) } })
+}
+
+async function loadScope() {
   try {
-    await addPlanReview({
-      eventId,
-      expertName: reviewForm.expertName.trim(),
-      expertField: reviewForm.expertField.trim(),
-      score: reviewForm.score,
-      opinion: reviewForm.opinion.trim(),
-      reviewDate: reviewForm.reviewDate || undefined,
-    })
-    ElMessage.success('专家评价已提交')
-    reviewVisible.value = false
-    await reloadDetail()
+    scopeSummary.value = await getPlanScopeSummary()
   } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
+    scopeSummary.value = undefined
   }
+}
+
+async function switchToChildren() {
+  const orgId = authStore.userInfo?.currentOrgId
+  if (!orgId) return
+  await authStore.switchCurrentOrg(orgId, true)
+  selectedEventId.value = undefined
+  eventDetail.value = undefined
+  await reload()
 }
 
 // ------------------------------------------------------------------ 案例库
@@ -633,9 +589,13 @@ function templateName(id?: number) {
               </div>
               <el-empty
                 v-if="!visibleEvents.length && !eventsLoading"
-                description="暂无事件"
+                :description="emptyDescription"
                 :image-size="60"
-              />
+              >
+                <el-button v-if="showSwitchChildren" size="small" type="primary" @click="switchToChildren"
+                  >切换为含下级查看</el-button
+                >
+              </el-empty>
             </div>
           </aside>
 
@@ -661,26 +621,8 @@ function templateName(id?: number) {
                   <el-button v-if="canTemplateCreate" size="small" @click="sinkTemplate"
                     >沉淀模板</el-button
                   >
-                  <el-button
-                    v-if="canEventClose && eventDetail.event.status === 'PUSHED'"
-                    size="small"
-                    type="primary"
-                    @click="startEvent"
-                    >开始处置</el-button
-                  >
-                  <el-button
-                    v-if="
-                      canEventClose &&
-                      (eventDetail.event.status === 'PUSHED' ||
-                        eventDetail.event.status === 'HANDLING')
-                    "
-                    size="small"
-                    type="warning"
-                    @click="closeEvent"
-                    >事件闭环</el-button
-                  >
-                  <el-button v-if="canEventReview" size="small" @click="openReview"
-                    >填写专家评价</el-button
+                  <el-button v-if="canHandleEvent" size="small" type="primary" @click="goGenerate"
+                    >到方案生成办理</el-button
                   >
                 </div>
               </div>
@@ -965,59 +907,6 @@ function templateName(id?: number) {
         </div>
       </el-tab-pane>
     </el-tabs>
-
-    <!-- 专家评价 -->
-    <el-dialog v-model="reviewVisible" title="填写专家评价" width="520px">
-      <el-form label-position="top">
-        <el-row :gutter="12">
-          <el-col :span="12">
-            <el-form-item label="专家姓名" required>
-              <el-input v-model="reviewForm.expertName" maxlength="50" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="专业领域">
-              <el-input v-model="reviewForm.expertField" maxlength="50" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="评分（0-100）">
-              <el-input-number
-                v-model="reviewForm.score"
-                :min="0"
-                :max="100"
-                :precision="1"
-                controls-position="right"
-                style="width: 100%"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="评价日期">
-              <el-date-picker
-                v-model="reviewForm.reviewDate"
-                type="date"
-                value-format="YYYY-MM-DD"
-                style="width: 100%"
-              />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="评价意见" required>
-          <el-input
-            v-model="reviewForm.opinion"
-            type="textarea"
-            :rows="4"
-            maxlength="1000"
-            show-word-limit
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="reviewVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitReview">提交</el-button>
-      </template>
-    </el-dialog>
 
     <!-- 案例表单 -->
     <el-dialog

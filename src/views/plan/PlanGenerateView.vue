@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
@@ -12,6 +13,7 @@ import {
   generatePlanDisposal,
   getPlanEvent,
   getPlanEventMatches,
+  getPlanScopeSummary,
   listPlanEventReviews,
   listPlanEvents,
   planEventToCase,
@@ -31,6 +33,7 @@ import type {
 } from '@/types/plan'
 
 const authStore = useAuthStore()
+const route = useRoute()
 const loading = ref(false)
 const detailLoading = ref(false)
 const matchesLoading = ref(false)
@@ -64,6 +67,19 @@ const DISPOSAL_STATUS: Record<string, string> = {
   PUSHED: '已推送',
   CLOSED: '已闭环',
 }
+
+const scopeSummary = ref<{ localCount: number; childCount: number; includeChildren: boolean }>()
+const showSwitchChildren = computed(
+  () => (scopeSummary.value?.childCount || 0) > 0 && !scopeSummary.value?.includeChildren,
+)
+const emptyDescription = computed(() => {
+  const childCount = scopeSummary.value?.childCount || 0
+  if (showSwitchChildren.value) {
+    return `本级暂无事件，下级单位有 ${childCount} 条事件`
+  }
+  return scopeSummary.value?.includeChildren ? '含下级范围内暂无事件' : '本级暂无事件'
+})
+const pushChannel = computed(() => detail.value?.pushChannel)
 
 const can = (permission: string) => authStore.hasPermission(permission)
 const writable = computed(() => !authStore.readOnly)
@@ -168,6 +184,13 @@ const canRegenerate = computed(
 
 onMounted(async () => {
   await reloadAll()
+  const eventId = Number(route.query.eventId)
+  if (eventId) {
+    const row = events.value.find((item) => item.eventId === eventId)
+    if (row) {
+      await selectEvent(row)
+    }
+  }
 })
 
 function today() {
@@ -198,10 +221,27 @@ function statusTag(status: string | undefined) {
 }
 
 async function reloadAll() {
-  await Promise.all([loadEvents(), loadKpi()])
+  await Promise.all([loadEvents(), loadKpi(), loadScope()])
   if (!currentEvent.value && events.value.length) {
     await selectEvent(events.value[0])
   }
+}
+
+async function loadScope() {
+  try {
+    scopeSummary.value = await getPlanScopeSummary()
+  } catch {
+    scopeSummary.value = undefined
+  }
+}
+
+async function switchToChildren() {
+  const orgId = authStore.userInfo?.currentOrgId
+  if (!orgId) return
+  await authStore.switchCurrentOrg(orgId, true)
+  currentEvent.value = undefined
+  detail.value = undefined
+  await reloadAll()
 }
 
 async function loadEvents() {
@@ -774,7 +814,15 @@ async function sinkTemplate() {
             </div>
             <div class="event-sub">{{ item.eventNo }}｜{{ item.occurredAt || item.createTime }}</div>
           </button>
-          <el-empty v-if="!loading && !events.length" description="暂无事件" :image-size="70" />
+          <el-empty
+            v-if="!loading && !events.length"
+            :description="emptyDescription"
+            :image-size="70"
+          >
+            <el-button v-if="showSwitchChildren" size="small" type="primary" @click="switchToChildren"
+              >切换为含下级查看</el-button
+            >
+          </el-empty>
         </div>
       </aside>
 
@@ -1105,6 +1153,25 @@ async function sinkTemplate() {
                 >
               </div>
             </div>
+            <el-descriptions :column="3" border size="small" class="push-channel">
+              <el-descriptions-item label="推送通道">
+                <el-tag
+                  :type="
+                    pushChannel?.status === 'LIVE'
+                      ? 'success'
+                      : pushChannel?.status === 'MOCK'
+                        ? 'warning'
+                        : 'info'
+                  "
+                  size="small"
+                  >{{ pushChannel?.statusText || '未接入' }}</el-tag
+                >
+              </el-descriptions-item>
+              <el-descriptions-item label="接入模式">{{ pushChannel?.mode || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="通道说明">{{
+                pushChannel?.note || pushChannel?.lastMessage || '—'
+              }}</el-descriptions-item>
+            </el-descriptions>
             <el-descriptions v-if="disposal.receipt" :column="3" border size="small">
               <el-descriptions-item label="推送目标">{{ disposal.pushTarget || '—' }}</el-descriptions-item>
               <el-descriptions-item label="推送时间">{{ disposal.pushedAt || '—' }}</el-descriptions-item>
