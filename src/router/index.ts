@@ -47,6 +47,12 @@ const router = createRouter({
     },
     { path: '/login', name: 'Login', component: () => import('@/views/auth/LoginView.vue') },
     {
+      path: '/visualization/reports/print/:id',
+      name: 'ReportPrint',
+      component: () => import('@/views/visualization/ReportPrintView.vue'),
+      meta: { title: '报告打印' },
+    },
+    {
       path: '/complaints/progress',
       name: 'ComplaintProgress',
       component: () => import('@/views/duty/ComplaintProgressView.vue'),

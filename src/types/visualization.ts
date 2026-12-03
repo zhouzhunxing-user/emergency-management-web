@@ -236,7 +236,17 @@ export interface Report {
   archivedAt: string | null
   versionNo: number
   fileAttachmentId: number | null
+  orgName?: string
+  printedAt?: string
+  createTime?: string
+  updateTime?: string
   versions?: ReportVersion[]
+  attachments?: Array<{
+    attachmentId: number
+    fileName: string
+    fileSize: number
+    uploadUserName?: string
+  }>
 }
 
 export interface ReportTable {
@@ -246,7 +256,7 @@ export interface ReportTable {
 }
 
 export interface ReportContent {
-  conclusions: string[]
+  conclusion: string[]
   problems: string[]
   suggestions: string[]
   tables: ReportTable[]

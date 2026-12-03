@@ -1,0 +1,1361 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import {
+  archiveReport,
+  confirmReport,
+  downloadAttachment,
+  exportReportWord,
+  exportStatReport,
+  generateReport,
+  getReport,
+  pageReports,
+  previewStatReport,
+  revokeReport,
+  updateReport,
+  uploadExternalReport,
+} from '@/api/visualization'
+import { pageEvalTasks } from '@/api/evaluation'
+import { useAuthStore } from '@/stores/auth'
+import { printDocument } from '@/utils/printDocument'
+import {
+  REPORT_STATUS_TONES,
+  REPORT_TYPE_LABELS,
+  formatDate,
+  parseReportContent,
+  reportStatusLabel,
+  reportTypeLabel,
+  saveBlob,
+} from '@/utils/visualization'
+import type { EvalTask } from '@/types/evaluation'
+import type {
+  Report,
+  ReportContent,
+  ReportPageQuery,
+  ReportVersion,
+  StatReportPreview,
+  StatReportRequest,
+} from '@/types/visualization'
+
+const router = useRouter()
+const authStore = useAuthStore()
+
+const activeTab = ref<'stat' | 'report'>('stat')
+const currentYear = new Date().getFullYear()
+const readOnly = computed(() => authStore.readOnly)
+
+// ------------------------------------------------------------------ 统计报表
+type StatTemplate = 'STAT_MONTH' | 'STAT_YEAR' | 'STAT_REGION' | 'STAT_CUSTOM'
+
+const STAT_TEMPLATES: Array<{ value: StatTemplate; label: string; caliber: string; description: string }> = [
+  { value: 'STAT_MONTH', label: '月度应急事件处置统计报表', caliber: '行业标准口径', description: '按事件类别统计当月处置情况' },
+  { value: 'STAT_YEAR', label: '年度应急事件统计报表', caliber: '行业标准口径', description: '按月份统计全年事件与损失' },
+  { value: 'STAT_REGION', label: '路段事件处置效率分析报表', caliber: '自定义报表', description: '按区域对比处置效率与损失' },
+  { value: 'STAT_CUSTOM', label: '自定义统计报表', caliber: '自定义报表', description: '自选维度与指标生成报表' },
+]
+
+const METRIC_OPTIONS = [
+  { label: '事件数', value: 'eventCount' },
+  { label: '较大及以上数量', value: 'majorCount' },
+  { label: '平均上报时长', value: 'avgReportMinutes' },
+  { label: '平均处置时长', value: 'avgDisposeMinutes' },
+  { label: '直接经济损失', value: 'directLoss' },
+  { label: '处置成本', value: 'disposalCost' },
+  { label: '伤亡人数', value: 'casualtyCount' },
+]
+
+const DIMENSION_OPTIONS = [
+  { label: '按事件类型', value: 'TYPE' },
+  { label: '按时间（月）', value: 'TIME' },
+  { label: '按地域', value: 'REGION' },
+  { label: '按事件等级', value: 'LEVEL' },
+]
+
+const template = ref<StatTemplate>('STAT_MONTH')
+const statMonth = ref(`${currentYear}-${String(new Date().getMonth() + 1).padStart(2, '0')}`)
+const statYear = ref(String(currentYear))
+const statRange = ref<[string, string]>([`${currentYear}-01-01`, formatDate(new Date())])
+const customDimension = ref('TYPE')
+const customMetrics = ref<string[]>(['eventCount', 'majorCount', 'directLoss'])
+const preview = ref<StatReportPreview | null>(null)
+const statLoading = ref(false)
+const statExporting = ref(false)
+
+const canExport = computed(() => authStore.hasPermission('visual:export'))
+
+function statRequest(): StatReportRequest {
+  if (template.value === 'STAT_MONTH') {
+    return { template: template.value, period: statMonth.value }
+  }
+  if (template.value === 'STAT_YEAR') {
+    return { template: template.value, period: statYear.value }
+  }
+  const request: StatReportRequest = {
+    template: template.value,
+    from: `${statRange.value[0]} 00:00:00`,
+    to: `${statRange.value[1]} 23:59:59`,
+  }
+  if (template.value === 'STAT_CUSTOM') {
+    request.dimension = customDimension.value
+    request.metrics = customMetrics.value
+  }
+  return request
+}
+
+async function loadPreview() {
+  if (template.value === 'STAT_CUSTOM' && !customMetrics.value.length) {
+    ElMessage.warning('统计指标至少选择一项')
+    return
+  }
+  statLoading.value = true
+  try {
+    preview.value = await previewStatReport(statRequest())
+  } catch {
+    preview.value = null
+  } finally {
+    statLoading.value = false
+  }
+}
+
+async function exportStat() {
+  if (template.value === 'STAT_CUSTOM' && !customMetrics.value.length) {
+    ElMessage.warning('统计指标至少选择一项')
+    return
+  }
+  statExporting.value = true
+  try {
+    const blob = await exportStatReport(statRequest())
+    saveBlob(blob, `${preview.value?.title || '统计报表'}-${formatDate(new Date())}.xlsx`)
+  } finally {
+    statExporting.value = false
+  }
+}
+
+function printStat() {
+  if (!preview.value) return
+  const rows = [...preview.value.rows, preview.value.totalRow].map((row) =>
+    row.map((cell) => String(cell)),
+  )
+  printDocument(preview.value.title, [
+    { heading: '统计期间', text: preview.value.period },
+    { heading: '统计结果', columns: preview.value.headers, rows },
+    {
+      heading: '编制信息',
+      text: `编制单位：${preview.value.orgName}　编制时间：${preview.value.compiledAt}`,
+    },
+  ])
+}
+
+// ------------------------------------------------------------------ 评估报告
+const canGenerate = computed(() => authStore.hasPermission('visual:report:generate'))
+const canEdit = computed(() => authStore.hasPermission('visual:report:edit'))
+const canConfirm = computed(() => authStore.hasPermission('visual:report:confirm'))
+const canArchive = computed(() => authStore.hasPermission('visual:report:archive'))
+const canUpload = computed(() => authStore.hasPermission('visual:report:upload'))
+const canExportReport = computed(() => authStore.hasPermission('visual:report:export'))
+
+const reportFilter = reactive<ReportPageQuery>({
+  keyword: '',
+  reportType: '',
+  status: '',
+  pageNum: 1,
+  pageSize: 10,
+})
+const reports = ref<Report[]>([])
+const reportTotal = ref(0)
+const draftTotal = ref(0)
+const reportLoading = ref(false)
+const detailLoading = ref(false)
+const selected = ref<Report | null>(null)
+
+const generateVisible = ref(false)
+const generateForm = reactive<{ reportType: string; taskId?: number; title: string; summary: string }>({
+  reportType: '',
+  taskId: undefined,
+  title: '',
+  summary: '',
+})
+const confirmedTasks = ref<EvalTask[]>([])
+const taskLoading = ref(false)
+
+const editVisible = ref(false)
+const editForm = reactive({
+  title: '',
+  summary: '',
+  conclusion: [] as string[],
+  problems: [] as string[],
+  suggestions: [] as string[],
+  changeNote: '',
+  tables: [] as Array<{ title: string; headers: string[]; rows: string[][] }>,
+})
+
+const confirmVisible = ref(false)
+const confirmNote = ref('')
+const uploadVisible = ref(false)
+const uploadTitle = ref('')
+const uploadFile = ref<File | null>(null)
+const versionVisible = ref(false)
+const activeVersion = ref<ReportVersion | null>(null)
+
+const parsedSelected = computed(() => parseReportContent(selected.value?.contentJson || null))
+const selectedStatus = computed(() => selected.value?.status || '')
+const dataStatuses = computed(() => {
+  if (!selected.value?.dataStatusJson) return []
+  try {
+    return JSON.parse(selected.value.dataStatusJson) as Array<{ label: string; status: string }>
+  } catch {
+    return []
+  }
+})
+
+onMounted(() => {
+  void loadPreview()
+  void loadReports()
+})
+
+watch(template, () => {
+  void loadPreview()
+})
+
+async function loadReports() {
+  reportLoading.value = true
+  try {
+    const [page, draftPage] = await Promise.all([
+      pageReports({ ...reportFilter }),
+      pageReports({ status: 'DRAFT', pageNum: 1, pageSize: 1 }),
+    ])
+    reports.value = page.records
+    reportTotal.value = page.total
+    draftTotal.value = draftPage.total
+    if (!selected.value || !page.records.some((item) => item.reportId === selected.value?.reportId)) {
+      if (page.records.length) {
+        await selectReport(page.records[0])
+      } else {
+        selected.value = null
+      }
+    }
+  } catch {
+    reports.value = []
+    reportTotal.value = 0
+  } finally {
+    reportLoading.value = false
+  }
+}
+
+function searchReports() {
+  reportFilter.pageNum = 1
+  void loadReports()
+}
+
+function resetReportFilter() {
+  reportFilter.keyword = ''
+  reportFilter.reportType = ''
+  reportFilter.status = ''
+  reportFilter.pageNum = 1
+  void loadReports()
+}
+
+async function selectReport(row: Report) {
+  detailLoading.value = true
+  try {
+    selected.value = await getReport(row.reportId)
+  } catch {
+    selected.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function openGenerate() {
+  generateForm.reportType = ''
+  generateForm.taskId = undefined
+  generateForm.title = ''
+  generateForm.summary = ''
+  generateVisible.value = true
+  taskLoading.value = true
+  try {
+    const page = await pageEvalTasks({ page: 1, pageSize: 200, status: 'CONFIRMED' })
+    confirmedTasks.value = page.records
+  } catch {
+    confirmedTasks.value = []
+  } finally {
+    taskLoading.value = false
+  }
+}
+
+async function submitGenerate() {
+  if (!generateForm.taskId) {
+    ElMessage.warning('请选择关联的评估任务')
+    return
+  }
+  try {
+    const id = await generateReport({
+      reportType: generateForm.reportType || undefined,
+      taskId: generateForm.taskId,
+      title: generateForm.title || undefined,
+      summary: generateForm.summary || undefined,
+    })
+    ElMessage.success('报告草稿已生成')
+    generateVisible.value = false
+    await loadReports()
+    const created = reports.value.find((item) => item.reportId === id)
+    if (created) {
+      await selectReport(created)
+    } else {
+      selected.value = await getReport(id)
+    }
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+function openEdit() {
+  if (!selected.value) return
+  const content = parsedSelected.value
+  editForm.title = selected.value.title
+  editForm.summary = selected.value.summary || ''
+  editForm.conclusion = [...content.conclusion]
+  editForm.problems = [...content.problems]
+  editForm.suggestions = [...content.suggestions]
+  editForm.tables = content.tables.map((table) => ({ ...table }))
+  editForm.changeNote = ''
+  editVisible.value = true
+}
+
+function addItem(list: string[]) {
+  list.push('')
+}
+
+function removeItem(list: string[], index: number) {
+  list.splice(index, 1)
+}
+
+function moveItem(list: string[], index: number, offset: number) {
+  const target = index + offset
+  if (target < 0 || target >= list.length) return
+  const [item] = list.splice(index, 1)
+  list.splice(target, 0, item)
+}
+
+async function saveEdit() {
+  if (!selected.value) return
+  if (!editForm.title.trim()) {
+    ElMessage.warning('报告标题不能为空')
+    return
+  }
+  const content: ReportContent = {
+    conclusion: editForm.conclusion.filter((item) => item.trim()),
+    problems: editForm.problems.filter((item) => item.trim()),
+    suggestions: editForm.suggestions.filter((item) => item.trim()),
+    tables: editForm.tables,
+  }
+  try {
+    await updateReport(selected.value.reportId, {
+      title: editForm.title,
+      summary: editForm.summary,
+      content,
+      changeNote: editForm.changeNote || '编辑报告',
+    })
+    ElMessage.success('报告已保存，并生成新版本')
+    editVisible.value = false
+    await selectReport(selected.value)
+    await loadReports()
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+function openConfirm() {
+  confirmNote.value = ''
+  confirmVisible.value = true
+}
+
+async function submitConfirm() {
+  if (!selected.value) return
+  if (!confirmNote.value.trim()) {
+    ElMessage.warning('请填写确认意见')
+    return
+  }
+  try {
+    await confirmReport(selected.value.reportId, confirmNote.value)
+    ElMessage.success('报告已确认')
+    confirmVisible.value = false
+    await selectReport(selected.value)
+    await loadReports()
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+async function revoke() {
+  if (!selected.value) return
+  try {
+    await ElMessageBox.confirm('撤回后报告回到草稿状态，需要重新确认，确定撤回吗？', '撤回确认', {
+      type: 'warning',
+    })
+    await revokeReport(selected.value.reportId)
+    ElMessage.success('已撤回确认')
+    await selectReport(selected.value)
+    await loadReports()
+  } catch {
+    // 取消或失败
+  }
+}
+
+async function archive() {
+  if (!selected.value) return
+  try {
+    await ElMessageBox.confirm('归档后报告不能修改，确定归档吗？', '归档报告', { type: 'warning' })
+    await archiveReport(selected.value.reportId)
+    ElMessage.success('报告已归档')
+    await selectReport(selected.value)
+    await loadReports()
+  } catch {
+    // 取消或失败
+  }
+}
+
+function openUpload() {
+  uploadTitle.value = ''
+  uploadFile.value = null
+  uploadVisible.value = true
+}
+
+function onUploadChange(file: { raw?: File }) {
+  uploadFile.value = file.raw || null
+}
+
+async function submitUpload() {
+  if (!uploadTitle.value.trim()) {
+    ElMessage.warning('请填写报告标题')
+    return
+  }
+  if (!uploadFile.value) {
+    ElMessage.warning('请选择报告文件')
+    return
+  }
+  const form = new FormData()
+  form.append('title', uploadTitle.value)
+  form.append('file', uploadFile.value)
+  try {
+    const id = await uploadExternalReport(form)
+    ElMessage.success('外部报告已上传')
+    uploadVisible.value = false
+    await loadReports()
+    selected.value = await getReport(id)
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+async function exportWord() {
+  if (!selected.value) return
+  try {
+    const blob = await exportReportWord(selected.value.reportId)
+    saveBlob(blob, `${selected.value.reportNo}.docx`)
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+function printReport() {
+  if (!selected.value) return
+  void router.push(`/visualization/reports/print/${selected.value.reportId}`)
+}
+
+async function downloadFile(attachmentId: number, fileName: string) {
+  try {
+    const blob = await downloadAttachment(attachmentId)
+    saveBlob(blob, fileName)
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+function openVersion(version: ReportVersion) {
+  activeVersion.value = version
+  versionVisible.value = true
+}
+
+const activeVersionContent = computed(() => parseReportContent(activeVersion.value?.contentJson || null))
+
+function changePage(value: number) {
+  reportFilter.pageNum = value
+  void loadReports()
+}
+
+function changePageSize(value: number) {
+  reportFilter.pageSize = value
+  reportFilter.pageNum = 1
+  void loadReports()
+}
+</script>
+
+<template>
+  <section class="report-page">
+    <AppPageHeader
+      title="报表与报告"
+      description="按月度、年度、路段或自定义维度生成统计报表；评估报告按草稿、确认、归档流转并导出 Word。"
+    >
+      <template #actions>
+        <template v-if="activeTab === 'stat'">
+          <el-button :loading="statExporting" :disabled="!canExport || !preview" @click="exportStat">导出 Excel</el-button>
+          <el-button :disabled="!preview" @click="printStat">打印</el-button>
+        </template>
+        <template v-else>
+          <el-button v-if="canUpload && !readOnly" @click="openUpload">上传报告</el-button>
+          <el-button v-if="canGenerate && !readOnly" type="primary" @click="openGenerate">生成评估报告</el-button>
+        </template>
+      </template>
+    </AppPageHeader>
+
+    <ReadOnlyAlert v-if="readOnly" />
+
+    <div class="page-card">
+      <el-tabs v-model="activeTab">
+        <el-tab-pane label="统计报表" name="stat">
+          <div class="stat-layout">
+            <div class="template-column">
+              <button
+                v-for="item in STAT_TEMPLATES"
+                :key="item.value"
+                class="template-card"
+                :class="{ 'is-active': template === item.value }"
+                type="button"
+                @click="template = item.value"
+              >
+                <span class="template-card__name">{{ item.label }}</span>
+                <span class="template-card__caliber">{{ item.caliber }}</span>
+                <span class="template-card__desc">{{ item.description }}</span>
+              </button>
+            </div>
+
+            <div class="preview-column">
+              <AppFilterBar>
+                <el-date-picker
+                  v-if="template === 'STAT_MONTH'"
+                  v-model="statMonth"
+                  type="month"
+                  value-format="YYYY-MM"
+                  placeholder="统计月份"
+                  style="width: 160px"
+                />
+                <el-select v-if="template === 'STAT_YEAR'" v-model="statYear" style="width: 130px">
+                  <el-option v-for="year in [currentYear, currentYear - 1, currentYear - 2]" :key="year" :label="`${year} 年`" :value="String(year)" />
+                </el-select>
+                <el-date-picker
+                  v-if="template === 'STAT_REGION' || template === 'STAT_CUSTOM'"
+                  v-model="statRange"
+                  type="daterange"
+                  value-format="YYYY-MM-DD"
+                  start-placeholder="开始日期"
+                  end-placeholder="结束日期"
+                  style="width: 250px"
+                />
+                <el-select v-if="template === 'STAT_CUSTOM'" v-model="customDimension" style="width: 150px">
+                  <el-option v-for="item in DIMENSION_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+                </el-select>
+                <template #actions>
+                  <el-button type="primary" :loading="statLoading" @click="loadPreview">查询</el-button>
+                </template>
+              </AppFilterBar>
+
+              <div v-if="template === 'STAT_CUSTOM'" class="metric-picker">
+                <span class="metric-picker__label">统计指标：</span>
+                <el-checkbox-group v-model="customMetrics">
+                  <el-checkbox v-for="item in METRIC_OPTIONS" :key="item.value" :value="item.value">
+                    {{ item.label }}
+                  </el-checkbox>
+                </el-checkbox-group>
+              </div>
+
+              <div v-loading="statLoading" class="preview-panel">
+                <template v-if="preview">
+                  <h2 class="preview-title">{{ preview.title }}</h2>
+                  <p class="preview-period">统计期间：{{ preview.period }}</p>
+                  <table class="preview-table">
+                    <thead>
+                      <tr>
+                        <th v-for="header in preview.headers" :key="header">{{ header }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, index) in preview.rows" :key="index">
+                        <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
+                      </tr>
+                      <tr class="is-total">
+                        <td v-for="(cell, cellIndex) in preview.totalRow" :key="cellIndex">{{ cell }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div class="preview-footer">
+                    <span>编制单位：{{ preview.orgName }}</span>
+                    <span>编制时间：{{ preview.compiledAt }}</span>
+                  </div>
+                </template>
+                <el-empty v-else description="请选择报表模板并查询" :image-size="60" />
+              </div>
+            </div>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="评估报告" name="report">
+          <div class="page-card page-card--inner">
+            <AppFilterBar>
+              <el-input
+                v-model="reportFilter.keyword"
+                class="app-filter-keyword"
+                placeholder="报告标题或编号"
+                clearable
+              />
+              <el-select v-model="reportFilter.reportType" placeholder="报告类型" clearable style="width: 190px">
+                <el-option
+                  v-for="(label, value) in REPORT_TYPE_LABELS"
+                  :key="value"
+                  :label="label"
+                  :value="value"
+                />
+              </el-select>
+              <el-select v-model="reportFilter.status" placeholder="状态" clearable style="width: 130px">
+                <el-option label="草稿" value="DRAFT" />
+                <el-option label="已确认" value="CONFIRMED" />
+                <el-option label="已归档" value="ARCHIVED" />
+              </el-select>
+              <template #actions>
+                <el-button type="primary" :loading="reportLoading" @click="searchReports">查询</el-button>
+                <el-button @click="resetReportFilter">重置</el-button>
+              </template>
+            </AppFilterBar>
+          </div>
+
+          <div class="report-layout">
+            <div class="page-card list-card">
+              <div class="section-head">
+                <span>报告列表</span>
+                <span class="muted">草稿 {{ draftTotal }} 份</span>
+              </div>
+              <div v-loading="reportLoading" class="report-list">
+                <button
+                  v-for="item in reports"
+                  :key="item.reportId"
+                  type="button"
+                  class="report-item"
+                  :class="{ 'is-active': selected?.reportId === item.reportId }"
+                  @click="selectReport(item)"
+                >
+                  <div class="report-item__top">
+                    <span class="report-item__no">{{ item.reportNo }}</span>
+                    <AppStatusTag :status="reportStatusLabel(item.status)" :type="REPORT_STATUS_TONES[item.status]" />
+                  </div>
+                  <div class="report-item__title">{{ item.title }}</div>
+                  <div class="report-item__meta">
+                    {{ reportTypeLabel(item.reportType) }} · {{ item.orgName || '' }}
+                  </div>
+                  <div class="report-item__time">{{ item.updateTime || item.createTime || '' }}</div>
+                </button>
+                <el-empty v-if="!reports.length" description="没有符合条件的报告" :image-size="60" />
+              </div>
+              <AppPagination
+                :page="reportFilter.pageNum || 1"
+                :page-size="reportFilter.pageSize || 10"
+                :total="reportTotal"
+                :page-sizes="[10, 20, 50]"
+                @update:page="changePage"
+                @update:page-size="changePageSize"
+              />
+            </div>
+
+            <div class="page-card detail-card" v-loading="detailLoading">
+              <template v-if="selected">
+                <div class="detail-head">
+                  <div>
+                    <h2>{{ selected.title }}</h2>
+                    <p class="muted">
+                      {{ selected.reportNo }} · {{ reportTypeLabel(selected.reportType) }} ·
+                      {{ selected.orgName || '' }} · v{{ selected.versionNo }}
+                    </p>
+                  </div>
+                  <AppStatusTag :status="reportStatusLabel(selected.status)" :type="REPORT_STATUS_TONES[selected.status]" />
+                </div>
+
+                <div class="detail-actions">
+                  <template v-if="selectedStatus === 'DRAFT'">
+                    <el-button v-if="canEdit && !readOnly" size="small" type="primary" @click="openEdit">编辑</el-button>
+                    <el-button v-if="canConfirm && !readOnly" size="small" @click="openConfirm">审核确认</el-button>
+                  </template>
+                  <template v-else-if="selectedStatus === 'CONFIRMED'">
+                    <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>
+                    <el-button v-if="canArchive && !readOnly" size="small" type="primary" @click="archive">归档</el-button>
+                  </template>
+                  <el-button v-if="canExportReport" size="small" @click="exportWord">导出 Word</el-button>
+                  <el-button v-if="canExportReport" size="small" @click="printReport">打印</el-button>
+                </div>
+
+                <div class="detail-section">
+                  <h3>报告摘要</h3>
+                  <p class="detail-text">{{ selected.summary || '暂无摘要' }}</p>
+                </div>
+                <div class="detail-section">
+                  <h3>评估结论</h3>
+                  <ol v-if="parsedSelected.conclusion.length" class="detail-list">
+                    <li v-for="(item, index) in parsedSelected.conclusion" :key="index">{{ item }}</li>
+                  </ol>
+                  <p v-else class="muted">暂无结论</p>
+                </div>
+                <div class="detail-section">
+                  <h3>主要问题</h3>
+                  <ol v-if="parsedSelected.problems.length" class="detail-list">
+                    <li v-for="(item, index) in parsedSelected.problems" :key="index">{{ item }}</li>
+                  </ol>
+                  <p v-else class="muted">暂无问题</p>
+                </div>
+                <div class="detail-section">
+                  <h3>工作建议</h3>
+                  <ol v-if="parsedSelected.suggestions.length" class="detail-list">
+                    <li v-for="(item, index) in parsedSelected.suggestions" :key="index">{{ item }}</li>
+                  </ol>
+                  <p v-else class="muted">暂无建议</p>
+                </div>
+
+                <div v-if="dataStatuses.length" class="detail-section">
+                  <h3>数据确认状态</h3>
+                  <div class="status-tags">
+                    <el-tag v-for="item in dataStatuses" :key="item.label" size="small" type="info">
+                      {{ item.label }}：{{ item.status }}
+                    </el-tag>
+                  </div>
+                </div>
+
+                <div v-if="parsedSelected.tables.length" class="detail-section">
+                  <h3>报告表格</h3>
+                  <div v-for="(table, tableIndex) in parsedSelected.tables" :key="tableIndex" class="detail-table">
+                    <div class="detail-table__title">{{ table.title }}</div>
+                    <table class="preview-table">
+                      <thead>
+                        <tr>
+                          <th v-for="header in table.headers" :key="header">{{ header }}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(row, rowIndex) in table.rows" :key="rowIndex">
+                          <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="detail-section">
+                  <h3>关联对象</h3>
+                  <p class="detail-text">
+                    {{ selected.relatedType || '无' }}<span v-if="selected.relatedId"> · {{ selected.relatedId }}</span>
+                    <span v-if="selected.period"> · 期间 {{ selected.period }}</span>
+                  </p>
+                </div>
+
+                <div class="detail-section">
+                  <h3>报告文件</h3>
+                  <div v-if="selected.attachments?.length">
+                    <el-button
+                      v-for="file in selected.attachments"
+                      :key="file.attachmentId"
+                      link
+                      type="primary"
+                      @click="downloadFile(file.attachmentId, file.fileName)"
+                    >
+                      {{ file.fileName }}
+                    </el-button>
+                  </div>
+                  <p v-else class="muted">系统生成的报告不附带文件，可直接导出 Word</p>
+                </div>
+
+                <div class="detail-section">
+                  <h3>变更记录</h3>
+                  <el-timeline v-if="selected.versions?.length">
+                    <el-timeline-item
+                      v-for="version in selected.versions"
+                      :key="version.versionId"
+                      :timestamp="`v${version.versionNo} · ${version.editorName || ''} · ${version.editedAt || ''}`"
+                    >
+                      <el-button link type="primary" @click="openVersion(version)">查看版本内容</el-button>
+                      <span class="muted version-note">{{ version.changeNote || '' }}</span>
+                    </el-timeline-item>
+                  </el-timeline>
+                  <p v-else class="muted">暂无变更记录</p>
+                </div>
+
+                <div v-if="selected.confirmNote" class="detail-section">
+                  <h3>确认意见</h3>
+                  <p class="detail-text">{{ selected.confirmNote }}</p>
+                </div>
+              </template>
+              <el-empty v-else description="请选择左侧报告查看详情" :image-size="80" />
+            </div>
+          </div>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <el-dialog v-model="generateVisible" title="生成评估报告" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="报告类型">
+          <el-select v-model="generateForm.reportType" placeholder="留空按评估任务类型自动确定" clearable style="width: 100%">
+            <el-option
+              v-for="(label, value) in REPORT_TYPE_LABELS"
+              :key="value"
+              :label="label"
+              :value="value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关联评估任务" required>
+          <el-select v-model="generateForm.taskId" :loading="taskLoading" filterable style="width: 100%">
+            <el-option
+              v-for="task in confirmedTasks"
+              :key="task.taskId"
+              :label="`${task.taskNo} · ${task.title}`"
+              :value="task.taskId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="标题（可空，留空使用系统默认标题）">
+          <el-input v-model="generateForm.title" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="摘要（可空）">
+          <el-input v-model="generateForm.summary" type="textarea" :rows="3" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="generateVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitGenerate">生成草稿</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="editVisible" title="编辑报告" size="960px" destroy-on-close>
+      <div class="edit-layout">
+        <div class="edit-side">
+          <div class="edit-side__title">章节目录</div>
+          <ul class="edit-directory">
+            <li>报告摘要</li>
+            <li>评估结论</li>
+            <li>主要问题</li>
+            <li>工作建议</li>
+            <li v-for="table in editForm.tables" :key="table.title">{{ table.title }}（只读）</li>
+          </ul>
+          <div v-if="dataStatuses.length" class="edit-side__status">
+            <div class="edit-side__title">引用数据确认状态</div>
+            <el-tag v-for="item in dataStatuses" :key="item.label" size="small" type="info" class="status-tag">
+              {{ item.label }}：{{ item.status }}
+            </el-tag>
+          </div>
+        </div>
+        <div class="edit-main">
+          <el-form label-position="top">
+            <el-form-item label="报告标题" required>
+              <el-input v-model="editForm.title" maxlength="200" />
+            </el-form-item>
+            <el-form-item label="报告摘要">
+              <el-input v-model="editForm.summary" type="textarea" :rows="3" />
+            </el-form-item>
+          </el-form>
+
+          <div v-for="section in [
+            { key: 'conclusion', label: '评估结论' },
+            { key: 'problems', label: '主要问题' },
+            { key: 'suggestions', label: '工作建议' },
+          ]" :key="section.key" class="edit-section">
+            <div class="edit-section__head">
+              <span>{{ section.label }}</span>
+              <el-button size="small" @click="addItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'])">
+                添加条目
+              </el-button>
+            </div>
+            <div
+              v-for="(_, index) in editForm[section.key as 'conclusion' | 'problems' | 'suggestions']"
+              :key="index"
+              class="edit-item"
+            >
+              <el-input
+                v-model="editForm[section.key as 'conclusion' | 'problems' | 'suggestions'][index]"
+                type="textarea"
+                :rows="2"
+              />
+              <div class="edit-item__actions">
+                <el-button link size="small" @click="moveItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'], index, -1)">上移</el-button>
+                <el-button link size="small" @click="moveItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'], index, 1)">下移</el-button>
+                <el-button link size="small" type="danger" @click="removeItem(editForm[section.key as 'conclusion' | 'problems' | 'suggestions'], index)">删除</el-button>
+              </div>
+            </div>
+            <p v-if="!editForm[section.key as 'conclusion' | 'problems' | 'suggestions'].length" class="muted">暂无条目</p>
+          </div>
+
+          <div v-if="editForm.tables.length" class="edit-section">
+            <div class="edit-section__head"><span>报告表格（只读）</span></div>
+            <div v-for="table in editForm.tables" :key="table.title" class="detail-table">
+              <div class="detail-table__title">{{ table.title }}</div>
+              <table class="preview-table">
+                <thead>
+                  <tr>
+                    <th v-for="header in table.headers" :key="header">{{ header }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rowIndex) in table.rows" :key="rowIndex">
+                    <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <el-form label-position="top">
+            <el-form-item label="修改说明">
+              <el-input v-model="editForm.changeNote" maxlength="500" placeholder="例如：补充处置结论第二条" />
+            </el-form-item>
+          </el-form>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveEdit">保存并生成版本</el-button>
+      </template>
+    </el-drawer>
+
+    <el-dialog v-model="confirmVisible" title="审核确认" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="确认意见" required>
+          <el-input v-model="confirmNote" type="textarea" :rows="4" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="confirmVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitConfirm">确认</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="uploadVisible" title="上传外部报告" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="报告标题" required>
+          <el-input v-model="uploadTitle" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="报告文件" required>
+          <el-upload :auto-upload="false" :limit="1" :on-change="onUploadChange" :on-remove="() => (uploadFile = null)">
+            <el-button>选择文件</el-button>
+            <template #tip>
+              <div class="muted">支持 PDF、Word 等格式，上传后报告状态为草稿。</div>
+            </template>
+          </el-upload>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="uploadVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitUpload">上传</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="versionVisible" title="版本内容" width="720px">
+      <template v-if="activeVersion">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="版本号">v{{ activeVersion.versionNo }}</el-descriptions-item>
+          <el-descriptions-item label="编辑人">{{ activeVersion.editorName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="编辑时间">{{ activeVersion.editedAt || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="修改说明">{{ activeVersion.changeNote || '—' }}</el-descriptions-item>
+        </el-descriptions>
+        <h3 class="version-title">{{ activeVersion.title }}</h3>
+        <p class="detail-text">{{ activeVersion.summary || '暂无摘要' }}</p>
+        <div v-if="activeVersionContent.conclusion.length" class="detail-section">
+          <h3>评估结论</h3>
+          <ol class="detail-list">
+            <li v-for="(item, index) in activeVersionContent.conclusion" :key="index">{{ item }}</li>
+          </ol>
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="versionVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.report-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.page-card--inner {
+  padding: 12px 20px;
+}
+
+.stat-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.template-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-card);
+  text-align: left;
+  cursor: pointer;
+}
+
+.template-card:hover,
+.template-card.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.template-card__name {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.template-card__caliber {
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.template-card__desc {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.preview-column {
+  min-width: 0;
+}
+
+.metric-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-base);
+  border-radius: 8px;
+}
+
+.metric-picker__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.preview-panel {
+  margin-top: 14px;
+  padding: 20px 24px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  min-height: 260px;
+}
+
+.preview-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 18px;
+  text-align: center;
+}
+
+.preview-period {
+  margin: 6px 0 14px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.preview-table th,
+.preview-table td {
+  padding: 8px 10px;
+  border: 1px solid var(--border-divider);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-table th {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.preview-table tr.is-total td {
+  font-weight: 700;
+  background: var(--bg-subtle);
+}
+
+.preview-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.report-layout {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.list-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.report-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.report-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-card);
+  text-align: left;
+  cursor: pointer;
+}
+
+.report-item:hover,
+.report-item.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.report-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.report-item__no {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.report-item__title {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.report-item__meta,
+.report-item__time {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.detail-card {
+  min-height: 520px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detail-head h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 17px;
+}
+
+.detail-head p {
+  margin: 4px 0 0;
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.detail-section {
+  margin-top: 16px;
+}
+
+.detail-section h3 {
+  margin: 0 0 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.detail-text {
+  margin: 0;
+  color: var(--text-regular);
+  font-size: 13px;
+  line-height: 22px;
+  white-space: pre-wrap;
+}
+
+.detail-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-regular);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.status-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.detail-table {
+  margin-bottom: 12px;
+  overflow-x: auto;
+}
+
+.detail-table__title {
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.version-note {
+  margin-left: 8px;
+}
+
+.edit-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.edit-side {
+  padding-right: 16px;
+  border-right: 1px solid var(--border-divider);
+}
+
+.edit-side__title {
+  margin-bottom: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.edit-directory {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 26px;
+}
+
+.edit-side__status {
+  margin-top: 20px;
+}
+
+.status-tag {
+  margin: 0 6px 6px 0;
+}
+
+.edit-section {
+  margin: 16px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-divider);
+}
+
+.edit-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.edit-item {
+  margin-bottom: 8px;
+}
+
+.edit-item__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.version-title {
+  margin: 14px 0 6px;
+  color: var(--text-primary);
+  font-size: 15px;
+}
+
+@media (max-width: 1100px) {
+  .stat-layout,
+  .report-layout,
+  .edit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .edit-side {
+    border-right: none;
+  }
+}
+</style>

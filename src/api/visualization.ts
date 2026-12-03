@@ -86,7 +86,7 @@ export function getReport(id: number) {
 }
 
 export function generateReport(data: {
-  reportType: string
+  reportType?: string
   taskId?: number
   eventId?: number
   title?: string
@@ -121,6 +121,10 @@ export function getReportPrint(id: number) {
 
 export function uploadExternalReport(data: FormData) {
   return request.upload<number>('/emgReport/upload', data)
+}
+
+export function downloadAttachment(attachmentId: number) {
+  return request.download(`/emgAttachment/${attachmentId}/download`)
 }
 
 export function previewStatReport(data: StatReportRequest) {

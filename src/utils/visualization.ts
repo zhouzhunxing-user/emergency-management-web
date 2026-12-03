@@ -266,23 +266,36 @@ export function reportSummary(report: Report): string {
 }
 
 export function parseReportContent(json: string | null): {
-  conclusions: string[]
+  conclusion: string[]
   problems: string[]
   suggestions: string[]
+  tables: Array<{ title: string; headers: string[]; rows: string[][] }>
 } {
-  if (!json) return { conclusions: [], problems: [], suggestions: [] }
+  const empty = { conclusion: [], problems: [], suggestions: [], tables: [] }
+  if (!json) return empty
   try {
     const parsed = JSON.parse(json) as {
+      conclusion?: string | string[]
       conclusions?: string[]
       problems?: string[]
       suggestions?: string[]
+      tables?: Array<{ title: string; headers: string[]; rows: string[][] }>
+    }
+    let conclusion: string[] = []
+    if (Array.isArray(parsed.conclusion)) {
+      conclusion = parsed.conclusion
+    } else if (typeof parsed.conclusion === 'string') {
+      conclusion = parsed.conclusion.split('\n').filter((item) => item.trim())
+    } else if (Array.isArray(parsed.conclusions)) {
+      conclusion = parsed.conclusions
     }
     return {
-      conclusions: parsed.conclusions || [],
+      conclusion,
       problems: parsed.problems || [],
       suggestions: parsed.suggestions || [],
+      tables: parsed.tables || [],
     }
   } catch {
-    return { conclusions: [], problems: [], suggestions: [] }
+    return empty
   }
 }
