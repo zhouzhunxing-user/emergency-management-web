@@ -1,5 +1,11 @@
 import request from '@/utils/request'
-import type { EvalIndicatorSystem, EvalSetting } from '@/types/evaluation'
+import type {
+  EvalIndicatorSystem,
+  EvalReplayDetail,
+  EvalReplayNode,
+  EvalReplayNodeRequest,
+  EvalSetting,
+} from '@/types/evaluation'
 
 // ------------------------------------------------------------------ 指标体系
 
@@ -52,4 +58,38 @@ export function getEvalSetting() {
 
 export function saveEvalSetting(data: EvalSetting) {
   return request.put<number>('/emgEvalSetting', data)
+}
+
+// ------------------------------------------------------------------ 过程再现
+
+export function getEvalReplay(taskId: number) {
+  return request.get<EvalReplayDetail>(`/emgEvalReplay/${taskId}`)
+}
+
+export function extractEvalReplay(taskId: number) {
+  return request.post<EvalReplayNode[]>(`/emgEvalReplay/${taskId}/extract`)
+}
+
+export function confirmEvalReplayExtract(taskId: number) {
+  return request.post<EvalReplayDetail>(`/emgEvalReplay/${taskId}/extract/confirm`)
+}
+
+export function addEvalReplayNode(data: EvalReplayNodeRequest) {
+  return request.post<number>('/emgEvalReplay/nodes', data)
+}
+
+export function editEvalReplayNode(nodeId: number, data: EvalReplayNodeRequest) {
+  return request.put<void>(`/emgEvalReplay/nodes/${nodeId}`, data)
+}
+
+export function deleteEvalReplayNode(nodeId: number) {
+  return request.delete<void>(`/emgEvalReplay/nodes/${nodeId}`)
+}
+
+export function confirmEvalReplay(taskId: number) {
+  return request.post<EvalReplayDetail>(`/emgEvalReplay/${taskId}/confirm`)
+}
+
+export function reopenEvalReplay(taskId: number) {
+  return request.post<EvalReplayDetail>(`/emgEvalReplay/${taskId}/reopen`)
 }
