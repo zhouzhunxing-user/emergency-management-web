@@ -1,0 +1,359 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import type { EChartsOption } from 'echarts'
+import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ChartPanel from '@/components/common/ChartPanel.vue'
+import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
+import StatFilterBar from '@/components/visualization/StatFilterBar.vue'
+import {
+  exportStatExcel,
+  getStatGroup,
+  getStatSummary,
+} from '@/api/visualization'
+import { useAuthStore } from '@/stores/auth'
+import {
+  GROUP_BY_OPTIONS,
+  defaultStatFilter,
+  formatDate,
+  formatMinutes,
+  formatMoney,
+  periodRange,
+  saveBlob,
+  toStatQuery,
+} from '@/utils/visualization'
+import type {
+  EventStatQuery,
+  StatFilter,
+  StatGroupRow,
+  StatSummary,
+} from '@/types/visualization'
+
+const authStore = useAuthStore()
+
+const filter = ref<StatFilter>(defaultStatFilter())
+const dimensionIndex = ref(0)
+const loading = ref(false)
+const exporting = ref(false)
+const summary = ref<StatSummary | null>(null)
+const rows = ref<StatGroupRow[]>([])
+const drawerVisible = ref(false)
+const drillQuery = ref<EventStatQuery>({})
+
+const selected = computed(() => GROUP_BY_OPTIONS[dimensionIndex.value])
+const canExport = computed(() => authStore.hasPermission('visual:export'))
+const isEmpty = computed(() => !loading.value && rows.value.length === 0)
+
+const kpiItems = computed(() => {
+  const data = summary.value
+  return [
+    { label: '事件总数', value: data?.eventCount ?? 0, tone: 'primary' as const, hint: '当前筛选条件下的全部事件' },
+    { label: '较大及以上', value: data?.majorCount ?? 0, tone: 'danger' as const, hint: 'Ⅰ级、Ⅱ级、Ⅲ级' },
+    { label: '直接经济损失', value: formatMoney(data?.directLoss), hint: `样本 ${data?.lossSampleCount ?? 0} 起` },
+    { label: '已核定处置成本', value: formatMoney(data?.disposalCost), hint: `样本 ${data?.costSampleCount ?? 0} 起` },
+  ]
+})
+
+const chartOption = computed<EChartsOption>(() => {
+  const dimension = selected.value
+  if (dimension.chart === 'pie') {
+    return {
+      tooltip: { trigger: 'item', formatter: '{b}：{c} 起（{d}%）' },
+      legend: { orient: 'vertical', right: 0, top: 'center', textStyle: { fontSize: 12 } },
+      series: [
+        {
+          type: 'pie',
+          radius: ['42%', '68%'],
+          center: ['36%', '50%'],
+          label: { show: false },
+          itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 4 },
+          data: rows.value.map((row) => ({ name: row.group, value: row.eventCount })),
+        },
+      ],
+    }
+  }
+  if (dimension.chart === 'line') {
+    return {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: rows.value.map((row) => row.group),
+        axisLine: { lineStyle: { color: '#d8dfea' } },
+        axisLabel: { color: '#5c687a', fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        name: '起',
+        splitLine: { lineStyle: { color: '#eef1f6' } },
+        axisLabel: { color: '#5c687a', fontSize: 11 },
+      },
+      series: [
+        {
+          type: 'line',
+          smooth: true,
+          symbolSize: 6,
+          data: rows.value.map((row) => row.eventCount),
+          itemStyle: { color: '#1677ff' },
+          areaStyle: { color: 'rgba(22,119,255,0.10)' },
+        },
+      ],
+    }
+  }
+  if (dimension.chart === 'bar') {
+    return {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: rows.value.map((row) => row.group),
+        axisLine: { lineStyle: { color: '#d8dfea' } },
+        axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: rows.value.length > 8 ? 30 : 0 },
+      },
+      yAxis: {
+        type: 'value',
+        name: '起',
+        splitLine: { lineStyle: { color: '#eef1f6' } },
+        axisLabel: { color: '#5c687a', fontSize: 11 },
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 26,
+          data: rows.value.map((row) => row.eventCount),
+          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+        },
+      ],
+    }
+  }
+  const groups = [...new Set(rows.value.map((row) => row.group))]
+  const subGroups = [...new Set(rows.value.map((row) => row.subGroup || '未分类'))]
+  return {
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { data: subGroups, top: 0, textStyle: { fontSize: 11 } },
+    grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: groups,
+      axisLine: { lineStyle: { color: '#d8dfea' } },
+      axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: groups.length > 8 ? 30 : 0 },
+    },
+    yAxis: {
+      type: 'value',
+      name: '起',
+      splitLine: { lineStyle: { color: '#eef1f6' } },
+      axisLabel: { color: '#5c687a', fontSize: 11 },
+    },
+    series: subGroups.map((subGroup) => ({
+      name: subGroup,
+      type: 'bar',
+      stack: 'total',
+      barMaxWidth: 30,
+      data: groups.map(
+        (group) =>
+          rows.value.find((row) => row.group === group && (row.subGroup || '未分类') === subGroup)
+            ?.eventCount || 0,
+      ),
+    })),
+  }
+})
+
+onMounted(() => void load())
+
+function currentQuery(): EventStatQuery {
+  const dimension = selected.value
+  return toStatQuery(filter.value, {
+    groupBy: dimension.value,
+    granularity: dimension.granularity || 'MONTH',
+  })
+}
+
+async function load() {
+  loading.value = true
+  const query = currentQuery()
+  try {
+    const [summaryData, groupRows] = await Promise.all([getStatSummary(query), getStatGroup(query)])
+    summary.value = summaryData
+    rows.value = groupRows
+  } catch {
+    summary.value = null
+    rows.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function search() {
+  void load()
+}
+
+function reset() {
+  filter.value = defaultStatFilter()
+  dimensionIndex.value = 0
+  void load()
+}
+
+function openRow(row: StatGroupRow) {
+  const dimension = selected.value
+  const query = toStatQuery(filter.value)
+  if (dimension.value === 'TYPE') {
+    query.category = row.group
+  } else if (dimension.value === 'TIME') {
+    const range = periodRange(row.group, dimension.granularity || 'MONTH')
+    if (range) {
+      query.from = range.from
+      query.to = range.to
+    }
+  } else if (dimension.value === 'REGION') {
+    query.region = row.group === '未填写' ? undefined : row.group
+  } else if (dimension.value === 'LEVEL') {
+    query.level = row.group === '未定级' ? undefined : row.group
+  } else if (dimension.value === 'TIME_TYPE') {
+    const range = periodRange(row.group, 'MONTH')
+    if (range) {
+      query.from = range.from
+      query.to = range.to
+    }
+    query.category = row.subGroup || undefined
+  } else if (dimension.value === 'REGION_LEVEL') {
+    query.region = row.group === '未填写' ? undefined : row.group
+    query.level = row.subGroup && row.subGroup !== '未定级' ? row.subGroup : undefined
+  } else {
+    query.category = row.group
+    query.lossBand = row.subGroup || undefined
+  }
+  drillQuery.value = query
+  drawerVisible.value = true
+}
+
+async function handleExport() {
+  exporting.value = true
+  try {
+    const blob = await exportStatExcel(currentQuery())
+    saveBlob(blob, `查询统计-${selected.value.label}-${formatDate(new Date())}.xlsx`)
+  } finally {
+    exporting.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="visual-page">
+    <AppPageHeader
+      title="查询统计"
+      description="按单个维度或组合维度统计事件，结果可出图、出表并导出 Excel。"
+    >
+      <template #actions>
+        <el-button v-if="canExport" :loading="exporting" @click="handleExport">导出</el-button>
+      </template>
+    </AppPageHeader>
+
+    <div class="page-card">
+      <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset">
+        <template #extra>
+          <el-select v-model="dimensionIndex" style="width: 160px" placeholder="统计维度">
+            <el-option
+              v-for="(item, index) in GROUP_BY_OPTIONS"
+              :key="`${item.value}-${item.granularity || ''}`"
+              :label="item.label"
+              :value="index"
+            />
+          </el-select>
+        </template>
+      </StatFilterBar>
+    </div>
+
+    <AppKpiStrip :items="kpiItems" />
+
+    <div v-if="isEmpty" class="page-card">
+      <el-empty description="当前统计维度下没有数据">
+        <el-button @click="reset">清除筛选</el-button>
+        <p class="empty-hint">可能的原因：统计期间内没有事件，或所选类别、等级、区域没有匹配记录。</p>
+      </el-empty>
+    </div>
+
+    <template v-else>
+      <div class="page-card">
+        <div class="section-head">
+          <span>{{ selected.label }}汇总</span>
+          <span class="muted">按主维度汇总的事件数</span>
+        </div>
+        <ChartPanel :option="chartOption" height="280px" />
+      </div>
+
+      <div class="page-card">
+        <div class="section-head">
+          <span>统计结果</span>
+          <span class="muted">共 {{ rows.length }} 组，点击行查看事件明细</span>
+        </div>
+        <el-table
+          v-loading="loading"
+          :data="rows"
+          size="small"
+          empty-text="没有统计数据"
+          @row-click="openRow"
+        >
+          <el-table-column prop="group" :label="selected.label.includes('时间') ? '期间' : '分组'" min-width="140" />
+          <el-table-column label="子维度" width="120">
+            <template #default="{ row }">{{ row.subGroup || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="eventCount" label="事件数" width="90" align="right" />
+          <el-table-column prop="majorCount" label="较大及以上" width="110" align="right" />
+          <el-table-column label="直接损失" width="120" align="right">
+            <template #default="{ row }">{{ formatMoney(row.directLoss) }}</template>
+          </el-table-column>
+          <el-table-column label="处置成本" width="120" align="right">
+            <template #default="{ row }">{{ formatMoney(row.disposalCost) }}</template>
+          </el-table-column>
+          <el-table-column label="平均上报" width="110" align="right">
+            <template #default="{ row }">{{ formatMinutes(row.avgReportMinutes) }}</template>
+          </el-table-column>
+          <el-table-column label="平均处置" width="110" align="right">
+            <template #default="{ row }">{{ formatMinutes(row.avgDisposeMinutes) }}</template>
+          </el-table-column>
+          <el-table-column prop="casualtyCount" label="伤亡人数" width="90" align="right" />
+        </el-table>
+      </div>
+    </template>
+
+    <EventListDrawer v-model="drawerVisible" :query="drillQuery" />
+  </section>
+</template>
+
+<style scoped>
+.visual-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.empty-hint {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+</style>

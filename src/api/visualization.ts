@@ -1,0 +1,132 @@
+import request from '@/utils/request'
+import type {
+  AnalysisRequest,
+  AnalysisResult,
+  EventStatQuery,
+  EventStatRow,
+  PageResult,
+  Report,
+  ReportEditRequest,
+  ReportPageQuery,
+  StatGroupRow,
+  StatOptions,
+  StatRegionRisk,
+  StatReportPreview,
+  StatReportRequest,
+  StatSummary,
+  StatTrendPoint,
+  VisualRegion,
+} from '@/types/visualization'
+
+// ------------------------------------------------------------------ 统计
+
+export function getVisualStatOptions() {
+  return request.get<StatOptions>('/emgVisualStat/options')
+}
+
+export function getStatSummary(data: EventStatQuery) {
+  return request.post<StatSummary>('/emgVisualStat/summary', data)
+}
+
+export function getStatTrend(data: EventStatQuery) {
+  return request.post<StatTrendPoint[]>('/emgVisualStat/trend', data)
+}
+
+export function getStatGroup(data: EventStatQuery) {
+  return request.post<StatGroupRow[]>('/emgVisualStat/group', data)
+}
+
+export function getRegionRisk(data: EventStatQuery) {
+  return request.post<StatRegionRisk[]>('/emgVisualStat/region-risk', data)
+}
+
+export function pageStatEvents(data: EventStatQuery, pageNum = 1, pageSize = 20) {
+  return request.post<PageResult<EventStatRow>>(
+    `/emgVisualStat/events/page?pageNum=${pageNum}&pageSize=${pageSize}`,
+    data,
+  )
+}
+
+export function exportStatExcel(data: EventStatQuery) {
+  return request.downloadPost('/emgVisualStat/export', data)
+}
+
+// ------------------------------------------------------------------ 数据分析
+
+export function analyzeVisual(data: AnalysisRequest) {
+  return request.post<AnalysisResult>('/emgVisualAnalysis/analyze', data)
+}
+
+// ------------------------------------------------------------------ 区域坐标
+
+export function listVisualRegions() {
+  return request.get<VisualRegion[]>('/emgVisualRegion/list')
+}
+
+export function addVisualRegion(data: Partial<VisualRegion>) {
+  return request.post<number>('/emgVisualRegion', data)
+}
+
+export function editVisualRegion(id: number, data: Partial<VisualRegion>) {
+  return request.put<number>(`/emgVisualRegion/${id}`, data)
+}
+
+export function deleteVisualRegion(id: number) {
+  return request.delete<void>(`/emgVisualRegion/${id}`)
+}
+
+// ------------------------------------------------------------------ 报告
+
+export function pageReports(data: ReportPageQuery) {
+  return request.post<PageResult<Report>>('/emgReport/page', data)
+}
+
+export function getReport(id: number) {
+  return request.get<Report>(`/emgReport/${id}`)
+}
+
+export function generateReport(data: {
+  reportType: string
+  taskId?: number
+  eventId?: number
+  title?: string
+  summary?: string
+}) {
+  return request.post<number>('/emgReport', data)
+}
+
+export function updateReport(id: number, data: ReportEditRequest) {
+  return request.put<void>(`/emgReport/${id}`, data)
+}
+
+export function confirmReport(id: number, note: string) {
+  return request.post<void>(`/emgReport/${id}/confirm`, { note })
+}
+
+export function revokeReport(id: number) {
+  return request.post<void>(`/emgReport/${id}/revoke`)
+}
+
+export function archiveReport(id: number) {
+  return request.post<void>(`/emgReport/${id}/archive`)
+}
+
+export function exportReportWord(id: number) {
+  return request.download(`/emgReport/${id}/export/word`)
+}
+
+export function getReportPrint(id: number) {
+  return request.get<Report & { orgName: string; printedAt: string }>(`/emgReport/${id}/print`)
+}
+
+export function uploadExternalReport(data: FormData) {
+  return request.upload<number>('/emgReport/upload', data)
+}
+
+export function previewStatReport(data: StatReportRequest) {
+  return request.post<StatReportPreview>('/emgReport/stat/preview', data)
+}
+
+export function exportStatReport(data: StatReportRequest) {
+  return request.downloadPost('/emgReport/stat/export', data)
+}

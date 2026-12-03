@@ -1,0 +1,287 @@
+// 数据可视化模块的请求与响应类型，与后端 4.8 节接口对应。
+
+export type StatRange =
+  | 'LAST_12_MONTHS'
+  | 'LAST_6_MONTHS'
+  | 'THIS_YEAR'
+  | 'YEAR'
+  | 'THIS_QUARTER'
+  | 'ALL'
+
+export type StatGroupBy =
+  | 'TYPE'
+  | 'TIME'
+  | 'REGION'
+  | 'LEVEL'
+  | 'TIME_TYPE'
+  | 'REGION_LEVEL'
+  | 'TYPE_LOSS'
+
+export interface StatFilter {
+  range: StatRange
+  year?: number
+  category: string
+  level: string
+  region: string
+}
+
+export interface EventStatQuery {
+  from?: string
+  to?: string
+  category?: string
+  level?: string
+  region?: string
+  lossBand?: string
+  road?: string
+  includeHistory?: boolean
+  granularity?: string
+  groupBy?: string
+}
+
+export interface StatSummary {
+  eventCount: number
+  majorCount: number
+  avgReportMinutes: number | null
+  avgArriveMinutes: number | null
+  avgDisposeMinutes: number | null
+  directLoss: number
+  indirectLoss: number
+  disposalCost: number
+  casualtyCount: number
+  effectCoverageRate: number | null
+  outcomeSampleCount: number
+  reportSampleCount: number
+  arriveSampleCount: number
+  disposeSampleCount: number
+  lossSampleCount: number
+  costSampleCount: number
+  effectTaskCount: number
+}
+
+export interface StatTrendPoint {
+  period: string
+  eventCount: number
+  majorCount: number
+  avgReportMinutes: number | null
+  avgDisposeMinutes: number | null
+}
+
+export interface StatGroupRow {
+  group: string
+  subGroup: string | null
+  eventCount: number
+  majorCount: number
+  directLoss: number
+  disposalCost: number
+  avgReportMinutes: number | null
+  avgDisposeMinutes: number | null
+  casualtyCount: number
+}
+
+export interface StatRegionRisk {
+  region: string
+  eventCount: number
+  majorCount: number
+  directLoss: number
+  riskIndex: number
+  riskLevel: string
+  topCategory: string | null
+}
+
+export interface EventStatRow {
+  eventId: number
+  eventNo: string
+  orgId: number
+  orgName: string
+  title: string
+  category: string
+  level: string | null
+  region: string | null
+  road: string | null
+  status: string
+  occurredAt: string
+  reportedAt: string | null
+  arrivedAt: string | null
+  recoveredAt: string | null
+  closedAt: string | null
+  directLoss: number | null
+  isHistory: number
+  outcomeStatus: string
+}
+
+export interface StatOptions {
+  categories: string[]
+  levels: string[]
+  regions: string[]
+}
+
+export interface PageResult<T> {
+  records: T[]
+  total: number
+}
+
+export interface MetricCompare {
+  key: string
+  label: string
+  unit: string
+  currentValue: number
+  baselineValue: number
+  diff: number
+  changeRate: number | null
+  newAdded: boolean | null
+}
+
+export interface AnalysisRequest {
+  currentFrom: string
+  currentTo: string
+  baselineFrom: string
+  baselineTo: string
+  dimension: 'TYPE' | 'REGION' | 'LEVEL'
+}
+
+export interface AnalysisGroupRow {
+  group: string
+  currentCount: number
+  baselineCount: number
+  diff: number
+  changeRate: number | null
+  newAdded: boolean | null
+}
+
+export interface TrendForecastPoint {
+  period: string
+  actual: number | null
+  forecast: number | null
+}
+
+export interface StructureChange {
+  group: string
+  currentRate: number
+  baselineRate: number
+  newType: boolean
+}
+
+export interface RegionTrend {
+  region: string
+  currentRisk: number
+  baselineRisk: number
+  change: number
+  trend: string
+}
+
+export interface AnalysisResult {
+  metrics: MetricCompare[]
+  groupCompare: AnalysisGroupRow[]
+  trend: TrendForecastPoint[]
+  structure: StructureChange[]
+  regionTrend: RegionTrend[]
+  conclusions: string[]
+  forecastMethod: string
+}
+
+export interface BaseMapMarker {
+  id: number | string
+  lng: number
+  lat: number
+  shape?: 'pin' | 'dot' | 'bubble' | 'heat'
+  color?: string
+  size?: number
+  html?: string
+  label?: string
+  sub?: string
+  meta?: string
+  tooltipHtml?: string
+  data?: unknown
+}
+
+export interface VisualRegion {
+  regionId: number
+  orgId: number
+  regionName: string
+  road: string | null
+  cityName: string | null
+  lng: number
+  lat: number
+  sortOrder: number
+}
+
+export interface ReportVersion {
+  versionId: number
+  versionNo: number
+  title: string
+  summary: string | null
+  contentJson: string | null
+  changeNote: string | null
+  editorName: string | null
+  editedAt: string | null
+}
+
+export interface Report {
+  reportId: number
+  reportNo: string
+  orgId: number
+  reportType: string
+  title: string
+  period: string | null
+  relatedType: string | null
+  relatedId: number | null
+  status: string
+  summary: string | null
+  contentJson: string | null
+  dataStatusJson: string | null
+  source: string
+  authorName: string | null
+  confirmedAt: string | null
+  confirmNote: string | null
+  archivedAt: string | null
+  versionNo: number
+  fileAttachmentId: number | null
+  versions?: ReportVersion[]
+}
+
+export interface ReportTable {
+  title: string
+  headers: string[]
+  rows: string[][]
+}
+
+export interface ReportContent {
+  conclusions: string[]
+  problems: string[]
+  suggestions: string[]
+  tables: ReportTable[]
+}
+
+export interface ReportPageQuery {
+  keyword?: string
+  reportType?: string
+  status?: string
+  pageNum?: number
+  pageSize?: number
+}
+
+export interface ReportEditRequest {
+  title: string
+  summary: string
+  content: ReportContent
+  changeNote: string
+}
+
+export interface StatReportRequest {
+  template: 'STAT_MONTH' | 'STAT_YEAR' | 'STAT_REGION' | 'STAT_CUSTOM'
+  period?: string
+  from?: string
+  to?: string
+  dimension?: string
+  metrics?: string[]
+}
+
+export interface StatReportPreview {
+  title: string
+  period: string
+  headers: string[]
+  rows: (string | number)[][]
+  totalRow: (string | number)[]
+  orgName: string
+  compiledAt: string
+}
