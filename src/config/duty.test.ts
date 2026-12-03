@@ -4,7 +4,7 @@ import { EXTRA_FIELD_LABELS, formatDateTime, getSourceLabel, getStatusTagType, g
 describe('duty display helpers', () => {
   it('labels shift logs and assurance tasks and their structured fields', () => {
     expect(getTypeLabel('SHIFT_LOG')).toBe('值班日志')
-    expect(getTypeLabel('ASSURANCE_TASK')).toBe('保障任务')
+    expect(getTypeLabel('ASSURANCE_TASK')).toBe('保障任务（历史）')
     expect(EXTRA_FIELD_LABELS.taskDeadline).toBe('要求完成时间')
     expect(EXTRA_FIELD_LABELS.taskAcceptanceCriteria).toBe('验收标准')
   })
