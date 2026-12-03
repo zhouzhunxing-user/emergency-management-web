@@ -1,0 +1,289 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Check, Refresh } from '@element-plus/icons-vue'
+import { getEvalSetting, saveEvalSetting } from '@/api/evaluation'
+import { useAuthStore } from '@/stores/auth'
+import type { EvalSetting } from '@/types/evaluation'
+
+const authStore = useAuthStore()
+const loading = ref(false)
+const submitting = ref(false)
+const readOnly = computed(() => authStore.readOnly)
+const canEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:setting:edit'))
+
+const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
+
+const form = reactive<EvalSetting>({
+  cycleType: 'YEAR',
+  effectRequiredLevels: 'Ⅰ级,Ⅱ级,Ⅲ级',
+  lossRequiredLevels: 'Ⅰ级,Ⅱ级,Ⅲ级',
+  evalDeadlineDays: 30,
+  arriveTargetMinutes: null,
+  staffStandardCount: 0,
+  laborPrice: 0,
+  vehiclePrice: 0,
+  equipmentPrice: 0,
+  planLowScoreLine: 70,
+})
+
+const effectLevels = ref<string[]>([])
+const lossLevels = ref<string[]>([])
+const arriveTargets = reactive<Record<string, number>>({
+  'Ⅰ级': 20,
+  'Ⅱ级': 30,
+  'Ⅲ级': 45,
+  'Ⅳ级': 60,
+})
+
+onMounted(load)
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getEvalSetting()
+    Object.assign(form, data)
+    effectLevels.value = splitLevels(data.effectRequiredLevels)
+    lossLevels.value = splitLevels(data.lossRequiredLevels)
+    applyArriveTarget(data.arriveTargetMinutes)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    loading.value = false
+  }
+}
+
+function splitLevels(text: string | null | undefined) {
+  if (!text) return []
+  return text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function applyArriveTarget(text: string | null | undefined) {
+  if (!text) return
+  try {
+    const parsed = JSON.parse(text)
+    LEVELS.forEach((level) => {
+      if (parsed[level] != null) {
+        arriveTargets[level] = Number(parsed[level])
+      }
+    })
+  } catch {
+    /* 保留默认值 */
+  }
+}
+
+async function submit() {
+  if (!effectLevels.value.length || !lossLevels.value.length) {
+    ElMessage.warning('请选择处置效果与灾害损失评估要求的级别')
+    return
+  }
+  submitting.value = true
+  try {
+    const payload: EvalSetting = {
+      ...form,
+      effectRequiredLevels: effectLevels.value.join(','),
+      lossRequiredLevels: lossLevels.value.join(','),
+      arriveTargetMinutes: JSON.stringify(arriveTargets),
+    }
+    await saveEvalSetting(payload)
+    ElMessage.success('评估参数已保存')
+    await load()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <div v-loading="loading" class="setting-panel">
+    <div class="toolbar">
+      <span class="muted">评估周期、级别范围、时限与成本单价；成本单价用于处置成本自动测算。</span>
+      <div class="toolbar-right">
+        <el-button :icon="Refresh" circle title="刷新" @click="load" />
+        <el-button
+          v-if="canEdit"
+          type="primary"
+          :icon="Check"
+          :loading="submitting"
+          @click="submit"
+          >保存参数</el-button
+        >
+      </div>
+    </div>
+
+    <section class="block">
+      <div class="block-title">周期与级别范围</div>
+      <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <el-form-item label="体系与能力评估周期">
+              <el-select v-model="form.cycleType" style="width: 100%" :disabled="!canEdit">
+                <el-option label="年度" value="YEAR" />
+                <el-option label="半年" value="HALF_YEAR" />
+                <el-option label="季度" value="QUARTER" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="处置效果评估要求级别">
+              <el-select v-model="effectLevels" multiple style="width: 100%" :disabled="!canEdit">
+                <el-option v-for="level in LEVELS" :key="level" :label="level" :value="level" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="灾害损失评估要求级别">
+              <el-select v-model="lossLevels" multiple style="width: 100%" :disabled="!canEdit">
+                <el-option v-for="level in LEVELS" :key="level" :label="level" :value="level" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+    </section>
+
+    <section class="block">
+      <div class="block-title">时限与标准</div>
+      <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :span="6">
+            <el-form-item label="事件类评估时限（天）">
+              <el-input-number
+                v-model="form.evalDeadlineDays"
+                :min="1"
+                :max="365"
+                style="width: 100%"
+                :disabled="!canEdit"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="6">
+            <el-form-item label="人员标准数">
+              <el-input-number
+                v-model="form.staffStandardCount"
+                :min="0"
+                style="width: 100%"
+                :disabled="!canEdit"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="6">
+            <el-form-item label="预案评估低分提醒线">
+              <el-input-number
+                v-model="form.planLowScoreLine"
+                :min="0"
+                :max="100"
+                :precision="1"
+                style="width: 100%"
+                :disabled="!canEdit"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="各级别到场时限目标（分钟）">
+          <div class="target-grid">
+            <div v-for="level in LEVELS" :key="level" class="target-item">
+              <span>{{ level }}</span>
+              <el-input-number
+                v-model="arriveTargets[level]"
+                :min="1"
+                :max="600"
+                :disabled="!canEdit"
+              />
+            </div>
+          </div>
+        </el-form-item>
+      </el-form>
+    </section>
+
+    <section class="block">
+      <div class="block-title">处置成本单价</div>
+      <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <el-form-item label="人工单价（元/人次）">
+              <el-input-number
+                v-model="form.laborPrice"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+                :disabled="!canEdit"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="车辆单价（元/台班）">
+              <el-input-number
+                v-model="form.vehiclePrice"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+                :disabled="!canEdit"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="装备单价（元/台班）">
+              <el-input-number
+                v-model="form.equipmentPrice"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+                :disabled="!canEdit"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.block {
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.block-title {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.target-grid {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.target-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+</style>

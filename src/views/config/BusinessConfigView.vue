@@ -34,6 +34,8 @@ import {
 import PatrolPlansPanel from './PatrolPlansPanel.vue'
 import NoticeRulesPanel from './NoticeRulesPanel.vue'
 import PlanSettingsPanel from './PlanSettingsPanel.vue'
+import EvalIndicatorPanel from './panels/EvalIndicatorPanel.vue'
+import EvalSettingPanel from './panels/EvalSettingPanel.vue'
 import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
 import IntegrationPanel from './IntegrationPanel.vue'
@@ -90,6 +92,8 @@ const activeTab = ref<
   | 'template'
   | 'plan'
   | 'integration'
+  | 'evalIndicator'
+  | 'evalSetting'
 >('shifts')
 const route = useRoute()
 
@@ -143,7 +147,7 @@ const canEditRule = computed(() => authStore.hasPermission('emg:config:duty:rule
 const canPlanSetting = computed(() => authStore.hasPermission('plan:setting:edit'))
 const currentOrgName = computed(() => authStore.currentOrg?.orgName || '当前机构')
 
-type ConfigGroup = 'duty' | 'resource' | 'plan' | 'integration'
+type ConfigGroup = 'duty' | 'resource' | 'plan' | 'integration' | 'eval'
 type ConfigTabName =
   | 'shifts'
   | 'rule'
@@ -155,6 +159,8 @@ type ConfigTabName =
   | 'template'
   | 'plan'
   | 'integration'
+  | 'evalIndicator'
+  | 'evalSetting'
 
 interface ConfigTab {
   name: ConfigTabName
@@ -167,6 +173,7 @@ const CONFIG_GROUPS: Array<{ value: ConfigGroup; label: string }> = [
   { value: 'duty', label: '应急值守' },
   { value: 'resource', label: '应急资源' },
   { value: 'plan', label: '应急预案' },
+  { value: 'eval', label: '应急评估' },
   { value: 'integration', label: '平台接入' },
 ]
 
@@ -180,6 +187,18 @@ const CONFIG_TABS: ConfigTab[] = [
   { name: 'resource', label: '资源参数与规则', group: 'resource' },
   { name: 'template', label: '预案模板', group: 'plan' },
   { name: 'plan', label: '复审与演练', group: 'plan' },
+  {
+    name: 'evalIndicator',
+    label: '指标体系',
+    group: 'eval',
+    perm: 'eval:indicator:view',
+  },
+  {
+    name: 'evalSetting',
+    label: '评估参数',
+    group: 'eval',
+    perm: 'eval:setting:view',
+  },
   {
     name: 'integration',
     label: '外部接入',
@@ -844,6 +863,11 @@ function dateTypeLabel(type: string) {
           :key="authStore.scopeVersion"
           ref="planSettings"
         />
+        <EvalIndicatorPanel
+          v-if="activeTab === 'evalIndicator'"
+          :key="authStore.scopeVersion"
+        />
+        <EvalSettingPanel v-if="activeTab === 'evalSetting'" :key="authStore.scopeVersion" />
         <el-table
           v-if="activeTab === 'shifts'"
           v-loading="shiftLoading"
@@ -1119,6 +1143,10 @@ function dateTypeLabel(type: string) {
         <span v-else-if="activeTab === 'resource'">资质提醒、盘点周期、分类仓库与共享规则</span>
         <span v-else-if="activeTab === 'template'">模板修改后回到草稿，需重新发布生效</span>
         <span v-else-if="activeTab === 'plan'">复审与演练提醒由调度每日扫描生成</span>
+        <span v-else-if="activeTab === 'evalIndicator'"
+          >已发布的指标体系不能修改，需要调整时复制为本单位版本</span
+        >
+        <span v-else-if="activeTab === 'evalSetting'">成本单价用于处置成本自动测算</span>
         <span v-else-if="activeTab === 'patrol'">巡查计划用于生成日常巡查任务</span>
         <span v-else-if="activeTab === 'notice'">通知规则按场景匹配接收角色</span>
         <span v-else-if="activeTab === 'integration'">外部能力状态与同步记录按实际接入情况显示</span>
