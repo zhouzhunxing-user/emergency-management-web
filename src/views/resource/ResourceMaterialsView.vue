@@ -20,6 +20,7 @@ import {
   getStockCheckDetail,
   listCategories,
   listMaterials,
+  listResourceEvents,
   listStockChecks,
   listStockMoves,
   listTransferLogs,
@@ -79,6 +80,7 @@ const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 const categories = ref<ResourceCategory[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
 const materials = ref<ResourceMaterial[]>([])
+const eventOptions = ref<Array<{ eventId: number; eventNo: string; title: string }>>([])
 const materialPage = ref(1)
 const materialPageSize = ref(20)
 const pagedMaterials = computed(() =>
@@ -174,18 +176,21 @@ async function reload() {
 
 async function loadBase() {
   try {
-    const [categoryRows, warehouseRows, targetRows] = await Promise.all([
+    const [categoryRows, warehouseRows, targetRows, eventRows] = await Promise.all([
       listCategories(),
       listWarehouses(),
       listTransferTargets(),
+      listResourceEvents(),
     ])
     categories.value = categoryRows
     warehouses.value = warehouseRows
     transferTargets.value = targetRows
+    eventOptions.value = eventRows
   } catch {
     categories.value = []
     warehouses.value = []
     transferTargets.value = []
+    eventOptions.value = []
   }
 }
 
@@ -257,6 +262,7 @@ function openMaterial(row?: ResourceMaterial) {
     location: row?.location || '',
     ownerName: row?.ownerName || '',
     ownerPhone: row?.ownerPhone || '',
+    refPrice: row?.refPrice ?? undefined,
     returnable: row?.returnable ?? 0,
   })
   materialDialog.value = true
@@ -340,6 +346,7 @@ function openMove(type: 'IN' | 'OUT', row?: ResourceMaterial) {
     quantity: 1,
     batchNo: '',
     supplier: '',
+    eventId: undefined,
     note: '',
   })
   moveDialog.value = true
@@ -395,6 +402,7 @@ function openTransfer(row?: ResourceMaterial) {
     planTime: '',
     logistics: '',
     cost: 0,
+    eventId: undefined,
   })
   transferDialog.value = true
 }
@@ -843,6 +851,11 @@ function isToOrg(row: ResourceTransfer) {
             <el-table-column label="库存 / 阈值" width="130">
               <template #default="{ row }">{{ row.quantity }} / {{ row.warnThreshold }} {{ row.unit }}</template>
             </el-table-column>
+            <el-table-column label="参考单价" width="100" align="right">
+              <template #default="{ row }">
+                {{ row.refPrice == null ? '—' : `${row.refPrice} 元` }}
+              </template>
+            </el-table-column>
             <el-table-column label="状态" width="80" align="center">
               <template #default="{ row }">
                 <el-tag :type="row.warn ? 'warning' : 'success'" size="small">{{
@@ -932,6 +945,9 @@ function isToOrg(row: ResourceTransfer) {
               >
             </el-table-column>
             <el-table-column prop="warehouseName" label="仓库" min-width="160" />
+            <el-table-column label="关联事件" width="160" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.eventNo || '—' }}</template>
+            </el-table-column>
             <el-table-column prop="operator" label="经办人" width="100" />
             <el-table-column prop="moveTime" label="时间" width="160" />
             <el-table-column label="状态" width="100" align="center">
@@ -999,6 +1015,9 @@ function isToOrg(row: ResourceTransfer) {
                 <div>{{ row.fromOrgName }} → {{ row.toOrgName }}</div>
                 <span class="muted">{{ row.toLocation }}</span>
               </template>
+            </el-table-column>
+            <el-table-column label="关联事件" width="160" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.eventNo || '—' }}</template>
             </el-table-column>
             <el-table-column label="优先级" width="80" align="center">
               <template #default="{ row }">{{ priorityLabel(row.priority) }}</template>
@@ -1209,6 +1228,15 @@ function isToOrg(row: ResourceTransfer) {
             /></el-form-item>
           </el-col>
           <el-col :span="12"
+            ><el-form-item label="参考单价（元）"
+              ><el-input-number
+                v-model="materialForm.refPrice"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
             ><el-form-item label="存放仓库">
               <el-select
                 v-model="materialForm.warehouseId"
@@ -1273,6 +1301,22 @@ function isToOrg(row: ResourceTransfer) {
         <el-form-item v-if="moveForm.moveType === 'IN'" label="供应商"
           ><el-input v-model="moveForm.supplier"
         /></el-form-item>
+        <el-form-item v-if="moveForm.moveType === 'OUT'" label="关联事件">
+          <el-select
+            v-model="moveForm.eventId"
+            clearable
+            filterable
+            placeholder="可选，用于按事件汇总处置成本"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in eventOptions"
+              :key="item.eventId"
+              :label="`${item.eventNo} ${item.title}`"
+              :value="item.eventId"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="备注"><el-input v-model="moveForm.note" type="textarea" :rows="2" /></el-form-item>
         <p class="muted">提交后由管理员或值班长审批，审批通过后自动更新库存。</p>
       </el-form>
@@ -1354,6 +1398,22 @@ function isToOrg(row: ResourceTransfer) {
         </el-form-item>
         <el-form-item label="调入位置" required>
           <el-input v-model="transferForm.toLocation" placeholder="如 K245 现场 / 某仓库" />
+        </el-form-item>
+        <el-form-item label="关联事件">
+          <el-select
+            v-model="transferForm.eventId"
+            clearable
+            filterable
+            placeholder="可选，用于按事件汇总处置成本"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in eventOptions"
+              :key="item.eventId"
+              :label="`${item.eventNo} ${item.title}`"
+              :value="item.eventId"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="调拨原因">
           <el-input

@@ -6,6 +6,7 @@ export interface ResourceCategory {
   categoryName: string
   description: string | null
   unitHint: string | null
+  techSupport?: number
   sortOrder: number
   status: number
 }
@@ -42,6 +43,7 @@ export interface ResourceMaterial {
   ownerName: string | null
   ownerPhone: string | null
   batchNo: string | null
+  refPrice: number | null
   dataSource: string
   returnable: number
   monthUse: number
@@ -61,6 +63,9 @@ export interface ResourceStockMove {
   quantity: number
   batchNo: string | null
   warehouseId: number | null
+  eventId?: number | null
+  eventNo?: string | null
+  eventTitle?: string | null
   supplier: string | null
   operator: string | null
   moveTime: string | null
@@ -80,6 +85,9 @@ export interface ResourceTransfer {
   fromOrgName?: string
   toOrgName?: string
   toMaterialId?: number | null
+  eventId?: number | null
+  eventNo?: string | null
+  eventTitle?: string | null
   transferNo: string
   materialId: number
   quantity: number
@@ -196,6 +204,9 @@ export interface RescueStaff {
   phone: string | null
   post: string | null
   staffStatus: string
+  leaveEndDate?: string | null
+  leaveActive?: boolean
+  taskBusy?: number
   auditStatus: AuditStatus
   teamName?: string
   certState?: string
@@ -252,6 +263,8 @@ export interface TransportCompany {
   orgId: number
   companyName: string
   creditCode: string | null
+  companyType: string | null
+  routes: string | null
   contact: string | null
   phone: string | null
   address: string | null
@@ -288,6 +301,7 @@ export interface TransportDriver {
   companyId: number | null
   phone: string | null
   licenseType: string | null
+  skillType: string | null
   licenseNo: string | null
   licenseExpire: string | null
   driverStatus: string
@@ -361,6 +375,18 @@ export interface ResourceAttachment {
   createTime: string
 }
 
+export interface CommonAttachment {
+  attachmentId: number
+  bizType: string
+  bizId: number
+  fileName: string
+  fileSize: number
+  contentType: string | null
+  category: string | null
+  uploadUserName: string | null
+  createTime: string
+}
+
 export interface ResourceTransferLog {
   logId: number
   transferId: number
@@ -417,6 +443,7 @@ export interface ResourceSummary {
     orgName: string
     address: string | null
     iotStatus: string
+    iotStatusLabel: string
     lastSync: string | null
     longitude: number | null
     latitude: number | null

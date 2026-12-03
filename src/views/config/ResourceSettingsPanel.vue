@@ -89,6 +89,7 @@ function openCategory(row?: ResourceCategory) {
     categoryName: row?.categoryName || '',
     description: row?.description || '',
     unitHint: row?.unitHint || '',
+    techSupport: row?.techSupport ?? 0,
     sortOrder: row?.sortOrder ?? 0,
   })
   categoryDialog.value = true
@@ -223,7 +224,7 @@ function shareModeLabel(mode: string) {
 }
 
 function iotLabel(status: string) {
-  return { ONLINE: '在线', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
+  return { ONLINE: '已接入', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
 }
 
 defineExpose({ load })
@@ -269,6 +270,9 @@ defineExpose({ load })
         <el-table-column prop="categoryName" label="分类" width="150" />
         <el-table-column prop="description" label="说明" min-width="220" />
         <el-table-column prop="unitHint" label="常用单位" width="120" />
+        <el-table-column label="技术保障" width="90" align="center">
+          <template #default="{ row }">{{ row.techSupport ? '是' : '否' }}</template>
+        </el-table-column>
         <el-table-column label="来源" width="90" align="center">
           <template #default="{ row }">{{ row.orgId === 0 ? '全局' : '本单位' }}</template>
         </el-table-column>
@@ -295,7 +299,7 @@ defineExpose({ load })
         <el-table-column prop="warehouseType" label="类型" width="110" />
         <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
         <el-table-column prop="manager" label="负责人" width="100" />
-        <el-table-column label="物联网" width="90" align="center">
+        <el-table-column label="物联状态" width="100" align="center">
           <template #default="{ row }">{{ iotLabel(row.iotStatus) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="130" fixed="right">
@@ -336,6 +340,10 @@ defineExpose({ load })
         <el-form-item label="分类名称" required><el-input v-model="categoryForm.categoryName" /></el-form-item>
         <el-form-item label="说明"><el-input v-model="categoryForm.description" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="常用单位"><el-input v-model="categoryForm.unitHint" /></el-form-item>
+        <el-form-item label="技术保障资源">
+          <el-switch v-model="categoryForm.techSupport" :active-value="1" :inactive-value="0" />
+          <span class="muted">开启后该分类物资计入资源总览的技术保障统计</span>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="categoryDialog = false">取消</el-button>

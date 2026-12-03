@@ -76,7 +76,7 @@ const todoItems = computed(() => [
     query: { tab: 'transport' },
   },
   {
-    label: '资质 60 天内到期',
+    label: `资质 ${summary.value.todo.certWarnDays || 60} 天内到期`,
     value: summary.value.todo.certExpiring || 0,
     path: '/resource/ledger',
     query: { tab: 'staff', certState: 'EXPIRING' },
@@ -135,9 +135,7 @@ async function exportCsv() {
 }
 
 function iotLabel(status: string) {
-  return (
-    { ONLINE: '在线', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
-  )
+  return { ONLINE: '已接入', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
 }
 
 function iotTag(status: string) {
@@ -186,8 +184,12 @@ function warningText() {
         <b>{{ todoTotal }}<small>项</small></b>
       </div>
       <div class="kpi-card">
-        <span>仓库在线</span>
-        <b>{{ summary.kpi.warehouseOnline || 0 }}/{{ summary.kpi.warehouseTotal || 0 }}</b>
+        <span>物联接入</span>
+        <b>{{ summary.kpi.warehouseIotConnected || 0 }}/{{ summary.kpi.warehouseIotTotal || 0 }}<small>仓</small></b>
+      </div>
+      <div class="kpi-card">
+        <span>技术保障物资</span>
+        <b>{{ summary.kpi.techSupportCount || 0 }}<small>项</small></b>
       </div>
       <div class="kpi-card">
         <span>救援力量</span>
@@ -275,8 +277,8 @@ function warningText() {
 
     <section class="page-card">
       <div class="card-title">
-        <span>仓库与物联网状态</span>
-        <small>物联网设备未接入时显示“未接入”，库存以手工/导入为准</small>
+        <span>仓库与物联接入状态</span>
+        <small>物联状态只由接入层更新，未接入时显示“未接入”</small>
       </div>
       <el-table :data="summary.warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
         <el-table-column prop="warehouseName" label="仓库" min-width="180" />
@@ -297,7 +299,7 @@ function warningText() {
       </el-table>
       <p class="map-note">
         <el-icon><Box /></el-icon>
-        仓库状态来自台账；物联网设备（RFID、地磅）尚未接入，库存以手工录入或导入为准，接入后可按 5 分钟频率同步。
+        物联状态与最近同步时间只由仓储物联接入更新，页面不可手工填写；未接入时状态为“未接入”，库存以手工录入或导入为准。
       </p>
     </section>
   </section>

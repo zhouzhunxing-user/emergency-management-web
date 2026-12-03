@@ -3,6 +3,7 @@ import type {
   EmergencyExpert,
   EmergencyOrg,
   EmergencyOrgLink,
+  CommonAttachment,
   KnowledgeDoc,
   KnowledgeVersion,
   RescueStaff,
@@ -234,12 +235,18 @@ export function listExperts(params: {
   keyword?: string
   field?: string
   auditStatus?: string
+  page?: number
+  pageSize?: number
 }) {
   const query = new URLSearchParams()
   if (params.keyword) query.set('keyword', params.keyword)
   if (params.field) query.set('field', params.field)
   if (params.auditStatus) query.set('auditStatus', params.auditStatus)
-  return request.get<EmergencyExpert[]>(`/emgResourceLedger/experts${qs(query)}`)
+  if (params.page) query.set('page', String(params.page))
+  if (params.pageSize) query.set('pageSize', String(params.pageSize))
+  return request.get<{ records: EmergencyExpert[]; total: number }>(
+    `/emgResourceLedger/experts${qs(query)}`,
+  )
 }
 
 export function saveExpert(data: Partial<EmergencyExpert>) {
@@ -320,6 +327,10 @@ export function saveDriver(data: Partial<TransportDriver>) {
 
 export function deleteDriver(id: number) {
   return request.delete<void>(`/emgResourceLedger/drivers/${id}`)
+}
+
+export function exportDrivers() {
+  return request.download('/emgResourceLedger/drivers/export')
 }
 
 export function auditResource(data: AuditPayload) {
@@ -412,6 +423,25 @@ export function createStockMove(data: Partial<ResourceStockMove>) {
 
 export function auditStockMove(id: number, data: AuditPayload) {
   return request.post<void>(`/emgResourceMaterial/moves/${id}/audit`, data)
+}
+
+export interface ResourceEventOption {
+  eventId: number
+  eventNo: string
+  title: string
+  occurredAt: string | null
+}
+
+export function listResourceEvents() {
+  return request.get<ResourceEventOption[]>('/emgResourceMaterial/events')
+}
+
+export function createMovesFromEvent(eventId: number) {
+  return request.post<{
+    count: number
+    created: { moveId: number; materialName: string; quantity: number; unit: string }[]
+    skipped: string[]
+  }>(`/emgResourceMaterial/moves/from-event/${eventId}`)
 }
 
 export function listTransfers(params: { status?: string; keyword?: string }) {
@@ -545,9 +575,36 @@ export function listKnowledgeDocs(params: {
 }
 
 export function getKnowledgeDoc(id: number) {
-  return request.get<{ doc: KnowledgeDoc; versions: KnowledgeVersion[] }>(
-    `/emgResourceKnowledge/docs/${id}`,
+  return request.get<{
+    doc: KnowledgeDoc
+    versions: KnowledgeVersion[]
+    attachments: CommonAttachment[]
+  }>(`/emgResourceKnowledge/docs/${id}`)
+}
+
+// ------------------------------------------------------------------ 统一附件
+
+export function listCommonAttachments(bizType: string, bizId: number) {
+  return request.get<CommonAttachment[]>(
+    `/emgAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
   )
+}
+
+export function uploadCommonAttachment(bizType: string, bizId: number, file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.upload<number>(
+    `/emgAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
+    form,
+  )
+}
+
+export function downloadCommonAttachment(id: number) {
+  return request.download(`/emgAttachment/${id}/download`)
+}
+
+export function deleteCommonAttachment(id: number) {
+  return request.delete<void>(`/emgAttachment/${id}`)
 }
 
 export function saveKnowledgeDoc(data: Partial<KnowledgeDoc>) {

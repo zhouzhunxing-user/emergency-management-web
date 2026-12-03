@@ -18,6 +18,7 @@ import {
   planEventToTemplate,
   pushPlanEvent,
 } from '@/api/plan'
+import { createMovesFromEvent } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
@@ -70,6 +71,7 @@ const canCreateEvent = computed(() => writable.value && can('plan:event:create')
 const canConfirm = computed(() => writable.value && can('plan:event:confirm'))
 const canGenerate = computed(() => writable.value && can('plan:event:generate'))
 const canPush = computed(() => writable.value && can('plan:event:push'))
+const canStockRequest = computed(() => writable.value && can('resource:stock:out'))
 const canClose = computed(() => writable.value && can('plan:event:close'))
 const canEditOutcome = computed(() => writable.value && can('event:outcome:edit'))
 const outcome = ref<EventOutcome>()
@@ -506,6 +508,26 @@ async function submitAdjust() {
     ElMessage.success('调整记录已保存')
     adjustNote.value = ''
     await loadDetail(eventId)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 出库申请
+
+async function requestStockMoves() {
+  const eventId = currentEvent.value?.eventId
+  if (!eventId) {
+    ElMessage.warning('请先选择事件')
+    return
+  }
+  submitting.value = true
+  try {
+    const result = await createMovesFromEvent(eventId)
+    const skipped = result.skipped?.length ? `；未生成 ${result.skipped.length} 项：${result.skipped.join('，')}` : ''
+    ElMessage.success(`已生成 ${result.count} 条待审批出库申请${skipped}`)
   } catch {
     /* request 层提示 */
   } finally {
@@ -962,6 +984,15 @@ async function sinkTemplate() {
             <div class="section-head">
               <span>处置方案</span>
               <div class="section-actions">
+                <el-button
+                  v-if="canStockRequest && disposalResources.length"
+                  size="small"
+                  type="primary"
+                  plain
+                  :loading="submitting"
+                  @click="requestStockMoves"
+                  >生成出库申请</el-button
+                >
                 <el-button
                   v-if="canRegenerate"
                   size="small"

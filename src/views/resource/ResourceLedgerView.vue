@@ -30,6 +30,7 @@ import {
   listCompanies,
   listDrivers,
   listExperts,
+  exportDrivers,
   listOrgLinks,
   listResourceOrgs,
   listRescueStaff,
@@ -154,6 +155,9 @@ const experts = ref<EmergencyExpert[]>([])
 const expertKeyword = ref('')
 const expertField = ref('')
 const expertAudit = ref('')
+const expertPage = ref(1)
+const expertPageSize = ref(20)
+const expertTotal = ref(0)
 const expertDialog = ref(false)
 const expertForm = reactive<Partial<EmergencyExpert>>({})
 
@@ -310,6 +314,14 @@ async function exportVehicleFile() {
   }
 }
 
+async function exportDriverFile() {
+  try {
+    saveBlob(await exportDrivers(), '应急运输驾驶员.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function loadTasks() {
   try {
     tasks.value = await listRescueTasks()
@@ -318,15 +330,21 @@ async function loadTasks() {
   }
 }
 
-async function loadExperts() {
+async function loadExperts(reset = true) {
+  if (reset) expertPage.value = 1
   try {
-    experts.value = await listExperts({
+    const page = await listExperts({
       keyword: expertKeyword.value.trim(),
       field: expertField.value.trim(),
       auditStatus: expertAudit.value,
+      page: expertPage.value,
+      pageSize: expertPageSize.value,
     })
+    experts.value = page.records
+    expertTotal.value = page.total
   } catch {
     experts.value = []
+    expertTotal.value = 0
   }
 }
 
@@ -577,6 +595,8 @@ function openStaff(row?: RescueStaff) {
     phone: row?.phone || '',
     post: row?.post || '抢险队员',
     staffStatus: row?.staffStatus || 'ON_DUTY',
+    leaveEndDate: row?.leaveEndDate || '',
+    taskBusy: row?.taskBusy ?? 0,
   })
   staffDialog.value = true
 }
@@ -806,6 +826,8 @@ function openCompany(row?: TransportCompany) {
     companyId: row?.companyId,
     companyName: row?.companyName || '',
     creditCode: row?.creditCode || '',
+    companyType: row?.companyType || '客货运输',
+    routes: row?.routes || '',
     contact: row?.contact || '',
     phone: row?.phone || '',
     address: row?.address || '',
@@ -903,6 +925,7 @@ function openDriver(row?: TransportDriver) {
     companyId: row?.companyId,
     phone: row?.phone || '',
     licenseType: row?.licenseType || 'A2',
+    skillType: row?.skillType || '',
     licenseNo: row?.licenseNo || '',
     licenseExpire: row?.licenseExpire || '',
     driverStatus: row?.driverStatus || 'ON_DUTY',
@@ -1248,6 +1271,16 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column label="状态" width="90" align="center">
                   <template #default="{ row }">{{ staffStatusLabel(row.staffStatus) }}</template>
                 </el-table-column>
+                <el-table-column label="任务占用" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="row.taskBusy ? 'warning' : 'info'" size="small">{{
+                      row.taskBusy ? '占用' : '空闲'
+                    }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="离岗截止" width="110" align="center">
+                  <template #default="{ row }">{{ row.leaveEndDate || '—' }}</template>
+                </el-table-column>
                 <el-table-column label="审核" width="90" align="center">
                   <template #default="{ row }">
                     <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
@@ -1337,7 +1370,7 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已审核" value="APPROVED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button :icon="Search" @click="loadExperts">查询</el-button>
+            <el-button :icon="Search" @click="loadExperts()">查询</el-button>
             <div class="toolbar-right">
               <el-button v-if="canExpertExport" :icon="Download" @click="exportExperts">通讯录</el-button>
               <el-button v-if="canExpertCreate" type="primary" :icon="Plus" @click="openExpert()"
@@ -1377,6 +1410,12 @@ function vehicleStatusLabel(status: string) {
               </template>
             </el-table-column>
           </el-table>
+          <AppPagination
+            v-model:page="expertPage"
+            v-model:page-size="expertPageSize"
+            :total="expertTotal"
+            @change="loadExperts(false)"
+          />
         </el-tab-pane>
 
         <!-- ------------------------------------------------------------------ 运力 -->
@@ -1402,6 +1441,8 @@ function vehicleStatusLabel(status: string) {
               </div>
               <el-table :data="companies" size="small" row-key="companyId" empty-text="暂无企业">
                 <el-table-column prop="companyName" label="企业名称" min-width="230" />
+                <el-table-column prop="companyType" label="企业类型" width="130" />
+                <el-table-column prop="routes" label="固定班线" min-width="160" show-overflow-tooltip />
                 <el-table-column prop="contact" label="联系人" width="110" />
                 <el-table-column prop="phone" label="联系电话" width="140" />
                 <el-table-column prop="vehicleCount" label="车辆" width="70" align="center" />
@@ -1508,6 +1549,9 @@ function vehicleStatusLabel(status: string) {
             <el-tab-pane label="驾驶员" name="driver">
               <div class="toolbar">
                 <div class="toolbar-right">
+                  <el-button v-if="canTransportExport" :icon="Download" @click="exportDriverFile"
+                    >导出</el-button
+                  >
                   <el-button v-if="canTransportCreate" type="primary" :icon="Plus" @click="openDriver()"
                     >新增驾驶员</el-button
                   >
@@ -1520,6 +1564,7 @@ function vehicleStatusLabel(status: string) {
                 </el-table-column>
                 <el-table-column prop="phone" label="联系电话" width="140" />
                 <el-table-column prop="licenseType" label="准驾" width="80" align="center" />
+                <el-table-column prop="skillType" label="技能分类" width="120" />
                 <el-table-column prop="licenseExpire" label="驾驶证有效期" width="130" />
                 <el-table-column prop="trips" label="出勤" width="70" align="center" />
                 <el-table-column label="审核" width="90" align="center">
@@ -1733,6 +1778,21 @@ function vehicleStatusLabel(status: string) {
                 <el-option v-for="item in staffStatuses" :key="item.value" :label="item.label" :value="item.value" />
               </el-select></el-form-item
           ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="离岗截止日期">
+              <el-date-picker
+                v-model="staffForm.leaveEndDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="当天及之前不参与匹配"
+                style="width: 100%"
+              /></el-form-item
+          ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="任务占用">
+              <el-switch v-model="staffForm.taskBusy" :active-value="1" :inactive-value="0" />
+              <span class="switch-hint">占用期间不参与人员匹配</span></el-form-item
+            ></el-col>
         </el-row>
       </el-form>
       <template #footer>
@@ -1887,6 +1947,18 @@ function vehicleStatusLabel(status: string) {
             ><el-form-item label="统一社会信用代码"><el-input v-model="companyForm.creditCode" /></el-form-item
           ></el-col>
           <el-col :span="12"
+            ><el-form-item label="企业类型">
+              <el-select v-model="companyForm.companyType" style="width: 100%">
+                <el-option label="客货运输" value="客货运输" />
+                <el-option label="固定班线旅游客车" value="固定班线旅游客车" />
+              </el-select></el-form-item
+            ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="固定班线"
+              ><el-input v-model="companyForm.routes" placeholder="如 石家庄—保定 每日 2 班"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
             ><el-form-item label="联系人"><el-input v-model="companyForm.contact" /></el-form-item
           ></el-col>
           <el-col :span="12"
@@ -1980,6 +2052,11 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="12"
             ><el-form-item label="准驾车型"><el-input v-model="driverForm.licenseType" /></el-form-item
           ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="技能分类"
+              ><el-input v-model="driverForm.skillType" placeholder="如 危化品运输 / 长距离客运"
+            /></el-form-item>
+          </el-col>
           <el-col :span="12"
             ><el-form-item label="驾驶证号"><el-input v-model="driverForm.licenseNo" /></el-form-item
           ></el-col>
