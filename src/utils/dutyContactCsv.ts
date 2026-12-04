@@ -42,15 +42,28 @@ export function parseDutyContacts(input: string): ContactInput[] {
   }
   if (quoted) throw new Error('CSV 有未闭合的引号')
   if (row.length || cell || closed) endRow()
-  if (rows[0]?.join(',') !== DIRECTORY_IMPORT_HEADER || rows[0]?.length !== 4) {
-    throw new Error('请使用模板表头：姓名、联系电话、分组、备注')
+  const header = rows[0]?.join(',')
+  const hasBirthday = header === `${DIRECTORY_IMPORT_HEADER},生日` && rows[0]?.length === 5
+  if (!hasBirthday && (header !== DIRECTORY_IMPORT_HEADER || rows[0]?.length !== 4)) {
+    throw new Error('请使用模板表头：姓名、联系电话、分组、备注（可选第5列：生日）')
   }
   if (rows.length < 2) throw new Error('文件没有可导入的联系人')
-  return rows.slice(1).map(([displayName, inputPhone, category, remark, ...extra], index) => {
+  const expectedCols = hasBirthday ? 5 : 4
+  return rows.slice(1).map(([displayName, inputPhone, category, remark, birthday, ...extra], index) => {
     const phone = inputPhone?.replace(/^'(?=\+\d+$)/, '')
-    if (extra.length || remark === undefined || category === undefined || !displayName || !phone) {
-      throw new Error(`第 ${index + 2} 行需有四列，姓名和联系电话不能为空`)
+    const rowCols = hasBirthday ? (birthday !== undefined ? 5 : 4) : 4
+    if (
+      extra.length ||
+      rowCols !== expectedCols ||
+      remark === undefined ||
+      category === undefined ||
+      !displayName ||
+      !phone
+    ) {
+      throw new Error(`第 ${index + 2} 行需有${expectedCols}列，姓名和联系电话不能为空`)
     }
-    return { displayName, phone, category, remark }
+    const result: ContactInput = { displayName, phone, category, remark }
+    if (hasBirthday && birthday) result.birthday = birthday
+    return result
   })
 }

@@ -6,6 +6,7 @@ export const complaintStatuses = {
   INVESTIGATING: '调查中',
   RESOLVED: '待反馈',
   CLOSED: '已反馈',
+  CANCELLED: '已作废',
 } as const
 export type ComplaintStatus = keyof typeof complaintStatuses
 export const complaintActions = {
@@ -15,6 +16,8 @@ export const complaintActions = {
   PROGRESS: '更新进展',
   RESOLVE: '提交处理结果',
   FEEDBACK: '登记对外反馈',
+  RETURN: '退回重查',
+  CANCEL: '作废工单',
   ISSUE_LOOKUP: '签发查询码',
 } as const
 export type ComplaintAction = Exclude<keyof typeof complaintActions, 'ACCEPT'>

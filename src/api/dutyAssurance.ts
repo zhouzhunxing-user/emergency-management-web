@@ -26,6 +26,15 @@ export function pageDutyAssurance(params: {
   )
 }
 
+export function getDutyAssuranceSummary(params?: { keyword?: string; mine?: boolean }) {
+  return request.get<{ todo: number; accept: number; completed: number }>(
+    `/emgDutyAssurance/summary?${new URLSearchParams({
+      keyword: params?.keyword || '',
+      mine: String(Boolean(params?.mine)),
+    })}`,
+  )
+}
+
 export function getDutyAssurance(id: number) {
   return request.get<DutyAssuranceDetail>(`/emgDutyAssurance/${id}`)
 }

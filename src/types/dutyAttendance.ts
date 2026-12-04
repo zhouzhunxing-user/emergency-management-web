@@ -1,6 +1,6 @@
 export interface DutyAttendance {
   attendanceId: number | null
-  dataSource?: 'DEMO' | 'EXTERNAL' | 'IMPORT' | 'BASE' | null
+  dataSource?: 'DEMO' | 'EXTERNAL' | 'IMPORT' | 'BASE' | 'MAKEUP' | null
   plannedKey?: string | null
   orgId: number
   userId: number

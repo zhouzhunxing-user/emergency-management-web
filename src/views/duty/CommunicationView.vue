@@ -4,10 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import DutyComplaintsPanel from './DutyComplaintsPanel.vue'
 import DutyDirectoryPanel from './DutyDirectoryPanel.vue'
 import DutyVoiceStatsDrawer from './DutyVoiceStatsDrawer.vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { DataAnalysis, Microphone, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
   getDutyAssigneeOptions,
+  ignoreDutyCall,
   listDutyCalls,
   recordManualDutyCall,
   registerDutyCall,
@@ -275,6 +276,23 @@ function viewRecord(recordId: number | null) {
   void router.push({ path: '/duty/records', query: { recordId: String(recordId) } })
 }
 
+async function ignoreCall(call: DutyCall) {
+  if (!canRegister.value || call.callStatus !== 'WAITING') return
+  const result = await ElMessageBox.prompt('可填写忽略说明（如误拨、骚扰来电，选填）', '忽略来电', {
+    confirmButtonText: '确认忽略',
+    cancelButtonText: '取消',
+    inputPlaceholder: '选填忽略说明',
+  }).catch(() => undefined)
+  if (!result) return
+  try {
+    await ignoreDutyCall(call.callId, result.value?.trim() || undefined)
+    ElMessage.success('已忽略该来电')
+    await loadCalls()
+  } catch {
+    /* request 层统一提示 */
+  }
+}
+
 function formatDuration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
@@ -341,7 +359,7 @@ function formatDuration(seconds: number) {
             <el-option label="待登记" value="WAITING" /><el-option
               label="已登记"
               value="REGISTERED"
-            />
+            /><el-option label="已忽略" value="IGNORED" />
           </el-select>
           <el-input
             v-model="keywordInput"
@@ -422,22 +440,39 @@ function formatDuration(seconds: number) {
             </el-table-column>
             <el-table-column label="状态" width="92">
               <template #default="{ row }">
-                <el-tag :type="row.callStatus === 'WAITING' ? 'danger' : 'success'" effect="light">
-                  {{ row.callStatus === 'WAITING' ? '待登记' : '已登记' }}
+                <el-tag
+                  :type="
+                    row.callStatus === 'WAITING'
+                      ? 'danger'
+                      : row.callStatus === 'IGNORED'
+                        ? 'info'
+                        : 'success'
+                  "
+                  effect="light"
+                >
+                  {{
+                    row.callStatus === 'WAITING'
+                      ? '待登记'
+                      : row.callStatus === 'IGNORED'
+                        ? '已忽略'
+                        : '已登记'
+                  }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="180" fixed="right" align="center">
               <template #default="{ row }">
-                <el-button
-                  v-if="row.callStatus === 'WAITING' && canRegister"
-                  link
-                  type="primary"
-                  size="small"
-                  :icon="Phone"
-                  @click="openRegister(row)"
-                  >登记</el-button
-                >
+                <template v-if="row.callStatus === 'WAITING' && canRegister">
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :icon="Phone"
+                    @click="openRegister(row)"
+                    >登记</el-button
+                  >
+                  <el-button link type="info" size="small" @click="ignoreCall(row)">忽略</el-button>
+                </template>
                 <el-button
                   v-else-if="row.recordId"
                   link
@@ -447,6 +482,7 @@ function formatDuration(seconds: number) {
                   @click="viewRecord(row.recordId)"
                   >查看记录</el-button
                 >
+                <span v-else-if="row.callStatus === 'IGNORED'" class="muted">已忽略</span>
               </template>
             </el-table-column>
           </el-table>

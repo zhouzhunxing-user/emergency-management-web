@@ -160,7 +160,7 @@ export interface DutyRecordFocusRequest {
 export type DutyRecordPage = PageData<DutyRecord>
 
 export type DutyCallChannel = 'VOICE' | 'CUSTOMER'
-export type DutyCallStatus = 'WAITING' | 'REGISTERED'
+export type DutyCallStatus = 'WAITING' | 'REGISTERED' | 'IGNORED'
 
 export const dutyCallCategories = {
   CONSULTATION: '咨询',

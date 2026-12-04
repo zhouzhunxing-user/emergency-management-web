@@ -57,7 +57,13 @@ const availableActions = computed<ComplaintAction[]>(() => {
     actions.push('ASSIGN')
   if (canWork.value && state === 'ASSIGNED') actions.push('START')
   if (canWork.value && state === 'INVESTIGATING') actions.push('PROGRESS', 'RESOLVE')
-  if (canDispatch.value && state === 'RESOLVED') actions.push('FEEDBACK')
+  if (canDispatch.value && state === 'RESOLVED') actions.push('FEEDBACK', 'RETURN')
+  if (
+    canDispatch.value &&
+    state &&
+    ['ACCEPTED', 'ASSIGNED', 'INVESTIGATING', 'RESOLVED'].includes(state)
+  )
+    actions.push('CANCEL')
   return actions
 })
 const noteLabel = computed(() => {
@@ -66,6 +72,8 @@ const noteLabel = computed(() => {
   if (action.value === 'START') return '备注（选填）'
   if (action.value === 'PROGRESS') return '调查进展'
   if (action.value === 'RESOLVE') return '内部处理结果'
+  if (action.value === 'RETURN') return '退回重查原因'
+  if (action.value === 'CANCEL') return '作废原因'
   return '对投诉人的反馈'
 })
 
@@ -167,7 +175,7 @@ async function submit(next = action.value) {
   const text = note.value.trim()
   if (next === 'ASSIGN' && !assigneeId.value) return ElMessage.warning('请选择承办人')
   if (
-    (['PROGRESS', 'RESOLVE', 'FEEDBACK'].includes(next) ||
+    (['PROGRESS', 'RESOLVE', 'FEEDBACK', 'RETURN', 'CANCEL'].includes(next) ||
       (next === 'ASSIGN' && ticket.status !== 'ACCEPTED')) &&
     !text
   ) {

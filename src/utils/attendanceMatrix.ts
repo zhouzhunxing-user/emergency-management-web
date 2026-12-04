@@ -6,13 +6,14 @@ export function attendanceRate(records: DutyAttendance[]) {
   )
   if (!applicable.length) return null
   const absent = applicable.filter(
-    ({ attendanceStatus, appealPassed }) => attendanceStatus === 'ABSENT' && appealPassed !== 1,
+    ({ attendanceStatus, appealPassed, makeupFlag }) =>
+      attendanceStatus === 'ABSENT' && appealPassed !== 1 && makeupFlag !== 1,
   ).length
   return (100 * (applicable.length - absent)) / applicable.length
 }
 
 export function isAttendanceException(record: DutyAttendance) {
-  if (record.appealPassed === 1) return false
+  if (record.appealPassed === 1 || record.makeupFlag === 1) return false
   return (
     ['LATE', 'EARLY', 'ABSENT'].includes(record.attendanceStatus) ||
     (record.attendanceStatus === 'NORMAL' &&

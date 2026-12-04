@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload, User } from '@element-plus/icons-vue'
@@ -10,6 +10,7 @@ import {
   downloadDutyAssuranceAttachment,
   getDutyAssurance,
   getDutyAssuranceCandidates,
+  getDutyAssuranceSummary,
   pageDutyAssurance,
   uploadDutyAssuranceAttachment,
 } from '@/api/dutyAssurance'
@@ -109,11 +110,7 @@ const canWork = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:as
 const canAccept = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:assurance:accept'))
 const canExport = computed(() => auth.hasPermission('emg:duty:assurance:export'))
 const myId = computed(() => auth.userInfo?.user.userId)
-const summary = computed(() => ({
-  todo: rows.value.filter((row) => ['ASSIGNED', 'IN_PROGRESS', 'RETURNED'].includes(row.status)).length,
-  accept: rows.value.filter((row) => row.status === 'PENDING_ACCEPT').length,
-  completed: rows.value.filter((row) => row.status === 'COMPLETED').length,
-}))
+const summary = ref({ todo: 0, accept: 0, completed: 0 })
 
 onMounted(() => {
   const scope = String(route.query.scope || '')
@@ -123,19 +120,37 @@ onMounted(() => {
   void loadUsers()
 })
 
+watch(
+  () => auth.scopeVersion,
+  () => {
+    detailVisible.value = false
+    detail.value = undefined
+    page.value = 1
+    void load()
+    void loadUsers()
+  },
+)
+
 async function load() {
   loading.value = true
   try {
-    const result = await pageDutyAssurance({
-      status: query.status || undefined,
-      keyword: query.keyword || undefined,
-      mine: query.mine,
-      todo: query.todo,
-      page: page.value,
-      size,
-    })
+    const [result, stats] = await Promise.all([
+      pageDutyAssurance({
+        status: query.status || undefined,
+        keyword: query.keyword || undefined,
+        mine: query.mine,
+        todo: query.todo,
+        page: page.value,
+        size,
+      }),
+      getDutyAssuranceSummary({
+        keyword: query.keyword || undefined,
+        mine: query.mine,
+      }).catch(() => ({ todo: 0, accept: 0, completed: 0 })),
+    ])
     rows.value = result.records
     total.value = result.total
+    summary.value = stats
   } catch {
     rows.value = []
     total.value = 0

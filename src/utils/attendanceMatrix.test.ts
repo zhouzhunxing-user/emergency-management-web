@@ -59,6 +59,9 @@ describe('attendance matrix', () => {
     expect(isAttendanceException(leave)).toBe(false)
     expect(isAttendanceException(pending)).toBe(false)
     expect(isAttendanceException(row('NORMAL', { earlyMinutes: 5 }))).toBe(true)
+    const madeUp = row('ABSENT', { makeupFlag: 1 })
+    expect(isAttendanceException(madeUp)).toBe(false)
+    expect(attendanceRate([row('NORMAL'), madeUp])).toBe(100)
   })
 
   it('uses the selected calendar month including leap days', () => {

@@ -157,6 +157,10 @@ export function registerDutyCall(callId: number, data: DutyCallRegisterRequest) 
   return request.post<DutyRecord>(`/emgDutyCall/${callId}/register`, data)
 }
 
+export function ignoreDutyCall(callId: number, remark?: string) {
+  return request.post<void>(`/emgDutyCall/${callId}/ignore`, remark ? { remark } : {})
+}
+
 export function listDutyPatrolTasks(params: { date?: string; taskStatus?: string }) {
   const search = new URLSearchParams()
   if (params.date) search.set('date', params.date)

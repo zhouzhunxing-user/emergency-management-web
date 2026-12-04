@@ -26,4 +26,17 @@ describe('directory CSV', () => {
     const rows = Array(101).fill('张三,1234567,值班,').join('\n')
     expect(() => parseDutyContacts(`${DIRECTORY_IMPORT_HEADER}\n${rows}`)).toThrow('100')
   })
+  it('supports optional 5th birthday column exported by server', () => {
+    expect(
+      parseDutyContacts(`\uFEFF${DIRECTORY_IMPORT_HEADER},生日\r\n李四,13800138000,应急,备注,1990-05-01`),
+    ).toEqual([
+      {
+        displayName: '李四',
+        phone: '13800138000',
+        category: '应急',
+        remark: '备注',
+        birthday: '1990-05-01',
+      },
+    ])
+  })
 })

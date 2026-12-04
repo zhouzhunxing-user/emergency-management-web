@@ -12,6 +12,7 @@ import {
   getAttendanceSyncLogs,
   handleAttendanceException,
   makeupAttendance,
+  makeupPlannedAttendance,
 } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
 import type {
@@ -89,22 +90,29 @@ watch(filtered, () => {
 const dates = computed(() => attendanceDates(month.value))
 const summary = computed(() => {
   const counts = dailySummary.value
-  const count = (status: DutyAttendance['attendanceStatus']) =>
-    records.value.filter((row) => row.attendanceStatus === status).length
+  const isResolvedNormal = (row: DutyAttendance) =>
+    row.attendanceStatus === 'NORMAL' || row.appealPassed === 1 || row.makeupFlag === 1
+  const countRaw = (status: DutyAttendance['attendanceStatus']) =>
+    records.value.filter(
+      (row) => row.attendanceStatus === status && row.appealPassed !== 1 && row.makeupFlag !== 1,
+    ).length
   if (mode.value === 'daily') {
     return [
-      { label: '在岗', value: counts?.normal ?? count('NORMAL') },
-      { label: '迟到', value: counts?.late ?? count('LATE') },
-      { label: '早退', value: counts?.early ?? count('EARLY') },
-      { label: '缺勤', value: counts?.absent ?? count('ABSENT') },
-      { label: '请假中', value: counts?.leave ?? count('LEAVE') },
+      { label: '在岗', value: counts?.normal ?? records.value.filter(isResolvedNormal).length },
+      { label: '迟到', value: counts?.late ?? countRaw('LATE') },
+      { label: '早退', value: counts?.early ?? countRaw('EARLY') },
+      { label: '缺勤', value: counts?.absent ?? countRaw('ABSENT') },
+      { label: '请假中', value: counts?.leave ?? records.value.filter((row) => row.attendanceStatus === 'LEAVE').length },
     ]
   }
+  const syncedApplicable = records.value.filter(
+    (row) => row.attendanceStatus !== 'LEAVE' && row.attendanceStatus !== 'NOT_SYNCED',
+  )
   return [
-    { label: '应考勤班次', value: records.value.filter((row) => row.attendanceStatus !== 'LEAVE').length },
-    { label: '正常出勤', value: count('NORMAL') },
-    { label: '迟到 / 早退', value: count('LATE') + count('EARLY') },
-    { label: '缺勤班次', value: count('ABSENT') },
+    { label: '应考勤班次', value: syncedApplicable.length },
+    { label: '正常出勤', value: syncedApplicable.filter(isResolvedNormal).length },
+    { label: '迟到 / 早退', value: countRaw('LATE') + countRaw('EARLY') },
+    { label: '缺勤班次', value: countRaw('ABSENT') },
     { label: '出勤率', value: formatAttendanceRate(records.value) },
   ]
 })
@@ -155,6 +163,12 @@ watch(
 )
 
 onMounted(async () => {
+  const queryDate = typeof route.query.date === 'string' ? route.query.date : ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(queryDate)) {
+    date.value = queryDate
+    month.value = queryDate.slice(0, 7)
+    mode.value = 'daily'
+  }
   if (route.query.applications !== '1') return
   await nextTick()
   applications.value?.open(undefined, {
@@ -167,6 +181,7 @@ const sourceLabel = (row: DutyAttendance) => {
   if (row.attendanceId == null) return '排班底表'
   if (row.dataSource === 'DEMO') return '演示数据'
   if (row.dataSource === 'IMPORT') return '手工导入'
+  if (row.dataSource === 'MAKEUP') return '手工补签'
   if (row.dataSource === 'EXTERNAL') return '数据中台'
   return row.dataSource || '—'
 }
@@ -205,18 +220,28 @@ const dateTime = (value: string | null) => value?.replace('T', ' ').slice(0, 16)
 const clock = (value: string | null) => value?.slice(11, 16) || '—'
 const rowKey = (row: DutyAttendance) =>
   row.attendanceId == null ? `plan:${row.plannedKey}` : `source:${row.attendanceId}`
-const statusType = (status: DutyAttendance['attendanceStatus']) =>
-  status === 'NORMAL'
+const statusType = (row: DutyAttendance) => {
+  if (row.appealPassed === 1 || row.makeupFlag === 1) return 'success'
+  return row.attendanceStatus === 'NORMAL'
     ? 'success'
-    : status === 'ABSENT'
+    : row.attendanceStatus === 'ABSENT'
       ? 'danger'
-      : ['LATE', 'EARLY'].includes(status)
+      : ['LATE', 'EARLY'].includes(row.attendanceStatus)
         ? 'warning'
         : 'info'
+}
+const canMakeupPlanned = (row: DutyAttendance) =>
+  canMakeup.value &&
+  row.attendanceId == null &&
+  row.attendanceStatus === 'NOT_SYNCED' &&
+  row.businessStatus === '无打卡记录' &&
+  Boolean(row.plannedKey)
 const mayAppeal = (row: DutyAttendance) =>
   canApply.value &&
   !auth.readOnly &&
   row.attendanceId != null &&
+  row.appealPassed !== 1 &&
+  row.makeupFlag !== 1 &&
   row.userId === auth.userInfo?.user.userId &&
   row.orgId === auth.userInfo?.user.orgId &&
   isAttendanceException(row)
@@ -227,21 +252,34 @@ function openHandle(row: DutyAttendance) {
 }
 
 async function openMakeup(row: DutyAttendance) {
-  if (!canMakeup.value || row.attendanceId == null) return
+  if (!canMakeup.value) return
+  if (row.attendanceId == null && !canMakeupPlanned(row)) return
   const result = await ElMessageBox.prompt('填写补签说明（例如：现场核实已到岗）', '补签', {
     inputPattern: /\S+/,
     inputErrorMessage: '请填写补签说明',
     confirmButtonText: '确认补签',
   }).catch(() => undefined)
   if (!result) return
-  const remark = result.value.trim()
+  const text = result.value.trim()
   try {
-    await makeupAttendance(row.attendanceId, remark)
+    if (row.attendanceId != null) {
+      await makeupAttendance(row.attendanceId, text)
+    } else if (row.plannedKey) {
+      await makeupPlannedAttendance(row.plannedKey, row.attendanceDate, text)
+    }
     ElMessage.success('补签已记录')
     await load()
     if (cell.value)
       cell.value.rows = cell.value.rows.map(
-        (old) => records.value.find((item) => rowKey(item) === rowKey(old)) ?? old,
+        (old) =>
+          records.value.find(
+            (item) =>
+              rowKey(item) === rowKey(old) ||
+              (old.attendanceId == null &&
+                item.userId === old.userId &&
+                item.attendanceDate === old.attendanceDate &&
+                item.scheduledStart === old.scheduledStart),
+          ) ?? old,
       )
   } catch {
     /* Request interceptor displays the error. */
@@ -492,7 +530,7 @@ function exportCurrent() {
         >
         <el-table-column label="状态" width="95"
           ><template #default="{ row }"
-            ><el-tag :type="statusType(row.attendanceStatus)" size="small">{{
+            ><el-tag :type="statusType(row)" size="small">{{
               businessStatusLabel(row)
             }}</el-tag></template
           ></el-table-column
@@ -500,25 +538,40 @@ function exportCurrent() {
         <el-table-column label="来源" width="92">
           <template #default="{ row }">{{ sourceLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="异常处理" min-width="125">
+        <el-table-column label="异常处理" min-width="145">
           <template #default="{ row }">
-            <span v-if="!isAttendanceException(row)" class="scope">—</span>
             <el-tooltip
-              v-else-if="row.exceptionHandled === 1"
-              :content="row.exceptionRemark || '已处理'"
-              ><span>已处理</span></el-tooltip
+              v-if="row.makeupFlag === 1"
+              :content="row.exceptionRemark || '已补签'"
+              ><span>已补签</span></el-tooltip
             >
-            <el-button v-else-if="canHandle" type="primary" link @click="openHandle(row)"
-              >处理</el-button
+            <el-tooltip
+              v-else-if="row.appealPassed === 1"
+              :content="row.exceptionRemark || '申诉通过'"
+              ><span>申诉通过</span></el-tooltip
             >
             <el-button
-              v-if="canMakeup && isAttendanceException(row) && row.exceptionHandled !== 1"
+              v-else-if="canMakeupPlanned(row)"
               type="primary"
               link
               @click="openMakeup(row)"
               >补签</el-button
             >
-            <span v-else>待处理</span>
+            <span v-else-if="!isAttendanceException(row)" class="scope">—</span>
+            <el-tooltip
+              v-else-if="row.exceptionHandled === 1"
+              :content="row.exceptionRemark || '已处理'"
+              ><span>已处理</span></el-tooltip
+            >
+            <template v-else>
+              <el-button v-if="canHandle" type="primary" link @click="openHandle(row)"
+                >处理</el-button
+              >
+              <el-button v-if="canMakeup" type="primary" link @click="openMakeup(row)"
+                >补签</el-button
+              >
+              <span v-if="!canHandle && !canMakeup">待处理</span>
+            </template>
             <el-button v-if="mayAppeal(row)" type="primary" link @click="applications?.open(row)"
               >申诉</el-button
             >
@@ -617,7 +670,10 @@ function exportCurrent() {
               >处理</el-button
             >
             <el-button
-              v-if="canMakeup && row.exceptionHandled !== 1 && isAttendanceException(row)"
+              v-if="
+                canMakeupPlanned(row) ||
+                (canMakeup && row.exceptionHandled !== 1 && isAttendanceException(row))
+              "
               link
               type="primary"
               @click="openMakeup(row)"

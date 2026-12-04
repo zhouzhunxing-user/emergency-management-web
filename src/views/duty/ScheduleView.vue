@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   ArrowDown,
@@ -229,6 +229,16 @@ onMounted(async () => {
   await Promise.all([loadMeta(), loadSchedule()])
 })
 
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    assignVisible.value = false
+    leaderVisible.value = false
+    generateVisible.value = false
+    void Promise.all([loadMeta(), loadSchedule()])
+  },
+)
+
 async function loadMeta() {
   metaLoading.value = true
   try {
@@ -270,6 +280,7 @@ async function checkNextMonth() {
 
 function switchToNextMonth() {
   activeMonth.value = nextMonth()
+  void loadSchedule()
 }
 
 function buildScheduleDays(month: string): ScheduleDay[] {
@@ -363,8 +374,9 @@ function currentMonth() {
 }
 
 function nextMonth() {
-  const date = new Date()
-  date.setMonth(date.getMonth() + 1)
+  const now = new Date()
+  // 显式以次月 1 号构造，避免 1 月 31 日等月末调用 setMonth 跳月
+  const date = new Date(now.getFullYear(), now.getMonth() + 1, 1)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 

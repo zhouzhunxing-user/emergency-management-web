@@ -40,6 +40,14 @@ export function makeupAttendance(attendanceId: number, remark: string) {
   return request.post<void>(`/emgDutyAttendance/${attendanceId}/makeup`, { remark })
 }
 
+export function makeupPlannedAttendance(plannedKey: string, attendanceDate: string, remark: string) {
+  return request.post<void>('/emgDutyAttendance/makeup-planned', {
+    plannedKey,
+    attendanceDate,
+    remark,
+  })
+}
+
 export function getAttendanceAssessment(month: string) {
   return request.get<AttendanceAssessment[]>(`/emgDutyAttendance/assessment?month=${month}`)
 }
