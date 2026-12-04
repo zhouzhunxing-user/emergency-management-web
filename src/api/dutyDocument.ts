@@ -11,6 +11,8 @@ export const listDocuments=(keyword='',type='',status='',ack=false)=>request.get
 export const getDocument=(id:number)=>request.get<DutyDocument>(`/emgDutyDocument/${id}`)
 export const getDocumentCandidates=()=>request.get<{userId:number;nickName:string}[]>('/emgDutyDocument/candidates')
 export const createDocument=(data:Omit<DutyDocument,'documentId'|'status'|'version'|'createBy'|'createTime'>)=>request.post<DutyDocument>('/emgDutyDocument',data)
+export const updateDocument=(id:number,version:number,data:unknown)=>request.put<DutyDocument>(`/emgDutyDocument/${id}?version=${version}`,data)
+export const cancelDocument=(id:number,version:number)=>request.post<DutyDocument>(`/emgDutyDocument/${id}/cancel`,{version})
 export const submitDocument=(id:number,version:number)=>request.post<DutyDocument>(`/emgDutyDocument/${id}/submit`,{version})
 export const approveDocument=(id:number,version:number,approved:boolean,opinion:string)=>request.post<DutyDocument>(`/emgDutyDocument/${id}/approval`,{version,approved,opinion})
 export const distributeDocument=(id:number,version:number,userIds:number[])=>request.post<DutyDocument>(`/emgDutyDocument/${id}/distribution`,{version,userIds})
