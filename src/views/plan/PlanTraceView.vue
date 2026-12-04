@@ -22,18 +22,20 @@ import {
   planEventToTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
-import type {
-  PlanCase,
-  PlanCaseStep,
-  PlanCompareResult,
-  PlanDoc,
-  PlanEvent,
-  PlanEventDetail,
-  PlanEventLog,
-  PlanTemplate,
-  PlanVersion,
+import {
+  PLAN_EVENT_TYPES,
+  type PlanCase,
+  type PlanCaseStep,
+  type PlanCompareResult,
+  type PlanDoc,
+  type PlanEvent,
+  type PlanEventDetail,
+  type PlanEventLog,
+  type PlanTemplate,
+  type PlanVersion,
 } from '@/types/plan'
 
 const authStore = useAuthStore()
@@ -64,16 +66,7 @@ const emptyDescription = computed(() => {
   return scopeSummary.value?.includeChildren ? '含下级范围内暂无事件' : '本级暂无事件'
 })
 
-const EVENT_TYPES = [
-  '综合',
-  '交通事故',
-  '恶劣天气',
-  '交通拥堵',
-  '隧道事故',
-  '桥梁事故',
-  '水毁灾害',
-  '危险货物运输',
-]
+const EVENT_TYPES = PLAN_EVENT_TYPES
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const TRACE_STATUSES = ['PUSHED', 'HANDLING', 'CLOSED']
 const EVENT_STATUS: Record<string, string> = {
@@ -82,11 +75,13 @@ const EVENT_STATUS: Record<string, string> = {
   PUSHED: '已推送',
   HANDLING: '处置中',
   CLOSED: '已闭环',
+  CANCELED: '已作废',
 }
 const VERSION_ACTIONS: Record<string, string> = {
   CREATE: '新建',
   UPDATE: '修改',
   SUBMIT: '提交审核',
+  WITHDRAW: '撤回提交',
   APPROVE: '审核通过',
   REJECT: '审核退回',
   PUBLISH: '发布',
@@ -617,8 +612,16 @@ function templateName(id?: number) {
                   <el-button v-if="canTraceExport" size="small" :icon="Download" @click="exportTrace"
                     >导出回溯</el-button
                   >
-                  <el-button v-if="canCaseEdit" size="small" @click="sinkCase">沉淀案例</el-button>
-                  <el-button v-if="canTemplateCreate" size="small" @click="sinkTemplate"
+                  <el-button
+                    v-if="canCaseEdit && eventDetail.event.status === 'CLOSED'"
+                    size="small"
+                    @click="sinkCase"
+                    >沉淀案例</el-button
+                  >
+                  <el-button
+                    v-if="canTemplateCreate && eventDetail.event.status === 'CLOSED'"
+                    size="small"
+                    @click="sinkTemplate"
                     >沉淀模板</el-button
                   >
                   <el-button v-if="canHandleEvent" size="small" type="primary" @click="goGenerate"
@@ -904,6 +907,11 @@ function templateName(id?: number) {
               </template>
             </el-table-column>
           </el-table>
+          <AppPagination
+            v-model:page="casePage"
+            v-model:page-size="casePageSize"
+            :total="cases.length"
+          />
         </div>
       </el-tab-pane>
     </el-tabs>

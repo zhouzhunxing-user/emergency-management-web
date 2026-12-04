@@ -37,6 +37,10 @@ export interface DutyRecordLinkEventPayload {
   title?: string
   category?: string
   level?: string
+  impactDegree?: string
+  road?: string
+  direction?: string
+  region?: string
   occurredAt?: string
   location?: string
   description?: string

@@ -92,8 +92,8 @@ export function addPlanTemplate(data: PlanTemplate) {
   return request.post<number>('/emgPlanTemplate', data)
 }
 
-export function editPlanTemplate(data: PlanTemplate) {
-  return request.put<number>('/emgPlanTemplate', data)
+export function editPlanTemplate(data: PlanTemplate, publishNow = false) {
+  return request.put<number>(`/emgPlanTemplate${publishNow ? '?publishNow=true' : ''}`, data)
 }
 
 export function deletePlanTemplate(id: number) {
@@ -160,6 +160,10 @@ export function deletePlanDoc(id: number) {
 
 export function submitPlanDoc(id: number) {
   return request.post<void>(`/emgPlanDoc/${id}/submit`)
+}
+
+export function withdrawPlanDoc(id: number) {
+  return request.post<void>(`/emgPlanDoc/${id}/withdraw`)
 }
 
 export function approvePlanDoc(id: number, approved: boolean, remark?: string) {
@@ -268,8 +272,8 @@ export function pushPlanEvent(id: number, note?: string) {
   return request.post<string>(`/emgPlanEvent/${id}/push`, { note })
 }
 
-export function closePlanEvent(id: number) {
-  return request.post<void>(`/emgPlanEvent/${id}/close`)
+export function closePlanEvent(id: number, confirmOutcome = false) {
+  return request.post<void>(`/emgPlanEvent/${id}/close`, { confirmOutcome })
 }
 
 export function startPlanEvent(id: number, note?: string) {

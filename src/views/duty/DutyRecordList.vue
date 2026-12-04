@@ -48,7 +48,7 @@ import { useAuthStore } from '@/stores/auth'
 import { linkDutyRecordEvent } from '@/api/event'
 import { listPlanEvents } from '@/api/plan'
 import type { UserOption } from '@/types/system'
-import type { PlanEvent } from '@/types/plan'
+import { PLAN_EVENT_TYPES, type PlanEvent } from '@/types/plan'
 import type {
   DutyRecord,
   DutyRecordAttachment,
@@ -109,6 +109,10 @@ const linkForm = reactive({
   title: '',
   category: '交通事故',
   level: '',
+  impactDegree: '',
+  road: '',
+  direction: '',
+  region: '',
   occurredAt: '',
   location: '',
   description: '',
@@ -360,12 +364,17 @@ async function openLinkEvent() {
   linkForm.title = record.recordTitle || ''
   linkForm.category = '交通事故'
   linkForm.level = ''
+  linkForm.impactDegree = ''
+  linkForm.road = ''
+  linkForm.direction = ''
+  linkForm.region = ''
   linkForm.occurredAt = record.happenTime || ''
   linkForm.location = record.location || ''
   linkForm.description = record.recordContent || ''
   linkDialog.value = true
   try {
-    linkEvents.value = await listPlanEvents()
+    const rows = await listPlanEvents()
+    linkEvents.value = rows.filter((item) => item.status !== 'CANCELED')
   } catch {
     linkEvents.value = []
   }
@@ -389,6 +398,10 @@ async function submitLinkEvent() {
       title: linkForm.mode === 'new' ? linkForm.title.trim() : undefined,
       category: linkForm.mode === 'new' ? linkForm.category : undefined,
       level: linkForm.mode === 'new' ? linkForm.level || undefined : undefined,
+      impactDegree: linkForm.mode === 'new' ? linkForm.impactDegree || undefined : undefined,
+      road: linkForm.mode === 'new' ? linkForm.road.trim() || undefined : undefined,
+      direction: linkForm.mode === 'new' ? linkForm.direction.trim() || undefined : undefined,
+      region: linkForm.mode === 'new' ? linkForm.region.trim() || undefined : undefined,
       occurredAt: linkForm.mode === 'new' ? linkForm.occurredAt || undefined : undefined,
       location: linkForm.mode === 'new' ? linkForm.location || undefined : undefined,
       description: linkForm.mode === 'new' ? linkForm.description || undefined : undefined,
@@ -1481,17 +1494,12 @@ function formatFileSize(size: number) {
             </el-col>
             <el-col :span="8">
               <el-form-item label="事件类别" required>
-                <el-select v-model="linkForm.category" style="width: 100%">
-                  <el-option label="交通事故" value="交通事故" />
-                  <el-option label="恶劣天气" value="恶劣天气" />
-                  <el-option label="危化品泄漏" value="危化品泄漏" />
-                  <el-option label="隧道事故" value="隧道事故" />
-                  <el-option label="防汛排涝" value="防汛排涝" />
-                  <el-option label="其他" value="其他" />
+                <el-select v-model="linkForm.category" filterable style="width: 100%">
+                  <el-option v-for="item in PLAN_EVENT_TYPES" :key="item" :label="item" :value="item" />
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :span="8">
               <el-form-item label="事件级别">
                 <el-select v-model="linkForm.level" clearable style="width: 100%">
                   <el-option label="Ⅰ级" value="Ⅰ级" />
@@ -1501,7 +1509,16 @@ function formatFileSize(size: number) {
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :span="8">
+              <el-form-item label="影响程度">
+                <el-select v-model="linkForm.impactDegree" clearable style="width: 100%">
+                  <el-option label="严重" value="严重" />
+                  <el-option label="较严重" value="较严重" />
+                  <el-option label="一般" value="一般" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
               <el-form-item label="发生时间">
                 <el-date-picker
                   v-model="linkForm.occurredAt"
@@ -1509,6 +1526,21 @@ function formatFileSize(size: number) {
                   value-format="YYYY-MM-DD HH:mm:ss"
                   style="width: 100%"
                 />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="路线">
+                <el-input v-model="linkForm.road" placeholder="如 G4 京港澳高速" maxlength="100" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="方向">
+                <el-input v-model="linkForm.direction" placeholder="如 双向 / 北京方向" maxlength="20" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="区域">
+                <el-input v-model="linkForm.region" placeholder="如 保定段" maxlength="60" />
               </el-form-item>
             </el-col>
             <el-col :span="24">

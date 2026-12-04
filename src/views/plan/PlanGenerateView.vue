@@ -27,14 +27,15 @@ import { createMovesFromEvent } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
-import type {
-  PlanEvent,
-  PlanEventDetail,
-  PlanEventMatches,
-  PlanLinkOptions,
-  PlanMatchCandidate,
-  PlanReview,
-  PlanSnapshotRow,
+import {
+  PLAN_EVENT_TYPES,
+  type PlanEvent,
+  type PlanEventDetail,
+  type PlanEventMatches,
+  type PlanLinkOptions,
+  type PlanMatchCandidate,
+  type PlanReview,
+  type PlanSnapshotRow,
 } from '@/types/plan'
 
 const authStore = useAuthStore()
@@ -44,18 +45,7 @@ const detailLoading = ref(false)
 const matchesLoading = ref(false)
 const submitting = ref(false)
 
-const EVENT_TYPES = [
-  '恶劣天气',
-  '交通事故',
-  '交通拥堵',
-  '施工养护',
-  '隧道事故',
-  '水毁灾害',
-  '危险货物运输',
-  '设施故障',
-  '综合',
-  '其他',
-]
+const EVENT_TYPES = PLAN_EVENT_TYPES
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACTS = ['严重', '较严重', '一般']
 const SCOPES = ['全公司', '路段级', '区域级', '点位级']
@@ -136,6 +126,7 @@ const selectedCandidateKey = ref<string>()
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
 
 const confirmForm = reactive({ level: '', impactDegree: '' })
+const levelDialogVisible = ref(false)
 const adjustNote = ref('')
 const adjustDialogVisible = ref(false)
 const adjustTab = ref('nodes')
@@ -597,6 +588,13 @@ async function submitRegister() {
 
 // ------------------------------------------------------------------ 级别确认
 
+function openLevelDialog() {
+  if (!currentEvent.value) return
+  confirmForm.level = currentEvent.value.level || ''
+  confirmForm.impactDegree = currentEvent.value.impactDegree || ''
+  levelDialogVisible.value = true
+}
+
 async function submitConfirm() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
@@ -607,7 +605,12 @@ async function submitConfirm() {
   submitting.value = true
   try {
     await confirmPlanEvent(eventId, confirmForm.level || undefined, confirmForm.impactDegree || undefined)
-    ElMessage.success('事件级别已确认，可重新匹配预案')
+    ElMessage.success(
+      currentEvent.value?.status === 'PENDING'
+        ? '事件级别已确认，可重新匹配预案'
+        : '事件级别已调整并写入时间线留痕',
+    )
+    levelDialogVisible.value = false
     await loadDetail(eventId)
     await loadMatches()
     await loadEvents()
@@ -868,7 +871,7 @@ async function doCancelEvent() {
   }
 }
 
-async function doClose() {
+async function doClose(confirmOutcomeFirst = false) {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
   if (!outcome.value) {
@@ -876,16 +879,22 @@ async function doClose() {
     openOutcome()
     return
   }
+  if (outcome.value.confirmed !== 1 && !confirmOutcomeFirst) {
+    ElMessage.warning('处置结果尚未确认，请先确认处置结果或点击「确认结果并闭环」')
+    return
+  }
   const confirmed = await ElMessageBox.confirm(
-    '确认事件处置完成并闭环？闭环后可沉淀历史案例或预案模板。',
-    '事件闭环',
+    confirmOutcomeFirst
+      ? '将同步确认当前处置结果并完成事件闭环（闭环后自动触发评估并计入统计），是否继续？'
+      : '确认事件处置完成并闭环？闭环后将触发评估任务并可沉淀历史案例或预案模板。',
+    confirmOutcomeFirst ? '确认结果并闭环' : '事件闭环',
     { type: 'warning' },
   ).catch(() => false)
   if (!confirmed) return
   submitting.value = true
   try {
-    await closePlanEvent(eventId)
-    ElMessage.success('事件已闭环')
+    await closePlanEvent(eventId, confirmOutcomeFirst)
+    ElMessage.success(confirmOutcomeFirst ? '已确认处置结果并完成事件闭环' : '事件已闭环')
     await loadDetail(eventId)
     await loadEvents()
     await loadKpi()
@@ -1093,6 +1102,12 @@ async function sinkTemplate() {
                   :icon="Edit"
                   @click="openEditEvent"
                   >编辑事件</el-button
+                >
+                <el-button
+                  v-if="canConfirm && currentEvent.status !== 'CLOSED' && currentEvent.status !== 'CANCELED'"
+                  size="small"
+                  @click="openLevelDialog"
+                  >调整级别</el-button
                 >
                 <el-button
                   v-if="canStartEvent && currentEvent.status === 'PENDING'"
@@ -1468,11 +1483,25 @@ async function sinkTemplate() {
                   >开始处置</el-button
                 >
                 <el-button
+                  v-if="
+                    canClose &&
+                    canEditOutcome &&
+                    outcome &&
+                    outcome.confirmed !== 1 &&
+                    (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')
+                  "
+                  size="small"
+                  type="success"
+                  :loading="submitting"
+                  @click="doClose(true)"
+                  >确认结果并闭环</el-button
+                >
+                <el-button
                   v-if="canClose && (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')"
                   size="small"
                   type="warning"
                   :loading="submitting"
-                  @click="doClose"
+                  @click="doClose(false)"
                   >事件闭环</el-button
                 >
               </div>
@@ -1527,8 +1556,10 @@ async function sinkTemplate() {
               <span>处置结果</span>
               <div class="section-actions">
                 <el-tag v-if="outcome?.confirmed === 1" type="success" size="small">已确认</el-tag>
+                <el-tag v-else-if="outcome" type="warning" size="small">草稿待确认</el-tag>
+                <el-tag v-else type="info" size="small">未登记</el-tag>
                 <el-button
-                  v-if="canEditOutcome"
+                  v-if="canEditOutcome && currentEvent.status !== 'CANCELED'"
                   size="small"
                   type="primary"
                   plain
@@ -1536,7 +1567,7 @@ async function sinkTemplate() {
                   >{{ outcome ? '编辑处置结果' : '登记处置结果' }}</el-button
                 >
                 <el-button
-                  v-if="canEditOutcome && outcome && outcome.confirmed !== 1"
+                  v-if="canEditOutcome && outcome && outcome.confirmed !== 1 && currentEvent.status !== 'CANCELED'"
                   size="small"
                   type="success"
                   :loading="outcomeSaving"
@@ -2150,8 +2181,8 @@ async function sinkTemplate() {
               />
             </el-form-item>
           </el-col>
-          <el-col v-if="currentEvent?.status === 'CLOSED'" :span="24">
-            <el-form-item label="修改说明（闭环后修改预判字段时必填）">
+          <el-col v-if="outcome?.confirmed === 1 || currentEvent?.status === 'CLOSED'" :span="24">
+            <el-form-item label="修改说明（结果已确认或事件已闭环后修改关键时间、伤亡损失或预判指标必填）">
               <el-input v-model="outcomeForm.remark" type="textarea" :rows="2" />
             </el-form-item>
           </el-col>
@@ -2160,6 +2191,27 @@ async function sinkTemplate() {
       <template #footer>
         <el-button @click="outcomeDialog = false">取消</el-button>
         <el-button type="primary" :loading="outcomeSaving" @click="submitOutcome">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 调整/升级事件级别 -->
+    <el-dialog v-model="levelDialogVisible" title="调整事件级别与影响程度" width="440px">
+      <el-form label-position="top">
+        <el-form-item label="事件级别">
+          <el-select v-model="confirmForm.level" clearable style="width: 100%">
+            <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="影响程度">
+          <el-select v-model="confirmForm.impactDegree" clearable style="width: 100%">
+            <el-option v-for="item in IMPACTS" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <p class="muted">处置过程中事态升级或降级可随时调整，系统将自动写入事件时间线留痕。</p>
+      <template #footer>
+        <el-button @click="levelDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitConfirm">确认调整</el-button>
       </template>
     </el-dialog>
   </section>

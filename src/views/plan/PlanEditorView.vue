@@ -15,15 +15,16 @@ import {
   submitPlanDoc,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
-import type {
-  PlanBasisDoc,
-  PlanDoc,
-  PlanLinkOptions,
-  PlanNode,
-  PlanResourceRef,
-  PlanStaffRule,
-  PlanTask,
-  PlanTemplate,
+import {
+  PLAN_EVENT_TYPES,
+  type PlanBasisDoc,
+  type PlanDoc,
+  type PlanLinkOptions,
+  type PlanNode,
+  type PlanResourceRef,
+  type PlanStaffRule,
+  type PlanTask,
+  type PlanTemplate,
 } from '@/types/plan'
 
 const route = useRoute()
@@ -35,18 +36,7 @@ const submitting = ref(false)
 const mode = ref<'wizard' | 'template' | 'batch'>('wizard')
 const step = ref(0)
 
-const EVENT_TYPES = [
-  '恶劣天气',
-  '交通事故',
-  '交通拥堵',
-  '施工养护',
-  '隧道事故',
-  '水毁灾害',
-  '危险货物运输',
-  '设施故障',
-  '综合',
-  '其他',
-]
+const EVENT_TYPES = PLAN_EVENT_TYPES
 const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACTS = ['严重', '较严重', '一般']

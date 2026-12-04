@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -29,12 +29,21 @@ import {
   publishPlanDoc,
   reviewPlanDoc,
   submitPlanDoc,
+  withdrawPlanDoc,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
-import type { PlanBasisDoc, PlanDoc, PlanDrill, PlanSummary, PlanVersion } from '@/types/plan'
+import {
+  PLAN_EVENT_TYPES,
+  type PlanBasisDoc,
+  type PlanDoc,
+  type PlanDrill,
+  type PlanSummary,
+  type PlanVersion,
+} from '@/types/plan'
 
 const authStore = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const readOnly = computed(() => authStore.readOnly)
 const can = (permission: string) => authStore.hasPermission(permission)
@@ -45,6 +54,8 @@ const canDocDelete = computed(() => canWrite('plan:doc:delete'))
 const canDocSubmit = computed(() => canWrite('plan:doc:submit'))
 const canDocApprove = computed(() => canWrite('plan:doc:approve'))
 const canDocPublish = computed(() => canWrite('plan:doc:publish'))
+const canDocReview = computed(() => canDocApprove.value || canDocPublish.value)
+const canDocWithdraw = computed(() => canDocSubmit.value || canDocEdit.value)
 const canDocAbolish = computed(() => canWrite('plan:doc:abolish'))
 const canDocExport = computed(() => can('plan:doc:export'))
 const canRefEdit = computed(() => canWrite('plan:ref:edit'))
@@ -52,16 +63,7 @@ const canDrillEdit = computed(() => canWrite('plan:drill:edit'))
 const canMatch = computed(() => can('plan:event:match'))
 
 const PLAN_CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
-const EVENT_TYPES = [
-  '综合',
-  '交通事故',
-  '恶劣天气',
-  '交通拥堵',
-  '隧道事故',
-  '桥梁事故',
-  '水毁灾害',
-  '危险货物运输',
-]
+const EVENT_TYPES = PLAN_EVENT_TYPES
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const REF_CATEGORIES = ['总体预案参考', '指导意见', '管理办法', '工作指引']
 
@@ -77,6 +79,7 @@ const VERSION_ACTIONS: Record<string, string> = {
   CREATE: '新建',
   UPDATE: '修改',
   SUBMIT: '提交审核',
+  WITHDRAW: '撤回提交',
   APPROVE: '审核通过',
   REJECT: '审核退回',
   PUBLISH: '发布',
@@ -149,9 +152,24 @@ const attachmentBizId = ref<number>()
 const attachmentCanUpload = ref(false)
 const attachmentTitle = ref('附件')
 
+function applyTabFromRoute(raw: unknown) {
+  const val = String(raw || '')
+  if (val === 'docs' || val === 'ref' || val === 'drill') {
+    tab.value = val
+  }
+}
+
 onMounted(() => {
+  applyTabFromRoute(route.query.tab)
   void reload()
 })
+
+watch(
+  () => route.query.tab,
+  (value) => {
+    applyTabFromRoute(value)
+  },
+)
 
 watch(
   () => authStore.scopeVersion,
@@ -302,6 +320,25 @@ async function submitDoc(row: PlanDoc) {
   }
 }
 
+async function withdrawDoc(row: PlanDoc) {
+  const planId = row.planId
+  if (!planId) return
+  const confirmed = await ElMessageBox.confirm(
+    `确认撤回「${row.planName}」？撤回后将退回草稿状态并清空旧审核意见，可重新编辑提交。`,
+    '撤回提交',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await withdrawPlanDoc(planId)
+    ElMessage.success('已撤回至草稿')
+    await loadDocs()
+    await loadSummary()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function approveDoc(row: PlanDoc, approved: boolean) {
   const planId = row.planId
   if (!planId) return
@@ -419,6 +456,10 @@ async function removeDoc(row: PlanDoc) {
   } catch {
     /* request 层提示 */
   }
+}
+
+function isLocalRef(row: PlanBasisDoc) {
+  return row.orgId === authStore.userInfo?.currentOrgId
 }
 
 // ------------------------------------------------------------------ 参考文件
@@ -854,7 +895,7 @@ function text(value?: string | number | null) {
                 <div class="cell-actions" @click.stop>
                   <el-button link type="primary" @click="openDetail(row)">详情</el-button>
                   <el-button
-                    v-if="canDocEdit && ['DRAFT', 'PENDING', 'TO_PUBLISH', 'PUBLISHED'].includes(row.status)"
+                    v-if="canDocEdit && ['DRAFT', 'PUBLISHED'].includes(row.status)"
                     link
                     type="primary"
                     @click="openEditDoc(row)"
@@ -868,6 +909,11 @@ function text(value?: string | number | null) {
                           v-if="canDocSubmit && row.status === 'DRAFT'"
                           @click="submitDoc(row)"
                           >提交审核</el-dropdown-item
+                        >
+                        <el-dropdown-item
+                          v-if="canDocWithdraw && ['PENDING', 'TO_PUBLISH'].includes(row.status)"
+                          @click="withdrawDoc(row)"
+                          >撤回提交</el-dropdown-item
                         >
                         <el-dropdown-item
                           v-if="canDocApprove && row.status === 'PENDING'"
@@ -890,7 +936,7 @@ function text(value?: string | number | null) {
                           >废止</el-dropdown-item
                         >
                         <el-dropdown-item
-                          v-if="canDocDelete && ['DRAFT', 'ABOLISHED'].includes(row.status)"
+                          v-if="canDocDelete && row.status === 'DRAFT'"
                           divided
                           @click="removeDoc(row)"
                           >删除</el-dropdown-item
@@ -965,11 +1011,13 @@ function text(value?: string | number | null) {
                 <el-button
                   link
                   type="primary"
-                  @click="openAttachments('BASIS_DOC', row.docId, canRefEdit, '参考文件附件')"
+                  @click="openAttachments('BASIS_DOC', row.docId, canRefEdit && isLocalRef(row), '参考文件附件')"
                   >附件</el-button
                 >
-                <el-button v-if="canRefEdit" link type="primary" @click="openRef(row)">编辑</el-button>
-                <el-button v-if="canRefEdit" link type="danger" @click="removeRef(row)"
+                <el-button v-if="canRefEdit && isLocalRef(row)" link type="primary" @click="openRef(row)"
+                  >编辑</el-button
+                >
+                <el-button v-if="canRefEdit && isLocalRef(row)" link type="danger" @click="removeRef(row)"
                   >删除</el-button
                 >
               </template>
@@ -1040,7 +1088,11 @@ function text(value?: string | number | null) {
             </el-table-column>
             <el-table-column label="操作" width="240" fixed="right">
               <template #default="{ row }">
-                <el-button v-if="canDrillEdit" link type="primary" @click="openDrill(row)"
+                <el-button
+                  v-if="canDrillEdit && row.status === 'PLANNED'"
+                  link
+                  type="primary"
+                  @click="openDrill(row)"
                   >编辑</el-button
                 >
                 <el-button
@@ -1057,7 +1109,11 @@ function text(value?: string | number | null) {
                   @click="cancelDrill(row)"
                   >取消</el-button
                 >
-                <el-button v-if="canDrillEdit" link type="danger" @click="removeDrill(row)"
+                <el-button
+                  v-if="canDrillEdit && row.status !== 'DONE'"
+                  link
+                  type="danger"
+                  @click="removeDrill(row)"
                   >删除</el-button
                 >
               </template>
@@ -1071,7 +1127,7 @@ function text(value?: string | number | null) {
     <el-drawer v-model="detailVisible" title="预案详情" size="min(920px, 96vw)">
       <div v-loading="detailLoading" class="detail-body">
         <template v-if="detailDoc">
-          <div v-if="detailDoc.status === 'PUBLISHED' && canDocEdit" class="drawer-actions">
+          <div v-if="detailDoc.status === 'PUBLISHED' && canDocReview" class="drawer-actions">
             <span class="muted">已发布预案按复审周期检查，复审后自动顺延下次复审日期。</span>
             <el-button size="small" @click="openReview(detailDoc)">复审登记</el-button>
           </div>
@@ -1291,11 +1347,7 @@ function text(value?: string | number | null) {
           </el-col>
           <el-col :span="12">
             <el-form-item label="状态">
-              <el-select v-model="drillForm.status" style="width: 100%">
-                <el-option label="待开展" value="PLANNED" />
-                <el-option label="已完成" value="DONE" />
-                <el-option label="已取消" value="CANCELED" />
-              </el-select>
+              <el-input :model-value="drillStatusLabel(drillForm.status)" readonly />
             </el-form-item>
           </el-col>
           <el-col :span="24">

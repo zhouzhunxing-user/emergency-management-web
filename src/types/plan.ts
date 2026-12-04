@@ -1,3 +1,18 @@
+/** 全站统一的应急事件类别字典 */
+export const PLAN_EVENT_TYPES = [
+  '交通事故',
+  '恶劣天气',
+  '交通拥堵',
+  '施工养护',
+  '隧道事故',
+  '桥梁事故',
+  '水毁灾害',
+  '危险货物运输',
+  '设施故障',
+  '综合',
+  '其他',
+] as const
+
 export type PlanSnapshotRow = Record<string, string | number | boolean | null | undefined>
 
 export interface PlanNode {

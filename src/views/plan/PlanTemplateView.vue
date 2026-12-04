@@ -18,34 +18,24 @@ import {
   publishPlanTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
-import type {
-  PlanLinkOptions,
-  PlanNode,
-  PlanResourceRef,
-  PlanStaffRule,
-  PlanTask,
-  PlanTemplate,
-  PlanTemplateFeedback,
-  PlanTemplateLog,
-  PlanVariable,
+import {
+  PLAN_EVENT_TYPES,
+  type PlanLinkOptions,
+  type PlanNode,
+  type PlanResourceRef,
+  type PlanStaffRule,
+  type PlanTask,
+  type PlanTemplate,
+  type PlanTemplateFeedback,
+  type PlanTemplateLog,
+  type PlanVariable,
 } from '@/types/plan'
 
 const authStore = useAuthStore()
 const loading = ref(false)
 const submitting = ref(false)
 
-const EVENT_TYPES = [
-  '恶劣天气',
-  '交通事故',
-  '交通拥堵',
-  '施工养护',
-  '隧道事故',
-  '水毁灾害',
-  '危险货物运输',
-  '设施故障',
-  '综合',
-  '其他',
-]
+const EVENT_TYPES = PLAN_EVENT_TYPES
 const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACTS = ['严重', '较严重', '一般']
@@ -369,7 +359,7 @@ function moveNode(index: number, offset: number) {
   form.value.nodes.splice(target, 0, row)
 }
 
-async function submitTemplate() {
+async function submitTemplate(publishNow = false) {
   const nodes = form.value.nodes
     .filter((node) => node.name?.trim())
     .map((node, index) => ({ ...node, name: node.name.trim(), no: index + 1 }))
@@ -419,11 +409,13 @@ async function submitTemplate() {
   submitting.value = true
   try {
     if (payload.templateId) {
-      await editPlanTemplate(payload)
+      await editPlanTemplate(payload, publishNow)
       ElMessage.success(
-        editingPublished.value
-          ? '模板已修改并转为草稿，请重新发布后生效'
-          : '模板已更新，版本自动升级',
+        publishNow
+          ? '模板修订已保存并保持发布生效'
+          : editingPublished.value
+            ? '模板已修改为草稿（版本已升级），请重新发布后生效'
+            : '模板草稿已更新',
       )
     } else {
       await addPlanTemplate(payload)
@@ -1071,7 +1063,17 @@ async function submitFeedback() {
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitTemplate">保存</el-button>
+        <el-button :loading="submitting" @click="submitTemplate(false)">
+          {{ editingPublished ? '保存为草稿' : '保存' }}
+        </el-button>
+        <el-button
+          v-if="editingPublished && canPublish"
+          type="primary"
+          :loading="submitting"
+          @click="submitTemplate(true)"
+        >
+          保存并发布
+        </el-button>
       </template>
     </el-dialog>
 
