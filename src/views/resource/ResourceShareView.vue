@@ -128,7 +128,8 @@ async function exportShare() {
       mode: shareChannel.value === '邻省推送' ? 'AGREEMENT' : 'MANUAL',
       format: shareFormat.value,
     })
-    saveBlob(blob, `应急资源共享-${shareTarget.value.trim()}.csv`)
+    const ext = shareFormat.value === 'TEXT' ? 'txt' : 'csv'
+    saveBlob(blob, `应急资源共享-${shareTarget.value.trim()}.${ext}`)
     ElMessage.success('已生成共享文件并记录共享台账')
     await loadRecords()
     shareTab.value = 'records'
@@ -143,10 +144,13 @@ async function buildShareText() {
     return
   }
   try {
-    shareTextContent.value = await generateShareText(
-      shareSelection.value.map((item) => item.materialId),
-    )
+    shareTextContent.value = await generateShareText({
+      materialIds: shareSelection.value.map((item) => item.materialId),
+      target: shareTarget.value.trim() || undefined,
+      channel: shareChannel.value || undefined,
+    })
     shareDialog.value = true
+    await loadRecords()
   } catch {
     /* request 层提示 */
   }
@@ -242,7 +246,7 @@ function shareModeLabel(mode: string) {
             empty-text="暂无物资"
             @selection-change="onShareSelection"
           >
-            <el-table-column type="selection" width="46" />
+            <el-table-column type="selection" width="46" :reserve-selection="true" />
             <el-table-column prop="materialName" label="物资" min-width="180" />
             <el-table-column prop="categoryName" label="分类" width="110" />
             <el-table-column label="可供共享" width="120">

@@ -367,6 +367,32 @@ defineExpose({ load })
           <el-col :span="12"
             ><el-form-item label="联系电话"><el-input v-model="warehouseForm.phone" /></el-form-item
           ></el-col>
+          <el-col :span="12"
+            ><el-form-item label="经度（可选）"
+              ><el-input-number
+                v-model="warehouseForm.longitude"
+                :min="-180"
+                :max="180"
+                :precision="6"
+                :step="0.001"
+                :controls="false"
+                placeholder="如 114.514860"
+                style="width: 100%"
+            /></el-form-item>
+          </el-col>
+          <el-col :span="12"
+            ><el-form-item label="纬度（可选）"
+              ><el-input-number
+                v-model="warehouseForm.latitude"
+                :min="-90"
+                :max="90"
+                :precision="6"
+                :step="0.001"
+                :controls="false"
+                placeholder="如 38.042307"
+                style="width: 100%"
+            /></el-form-item>
+          </el-col>
         </el-row>
       </el-form>
       <template #footer>

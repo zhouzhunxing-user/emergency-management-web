@@ -50,6 +50,12 @@ const detailVisible = ref(false)
 const detailDoc = ref<KnowledgeDoc>()
 const detailVersions = ref<KnowledgeVersion[]>([])
 const detailAttachments = ref<CommonAttachment[]>([])
+const reviewDialog = ref(false)
+const reviewTarget = ref<KnowledgeDoc>()
+const reviewForm = reactive<{ remark: string; shared: boolean }>({
+  remark: '内容符合要求，同意发布',
+  shared: false,
+})
 
 const DOC_STATUS: Record<string, string> = {
   DRAFT: '草稿',
@@ -142,29 +148,42 @@ async function submitReview(row: KnowledgeDoc) {
 }
 
 async function reviewDoc(row: KnowledgeDoc, approved: boolean) {
-  let remark: string
-  let shared = false
   if (approved) {
-    const result = await ElMessageBox.prompt('审核意见（可选），并选择是否共享', '审核通过', {
-      inputValue: '内容符合要求，同意发布',
-      confirmButtonText: '发布',
-    }).catch(() => undefined)
-    if (!result) return
-    remark = result.value?.trim() || ''
-    shared = true
-  } else {
-    const result = await ElMessageBox.prompt('请填写退回原因', '审核退回', {
-      inputValidator: (value) => (value?.trim() ? true : '请填写退回原因'),
-    }).catch(() => undefined)
-    if (!result) return
-    remark = result.value.trim()
+    reviewTarget.value = row
+    reviewForm.remark = '内容符合要求，同意发布'
+    reviewForm.shared = Boolean(row.shared)
+    reviewDialog.value = true
+    return
   }
+  const result = await ElMessageBox.prompt('请填写退回原因', '审核退回', {
+    inputValidator: (value) => (value?.trim() ? true : '请填写退回原因'),
+  }).catch(() => undefined)
+  if (!result) return
   try {
-    await auditKnowledgeDoc(row.docId, { approved, remark, shared })
-    ElMessage.success(approved ? '已发布' : '已退回')
+    await auditKnowledgeDoc(row.docId, { approved: false, remark: result.value.trim(), shared: false })
+    ElMessage.success('已退回')
     await loadDocs()
   } catch {
     /* request 层提示 */
+  }
+}
+
+async function confirmPublishDoc() {
+  if (!reviewTarget.value) return
+  submitting.value = true
+  try {
+    await auditKnowledgeDoc(reviewTarget.value.docId, {
+      approved: true,
+      remark: reviewForm.remark.trim(),
+      shared: reviewForm.shared,
+    })
+    ElMessage.success('已发布')
+    reviewDialog.value = false
+    await loadDocs()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -319,7 +338,13 @@ function docStatusLabel(status: string) {
         <el-table-column prop="downloads" label="查看" width="70" align="center" />
         <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="canEdit" link type="primary" @click="openDoc(row)">编辑</el-button>
+            <el-button
+              v-if="canEdit && row.docStatus !== 'PENDING'"
+              link
+              type="primary"
+              @click="openDoc(row)"
+              >编辑</el-button
+            >
             <el-button
               v-if="(canCreate || canEdit) && ['DRAFT', 'REJECTED'].includes(row.docStatus)"
               link
@@ -378,6 +403,25 @@ function docStatusLabel(status: string) {
       <template #footer>
         <el-button @click="docDialog = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitDoc">保存草稿</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 审核发布弹窗 -->
+    <el-dialog v-model="reviewDialog" title="审核通过并发布" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="文献标题">
+          <span>{{ reviewTarget?.title }}</span>
+        </el-form-item>
+        <el-form-item label="审核意见（可选）">
+          <el-input v-model="reviewForm.remark" type="textarea" :rows="3" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="是否对外共享">
+          <el-switch v-model="reviewForm.shared" active-text="共享" inactive-text="仅本机构可见" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="confirmPublishDoc">确认发布</el-button>
       </template>
     </el-dialog>
 

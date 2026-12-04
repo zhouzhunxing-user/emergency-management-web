@@ -58,7 +58,7 @@ export interface ResourceStockMove {
   moveId: number
   orgId: number
   moveNo: string
-  moveType: 'IN' | 'OUT'
+  moveType: 'IN' | 'OUT' | 'CHECK'
   materialId: number
   quantity: number
   batchNo: string | null
@@ -93,6 +93,9 @@ export interface ResourceTransfer {
   quantity: number
   fromLocation: string | null
   toLocation: string
+  receiveWarehouseId?: number | null
+  receiveWarehouseName?: string | null
+  receiveLocation?: string | null
   reason: string | null
   priority: string
   applicant: string | null
@@ -191,6 +194,7 @@ export interface RescueTeam {
   techLevel: string | null
   teamStatus: string
   auditStatus: AuditStatus
+  auditRemark?: string | null
 }
 
 export interface RescueStaff {
@@ -208,6 +212,7 @@ export interface RescueStaff {
   leaveActive?: boolean
   taskBusy?: number
   auditStatus: AuditStatus
+  auditRemark?: string | null
   teamName?: string
   certState?: string
   certs?: StaffCert[]
@@ -256,6 +261,7 @@ export interface EmergencyExpert {
   field: string | null
   specialties: string | null
   auditStatus: AuditStatus
+  auditRemark?: string | null
   dataSource: string
 }
 
@@ -287,6 +293,7 @@ export interface TransportVehicle {
   driver: string | null
   vehicleStatus: string
   auditStatus: AuditStatus
+  auditRemark?: string | null
   location: string | null
   longitude: number | null
   latitude: number | null
@@ -307,6 +314,7 @@ export interface TransportDriver {
   licenseExpire: string | null
   driverStatus: string
   auditStatus: AuditStatus
+  auditRemark?: string | null
   trips: number
 }
 

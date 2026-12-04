@@ -229,6 +229,10 @@ export function completeRescueTask(id: number) {
   return request.post<void>(`/emgResourceLedger/tasks/${id}/complete`)
 }
 
+export function cancelRescueTask(id: number) {
+  return request.post<void>(`/emgResourceLedger/tasks/${id}/cancel`)
+}
+
 // ------------------------------------------------------------------ 专家
 
 export function listExperts(params: {
@@ -429,11 +433,16 @@ export interface ResourceEventOption {
   eventId: number
   eventNo: string
   title: string
+  status?: string
+  orgId?: number
+  orgName?: string
   occurredAt: string | null
 }
 
-export function listResourceEvents() {
-  return request.get<ResourceEventOption[]>('/emgResourceMaterial/events')
+export function listResourceEvents(targetOrgId?: number) {
+  const query = new URLSearchParams()
+  if (targetOrgId) query.set('targetOrgId', String(targetOrgId))
+  return request.get<ResourceEventOption[]>(`/emgResourceMaterial/events${qs(query)}`)
 }
 
 export function createMovesFromEvent(eventId: number) {
@@ -471,8 +480,19 @@ export function outboundTransfer(id: number) {
   return request.post<void>(`/emgResourceMaterial/transfers/${id}/outbound`)
 }
 
-export function signTransfer(id: number) {
-  return request.post<void>(`/emgResourceMaterial/transfers/${id}/sign`)
+export function cancelTransfer(id: number, reason?: string) {
+  return request.post<void>(`/emgResourceMaterial/transfers/${id}/cancel`, { reason })
+}
+
+export function rejectTransferOutbound(id: number, reason: string) {
+  return request.post<void>(`/emgResourceMaterial/transfers/${id}/reject-outbound`, { reason })
+}
+
+export function signTransfer(
+  id: number,
+  data?: { receiveWarehouseId?: number; receiveLocation?: string },
+) {
+  return request.post<void>(`/emgResourceMaterial/transfers/${id}/sign`, data)
 }
 
 export function returnTransfer(id: number) {
@@ -671,6 +691,10 @@ export function exportShareResources(data: {
   return request.downloadPost('/emgResourceKnowledge/share/export', data)
 }
 
-export function generateShareText(materialIds: number[]) {
-  return request.post<string>('/emgResourceKnowledge/share/text', { materialIds })
+export function generateShareText(data: {
+  materialIds: number[]
+  target?: string
+  channel?: string
+}) {
+  return request.post<string>('/emgResourceKnowledge/share/text', data)
 }

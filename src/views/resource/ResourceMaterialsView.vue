@@ -7,6 +7,7 @@ import {
   approveTransfer,
   auditStockCheck,
   auditStockMove,
+  cancelTransfer,
   createStockCheck,
   createStockMove,
   createTransfer,
@@ -29,10 +30,12 @@ import {
   listWarehouses,
   markTransferException,
   outboundTransfer,
+  rejectTransferOutbound,
   returnTransfer,
   saveMaterial,
   signTransfer,
   submitStockCheck,
+  type ResourceEventOption,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -81,7 +84,8 @@ const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 const categories = ref<ResourceCategory[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
 const materials = ref<ResourceMaterial[]>([])
-const eventOptions = ref<Array<{ eventId: number; eventNo: string; title: string }>>([])
+const eventOptions = ref<ResourceEventOption[]>([])
+const transferEventOptions = ref<ResourceEventOption[]>([])
 const materialPage = ref(1)
 const materialPageSize = ref(20)
 const pagedMaterials = computed(() =>
@@ -111,6 +115,12 @@ const moveDialog = ref(false)
 const moveForm = reactive<Partial<ResourceStockMove>>({})
 const transferDialog = ref(false)
 const transferForm = reactive<Partial<ResourceTransfer>>({})
+const signDialog = ref(false)
+const signTarget = ref<ResourceTransfer>()
+const signForm = reactive<{ receiveWarehouseId?: number; receiveLocation: string }>({
+  receiveWarehouseId: undefined,
+  receiveLocation: '调拨接收',
+})
 const checkDialog = ref(false)
 const editingCheckId = ref<number>()
 const checkForm = reactive<{
@@ -126,8 +136,9 @@ const checkForm = reactive<{
   note: '',
 })
 const checkItems = ref<
-  Array<{ materialId: number; name: string; unit: string; bookQty: number; realQty: number }>
+  Array<{ materialId: number; name: string; unit: string; bookQty: number; realQty: number; selected: boolean }>
 >([])
+const selectedCheckCount = computed(() => checkItems.value.filter((item) => item.selected).length)
 const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
 
@@ -269,6 +280,7 @@ function openMaterial(row?: ResourceMaterial) {
     ownerPhone: row?.ownerPhone || '',
     refPrice: row?.refPrice ?? undefined,
     returnable: row?.returnable ?? 0,
+    status: row?.status ?? 1,
   })
   materialDialog.value = true
 }
@@ -396,6 +408,20 @@ async function approveMoveRow(row: ResourceStockMove, approved: boolean) {
 
 // ------------------------------------------------------------------ 调拨
 
+async function loadTransferEvents(targetOrgId?: number) {
+  try {
+    transferEventOptions.value = await listResourceEvents(targetOrgId)
+  } catch {
+    transferEventOptions.value = eventOptions.value
+  }
+}
+
+function eventOptionLabel(item: ResourceEventOption) {
+  const closedTag = item.status === 'CLOSED' ? '（已闭环）' : ''
+  const orgTag = item.orgName && item.orgId && item.orgId !== currentOrgId.value ? ` · ${item.orgName}` : ''
+  return `${item.eventNo} ${item.title}${closedTag}${orgTag}`
+}
+
 function openTransfer(row?: ResourceMaterial) {
   Object.assign(transferForm, {
     materialId: row?.materialId,
@@ -406,9 +432,11 @@ function openTransfer(row?: ResourceMaterial) {
     priority: 'NORMAL',
     planTime: '',
     logistics: '',
-    cost: 0,
+    cost: undefined,
     eventId: undefined,
   })
+  transferEventOptions.value = eventOptions.value
+  void loadTransferEvents(currentOrgId.value)
   transferDialog.value = true
 }
 
@@ -467,13 +495,46 @@ async function doOutbound(row: ResourceTransfer) {
   }
 }
 
+async function doCancelTransfer(row: ResourceTransfer) {
+  const result = await ElMessageBox.prompt('请填写取消原因（可选）', '取消调拨申请', {
+    confirmButtonText: '确认取消',
+    inputPlaceholder: '如 需求变更 / 改由其他仓库供应',
+  }).catch(() => undefined)
+  if (!result) return
+  try {
+    await cancelTransfer(row.transferId, result.value?.trim() || undefined)
+    ElMessage.success('调拨单已取消')
+    await loadTransfers()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function doRejectOutbound(row: ResourceTransfer) {
+  const result = await ElMessageBox.prompt('请填写拒收或退回原因（调出方库存将自动回滚）', '拒收/退回出库', {
+    inputValidator: (value) => (value?.trim() ? true : '请填写拒收/退回原因'),
+    confirmButtonText: '确认退回并回滚库存',
+  }).catch(() => undefined)
+  if (!result) return
+  try {
+    await rejectTransferOutbound(row.transferId, result.value.trim())
+    ElMessage.success('已退回出库，调出方库存已回滚')
+    await loadTransfers()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function doSign(row: ResourceTransfer) {
-  const confirmed = await ElMessageBox.confirm(
-    row.fromOrgId === row.toOrgId
-      ? '确认签收该调拨单？'
-      : `确认签收？物资将登记到「${row.toOrgName}」台账。`,
-    '调拨签收',
-  ).catch(() => false)
+  if (row.fromOrgId !== row.toOrgId) {
+    signTarget.value = row
+    signForm.receiveWarehouseId = warehouses.value[0]?.warehouseId
+    signForm.receiveLocation = row.toLocation || '调拨接收'
+    signDialog.value = true
+    return
+  }
+  const confirmed = await ElMessageBox.confirm('确认签收该调拨单？', '调拨签收').catch(() => false)
   if (!confirmed) return
   try {
     await signTransfer(row.transferId)
@@ -482,6 +543,25 @@ async function doSign(row: ResourceTransfer) {
     await loadMaterials()
   } catch {
     /* request 层提示 */
+  }
+}
+
+async function confirmSignTransfer() {
+  if (!signTarget.value) return
+  submitting.value = true
+  try {
+    await signTransfer(signTarget.value.transferId, {
+      receiveWarehouseId: signForm.receiveWarehouseId,
+      receiveLocation: signForm.receiveLocation.trim() || undefined,
+    })
+    ElMessage.success('已签收并登记至目标仓库台账')
+    signDialog.value = false
+    await loadTransfers()
+    await loadMaterials()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -528,6 +608,7 @@ async function openDraftCheck(row: ResourceStockCheck) {
       unit: item.unit || '',
       bookQty: Number(item.bookQty),
       realQty: Number(item.realQty),
+      selected: true,
     }))
     checkDialog.value = true
   } catch {
@@ -542,17 +623,26 @@ async function loadCheckItems() {
   }
   try {
     const rows = await listMaterials({ warehouseId: checkForm.warehouseId })
-    checkItems.value = rows.map((item) => ({
-      materialId: item.materialId,
-      name: item.materialName,
-      unit: item.unit,
-      bookQty: Number(item.quantity),
-      realQty: Number(item.quantity),
-    }))
-    if (!rows.length) ElMessage.warning('该仓库暂无物资')
+    checkItems.value = rows
+      .filter((item) => item.status !== 0)
+      .map((item) => ({
+        materialId: item.materialId,
+        name: item.materialName,
+        unit: item.unit,
+        bookQty: Number(item.quantity),
+        realQty: Number(item.quantity),
+        selected: true,
+      }))
+    if (!checkItems.value.length) ElMessage.warning('该仓库暂无启用中的物资')
   } catch {
     checkItems.value = []
   }
+}
+
+function toggleAllCheckItems(val: boolean) {
+  checkItems.value.forEach((item) => {
+    item.selected = val
+  })
 }
 
 async function submitCheck() {
@@ -564,6 +654,14 @@ async function submitCheck() {
     ElMessage.warning('请先加载盘点物资')
     return
   }
+  const targetItems =
+    !editingCheckId.value && checkForm.checkMethod === 'SAMPLE'
+      ? checkItems.value.filter((item) => item.selected)
+      : checkItems.value
+  if (!targetItems.length) {
+    ElMessage.warning('抽盘请至少勾选 1 项物资')
+    return
+  }
   submitting.value = true
   try {
     const payload = {
@@ -572,7 +670,7 @@ async function submitCheck() {
       checkMethod: checkForm.checkMethod,
       assignee: checkForm.assignee.trim() || undefined,
       note: checkForm.note,
-      items: checkItems.value.map((item) => ({ materialId: item.materialId, realQty: item.realQty })),
+      items: targetItems.map((item) => ({ materialId: item.materialId, realQty: item.realQty })),
     }
     if (editingCheckId.value) {
       await submitStockCheck(editingCheckId.value, payload)
@@ -710,7 +808,9 @@ const TRANSFER_ACTIONS: Record<string, string> = {
   CREATE: '提交申请',
   APPROVE: '审批通过',
   REJECT: '审批驳回',
+  CANCEL: '取消调拨',
   OUTBOUND: '调拨出库',
+  REJECT_OUTBOUND: '拒收/退回出库',
   SIGN: '调入签收',
   RETURN: '物资归还',
   EXCEPTION: '异常登记',
@@ -734,6 +834,7 @@ const TRANSFER_STATUS: Record<string, string> = {
   SIGNED: '已签收',
   RETURNED: '已归还',
   REJECTED: '已驳回',
+  CANCELLED: '已取消',
 }
 const CHECK_STATUS: Record<string, string> = {
   DRAFT: '草稿',
@@ -773,6 +874,7 @@ function iotLabel(status: string) {
 function statusTag(status: string) {
   if (['ACCEPTED', 'SIGNED', 'ADJUSTED', 'RETURNED'].includes(status)) return 'success'
   if (['REJECTED'].includes(status)) return 'danger'
+  if (['CANCELLED'].includes(status)) return 'info'
   if (['OUTBOUND', 'APPROVED'].includes(status)) return 'primary'
   return 'warning'
 }
@@ -893,9 +995,11 @@ function isToOrg(row: ResourceTransfer) {
             </el-table-column>
             <el-table-column label="状态" width="80" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.warn ? 'warning' : 'success'" size="small">{{
-                  row.warn ? '预警' : '正常'
-                }}</el-tag>
+                <el-tag
+                  :type="row.status === 0 ? 'info' : row.warn ? 'warning' : 'success'"
+                  size="small"
+                  >{{ row.status === 0 ? '停用' : row.warn ? '预警' : '正常' }}</el-tag
+                >
               </template>
             </el-table-column>
             <el-table-column prop="ownerName" label="负责人" width="100" />
@@ -908,20 +1012,26 @@ function isToOrg(row: ResourceTransfer) {
                   >附件</el-button
                 >
                 <el-button
-                  v-if="canStockIn"
+                  v-if="canStockIn && row.status !== 0"
                   link
                   type="success"
                   @click="openMove('IN', row)"
                   >入库</el-button
                 >
-                <el-button v-if="canStockOut" link type="warning" @click="openMove('OUT', row)"
+                <el-button
+                  v-if="canStockOut && row.status !== 0"
+                  link
+                  type="warning"
+                  @click="openMove('OUT', row)"
                   >出库</el-button
                 >
-                <el-dropdown v-if="canTransferCreate || canMaterialEdit || canMaterialDelete" trigger="click">
+                <el-dropdown v-if="(canTransferCreate && row.status !== 0) || canMaterialEdit || canMaterialDelete" trigger="click">
                   <el-button link type="primary">更多</el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item v-if="canTransferCreate" @click="openTransfer(row)"
+                      <el-dropdown-item
+                        v-if="canTransferCreate && row.status !== 0"
+                        @click="openTransfer(row)"
                         >调拨</el-dropdown-item
                       >
                       <el-dropdown-item v-if="canMaterialEdit" @click="openMaterial(row)"
@@ -946,9 +1056,10 @@ function isToOrg(row: ResourceTransfer) {
         <!-- 出入库 -->
         <el-tab-pane label="出入库" name="move">
           <div class="toolbar">
-            <el-select v-model="moveType" placeholder="类型" clearable style="width: 110px">
+            <el-select v-model="moveType" placeholder="类型" clearable style="width: 120px">
               <el-option label="入库" value="IN" />
               <el-option label="出库" value="OUT" />
+              <el-option label="盘点调账" value="CHECK" />
             </el-select>
             <el-select v-model="moveStatus" placeholder="状态" clearable style="width: 120px">
               <el-option label="待审批" value="PENDING" />
@@ -966,11 +1077,13 @@ function isToOrg(row: ResourceTransfer) {
           </div>
           <el-table :data="moves" size="small" row-key="moveId" empty-text="暂无出入库单">
             <el-table-column prop="moveNo" label="单号" width="150" />
-            <el-table-column label="类型" width="70" align="center">
+            <el-table-column label="类型" width="85" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.moveType === 'IN' ? 'success' : 'warning'" size="small">{{
-                  row.moveType === 'IN' ? '入库' : '出库'
-                }}</el-tag>
+                <el-tag
+                  :type="row.moveType === 'IN' ? 'success' : row.moveType === 'OUT' ? 'warning' : 'info'"
+                  size="small"
+                  >{{ row.moveType === 'IN' ? '入库' : row.moveType === 'OUT' ? '出库' : '盘点' }}</el-tag
+                >
               </template>
             </el-table-column>
             <el-table-column label="物资" min-width="170">
@@ -985,6 +1098,9 @@ function isToOrg(row: ResourceTransfer) {
             </el-table-column>
             <el-table-column prop="operator" label="经办人" width="100" />
             <el-table-column prop="moveTime" label="时间" width="160" />
+            <el-table-column prop="note" label="备注" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.note || '—' }}</template>
+            </el-table-column>
             <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">
                 <el-tag :type="statusTag(row.status)" size="small">{{
@@ -992,7 +1108,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="220">
+            <el-table-column label="操作" width="170" fixed="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -1004,7 +1120,6 @@ function isToOrg(row: ResourceTransfer) {
                   <el-button link type="success" @click="approveMoveRow(row, true)">通过</el-button>
                   <el-button link type="warning" @click="approveMoveRow(row, false)">驳回</el-button>
                 </template>
-                <span v-else class="muted">{{ row.note || '—' }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -1020,6 +1135,7 @@ function isToOrg(row: ResourceTransfer) {
               <el-option label="已签收" value="SIGNED" />
               <el-option label="已归还" value="RETURNED" />
               <el-option label="已驳回" value="REJECTED" />
+              <el-option label="已取消" value="CANCELLED" />
             </el-select>
             <el-input
               v-model="transferKeyword"
@@ -1065,7 +1181,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="260">
+            <el-table-column label="操作" width="300" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openProgress(row)">进度</el-button>
                 <template v-if="canTransferApprove && row.status === 'PENDING' && isFromOrg(row)">
@@ -1080,11 +1196,32 @@ function isToOrg(row: ResourceTransfer) {
                   >出库</el-button
                 >
                 <el-button
+                  v-if="
+                    (canTransferCreate || canTransferApprove || canTransferOutbound) &&
+                    (row.status === 'PENDING' || row.status === 'APPROVED') &&
+                    isFromOrg(row)
+                  "
+                  link
+                  type="info"
+                  @click="doCancelTransfer(row)"
+                  >取消</el-button
+                >
+                <el-button
                   v-if="canTransferSign && row.status === 'OUTBOUND' && isToOrg(row)"
                   link
                   type="success"
                   @click="doSign(row)"
                   >签收</el-button
+                >
+                <el-button
+                  v-if="
+                    row.status === 'OUTBOUND' &&
+                    ((canTransferSign && isToOrg(row)) || (canTransferOutbound && isFromOrg(row)))
+                  "
+                  link
+                  type="danger"
+                  @click="doRejectOutbound(row)"
+                  >拒收退回</el-button
                 >
                 <el-button
                   v-if="canTransferReturn && row.status === 'SIGNED' && isToOrg(row) && row.returnable === 1"
@@ -1093,7 +1230,9 @@ function isToOrg(row: ResourceTransfer) {
                   @click="doReturn(row)"
                   >归还</el-button
                 >
-                <span v-if="row.status === 'REJECTED'" class="muted">{{ row.rejectReason || '已驳回' }}</span>
+                <span v-if="row.status === 'REJECTED' || row.status === 'CANCELLED'" class="muted">{{
+                  row.rejectReason || (row.status === 'CANCELLED' ? '已取消' : '已驳回')
+                }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -1259,8 +1398,16 @@ function isToOrg(row: ResourceTransfer) {
           </el-col>
           <el-col :span="12"
             ><el-form-item label="库存数量"
-              ><el-input-number v-model="materialForm.quantity" :min="0" style="width: 100%"
-            /></el-form-item>
+              ><el-input-number
+                v-model="materialForm.quantity"
+                :min="0"
+                :disabled="Boolean(materialForm.materialId)"
+                style="width: 100%"
+              />
+              <div v-if="materialForm.materialId" class="field-hint">
+                既有物资库存不可直接修改，请走入库、出库或盘点审批调账留痕
+              </div></el-form-item
+            >
           </el-col>
           <el-col :span="12"
             ><el-form-item label="预警阈值"
@@ -1269,6 +1416,16 @@ function isToOrg(row: ResourceTransfer) {
                 :min="0"
                 style="width: 100%"
             /></el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="启用状态">
+              <div class="switch-line">
+                <el-switch v-model="materialForm.status" :active-value="1" :inactive-value="0" />
+                <span class="switch-hint">{{
+                  materialForm.status === 0 ? '已停用（不计入低库存预警）' : '启用中'
+                }}</span>
+              </div>
+            </el-form-item>
           </el-col>
           <el-col :span="12"
             ><el-form-item label="参考单价（元）"
@@ -1349,13 +1506,13 @@ function isToOrg(row: ResourceTransfer) {
             v-model="moveForm.eventId"
             clearable
             filterable
-            placeholder="可选，用于按事件汇总处置成本"
+            placeholder="可选，用于按事件汇总处置成本（含近 90 天已闭环事件）"
             style="width: 100%"
           >
             <el-option
               v-for="item in eventOptions"
               :key="item.eventId"
-              :label="`${item.eventNo} ${item.title}`"
+              :label="eventOptionLabel(item)"
               :value="item.eventId"
             />
           </el-select>
@@ -1430,6 +1587,7 @@ function isToOrg(row: ResourceTransfer) {
             filterable
             placeholder="请选择调入机构（支持跨集团）"
             style="width: 100%"
+            @change="(val: number) => loadTransferEvents(val)"
           >
             <el-option
               v-for="item in transferTargets"
@@ -1447,13 +1605,13 @@ function isToOrg(row: ResourceTransfer) {
             v-model="transferForm.eventId"
             clearable
             filterable
-            placeholder="可选，用于按事件汇总处置成本"
+            placeholder="可选，支持关联本机构/调入机构事件及近 90 天已闭环事件"
             style="width: 100%"
           >
             <el-option
-              v-for="item in eventOptions"
+              v-for="item in transferEventOptions"
               :key="item.eventId"
-              :label="`${item.eventNo} ${item.title}`"
+              :label="eventOptionLabel(item)"
               :value="item.eventId"
             />
           </el-select>
@@ -1469,26 +1627,73 @@ function isToOrg(row: ResourceTransfer) {
           />
         </el-form-item>
         <el-row :gutter="16">
-          <el-col :span="12"
-            ><el-form-item label="计划送达时间"
-              ><el-date-picker
+          <el-col :span="8">
+            <el-form-item label="计划送达时间">
+              <el-date-picker
                 v-model="transferForm.planTime"
                 type="datetime"
                 value-format="YYYY-MM-DD HH:mm:ss"
                 placeholder="请选择计划送达时间"
                 style="width: 100%"
-            /></el-form-item>
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="运输方式"
-              ><el-input v-model="transferForm.logistics" placeholder="自有车辆 / 外协"
-            /></el-form-item>
-          ></el-col>
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="运输方式">
+              <el-input v-model="transferForm.logistics" placeholder="自有车辆 / 外协" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="预计成本（元，可选）">
+              <el-input-number
+                v-model="transferForm.cost"
+                :min="0"
+                :precision="2"
+                :controls="false"
+                placeholder="留空按默认台班价"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
         </el-row>
       </el-form>
       <template #footer>
         <el-button @click="transferDialog = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitTransfer">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 跨机构调拨签收弹窗 -->
+    <el-dialog v-model="signDialog" title="跨机构调拨签收" width="460px">
+      <el-form label-position="top">
+        <el-form-item label="调拨物资">
+          <span
+            >{{ signTarget?.materialName }} {{ signTarget?.quantity }}{{ signTarget?.unit }}（来自
+            {{ signTarget?.fromOrgName }}）</span
+          >
+        </el-form-item>
+        <el-form-item label="接收仓库">
+          <el-select
+            v-model="signForm.receiveWarehouseId"
+            clearable
+            placeholder="请选择入账仓库（默认本机构首个启用仓库）"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in warehouses"
+              :key="item.warehouseId"
+              :label="item.warehouseName"
+              :value="item.warehouseId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="接收货位">
+          <el-input v-model="signForm.receiveLocation" placeholder="如 A区-01货位 / 调拨接收" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="signDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="confirmSignTransfer">确认签收</el-button>
       </template>
     </el-dialog>
 
@@ -1532,7 +1737,25 @@ function isToOrg(row: ResourceTransfer) {
         <el-form-item label="备注">
           <el-input v-model="checkForm.note" maxlength="300" />
         </el-form-item>
+        <div
+          v-if="!editingCheckId && checkForm.checkMethod === 'SAMPLE' && checkItems.length"
+          class="toolbar"
+        >
+          <span class="muted">抽盘仅保存勾选物资：已选 {{ selectedCheckCount }} / {{ checkItems.length }} 项</span>
+          <el-button link type="primary" @click="toggleAllCheckItems(true)">全选</el-button>
+          <el-button link type="info" @click="toggleAllCheckItems(false)">全不选</el-button>
+        </div>
         <el-table :data="checkItems" size="small" max-height="320" empty-text="选择仓库后自动带出物资">
+          <el-table-column
+            v-if="!editingCheckId && checkForm.checkMethod === 'SAMPLE'"
+            label="抽盘"
+            width="60"
+            align="center"
+          >
+            <template #default="{ row }">
+              <el-checkbox v-model="row.selected" />
+            </template>
+          </el-table-column>
           <el-table-column prop="name" label="物资" min-width="180" />
           <el-table-column prop="bookQty" label="账面数量" width="110" align="right" />
           <el-table-column label="实盘数量" width="160">
