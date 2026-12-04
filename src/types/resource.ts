@@ -224,6 +224,7 @@ export interface StaffCert {
   issuer: string | null
   state?: string
   daysLeft?: number | null
+  warnDays?: number | null
 }
 
 export interface RescueTask {
@@ -431,6 +432,7 @@ export interface ResourceMapPoint {
 export interface ResourceSummary {
   kpi: Record<string, number>
   todo: Record<string, number>
+  certWarnDays?: number
   categories: {
     categoryId: number
     categoryName: string

@@ -502,6 +502,20 @@ export function createStockCheck(data: {
   return request.post<number>('/emgResourceMaterial/checks', data)
 }
 
+export function submitStockCheck(
+  id: number,
+  data: {
+    warehouseId?: number
+    checkDate?: string
+    checkMethod?: string
+    assignee?: string
+    note?: string
+    items: { materialId: number; realQty: number }[]
+  },
+) {
+  return request.put<void>(`/emgResourceMaterial/checks/${id}`, data)
+}
+
 export function auditStockCheck(id: number, data: AuditPayload) {
   return request.post<void>(`/emgResourceMaterial/checks/${id}/audit`, data)
 }

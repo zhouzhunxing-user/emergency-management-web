@@ -178,6 +178,13 @@ onMounted(() => {
   if (['org', 'staff', 'expert', 'transport'].includes(queryTab)) {
     tab.value = queryTab as typeof tab.value
   }
+  const subTab = String(route.query.subTab || '')
+  if (tab.value === 'staff' && ['team', 'person', 'task'].includes(subTab)) {
+    staffTab.value = subTab as typeof staffTab.value
+  }
+  if (tab.value === 'transport' && ['company', 'vehicle', 'driver'].includes(subTab)) {
+    transportTab.value = subTab as typeof transportTab.value
+  }
   if (typeof route.query.auditStatus === 'string') {
     orgAudit.value = route.query.auditStatus
     expertAudit.value = route.query.auditStatus
@@ -1225,7 +1232,8 @@ function vehicleStatusLabel(status: string) {
                   style="width: 200px"
                   @keyup.enter="loadStaff"
                 />
-                <el-select v-model="staffCert" placeholder="资质状态" clearable style="width: 130px">
+                <el-select v-model="staffCert" placeholder="资质状态" clearable style="width: 160px">
+                  <el-option label="预警（已过期/即将到期）" value="WARN" />
                   <el-option label="有效" value="VALID" />
                   <el-option label="即将到期" value="EXPIRING" />
                   <el-option label="已过期" value="EXPIRED" />
@@ -1804,7 +1812,7 @@ function vehicleStatusLabel(status: string) {
     <!-- 资质抽屉 -->
     <el-drawer v-model="certDrawer" :title="`${certStaff?.staffName || ''} · 资质证书`" size="520px">
       <div class="toolbar">
-        <span class="muted">有效期不足 60 天会标记为即将到期</span>
+        <span class="muted">有效期不足 {{ certs[0]?.warnDays || 60 }} 天会标记为即将到期</span>
         <el-button v-if="canStaffCert" type="primary" size="small" :icon="Plus" @click="openCertForm()"
           >新增资质</el-button
         >

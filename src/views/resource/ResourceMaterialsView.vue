@@ -32,6 +32,7 @@ import {
   returnTransfer,
   saveMaterial,
   signTransfer,
+  submitStockCheck,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -111,6 +112,7 @@ const moveForm = reactive<Partial<ResourceStockMove>>({})
 const transferDialog = ref(false)
 const transferForm = reactive<Partial<ResourceTransfer>>({})
 const checkDialog = ref(false)
+const editingCheckId = ref<number>()
 const checkForm = reactive<{
   warehouseId?: number
   checkDate: string
@@ -140,8 +142,11 @@ onMounted(() => {
     tab.value = queryTab as typeof tab.value
   }
   if (typeof route.query.status === 'string') {
-    moveStatus.value = route.query.status
-    transferStatus.value = route.query.status
+    if (tab.value === 'check') checkStatus.value = route.query.status
+    else {
+      moveStatus.value = route.query.status
+      transferStatus.value = route.query.status
+    }
   }
   void reload().then(() => {
     if (route.query.create === '1') openMaterial()
@@ -498,6 +503,7 @@ async function doReturn(row: ResourceTransfer) {
 // ------------------------------------------------------------------ 盘点
 
 function openCheck() {
+  editingCheckId.value = undefined
   checkForm.warehouseId = undefined
   checkForm.checkDate = today()
   checkForm.checkMethod = 'FULL'
@@ -505,6 +511,28 @@ function openCheck() {
   checkForm.note = ''
   checkItems.value = []
   checkDialog.value = true
+}
+
+async function openDraftCheck(row: ResourceStockCheck) {
+  try {
+    const detail = await getStockCheckDetail(row.checkId)
+    editingCheckId.value = row.checkId
+    checkForm.warehouseId = detail.check.warehouseId
+    checkForm.checkDate = detail.check.checkDate || today()
+    checkForm.checkMethod = detail.check.checkMethod || 'FULL'
+    checkForm.assignee = detail.check.assignee || ''
+    checkForm.note = detail.check.note || ''
+    checkItems.value = detail.items.map((item) => ({
+      materialId: item.materialId,
+      name: item.materialName,
+      unit: item.unit || '',
+      bookQty: Number(item.bookQty),
+      realQty: Number(item.realQty),
+    }))
+    checkDialog.value = true
+  } catch {
+    /* request 层提示 */
+  }
 }
 
 async function loadCheckItems() {
@@ -538,16 +566,23 @@ async function submitCheck() {
   }
   submitting.value = true
   try {
-    await createStockCheck({
+    const payload = {
       warehouseId: checkForm.warehouseId,
       checkDate: checkForm.checkDate,
       checkMethod: checkForm.checkMethod,
       assignee: checkForm.assignee.trim() || undefined,
       note: checkForm.note,
       items: checkItems.value.map((item) => ({ materialId: item.materialId, realQty: item.realQty })),
-    })
-    ElMessage.success('盘点单已生成，有差异需审批')
+    }
+    if (editingCheckId.value) {
+      await submitStockCheck(editingCheckId.value, payload)
+      ElMessage.success('盘点实盘数已提交，有差异需审批')
+    } else {
+      await createStockCheck(payload)
+      ElMessage.success('盘点单已生成，有差异需审批')
+    }
     checkDialog.value = false
+    editingCheckId.value = undefined
     await loadChecks()
   } catch {
     /* request 层提示 */
@@ -1068,6 +1103,7 @@ function isToOrg(row: ResourceTransfer) {
         <el-tab-pane label="盘点" name="check">
           <div class="toolbar">
             <el-select v-model="checkStatus" placeholder="状态" clearable style="width: 140px" @change="loadChecks">
+              <el-option label="草稿" value="DRAFT" />
               <el-option label="差异待审批" value="DIFF_PENDING" />
               <el-option label="已调整" value="ADJUSTED" />
               <el-option label="已驳回" value="REJECTED" />
@@ -1108,6 +1144,13 @@ function isToOrg(row: ResourceTransfer) {
               <template #default="{ row }">
                 <el-button link type="primary" @click="openReport(row)">报告</el-button>
                 <el-button link type="primary" @click="openCheckDetail(row)">明细</el-button>
+                <el-button
+                  v-if="canCheckCreate && (row.status === 'DRAFT' || row.status === 'CHECKING')"
+                  link
+                  type="primary"
+                  @click="openDraftCheck(row)"
+                  >填报提交</el-button
+                >
                 <template v-if="canCheckApprove && row.status === 'DIFF_PENDING'">
                   <el-button link type="success" @click="approveCheckRow(row, true)">调整通过</el-button>
                   <el-button link type="warning" @click="approveCheckRow(row, false)">驳回</el-button>
@@ -1450,12 +1493,17 @@ function isToOrg(row: ResourceTransfer) {
     </el-dialog>
 
     <!-- 盘点表单 -->
-    <el-dialog v-model="checkDialog" title="新建盘点" width="720px">
+    <el-dialog v-model="checkDialog" :title="editingCheckId ? '填报周期盘点单' : '新建盘点'" width="720px">
       <el-form label-position="top">
         <el-row :gutter="12">
           <el-col :span="8"
             ><el-form-item label="盘点仓库" required>
-              <el-select v-model="checkForm.warehouseId" style="width: 100%" @change="loadCheckItems">
+              <el-select
+                v-model="checkForm.warehouseId"
+                :disabled="Boolean(editingCheckId)"
+                style="width: 100%"
+                @change="loadCheckItems"
+              >
                 <el-option
                   v-for="item in warehouses"
                   :key="item.warehouseId"
@@ -1500,7 +1548,9 @@ function isToOrg(row: ResourceTransfer) {
       </el-form>
       <template #footer>
         <el-button @click="checkDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitCheck">生成盘点单</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCheck">{{
+          editingCheckId ? '提交实盘结果' : '生成盘点单'
+        }}</el-button>
       </template>
     </el-dialog>
 

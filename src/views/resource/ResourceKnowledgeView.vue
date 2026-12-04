@@ -321,7 +321,7 @@ function docStatusLabel(status: string) {
           <template #default="{ row }">
             <el-button v-if="canEdit" link type="primary" @click="openDoc(row)">编辑</el-button>
             <el-button
-              v-if="canCreate && ['DRAFT', 'REJECTED'].includes(row.docStatus)"
+              v-if="(canCreate || canEdit) && ['DRAFT', 'REJECTED'].includes(row.docStatus)"
               link
               type="success"
               @click="submitReview(row)"

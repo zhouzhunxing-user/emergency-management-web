@@ -31,57 +31,69 @@ const readOnly = computed(() => authStore.readOnly)
 const canCreateMaterial = computed(
   () => !readOnly.value && authStore.hasPermission('resource:material:create'),
 )
-const todoTotal = computed(() => Object.values(summary.value.todo).reduce((sum, value) => sum + (value || 0), 0))
-const todoItems = computed(() => [
-  {
-    label: '调拨待审批',
-    value: summary.value.todo.transferPending || 0,
-    path: '/resource/materials',
-    query: { tab: 'transfer', status: 'PENDING' },
-  },
-  {
-    label: '出入库待审批',
-    value: summary.value.todo.movePending || 0,
-    path: '/resource/materials',
-    query: { tab: 'move', status: 'PENDING' },
-  },
-  {
-    label: '盘点差异待审批',
-    value: summary.value.todo.checkPending || 0,
-    path: '/resource/materials',
-    query: { tab: 'check' },
-  },
-  {
-    label: '机构待审核',
-    value: summary.value.todo.orgPending || 0,
-    path: '/resource/ledger',
-    query: { tab: 'org', auditStatus: 'PENDING' },
-  },
-  {
-    label: '队伍与人员待审核',
-    value: (summary.value.todo.teamPending || 0) + (summary.value.todo.staffPending || 0),
-    path: '/resource/ledger',
-    query: { tab: 'staff' },
-  },
-  {
-    label: '专家待审核',
-    value: summary.value.todo.expertPending || 0,
-    path: '/resource/ledger',
-    query: { tab: 'expert', auditStatus: 'PENDING' },
-  },
-  {
-    label: '运力待审核',
-    value: summary.value.todo.vehiclePending || 0,
-    path: '/resource/ledger',
-    query: { tab: 'transport' },
-  },
-  {
-    label: `资质 ${summary.value.todo.certWarnDays || 60} 天内到期`,
-    value: summary.value.todo.certExpiring || 0,
-    path: '/resource/ledger',
-    query: { tab: 'staff', certState: 'EXPIRING' },
-  },
-])
+const todoItems = computed(() => {
+  const todo = summary.value.todo
+  const companyPending = todo.companyPending || 0
+  const vehiclePending = todo.vehiclePending || 0
+  const driverPending = todo.driverPending || 0
+  const transportSubTab =
+    companyPending > 0 ? 'company' : vehiclePending > 0 ? 'vehicle' : driverPending > 0 ? 'driver' : 'company'
+  const teamPending = todo.teamPending || 0
+  const staffPending = todo.staffPending || 0
+  const staffSubTab = teamPending > 0 && staffPending === 0 ? 'team' : 'person'
+  const warnDays = summary.value.certWarnDays || todo.certWarnDays || 60
+  return [
+    {
+      label: '调拨待审批',
+      value: todo.transferPending || 0,
+      path: '/resource/materials',
+      query: { tab: 'transfer', status: 'PENDING' },
+    },
+    {
+      label: '出入库待审批',
+      value: todo.movePending || 0,
+      path: '/resource/materials',
+      query: { tab: 'move', status: 'PENDING' },
+    },
+    {
+      label: '盘点差异待审批',
+      value: todo.checkPending || 0,
+      path: '/resource/materials',
+      query: { tab: 'check', status: 'DIFF_PENDING' },
+    },
+    {
+      label: '机构待审核',
+      value: todo.orgPending || 0,
+      path: '/resource/ledger',
+      query: { tab: 'org', auditStatus: 'PENDING' },
+    },
+    {
+      label: '队伍与人员待审核',
+      value: teamPending + staffPending,
+      path: '/resource/ledger',
+      query: { tab: 'staff', subTab: staffSubTab },
+    },
+    {
+      label: '专家待审核',
+      value: todo.expertPending || 0,
+      path: '/resource/ledger',
+      query: { tab: 'expert', auditStatus: 'PENDING' },
+    },
+    {
+      label: '运力待审核',
+      value: companyPending + vehiclePending + driverPending,
+      path: '/resource/ledger',
+      query: { tab: 'transport', subTab: transportSubTab, auditStatus: 'PENDING' },
+    },
+    {
+      label: `资质已过期 / ${warnDays} 天内到期`,
+      value: todo.certExpiring || 0,
+      path: '/resource/ledger',
+      query: { tab: 'staff', subTab: 'person', certState: 'WARN' },
+    },
+  ]
+})
+const todoTotal = computed(() => todoItems.value.reduce((sum, item) => sum + (item.value || 0), 0))
 
 onMounted(load)
 watch(
