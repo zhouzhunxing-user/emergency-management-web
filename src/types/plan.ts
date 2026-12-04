@@ -137,10 +137,13 @@ export interface PlanTemplate {
   keywords?: string
   version?: string
   status?: string
+  shareScope?: string
+  shared?: boolean
   dataSource?: string
   effectiveDate?: string
   usageCount?: number
   ownerName?: string
+  sourceEventId?: number
   description?: string
   nodes?: PlanNode[]
   tasks?: PlanTask[]
@@ -283,6 +286,28 @@ export interface PlanPushChannel {
   note?: string | null
 }
 
+export interface PlanEventStockMove {
+  moveId: number
+  moveNo: string
+  materialId?: number
+  materialName: string
+  unit?: string
+  quantity: number
+  warehouseName?: string
+  status: string
+  operator?: string
+  moveTime?: string
+  note?: string
+}
+
+export interface PlanDisposalAdjustRequest {
+  note?: string
+  nodes?: PlanSnapshotRow[]
+  tasks?: PlanSnapshotRow[]
+  resources?: PlanSnapshotRow[]
+  staff?: PlanSnapshotRow[]
+}
+
 export interface PlanEventDetail {
   event: PlanEvent
   disposal?: PlanDisposal | null
@@ -290,6 +315,8 @@ export interface PlanEventDetail {
   reviews: PlanReview[]
   pushes: PlanPush[]
   pushChannel?: PlanPushChannel | null
+  stockMoves?: PlanEventStockMove[]
+  phonePlain?: boolean
 }
 
 export interface PlanScopeSummary {
@@ -311,7 +338,21 @@ export interface PlanLinkOptions {
 }
 
 export interface PlanMatchCandidate {
-  template: PlanTemplate
+  candidateKey: string
+  sourceType: 'PLAN' | 'TEMPLATE'
+  planId?: number | null
+  templateId?: number | null
+  name: string
+  code?: string
+  version?: string
+  eventType?: string
+  levels?: string
+  impacts?: string
+  roads?: string
+  orgName?: string
+  shared?: boolean
+  plan?: PlanDoc
+  template?: PlanTemplate
   score: number
   nodes: PlanNode[]
   tasks: PlanTask[]
@@ -325,6 +366,7 @@ export interface PlanEventMatches {
   candidates: PlanMatchCandidate[]
   excluded: number
   plans: Array<{ plan: PlanDoc; score: number }>
+  phonePlain?: boolean
 }
 
 export interface PlanCompareRow {

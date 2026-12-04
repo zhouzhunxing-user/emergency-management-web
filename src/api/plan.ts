@@ -4,6 +4,7 @@ import type {
   PlanBasisDoc,
   PlanCase,
   PlanCompareResult,
+  PlanDisposalAdjustRequest,
   PlanDoc,
   PlanDrill,
   PlanEvent,
@@ -239,6 +240,10 @@ export function addPlanEvent(data: PlanEvent) {
   return request.post<number>('/emgPlanEvent', data)
 }
 
+export function editPlanEvent(id: number, data: PlanEvent) {
+  return request.put<void>(`/emgPlanEvent/${id}`, data)
+}
+
 export function confirmPlanEvent(id: number, level?: string, impactDegree?: string) {
   return request.post<void>(`/emgPlanEvent/${id}/confirm`, { level, impactDegree })
 }
@@ -247,12 +252,16 @@ export function getPlanEventMatches(id: number) {
   return request.get<PlanEventMatches>(`/emgPlanEvent/${id}/matches`)
 }
 
-export function generatePlanDisposal(id: number, templateId: number) {
-  return request.post<number>(`/emgPlanEvent/${id}/generate`, { templateId })
+export function generatePlanDisposal(
+  id: number,
+  payload: { planId?: number | null; templateId?: number | null },
+) {
+  return request.post<number>(`/emgPlanEvent/${id}/generate`, payload)
 }
 
-export function adjustPlanDisposal(id: number, note: string) {
-  return request.post<void>(`/emgPlanEvent/${id}/adjust`, { note })
+export function adjustPlanDisposal(id: number, payload: PlanDisposalAdjustRequest | string) {
+  const body = typeof payload === 'string' ? { note: payload } : payload
+  return request.post<void>(`/emgPlanEvent/${id}/adjust`, body)
 }
 
 export function pushPlanEvent(id: number, note?: string) {
@@ -263,8 +272,12 @@ export function closePlanEvent(id: number) {
   return request.post<void>(`/emgPlanEvent/${id}/close`)
 }
 
-export function startPlanEvent(id: number) {
-  return request.post<void>(`/emgPlanEvent/${id}/start`)
+export function startPlanEvent(id: number, note?: string) {
+  return request.post<void>(`/emgPlanEvent/${id}/start`, note ? { note } : {})
+}
+
+export function cancelPlanEvent(id: number, reason: string) {
+  return request.post<void>(`/emgPlanEvent/${id}/cancel`, { reason })
 }
 
 export function listPlanEventTimeline(id: number) {

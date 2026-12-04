@@ -6,12 +6,14 @@ import { Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import {
   addEvalReward,
+  addEvalTask,
   adjustEvalReward,
   confirmEvalCost,
   confirmEvalLoss,
   confirmEvalReward,
   generateEvalReport,
   getEvalLossDetail,
+  getEvalObjects,
   getEvalReport,
   listEvalRewardLogs,
   listEvalLossStandards,
@@ -44,6 +46,7 @@ import type {
   EvalLossDetail,
   EvalLossItem,
   EvalLossStandard,
+  EvalObject,
   EvalReward,
   EvalRewardLog,
   EvalTask,
@@ -97,7 +100,12 @@ const canLossConfirm = computed(() => !readOnly.value && authStore.hasPermission
 const canRewardEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:edit'))
 const canRewardConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:confirm'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const canCreateEventTask = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
+const createVisible = ref(false)
+const createSubmitting = ref(false)
+const eventObjects = ref<EvalObject[]>([])
+const createEventId = ref<number>()
 
 const costTotal = computed(() =>
   costRows.value.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unitPrice || 0), 0),
@@ -582,6 +590,39 @@ async function showLogs(reward: EvalReward) {
 function statusLabel(status: string) {
   return VERIFY_STATUS_LABELS[status] || status
 }
+
+async function openCreateEventTask() {
+  createEventId.value = undefined
+  createVisible.value = true
+  try {
+    const all = await getEvalObjects('LOSS')
+    const existingEventIds = new Set(
+      tasks.value.filter((item) => item.status !== 'CANCELLED' && item.eventId).map((item) => item.eventId),
+    )
+    eventObjects.value = all.filter((item) => !existingEventIds.has(item.objectId))
+  } catch {
+    eventObjects.value = []
+  }
+}
+
+async function submitCreateEventTask() {
+  if (!createEventId.value) {
+    ElMessage.warning('请选择需要补建灾害损失评估的已闭环事件')
+    return
+  }
+  createSubmitting.value = true
+  try {
+    const taskId = await addEvalTask({ evalType: 'LOSS', objectId: createEventId.value })
+    ElMessage.success('灾害损失评估任务已补建')
+    createVisible.value = false
+    selectedId.value = taskId
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    createSubmitting.value = false
+  }
+}
 </script>
 
 <template>
@@ -591,6 +632,9 @@ function statusLabel(status: string) {
       description="处置成本按事件关联的出入库与调拨自动带入；成本、损失核定后作为评估与报告依据。"
     >
       <template #actions>
+        <el-button v-if="canCreateEventTask" :icon="Plus" @click="openCreateEventTask">
+          补建事件评估
+        </el-button>
         <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="loadDetail" />
       </template>
     </AppPageHeader>
@@ -1035,6 +1079,32 @@ function statusLabel(status: string) {
         <el-table-column prop="operator" label="操作人" width="90" />
         <el-table-column prop="note" label="说明" min-width="160" show-overflow-tooltip />
       </el-table>
+    </el-dialog>
+
+    <el-dialog v-model="createVisible" title="补建灾害损失评估任务" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="选择已闭环事件" required>
+          <el-select
+            v-model="createEventId"
+            filterable
+            placeholder="仅列出尚未建立灾害损失评估的已闭环事件"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in eventObjects"
+              :key="item.objectId"
+              :label="`${item.name}（${item.sub || '—'}）`"
+              :value="item.objectId"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="createSubmitting" @click="submitCreateEventTask">
+          确认补建
+        </el-button>
+      </template>
     </el-dialog>
   </section>
 </template>

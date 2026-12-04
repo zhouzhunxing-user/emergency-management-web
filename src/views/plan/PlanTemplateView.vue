@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
@@ -56,6 +56,16 @@ const STATUS_MAP: Record<string, string> = {
   PUBLISHED: '已发布',
   DISABLED: '已停用',
 }
+const SHARE_SCOPE_MAP: Record<string, string> = {
+  LOCAL: '仅本级',
+  DESCENDANTS: '向下级共享',
+  ALL: '全平台共享',
+}
+const SHARE_SCOPE_OPTIONS = [
+  { label: '仅本机构使用', value: 'LOCAL' },
+  { label: '向下级单位共享', value: 'DESCENDANTS' },
+  { label: '全平台共享', value: 'ALL' },
+]
 const LOG_ACTIONS: Record<string, string> = {
   CREATE: '新增',
   UPDATE: '修改',
@@ -100,6 +110,7 @@ interface TemplateForm {
   region: string
   envFactors: string
   keywords: string
+  shareScope: string
   version: string
   description: string
   nodes: PlanNode[]
@@ -123,6 +134,7 @@ function createForm(): TemplateForm {
     region: '',
     envFactors: '',
     keywords: '',
+    shareScope: 'LOCAL',
     version: 'V1.0',
     description: '',
     nodes: [{ name: '' }],
@@ -160,8 +172,21 @@ const feedbackForm = reactive<PlanTemplateFeedback>({
 
 onMounted(() => {
   void loadTemplates()
-  void loadLinkOptions()
+  if (canCreate.value || canEdit.value) {
+    void loadLinkOptions()
+  }
 })
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    templatePage.value = 1
+    void loadTemplates()
+    if (canCreate.value || canEdit.value) {
+      void loadLinkOptions()
+    }
+  },
+)
 
 async function loadLinkOptions() {
   try {
@@ -204,6 +229,14 @@ function reload() {
 
 function statusLabel(value: string | undefined) {
   return STATUS_MAP[value || ''] || value || '—'
+}
+
+function shareScopeLabel(value: string | undefined) {
+  return SHARE_SCOPE_MAP[value || 'LOCAL'] || '仅本级'
+}
+
+function isLocalRow(row: PlanTemplate) {
+  return !row.shared && row.orgId === authStore.userInfo?.currentOrgId
 }
 
 function dataSourceLabel(source?: string) {
@@ -279,6 +312,7 @@ function fillForm(detail: PlanTemplate) {
     region: detail.region || '',
     envFactors: detail.envFactors || '',
     keywords: detail.keywords || '',
+    shareScope: detail.shareScope || 'LOCAL',
     version: detail.version || 'V1.0',
     description: detail.description || '',
     nodes: detail.nodes?.length ? detail.nodes.map((item) => ({ ...item })) : [{ name: '' }],
@@ -372,6 +406,7 @@ async function submitTemplate() {
     region: form.value.region.trim() || undefined,
     envFactors: form.value.envFactors.trim() || undefined,
     keywords: form.value.keywords.trim() || undefined,
+    shareScope: form.value.shareScope || 'LOCAL',
     version: form.value.version || undefined,
     description: form.value.description.trim() || undefined,
     nodes,
@@ -624,6 +659,17 @@ async function submitFeedback() {
           </template>
         </el-table-column>
         <el-table-column prop="version" label="版本" width="80" />
+        <el-table-column label="共享范围" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.shared" type="primary" size="small">上级共享</el-tag>
+            <el-tag
+              v-else
+              :type="row.shareScope && row.shareScope !== 'LOCAL' ? 'success' : 'info'"
+              size="small"
+              >{{ shareScopeLabel(row.shareScope) }}</el-tag
+            >
+          </template>
+        </el-table-column>
         <el-table-column label="数据来源" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="row.dataSource === 'DEMO' ? 'info' : 'success'" size="small">{{
@@ -642,28 +688,30 @@ async function submitFeedback() {
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openView(row)">查看</el-button>
-            <el-button v-if="canEdit" link type="primary" @click="openTemplate(row)">编辑</el-button>
+            <el-button v-if="canEdit && isLocalRow(row)" link type="primary" @click="openTemplate(row)"
+              >编辑</el-button
+            >
             <el-dropdown trigger="click">
               <el-button link type="primary">更多</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item
-                    v-if="canPublish && row.status !== 'PUBLISHED'"
+                    v-if="canPublish && isLocalRow(row) && row.status !== 'PUBLISHED'"
                     @click="openPublish(row)"
                     >发布</el-dropdown-item
                   >
                   <el-dropdown-item
-                    v-if="canPublish && row.status === 'PUBLISHED'"
+                    v-if="canPublish && isLocalRow(row) && row.status === 'PUBLISHED'"
                     @click="doDisable(row)"
                     >停用</el-dropdown-item
                   >
                   <el-dropdown-item
-                    v-if="canDelete && row.status !== 'PUBLISHED'"
+                    v-if="canDelete && isLocalRow(row) && row.status !== 'PUBLISHED'"
                     @click="doDelete(row)"
                     >删除</el-dropdown-item
                   >
                   <el-dropdown-item @click="openLogs(row)">修改记录</el-dropdown-item>
-                  <el-dropdown-item v-if="canFeedback" @click="openFeedback(row)"
+                  <el-dropdown-item v-if="canFeedback && isLocalRow(row)" @click="openFeedback(row)"
                     >反馈</el-dropdown-item
                   >
                 </el-dropdown-menu>
@@ -742,14 +790,26 @@ async function submitFeedback() {
                   </el-select>
                 </el-form-item>
               </el-col>
-              <el-col :span="8">
+              <el-col :span="6">
                 <el-form-item label="方向">
                   <el-select v-model="form.direction" clearable filterable allow-create style="width: 100%">
                     <el-option v-for="item in DIRECTIONS" :key="item" :label="item" :value="item" />
                   </el-select>
                 </el-form-item>
               </el-col>
-              <el-col :span="8">
+              <el-col :span="6">
+                <el-form-item label="共享范围">
+                  <el-select v-model="form.shareScope" style="width: 100%">
+                    <el-option
+                      v-for="item in SHARE_SCOPE_OPTIONS"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="4">
                 <el-form-item label="版本">
                   <el-input :model-value="form.version" readonly />
                 </el-form-item>
@@ -1056,6 +1116,9 @@ async function submitFeedback() {
             <el-descriptions-item label="关键字">{{ viewRow.keywords || '—' }}</el-descriptions-item>
             <el-descriptions-item label="版本">{{ viewRow.version || '—' }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ statusLabel(viewRow.status) }}</el-descriptions-item>
+            <el-descriptions-item label="共享范围">{{
+              viewRow.shared ? `上级共享（${viewRow.orgName || '上级单位'}）` : shareScopeLabel(viewRow.shareScope)
+            }}</el-descriptions-item>
             <el-descriptions-item label="使用次数">{{ viewRow.usageCount ?? 0 }}</el-descriptions-item>
             <el-descriptions-item label="维护人">{{ viewRow.ownerName || '—' }}</el-descriptions-item>
           </el-descriptions>

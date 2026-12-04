@@ -2,12 +2,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Download, WarningFilled } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, WarningFilled } from '@element-plus/icons-vue'
 import {
+  addEvalTask,
   cancelEvalTask,
   confirmEvalTask,
   downloadEvalTask,
   generateEvalReport,
+  getEvalObjects,
   getEvalReport,
   getEvalTaskDetail,
   getPreviousEvalTask,
@@ -27,7 +29,7 @@ import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, REPLAY_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
-import type { EvalOutcome, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
+import type { EvalObject, EvalOutcome, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -45,6 +47,10 @@ const suggestions = ref('')
 const dirty = ref(false)
 const saving = ref(false)
 const replayVisible = ref(false)
+const createVisible = ref(false)
+const createSubmitting = ref(false)
+const eventObjects = ref<EvalObject[]>([])
+const createEventId = ref<number>()
 
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
 const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
@@ -258,6 +264,39 @@ function handleMore(command: string) {
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
 }
+
+async function openCreateEventTask() {
+  createEventId.value = undefined
+  createVisible.value = true
+  try {
+    const all = await getEvalObjects('EFFECT')
+    const existingEventIds = new Set(
+      tasks.value.filter((item) => item.status !== 'CANCELLED' && item.eventId).map((item) => item.eventId),
+    )
+    eventObjects.value = all.filter((item) => !existingEventIds.has(item.objectId))
+  } catch {
+    eventObjects.value = []
+  }
+}
+
+async function submitCreateEventTask() {
+  if (!createEventId.value) {
+    ElMessage.warning('请选择需要补建评估的已闭环事件')
+    return
+  }
+  createSubmitting.value = true
+  try {
+    const taskId = await addEvalTask({ evalType: 'EFFECT', objectId: createEventId.value })
+    ElMessage.success('处置效果评估任务已补建')
+    createVisible.value = false
+    selectedId.value = taskId
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    createSubmitting.value = false
+  }
+}
 </script>
 
 <template>
@@ -267,6 +306,9 @@ function handleMore(command: string) {
       description="按预判与实际对比评估事件处置成效；事件必须完成过程再现后才能评分确认。"
     >
       <template #actions>
+        <el-button v-if="canScore" :icon="Plus" @click="openCreateEventTask">
+          补建事件评估
+        </el-button>
         <template v-if="detail">
           <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
             保存草稿
@@ -460,6 +502,32 @@ function handleMore(command: string) {
       :suggestions="suggestions"
       :can-transfer="canConfirm"
     />
+
+    <el-dialog v-model="createVisible" title="补建处置效果评估任务" width="480px">
+      <el-form label-position="top">
+        <el-form-item label="选择已闭环事件" required>
+          <el-select
+            v-model="createEventId"
+            filterable
+            placeholder="仅列出尚未建立处置效果评估的已闭环事件"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in eventObjects"
+              :key="item.objectId"
+              :label="`${item.name}（${item.sub || '—'}）`"
+              :value="item.objectId"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="createSubmitting" @click="submitCreateEventTask">
+          确认补建
+        </el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 

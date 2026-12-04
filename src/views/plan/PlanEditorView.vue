@@ -175,7 +175,9 @@ const batchResult = ref<number[]>([])
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
 
 onMounted(() => {
-  void loadLinkOptions()
+  if (canCreate.value || canEdit.value) {
+    void loadLinkOptions()
+  }
 })
 
 async function loadLinkOptions() {
@@ -186,6 +188,20 @@ async function loadLinkOptions() {
   }
 }
 
+async function loadPlanById(planId: number) {
+  loading.value = true
+  try {
+    const doc = await getPlanDoc(planId)
+    fillForm(doc)
+    mode.value = 'wizard'
+    dirty.value = false
+  } catch {
+    /* request 层提示 */
+  } finally {
+    loading.value = false
+  }
+}
+
 onMounted(async () => {
   loading.value = true
   try {
@@ -193,6 +209,7 @@ onMounted(async () => {
     if (Number.isFinite(planId) && planId > 0) {
       const doc = await getPlanDoc(planId)
       fillForm(doc)
+      mode.value = 'wizard'
     }
     const templateQuery = Number(route.query.templateId)
     if (Number.isFinite(templateQuery) && templateQuery > 0) {
@@ -207,12 +224,42 @@ onMounted(async () => {
       }
     }
     await loadBasisDocs()
+    dirty.value = false
   } catch {
     /* request 层提示 */
   } finally {
     loading.value = false
   }
 })
+
+watch(
+  () => route.query.planId,
+  (raw) => {
+    const planId = Number(raw)
+    if (Number.isFinite(planId) && planId > 0 && planId !== form.value.planId) {
+      void loadPlanById(planId)
+    }
+  },
+)
+
+watch(mode, (value) => {
+  if ((value === 'template' || value === 'batch') && !templates.value.length) {
+    void loadTemplates()
+  }
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    void loadBasisDocs()
+    if (templates.value.length || mode.value !== 'wizard') {
+      void loadTemplates()
+    }
+    if (canCreate.value || canEdit.value) {
+      void loadLinkOptions()
+    }
+  },
+)
 
 function statusLabel(value: string) {
   return STATUS_MAP[value] || value || '—'
@@ -343,21 +390,37 @@ function missingFields(current: number): string[] {
   return missing
 }
 
+function validateDraft() {
+  const missing = missingFields(0)
+  const filledResources = form.value.resources.filter((item) => item.name?.trim())
+  if (filledResources.some((item) => !item.qty || item.qty <= 0)) {
+    missing.push('联动物资数量需大于 0')
+  }
+  const unique = [...new Set(missing)]
+  if (unique.length) {
+    ElMessage.warning(`保存草稿前请先补全：${unique.join('、')}`)
+    return false
+  }
+  return true
+}
+
 function validateAll() {
   const missing = [0, 1, 2, 3].flatMap((index) => missingFields(index))
   const unique = [...new Set(missing)]
   if (unique.length) {
-    ElMessage.warning(`请先补全：${unique.join('、')}`)
+    ElMessage.warning(`提交审核前请先补全：${unique.join('、')}`)
     return false
   }
   return true
 }
 
 function nextStep() {
-  const missing = missingFields(step.value)
-  if (missing.length) {
-    ElMessage.warning(`请先补全：${[...new Set(missing)].join('、')}`)
-    return
+  if (step.value === 0) {
+    const missing = missingFields(0)
+    if (missing.length) {
+      ElMessage.warning(`请先补全：${[...new Set(missing)].join('、')}`)
+      return
+    }
   }
   if (step.value < 4) step.value += 1
 }
@@ -397,7 +460,7 @@ function buildPayload(): PlanDoc {
 }
 
 async function savePlan(withSubmit: boolean) {
-  if (!validateAll()) return
+  if (withSubmit ? !validateAll() : !validateDraft()) return
   if (abolished.value) {
     ElMessage.warning('已废止预案不能修改')
     return
@@ -473,8 +536,8 @@ async function generateFromTemplate() {
     }
     const planId = await createPlanFromTemplate(payload)
     ElMessage.success('已基于模板生成预案初稿，请继续补全并提交审核')
-    dirty.value = false
-    router.push({ path: '/plan/editor', query: { planId: String(planId) } })
+    await loadPlanById(planId)
+    await router.replace({ path: '/plan/editor', query: { planId: String(planId) } })
   } catch {
     /* request 层提示 */
   } finally {
@@ -988,7 +1051,6 @@ const summaryRows = computed(() => [
             <el-button v-if="step > 0" @click="prevStep">上一步</el-button>
             <div class="footer-right">
               <el-button
-                v-if="step === 4"
                 :loading="submitting"
                 :disabled="!canEditCurrent || authStore.readOnly"
                 @click="savePlan(false)"
@@ -1030,7 +1092,7 @@ const summaryRows = computed(() => [
                     <el-option
                       v-for="item in templates"
                       :key="item.templateId"
-                      :label="`${item.templateName}（${item.eventType}）`"
+                      :label="`${item.templateName}（${item.eventType}${item.shared ? ' · 上级共享' : ''}）`"
                       :value="item.templateId"
                     />
                   </el-select>
@@ -1100,7 +1162,7 @@ const summaryRows = computed(() => [
                     <el-option
                       v-for="item in templates"
                       :key="item.templateId"
-                      :label="`${item.templateName}（${item.eventType}）`"
+                      :label="`${item.templateName}（${item.eventType}${item.shared ? ' · 上级共享' : ''}）`"
                       :value="item.templateId"
                     />
                   </el-select>
