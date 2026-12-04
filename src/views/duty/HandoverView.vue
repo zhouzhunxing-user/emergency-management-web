@@ -122,7 +122,11 @@ const feedbackVisible = ref(false)
 const feedbackText = ref('')
 const feedbackSaving = ref(false)
 const manualForm = reactive({ recordTitle: '', remark: '', focusFlag: false })
-const submitForm = reactive({ incomingLeaderId: undefined as number | undefined, notes: '' })
+const submitForm = reactive({
+  incomingLeaderId: undefined as number | undefined,
+  handoverNote: '',
+  notes: '',
+})
 const confirmForm = reactive({ signPassword: '', opinion: '', readNote: false })
 const decisionVisible = ref(false)
 const decisionForm = reactive({ action: 'approve' as 'approve' | 'return', opinion: '' })
@@ -178,7 +182,8 @@ const canWithdraw = computed(
     canManageOwn.value &&
     !legacyContract.value &&
     active.value?.outgoingLeaderId === myId.value &&
-    active.value?.handoverStatus === 'REVIEW',
+    (active.value?.handoverStatus === 'REVIEW' ||
+      active.value?.handoverStatus === 'PENDING'),
 )
 const returnEvent = computed(() =>
   active.value?.events?.find((event) => event.action.endsWith('_RETURN')),
@@ -519,6 +524,7 @@ async function resyncItems() {
 async function openSubmit() {
   if (!active.value) return
   submitForm.incomingLeaderId = active.value.incomingLeaderId ?? undefined
+  submitForm.handoverNote = active.value.handoverNote || ''
   submitForm.notes = notesDraft.value
   leaders.value = []
   submitVisible.value = true
@@ -542,6 +548,7 @@ async function saveSubmit() {
   try {
     active.value = await submitDutyHandover(active.value.handoverId, {
       incomingLeaderId: submitForm.incomingLeaderId,
+      handoverNote: submitForm.handoverNote.trim() || undefined,
       notes: submitForm.notes.trim() || undefined,
     })
     notesDraft.value = active.value.notes || ''
@@ -1245,7 +1252,13 @@ function formatFileSize(size: number) {
               <el-button v-else type="primary" @click="openConfirm">确认并归档</el-button>
             </template>
             <div v-else-if="canWithdraw" class="withdraw-actions">
-              <p class="muted">等待授权主管审核。</p>
+              <p class="muted">
+                {{
+                  active.handoverStatus === 'REVIEW'
+                    ? '等待授权主管审核，签字前可撤回修改。'
+                    : '已提交待接班确认，签字前可撤回修改。'
+                }}
+              </p>
               <el-button :icon="RefreshLeft" :loading="submitting" @click="handleWithdraw"
                 >撤回修改</el-button
               >
@@ -1508,6 +1521,16 @@ function formatFileSize(size: number) {
           <div class="dialog-hint">
             接班值班长按已发布排班默认带出下一班次值班长；排班未就绪时列出全部可签字值班长。
           </div>
+        </el-form-item>
+        <el-form-item label="代班说明（接班人与排班下一班组长不同时填写）">
+          <el-input
+            v-model="submitForm.handoverNote"
+            type="textarea"
+            :rows="2"
+            maxlength="500"
+            show-word-limit
+            placeholder="如：下一班组长请假，由 XX 代班"
+          />
         </el-form-item>
         <el-form-item label="值班记事（交班说明）" :required="!active?.items.length">
           <el-input

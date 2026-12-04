@@ -70,6 +70,10 @@ export function withdrawAttendanceApplication(id: number) {
   return request.post<void>(`${applicationUrl}/${id}/withdraw`)
 }
 
+export function revokeAttendanceApplication(id: number) {
+  return request.post<void>(`${applicationUrl}/${id}/revoke`)
+}
+
 export function reviewAttendanceApplication(
   id: number,
   decision: 'APPROVED' | 'REJECTED',

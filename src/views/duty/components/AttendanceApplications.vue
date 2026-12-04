@@ -5,6 +5,7 @@ import {
   getAttendanceApplications,
   reviewAttendanceApplication,
   submitAttendanceApplication,
+  revokeAttendanceApplication,
   withdrawAttendanceApplication,
 } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
@@ -152,8 +153,17 @@ function mayReview(row: AttendanceApplication) {
     !!canApprove.value &&
     !auth.readOnly &&
     row.orgId === auth.userInfo?.currentOrgId &&
-    row.applicantId !== userId.value &&
     row.status === 'PENDING'
+  )
+}
+
+function mayRevoke(row: AttendanceApplication) {
+  return (
+    !auth.readOnly &&
+    row.orgId === auth.userInfo?.currentOrgId &&
+    row.applicationType === 'LEAVE' &&
+    row.status === 'APPROVED' &&
+    (row.applicantId === userId.value || canApprove.value)
   )
 }
 
@@ -165,6 +175,30 @@ function mayWithdraw(row: AttendanceApplication) {
     row.applicantId === userId.value &&
     row.status === 'PENDING'
   )
+}
+
+async function revoke(row: AttendanceApplication) {
+  if (saving.value || !mayRevoke(row)) return
+  try {
+    await ElMessageBox.confirm(
+      `确认撤销 ${row.applicantName || '本人'} 的请假？对应班次考勤会恢复为未同步。`,
+      '销假确认',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    await revokeAttendanceApplication(row.applicationId)
+    ElMessage.success('已销假')
+    detail.value = undefined
+    await load()
+  } catch {
+    ElMessage.error('销假失败')
+  } finally {
+    saving.value = false
+  }
 }
 
 async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
@@ -369,6 +403,14 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
         :loading="saving"
         @click="update('WITHDRAWN')"
         >撤销申请</el-button
+      >
+      <el-button
+        v-if="detail && mayRevoke(detail)"
+        type="danger"
+        plain
+        :loading="saving"
+        @click="revoke(detail)"
+        >销假</el-button
       >
       <template v-if="detail && mayReview(detail)">
         <el-button type="danger" plain :loading="saving" @click="update('REJECTED')"

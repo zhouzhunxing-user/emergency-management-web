@@ -64,12 +64,9 @@ type ScopeKey = 'all' | 'group' | 'mine' | 'todo' | 'review' | 'focus'
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
-const isLeader = computed(() => (authStore.userInfo?.roles || []).includes('DUTY_LEADER'))
-const isAdmin = computed(() =>
-  (authStore.userInfo?.roles || []).some((role) =>
-    ['SYS_ADMIN', 'BUSINESS_ADMIN'].includes(role),
-  ),
-)
+// 管理身份按权限码判定，自定义角色勾了对应权限即可生效
+const isLeader = computed(() => authStore.hasPermission('emg:duty:record:review'))
+const isAdmin = computed(() => authStore.hasPermission('emg:duty:record:archive'))
 const showGroupTab = computed(() => !isLeader.value && !isAdmin.value)
 const showReviewScope = computed(() => authStore.hasPermission('emg:duty:record:review'))
 
@@ -835,8 +832,7 @@ function canReview(record: DutyRecord) {
     !authStore.readOnly &&
     authStore.hasPermission('emg:duty:record:review') &&
     record.recordStatus === 'PENDING_REVIEW' &&
-    record.reviewStatus === 'PENDING' &&
-    record.lastSubmitterId !== currentUserId.value
+    record.reviewStatus === 'PENDING'
   )
 }
 

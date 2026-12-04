@@ -241,7 +241,7 @@ function canResolve(task: DutyAssuranceTask) {
 }
 
 function canAcceptTask(task: DutyAssuranceTask) {
-  return canAccept.value && !isOwner(task) && task.status === 'PENDING_ACCEPT'
+  return canAccept.value && task.status === 'PENDING_ACCEPT'
 }
 
 function canReassign(task: DutyAssuranceTask) {

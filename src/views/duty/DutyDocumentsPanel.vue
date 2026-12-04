@@ -20,7 +20,7 @@ const isCreator=computed(()=>!!selected.value && selected.value.createBy === cur
 const pendingRecipients=computed(()=>selected.value?.recipients?.filter(r=>!r.receivedAt) ?? [])
 const signingRecipient=computed(()=>pendingRecipients.value.find(r=>r.userId === currentUserId.value))
 const canSubmit=computed(()=>canCreateDoc.value && isCreator.value && ['DRAFT','RETURNED'].includes(selected.value?.status ?? ''))
-const canApprove=computed(()=>canApproveDoc.value && !isCreator.value && selected.value?.status === 'PENDING_APPROVAL')
+const canApprove=computed(()=>canApproveDoc.value && selected.value?.status === 'PENDING_APPROVAL')
 const canDistribute=computed(()=>canDistributeDoc.value && isCreator.value && selected.value?.status === 'APPROVED')
 const canArchive=computed(()=>canDistributeDoc.value && isCreator.value && ['APPROVED','DISTRIBUTED'].includes(selected.value?.status ?? ''))
 const canExportDoc=computed(()=>authStore.hasPermission('emg:duty:document:export'))

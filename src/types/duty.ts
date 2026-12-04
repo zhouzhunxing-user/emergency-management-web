@@ -376,6 +376,7 @@ export interface DutyHandover {
   outgoingLeaderName: string | null
   incomingLeaderId: number | null
   incomingLeaderName: string | null
+  handoverNote: string | null
   handoverStatus: DutyHandoverStatus
   notes: string | null
   itemTotal: number
@@ -471,6 +472,7 @@ export interface DutyHandoverTrack {
 
 export interface DutyHandoverSubmitRequest {
   incomingLeaderId: number
+  handoverNote?: string
   notes?: string
 }
 

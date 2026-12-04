@@ -220,6 +220,9 @@ function tabsOf(group: ConfigGroup) {
 
 const groupTabs = computed(() => tabsOf(activeGroup.value))
 
+// 没有任何可访问页签的分组不展示，避免点进去是空的
+const visibleGroups = computed(() => CONFIG_GROUPS.filter((group) => tabsOf(group.value).length > 0))
+
 function selectTab(group: ConfigGroup, tab: ConfigTabName) {
   activeGroup.value = group
   activeTab.value = tab
@@ -736,7 +739,7 @@ function dateTypeLabel(type: string) {
 
     <div class="config-layout">
       <aside class="config-nav white-card">
-        <div v-for="group in CONFIG_GROUPS" :key="group.value" class="config-nav__group">
+        <div v-for="group in visibleGroups" :key="group.value" class="config-nav__group">
           <div class="config-nav__title">{{ group.label }}</div>
           <button
             v-for="tab in tabsOf(group.value)"
