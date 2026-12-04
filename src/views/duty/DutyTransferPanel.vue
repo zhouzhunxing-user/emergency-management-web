@@ -29,6 +29,7 @@ const actionRemark = ref('')
 const actionResolution = ref('')
 const actionFeedback = ref('')
 const satisfaction = ref(5)
+const actionForm = reactive({ title: '', description: '', priority: 'NORMAL', dueAt: '', assigneeId: undefined as number | undefined })
 const canDispatch = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:dispatch'))
 const canApprove = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:approve'))
 const canWork = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:work'))
@@ -40,7 +41,7 @@ const typeLabels: Record<string, string> = { CONSULTATION: '咨询转办', COORD
 const statusLabels: Record<DutyTransferStatus, string> = { PENDING_APPROVAL: '待审批', RETURNED: '已退回', ASSIGNED: '待办理', IN_PROGRESS: '办理中', RESOLVED: '待反馈', CLOSED: '已办结', CANCELLED: '已撤回' }
 const priorityLabels: Record<string, string> = { LOW: '低', NORMAL: '普通', HIGH: '高', URGENT: '紧急' }
 const statusType: Record<string, string> = { PENDING_APPROVAL: 'warning', RETURNED: 'danger', ASSIGNED: 'info', IN_PROGRESS: 'primary', RESOLVED: 'success', CLOSED: 'info', CANCELLED: 'info' }
-const actionTitle: Record<string, string> = { APPROVE: '审批通过', RETURN: '退回补充', RESUBMIT: '重新提交审批', START: '开始办理', PROGRESS: '记录进展', RESOLVE: '提交处理结果', CLOSE: '完成回访并办结' }
+const actionTitle: Record<string, string> = { APPROVE: '审批通过', RETURN: '退回补充', RESUBMIT: '修正后重新提交', START: '开始办理', PROGRESS: '记录进展', RESOLVE: '提交处理结果', CLOSE: '完成回访并办结', CANCEL: '取消转办', REASSIGN: '改派承办人' }
 const overdue = (task: DutyTransferTask) => !['CLOSED', 'CANCELLED'].includes(task.status) && new Date(task.dueAt).getTime() < Date.now()
 
 async function load() {
@@ -74,25 +75,57 @@ async function openDetail(task: DutyTransferTask) {
 }
 function availableActions(task: DutyTransferTask) {
   const actions: string[] = []
-  if (task.status === 'PENDING_APPROVAL' && canApprove.value && !isRequester(task)) actions.push('APPROVE', 'RETURN')
-  if (task.status === 'RETURNED' && canDispatch.value && isRequester(task)) actions.push('RESUBMIT')
+  // 放开自审：具备审批权即可办理，不再排除发起人
+  if (task.status === 'PENDING_APPROVAL' && canApprove.value) actions.push('APPROVE', 'RETURN')
+  if (task.status === 'RETURNED' && canDispatch.value && isRequester(task)) actions.push('RESUBMIT', 'CANCEL')
   if (task.status === 'ASSIGNED' && canWork.value && isAssignee.value) actions.push('START')
   if (task.status === 'IN_PROGRESS' && canWork.value && isAssignee.value) actions.push('PROGRESS', 'RESOLVE')
-  if (task.status === 'RESOLVED' && canDispatch.value && isRequester(task)) actions.push('CLOSE')
+  if (['ASSIGNED', 'IN_PROGRESS'].includes(task.status) && canDispatch.value) actions.push('REASSIGN')
+  if (task.status === 'RESOLVED' && canDispatch.value) actions.push('CLOSE')
   return actions
 }
-function openAction(action: string) { actionType.value = action; actionRemark.value = ''; actionResolution.value = ''; actionFeedback.value = ''; actionVisible.value = true }
+async function openAction(action: string) {
+  actionType.value = action
+  actionRemark.value = ''
+  actionResolution.value = ''
+  actionFeedback.value = ''
+  const task = detail.value?.task
+  Object.assign(actionForm, {
+    title: task?.title ?? '',
+    description: task?.description ?? '',
+    priority: task?.priority ?? 'NORMAL',
+    dueAt: task?.dueAt ? task.dueAt.slice(0, 19) : '',
+    assigneeId: undefined,
+  })
+  if (['REASSIGN', 'RESUBMIT'].includes(action) && !candidates.value.length) {
+    try { candidates.value = await getDutyTransferCandidates() } catch { candidates.value = [] }
+  }
+  actionVisible.value = true
+}
 async function submitAction() {
   const task = detail.value?.task
   if (!task) return
   actionLoading.value = true
   try {
-    detail.value = await actDutyTransfer(task.taskId, { action: actionType.value, version: task.version, remark: actionRemark.value || undefined, resolution: actionResolution.value || undefined, customerFeedback: actionFeedback.value || undefined, satisfaction: actionType.value === 'CLOSE' ? satisfaction.value : undefined })
+    const editable = actionType.value === 'RESUBMIT'
+    detail.value = await actDutyTransfer(task.taskId, {
+      action: actionType.value,
+      version: task.version,
+      remark: actionRemark.value || undefined,
+      resolution: actionResolution.value || undefined,
+      customerFeedback: actionFeedback.value || undefined,
+      satisfaction: actionType.value === 'CLOSE' ? satisfaction.value : undefined,
+      title: editable ? actionForm.title : undefined,
+      description: editable ? actionForm.description : undefined,
+      priority: editable ? actionForm.priority : undefined,
+      dueAt: editable && actionForm.dueAt ? actionForm.dueAt : undefined,
+      assigneeId: (editable || actionType.value === 'REASSIGN') ? actionForm.assigneeId : undefined,
+    })
     actionVisible.value = false; ElMessage.success('流程已更新'); await load()
   } finally { actionLoading.value = false }
 }
 async function cancelTask(task: DutyTransferTask) {
-  try { await ElMessageBox.confirm(`确认将“${task.title}”退回后取消吗？`, '取消转办任务', { type: 'warning' }); await actDutyTransfer(task.taskId, { action: 'CANCEL', version: task.version, remark: '发起人撤回任务' }); ElMessage.success('任务已撤回'); await load() } catch { /* user cancelled */ }
+  try { await ElMessageBox.confirm(`确认取消“${task.title}”吗？取消后不再进入办理。`, '取消转办任务', { type: 'warning' }); await actDutyTransfer(task.taskId, { action: 'CANCEL', version: task.version, remark: '发起人取消任务' }); ElMessage.success('任务已撤回'); await load() } catch { /* user cancelled */ }
 }
 function statusText(value: string) { return statusLabels[value as DutyTransferStatus] || value }
 function formatTime(value?: string | null) { return value ? value.replace('T', ' ').slice(0, 16) : '—' }
@@ -121,7 +154,7 @@ onMounted(() => { void load() })
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
       <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看流程</el-button><el-button v-if="row.status === 'PENDING_APPROVAL' && canDispatch && isRequester(row)" link type="danger" @click.stop="cancelTask(row)">撤回</el-button></template></el-table-column>
+      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看流程</el-button><el-button v-if="['PENDING_APPROVAL','RETURNED'].includes(row.status) && canDispatch && isRequester(row)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -154,6 +187,15 @@ onMounted(() => { void load() })
     <el-dialog v-model="actionVisible" :title="actionTitle[actionType]" width="480px" append-to-body>
       <el-form label-width="96px"><el-form-item v-if="['APPROVE','RETURN','PROGRESS'].includes(actionType)" :label="actionType === 'RETURN' ? '退回原因' : actionType === 'APPROVE' ? '审批意见' : '办理进展'" :required="true"><el-input v-model="actionRemark" type="textarea" :rows="3" maxlength="1200" /></el-form-item>
         <el-form-item v-if="actionType === 'RESOLVE'" label="处理结果" required><el-input v-model="actionResolution" type="textarea" :rows="4" maxlength="2000" /></el-form-item>
+        <template v-if="actionType === 'RESUBMIT'">
+          <el-form-item label="任务主题" required><el-input v-model="actionForm.title" maxlength="120" show-word-limit /></el-form-item>
+          <el-form-item label="事项描述" required><el-input v-model="actionForm.description" type="textarea" :rows="3" maxlength="2000" /></el-form-item>
+          <el-form-item label="优先级"><el-radio-group v-model="actionForm.priority"><el-radio-button value="LOW">低</el-radio-button><el-radio-button value="NORMAL">普通</el-radio-button><el-radio-button value="HIGH">高</el-radio-button><el-radio-button value="URGENT">紧急</el-radio-button></el-radio-group></el-form-item>
+          <el-form-item label="完成时限"><el-date-picker v-model="actionForm.dueAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" format="YYYY-MM-DD HH:mm" class="wide" /></el-form-item>
+          <el-form-item label="承办人"><el-select v-model="actionForm.assigneeId" class="wide" clearable placeholder="不调整则保持原承办人"><el-option v-for="person in candidates" :key="person.userId" :label="person.nickName" :value="person.userId" /></el-select></el-form-item>
+        </template>
+        <el-form-item v-if="actionType === 'REASSIGN'" label="新承办人" required><el-select v-model="actionForm.assigneeId" class="wide" placeholder="选择有办理权限的本机构人员"><el-option v-for="person in candidates" :key="person.userId" :label="person.nickName" :value="person.userId" /></el-select></el-form-item>
+        <el-form-item v-if="actionType === 'CANCEL'" label="取消原因"><el-input v-model="actionRemark" type="textarea" :rows="2" maxlength="1200" /></el-form-item>
         <template v-if="actionType === 'CLOSE'"><el-form-item label="回访反馈" required><el-input v-model="actionFeedback" type="textarea" :rows="3" maxlength="1000" /></el-form-item><el-form-item label="满意度" required><el-rate v-model="satisfaction" show-score /></el-form-item></template>
       </el-form><template #footer><el-button @click="actionVisible = false">取消</el-button><el-button type="primary" :loading="actionLoading" @click="submitAction">确认</el-button></template>
     </el-dialog>

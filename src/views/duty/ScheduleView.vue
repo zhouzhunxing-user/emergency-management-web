@@ -57,6 +57,8 @@ interface ScheduleDay {
   monthDay: number
   weekday: string
   cells: Record<number, number[]>
+  /** 当天未排入任何班次的启用班组，即轮休/备勤 */
+  restGroups: DutyGroup[]
 }
 
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -113,6 +115,15 @@ const allShiftDefinitions = computed<ShiftDefinition[]>(() =>
   })),
 )
 const displayShiftDefinitions = computed<ShiftDefinition[]>(() => {
+  // 优先用排班自带快照：停用备勤后历史已发布排班仍按快照渲染，不丢列
+  const snapshot = schedule.value?.shifts
+  if (snapshot?.length) {
+    return snapshot.map((shift) => ({
+      shiftId: shift.shiftId,
+      label: shift.shiftName,
+      time: `${shift.startTime.slice(0, 5)} - ${shift.endTime.slice(0, 5)}`,
+    }))
+  }
   const ids = schedule.value?.shiftIds
   if (!ids?.length) return allShiftDefinitions.value
   return ids
@@ -275,12 +286,17 @@ function buildScheduleDays(month: string): ScheduleDay[] {
     displayShiftDefinitions.value.forEach((shift) => {
       cells[shift.shiftId] = cellMap.get(`${dateText}:${shift.shiftId}`) || []
     })
+    const assignedGroups = new Set(Object.values(cells).flat())
+    const restGroups = meta.value.groups.filter(
+      (group) => group.status !== 0 && !assignedGroups.has(group.groupId),
+    )
     return {
       index,
       date: dateText,
       monthDay: index + 1,
       weekday: weekdays[date.getDay()],
       cells,
+      restGroups,
     }
   })
 }
@@ -418,6 +434,8 @@ async function saveAssign() {
 }
 
 function canOpenIssue(issue: DutyScheduleIssue) {
+  // 已发布排班只读，预警只提示不提供调整入口
+  if (published.value) return false
   if (issue.code === 'INVALID_SHIFT') return authStore.hasPermission('emg:config:view')
   return !!issue.dutyDate && issue.shiftId !== null && !authStore.readOnly
     && authStore.hasPermission('emg:duty:schedule:edit')
@@ -820,6 +838,12 @@ function groupMemberCount(groupId: number) {
                       <span>{{ shift.time }} · 1 个班组</span>
                     </div>
                   </th>
+                  <th class="rest-head">
+                    <div class="shift-head">
+                      <strong>轮休 / 备勤</strong>
+                      <span>当日未排班组</span>
+                    </div>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -862,6 +886,12 @@ function groupMemberCount(groupId: number) {
                     </span>
                     <ArrowRight class="cell-arrow" />
                   </td>
+                  <td class="rest-cell">
+                    <span v-if="day.restGroups.length" class="rest-chip">
+                      轮休：{{ day.restGroups.map((group) => group.groupName).join('、') }}
+                    </span>
+                    <span v-else class="rest-chip is-empty">全部班组在岗</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -901,6 +931,9 @@ function groupMemberCount(groupId: number) {
                     {{ (day.cells[shift.shiftId] || []).map(groupName).join('、') || '未安排' }}
                   </em>
                 </span>
+                <span v-if="day.restGroups.length" class="calendar-rest">
+                  轮休：{{ day.restGroups.map((group) => group.groupName).join('、') }}
+                </span>
               </button>
             </div>
           </div>
@@ -931,7 +964,7 @@ function groupMemberCount(groupId: number) {
             <strong>尚未生成排班</strong>
             <span>先选择月份和班组生成草稿</span>
           </div>
-          <div v-else-if="published" class="issue-empty">
+          <div v-else-if="published && warningIssues.length === 0" class="issue-empty">
             <el-icon><CircleCheck /></el-icon>
             <strong>排班已发布</strong>
             <span>校验适用于草稿；已发布记录不会自动撤回</span>
@@ -963,7 +996,13 @@ function groupMemberCount(groupId: number) {
           </component>
         </div>
         <div class="issue-footer">
-          <span>{{ published ? '已发布排班为只读' : '发布时服务端再次检查' }}</span>
+          <span>{{
+            published
+              ? warningIssues.length
+                ? '已发布：请假预警仅提示，按剩余人员值守'
+                : '已发布排班为只读'
+              : '发布时服务端再次检查'
+          }}</span>
           <el-button
             v-if="schedule && !published"
             link
@@ -1650,6 +1689,36 @@ function groupMemberCount(groupId: number) {
 
 .coverage-cell.is-issue:hover {
   background: #fff1ed;
+}
+
+.rest-cell {
+  min-width: 150px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line-2);
+  background: #fbfcfb;
+  color: var(--ink-3);
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+.rest-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef3f0;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.rest-chip.is-empty {
+  background: transparent;
+  color: var(--ink-3);
+}
+
+.calendar-rest {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 10px;
 }
 
 .group-chip {

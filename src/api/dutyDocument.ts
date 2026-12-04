@@ -7,6 +7,14 @@ export interface DutyDocument {
   versions?:{versionId:number;version:number;status:string;title:string;changeName:string|null;createTime:string}[]
   timeline?:{action:string;actorName:string;remark:string|null;fromStatus:string|null;toStatus:string;createTime:string}[]
 }
+export interface DutyDocumentPage { records: DutyDocument[]; total: number; page: number; size: number }
+export const pageDocuments=(params:{keyword?:string;type?:string;status?:string;ack?:boolean;page:number;size:number})=>{
+  const query:Record<string,string>={page:String(params.page),size:String(params.size),ack:String(params.ack===true)}
+  if(params.keyword)query.keyword=params.keyword
+  if(params.type)query.type=params.type
+  if(params.status)query.status=params.status
+  return request.get<DutyDocumentPage>(`/emgDutyDocument/page?${new URLSearchParams(query)}`)
+}
 export const listDocuments=(keyword='',type='',status='',ack=false)=>request.get<DutyDocument[]>(`/emgDutyDocument/list?${new URLSearchParams({keyword,type,status,ack:String(ack)})}`)
 export const getDocument=(id:number)=>request.get<DutyDocument>(`/emgDutyDocument/${id}`)
 export const getDocumentCandidates=()=>request.get<{userId:number;nickName:string}[]>('/emgDutyDocument/candidates')

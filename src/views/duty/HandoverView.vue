@@ -19,6 +19,7 @@ import {
 import {
   addDutyHandoverItem,
   assignDutyHandoverItem,
+  closeDutyHandoverItem,
   confirmDutyHandover,
   createDutyHandoverDraft,
   decideDutyHandover,
@@ -68,7 +69,6 @@ function itemStatusLabel(item: HandoverItemLike) {
     : getStatusLabel(item.recordStatus)
 }
 import { useAuthStore } from '@/stores/auth'
-import { getDutyAttendanceRule } from '@/api/dutyConfig'
 import { printDocument } from '@/utils/printDocument'
 import type { UserOption } from '@/types/system'
 import type {
@@ -122,6 +122,11 @@ const feedbackVisible = ref(false)
 const feedbackText = ref('')
 const feedbackSaving = ref(false)
 const manualForm = reactive({ recordTitle: '', remark: '', focusFlag: false })
+// 接班人与排班下一班组长不一致时，代班说明变为必填
+const substituteIncoming = computed(() => {
+  const expected = shiftContext.value?.nextLeaderId ?? null
+  return Boolean(expected) && submitForm.incomingLeaderId !== expected
+})
 const submitForm = reactive({
   incomingLeaderId: undefined as number | undefined,
   handoverNote: '',
@@ -238,18 +243,10 @@ onMounted(() => {
   void loadAll()
   if (authStore.hasPermission('emg:duty:handover:assign')) void loadUsers()
   void loadShiftContext()
-  void loadReviewSetting()
 })
 
-const reviewRequired = ref(false)
-
-async function loadReviewSetting() {
-  try {
-    reviewRequired.value = (await getDutyAttendanceRule()).handoverReviewRequired === 1
-  } catch {
-    reviewRequired.value = false
-  }
-}
+// 审核开关随班次上下文返回，避免值班长打开页面时去调管理员配置接口而 403
+const reviewRequired = computed(() => shiftContext.value?.reviewRequired ?? false)
 
 async function loadShiftContext() {
   try {
@@ -354,6 +351,19 @@ async function loadHistory() {
   })
   history.value = page.records
   historyTotal.value = page.total
+}
+
+async function closeTrackItem(row: DutyHandoverTrack) {
+  try {
+    await ElMessageBox.confirm(`确认将「${row.recordTitle}」标记为已闭环？`, '标记闭环', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  await closeDutyHandoverItem(row.handoverId, row.itemId)
+  ElMessage.success('已标记闭环')
+  await loadTracking()
 }
 
 async function loadTracking() {
@@ -529,8 +539,14 @@ async function openSubmit() {
   leaders.value = []
   submitVisible.value = true
   await loadLeaders(active.value.handoverId)
-  if (!submitForm.incomingLeaderId && leaders.value.length === 1) {
-    submitForm.incomingLeaderId = leaders.value[0].userId
+  if (!submitForm.incomingLeaderId) {
+    // 默认选中排班下一班组长，其次在只有一个候选时直接带出
+    const recommended = shiftContext.value?.nextLeaderId ?? undefined
+    if (recommended && leaders.value.some((leader) => leader.userId === recommended)) {
+      submitForm.incomingLeaderId = recommended
+    } else if (leaders.value.length === 1) {
+      submitForm.incomingLeaderId = leaders.value[0].userId
+    }
   }
 }
 
@@ -538,6 +554,10 @@ async function saveSubmit() {
   if (!active.value) return
   if (!submitForm.incomingLeaderId) {
     ElMessage.warning('请选择接班值班长')
+    return
+  }
+  if (substituteIncoming.value && !submitForm.handoverNote.trim()) {
+    ElMessage.warning('所选接班人与排班下一班组长不一致，请填写代班说明')
     return
   }
   if (!active.value.items.length && !submitForm.notes.trim()) {
@@ -1391,7 +1411,20 @@ function formatFileSize(size: number) {
                 <el-button v-if="row.recordId" link type="primary" @click="openTrackRecord(row)"
                   >查看台账</el-button
                 >
-                <span v-else class="muted">手工事项</span>
+                <el-button
+                  v-else-if="
+                    row.source !== 'PATROL' &&
+                    !row.closed &&
+                    !authStore.readOnly &&
+                    (authStore.hasPermission('emg:duty:handover:create') ||
+                      authStore.hasPermission('emg:duty:handover:review'))
+                  "
+                  link
+                  type="primary"
+                  @click="closeTrackItem(row)"
+                  >标记闭环</el-button
+                >
+                <span v-else class="muted">{{ row.closed ? '已闭环' : '巡查事项' }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -1514,15 +1547,19 @@ function formatFileSize(size: number) {
             <el-option
               v-for="leader in leaders"
               :key="leader.userId"
-              :label="leader.nickName"
+              :label="
+                leader.userId === shiftContext?.nextLeaderId
+                  ? `${leader.nickName}（排班下一班组长）`
+                  : leader.nickName
+              "
               :value="leader.userId"
             />
           </el-select>
           <div class="dialog-hint">
-            接班值班长按已发布排班默认带出下一班次值班长；排班未就绪时列出全部可签字值班长。
+            默认推荐排班下一班组长；可改选本机构其他有接班权人员，改选后须填写代班说明。
           </div>
         </el-form-item>
-        <el-form-item label="代班说明（接班人与排班下一班组长不同时填写）">
+        <el-form-item label="代班说明（接班人与排班下一班组长不同时填写）" :required="substituteIncoming">
           <el-input
             v-model="submitForm.handoverNote"
             type="textarea"

@@ -50,6 +50,8 @@ export interface DutySchedule {
   status: 'DRAFT' | 'PUBLISHED'
   published: boolean
   shiftIds: number[]
+  /** 当月班次快照，含已停用班次，历史排班据此保留完整列 */
+  shifts?: DutyShift[]
   requiredSlots: number
   assignedSlots: number
   coveragePercent: number

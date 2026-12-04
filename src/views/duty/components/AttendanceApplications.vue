@@ -16,6 +16,7 @@ import type {
   DutyAttendance,
 } from '@/types/dutyAttendance'
 
+const emit = defineEmits<{ changed: [] }>()
 const auth = useAuthStore()
 const currentMonth = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()).slice(0, 7)
@@ -194,6 +195,7 @@ async function revoke(row: AttendanceApplication) {
     ElMessage.success('已销假')
     detail.value = undefined
     await load()
+    emit('changed')
   } catch {
     ElMessage.error('销假失败')
   } finally {
@@ -229,6 +231,7 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
     detail.value = undefined
     ElMessage.success(statusLabels[decision])
     await load()
+    emit('changed')
   } catch {
     /* Request interceptor displays the error. */
   } finally {

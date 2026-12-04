@@ -273,6 +273,10 @@ export function submitDutyHandoverFeedback(id: number, remark: string) {
   return request.post<DutyHandover>(`/emgDutyHandover/${id}/feedback`, { remark })
 }
 
+export function closeDutyHandoverItem(id: number, itemId: number) {
+  return request.post<void>(`/emgDutyHandover/${id}/items/${itemId}/close`)
+}
+
 export function assignDutyHandoverItem(
   id: number,
   itemId: number,
@@ -337,6 +341,21 @@ export function getDutyTransferCandidates() { return request.get<DutyTransferCan
 export function createDutyTransfer(data: { callId?: number; taskType: string; title: string; description: string; priority: string; dueAt: string; assigneeId: number }) {
   return request.post<DutyTransferDetail>('/emgDutyTransfer', data)
 }
-export function actDutyTransfer(id: number, data: { action: string; version: number; remark?: string; resolution?: string; customerFeedback?: string; satisfaction?: number; assigneeId?: number }) {
+export function actDutyTransfer(
+  id: number,
+  data: {
+    action: string
+    version: number
+    remark?: string
+    resolution?: string
+    customerFeedback?: string
+    satisfaction?: number
+    assigneeId?: number
+    title?: string
+    description?: string
+    priority?: string
+    dueAt?: string
+  },
+) {
   return request.post<DutyTransferDetail>(`/emgDutyTransfer/${id}/actions`, data)
 }

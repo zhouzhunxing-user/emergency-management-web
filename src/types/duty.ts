@@ -410,6 +410,8 @@ export interface DutyShiftContext {
   nextDutyDate: string | null
   nextLeaderId: number | null
   nextLeaderName: string | null
+  /** 本机构是否要求交接主管审核，由班次上下文直接返回 */
+  reviewRequired?: boolean
   nextHint: string | null
 }
 

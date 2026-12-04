@@ -254,6 +254,12 @@ async function openAssessment() {
   await loadAssessment()
 }
 
+/** 申请审批/销假后刷新考勤主表与月度统计。 */
+async function onApplicationChanged() {
+  await load()
+  await loadAssessment()
+}
+
 async function loadAssessment() {
   assessmentLoading.value = true
   try {
@@ -719,7 +725,7 @@ function exportCurrent() {
       </el-table>
     </el-dialog>
 
-    <AttendanceApplications ref="applications" />
+    <AttendanceApplications ref="applications" @changed="onApplicationChanged" />
     <AttendanceRegistry ref="registry" />
   </section>
 </template>
