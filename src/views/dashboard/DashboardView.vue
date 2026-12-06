@@ -351,9 +351,14 @@ async function readAllNotices() {
             <div><b>{{ data.monthPlan.shifts }}</b><span>班次数</span></div>
             <div><b>{{ data.monthPlan.groups }}</b><span>参与班组</span></div>
           </div>
-          <el-button link type="primary" @click="go('/duty/schedule')">
-            进入值班安排<el-icon><ArrowRight /></el-icon>
-          </el-button>
+          <div class="plan-actions">
+            <el-button link type="primary" @click="go('/duty/schedule?tab=my')">
+              我的值班<el-icon><ArrowRight /></el-icon>
+            </el-button>
+            <el-button link type="primary" @click="go('/duty/schedule')">
+              进入值班安排<el-icon><ArrowRight /></el-icon>
+            </el-button>
+          </div>
         </section>
       </aside>
     </div>
@@ -866,6 +871,16 @@ h1 {
 
 .plan-card .el-button {
   margin-left: 16px;
+}
+
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.plan-actions .el-button {
+  margin-left: 0;
 }
 
 .quick-row {

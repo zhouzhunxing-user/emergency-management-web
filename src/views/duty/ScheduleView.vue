@@ -7,32 +7,44 @@ import {
   ArrowUp,
   CircleCheck,
   Download,
+  Lock,
   MagicStick,
   Refresh,
   Setting,
   Warning,
 } from '@element-plus/icons-vue'
 import {
+  adjustDutySchedule,
   generateDutySchedule,
   getDutyLeaderCandidates,
   getDutySchedule,
+  getDutyScheduleLedger,
+  getDutyScheduleLogs,
   getDutyScheduleMeta,
+  getMyDutySchedule,
   publishDutySchedule,
   setDutyGroupLeader,
   updateDutyScheduleCell,
   withdrawDutySchedule,
 } from '@/api/dutySchedule'
 import { useAuthStore } from '@/stores/auth'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type {
   DutyGroup,
   DutyLeaderCandidate,
+  DutyMySchedule,
   DutySchedule,
+  DutyScheduleAdjustData,
+  DutyScheduleCell,
+  DutyScheduleLedger,
+  DutyScheduleLog,
   DutyScheduleMeta,
   DutyScheduleIssue,
+  DutySpecialDate,
 } from '@/types/dutySchedule'
 
 type ViewMode = 'matrix' | 'calendar'
+type ScheduleTab = 'month' | 'ledger' | 'my'
 type GenerateDirection = 'FORWARD' | 'BACKWARD'
 type ScheduleTemplateKey = 'TWO_TWO' | 'THREE_THREE' | 'FOUR_THREE' | 'FIXED' | 'CUSTOM'
 
@@ -59,6 +71,10 @@ interface ScheduleDay {
   cells: Record<number, number[]>
   /** 当天未排入任何班次的启用班组，即轮休/备勤 */
   restGroups: DutyGroup[]
+  /** 当天特殊日期配置 */
+  specialDate?: DutySpecialDate
+  /** 是否已过去（历史锁定） */
+  isPast: boolean
 }
 
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -71,9 +87,40 @@ const SCHEDULE_TEMPLATES: ScheduleTemplateSpec[] = [
 ]
 
 const authStore = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const activeMonth = ref(currentMonth())
+const activeTab = ref<ScheduleTab>('month')
 const viewMode = ref<ViewMode>('matrix')
+const todayText = ref(localDateText(new Date()))
+const isHistoryMonth = computed(() => activeMonth.value < currentMonth())
+const versionLabel = computed(() => schedule.value?.version ? `v${schedule.value.version}` : '')
+
+const adjustVisible = ref(false)
+const adjustSubmitting = ref(false)
+const adjustDay = ref<ScheduleDay>()
+const adjustShift = ref<ShiftDefinition>()
+const adjustForm = reactive<DutyScheduleAdjustData>({
+  dutyDate: '',
+  shiftId: 0,
+  groupId: 0,
+  reason: '',
+})
+
+const logsVisible = ref(false)
+const logsLoading = ref(false)
+const logs = ref<DutyScheduleLog[]>([])
+
+const ledgerLoading = ref(false)
+const ledger = ref<DutyScheduleLedger | null>(null)
+const ledgerYear = ref(String(new Date().getFullYear()))
+const ledgerStatus = ref('')
+const ledgerGroupId = ref<number>()
+const ledgerUserId = ref<number>()
+
+const myLoading = ref(false)
+const my = ref<DutyMySchedule | null>(null)
+const myMonth = ref(currentMonth())
 const meta = ref<DutyScheduleMeta>({ shifts: [], groups: [] })
 const schedule = ref<DutySchedule | null>(null)
 const loading = ref(false)
@@ -131,6 +178,14 @@ const displayShiftDefinitions = computed<ShiftDefinition[]>(() => {
     .filter((shift): shift is ShiftDefinition => Boolean(shift))
 })
 const groupMap = computed(() => new Map(meta.value.groups.map((group) => [group.groupId, group])))
+const memberOptions = computed(() => {
+  const rows = new Map<number, string>()
+  meta.value.groups.forEach((group) => {
+    group.memberIds.forEach((id, index) => rows.set(id, group.memberNames[index] || `人员 ${id}`))
+    if (group.leaderId) rows.set(group.leaderId, group.leaderName || `人员 ${group.leaderId}`)
+  })
+  return [...rows.entries()].map(([userId, nickName]) => ({ userId, nickName }))
+})
 const assignedGroupNames = computed(() => new Map(
   schedule.value?.cells.map((cell) => [cell.groupId, cell.groupName]),
 ))
@@ -143,11 +198,15 @@ const warningIssues = computed(
   () => schedule.value?.issues.filter((issue) => issue.level === 'WARNING') || [],
 )
 const allIssues = computed(() => [...blockerIssues.value, ...warningIssues.value])
+const warningCount = computed(() => warningIssues.value.length)
 const missingCount = computed(
   () => blockerIssues.value.filter((issue) => issue.code === 'MISSING_GROUP').length,
 )
 const conflictCount = computed(
-  () => blockerIssues.value.filter((issue) => issue.code === 'GROUP_DUPLICATE' || issue.code === 'TIME_OVERLAP' || issue.code === 'APPROVED_LEAVE').length,
+  () => blockerIssues.value.filter((issue) =>
+    issue.code === 'GROUP_DUPLICATE'
+    || issue.code === 'TIME_OVERLAP'
+    || issue.code === 'LEAVE_EMPTY_GROUP').length,
 )
 const coveragePercent = computed(() => schedule.value?.coveragePercent || 0)
 const published = computed(() => schedule.value?.published || false)
@@ -226,7 +285,18 @@ const leaderEditingGroup = computed(() =>
 )
 
 onMounted(async () => {
+  const month = typeof route.query.month === 'string' ? route.query.month : ''
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    activeMonth.value = month
+    myMonth.value = month
+  }
+  const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
+  if (tab === 'ledger' || tab === 'my') {
+    activeTab.value = tab
+  }
   await Promise.all([loadMeta(), loadSchedule()])
+  if (activeTab.value === 'ledger') await loadLedger()
+  if (activeTab.value === 'my') await loadMy()
 })
 
 watch(
@@ -286,16 +356,20 @@ function switchToNextMonth() {
 function buildScheduleDays(month: string): ScheduleDay[] {
   const [year, monthNumber] = month.split('-').map(Number)
   const totalDays = new Date(year, monthNumber, 0).getDate()
-  const cellMap = new Map<string, number[]>()
+  const cellMap = new Map<string, DutyScheduleCell>()
   schedule.value?.cells.forEach((cell) => {
-    cellMap.set(`${cell.dutyDate}:${cell.shiftId}`, [cell.groupId])
+    cellMap.set(`${cell.dutyDate}:${cell.shiftId}`, cell)
   })
+  const specialMap = new Map(
+    (schedule.value?.specialDates || []).map((item) => [item.specialDate, item]),
+  )
   return Array.from({ length: totalDays }, (_, index) => {
     const date = new Date(year, monthNumber - 1, index + 1)
     const dateText = `${month}-${String(index + 1).padStart(2, '0')}`
     const cells: Record<number, number[]> = {}
     displayShiftDefinitions.value.forEach((shift) => {
-      cells[shift.shiftId] = cellMap.get(`${dateText}:${shift.shiftId}`) || []
+      const cell = cellMap.get(`${dateText}:${shift.shiftId}`)
+      cells[shift.shiftId] = cell ? [cell.groupId] : []
     })
     const assignedGroups = new Set(Object.values(cells).flat())
     const restGroups = meta.value.groups.filter(
@@ -308,6 +382,8 @@ function buildScheduleDays(month: string): ScheduleDay[] {
       weekday: weekdays[date.getDay()],
       cells,
       restGroups,
+      specialDate: specialMap.get(dateText),
+      isPast: dateText < todayText.value,
     }
   })
 }
@@ -386,6 +462,143 @@ function firstWeekdayOffset(month: string) {
   return (first.getDay() + 6) % 7
 }
 
+function localDateText(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function scheduleCell(day: ScheduleDay, shiftId: number): DutyScheduleCell | undefined {
+  return schedule.value?.cells.find((cell) => cell.dutyDate === day.date && cell.shiftId === shiftId)
+}
+
+function cellGroupName(day: ScheduleDay, shiftId: number, groupId: number) {
+  return scheduleCell(day, shiftId)?.groupName || groupName(groupId)
+}
+
+function cellLeaderName(day: ScheduleDay, shiftId: number, groupId: number) {
+  return scheduleCell(day, shiftId)?.leaderName || groupLeader(groupId)
+}
+
+function cellMemberCount(day: ScheduleDay, shiftId: number, groupId: number) {
+  return scheduleCell(day, shiftId)?.memberCount ?? groupMemberCount(groupId)
+}
+
+function cellLeaveCount(day: ScheduleDay, shiftId: number) {
+  return scheduleCell(day, shiftId)?.leaveCount || 0
+}
+
+function cellLeaveNotes(day: ScheduleDay, shiftId: number) {
+  return scheduleCell(day, shiftId)?.leaveNotes || []
+}
+
+function specialDateTagType(day: ScheduleDay) {
+  return day.specialDate?.dateType === 'REST' ? 'warning' : 'primary'
+}
+
+async function switchTab(tab: ScheduleTab) {
+  activeTab.value = tab
+  if (tab === 'ledger') await loadLedger()
+  if (tab === 'my') await loadMy()
+}
+
+async function openMonthFromLedger(month: string) {
+  activeMonth.value = month
+  activeTab.value = 'month'
+  await loadSchedule()
+}
+
+async function loadLedger() {
+  ledgerLoading.value = true
+  try {
+    ledger.value = await getDutyScheduleLedger({
+      year: Number(ledgerYear.value),
+      status: ledgerStatus.value || undefined,
+      groupId: ledgerGroupId.value,
+      userId: ledgerUserId.value,
+    })
+  } catch {
+    ledger.value = null
+  } finally {
+    ledgerLoading.value = false
+  }
+}
+
+async function loadMy() {
+  myLoading.value = true
+  try {
+    my.value = await getMyDutySchedule(myMonth.value)
+  } catch {
+    my.value = null
+  } finally {
+    myLoading.value = false
+  }
+}
+
+function openAdjust(day: ScheduleDay, shiftId: number) {
+  if (!schedule.value) return
+  if (!authStore.hasPermission('emg:duty:schedule:edit') || authStore.readOnly) {
+    ElMessage.info('当前角色只能查看排班，不能调班')
+    return
+  }
+  if (day.isPast) {
+    ElMessage.info('历史日期已锁定，不可修改')
+    return
+  }
+  const shift = displayShiftDefinitions.value.find((item) => item.shiftId === shiftId)
+  const cell = scheduleCell(day, shiftId)
+  if (!shift || !cell) return
+  adjustDay.value = day
+  adjustShift.value = shift
+  adjustForm.dutyDate = day.date
+  adjustForm.shiftId = shiftId
+  adjustForm.groupId = cell.groupId
+  adjustForm.reason = ''
+  adjustVisible.value = true
+}
+
+async function saveAdjust() {
+  if (!schedule.value || !adjustDay.value || !adjustShift.value) return
+  if (adjustForm.groupId === scheduleCell(adjustDay.value, adjustShift.value.shiftId)?.groupId) {
+    ElMessage.warning('请选择不同的班组')
+    return
+  }
+  if (adjustForm.reason.trim().length < 2) {
+    ElMessage.warning('请填写至少 2 个字的调班原因')
+    return
+  }
+  adjustSubmitting.value = true
+  try {
+    schedule.value = await adjustDutySchedule(schedule.value.scheduleId, {
+      dutyDate: adjustForm.dutyDate,
+      shiftId: adjustForm.shiftId,
+      groupId: adjustForm.groupId,
+      reason: adjustForm.reason.trim(),
+    })
+    adjustVisible.value = false
+    ElMessage.success('临时调班已生效，排班保持已发布状态')
+  } catch {
+    return
+  } finally {
+    adjustSubmitting.value = false
+  }
+}
+
+async function openLogs() {
+  if (!schedule.value) return
+  logsVisible.value = true
+  logsLoading.value = true
+  try {
+    logs.value = await getDutyScheduleLogs(schedule.value.scheduleId)
+  } catch {
+    logs.value = []
+  } finally {
+    logsLoading.value = false
+  }
+}
+
+function logActionLabel(action: string) {
+  return ({ GENERATE: '生成', PUBLISH: '发布', WITHDRAW: '撤回', ADJUST: '临时调班' } as Record<string, string>)[action] || action
+}
+
 function isCellIssue(day: ScheduleDay, shiftId: number) {
   return blockerIssues.value.some(
     (issue) => (issue.dutyDate === day.date && issue.shiftId === shiftId)
@@ -411,8 +624,12 @@ function groupActiveShiftLabel(groupId: number) {
 
 function openAssign(day: ScheduleDay, shiftId: number) {
   if (!schedule.value) return
+  if (day.isPast) {
+    ElMessage.info('历史日期已锁定，不可修改')
+    return
+  }
   if (published.value) {
-    ElMessage.info('已发布排班为只读，请先撤回草稿再调整')
+    openAdjust(day, shiftId)
     return
   }
   if (authStore.readOnly || !authStore.hasPermission('emg:duty:schedule:edit')) {
@@ -446,11 +663,16 @@ async function saveAssign() {
 }
 
 function canOpenIssue(issue: DutyScheduleIssue) {
-  // 已发布排班只读，预警只提示不提供调整入口
-  if (published.value) return false
   if (issue.code === 'INVALID_SHIFT') return authStore.hasPermission('emg:config:view')
-  return !!issue.dutyDate && issue.shiftId !== null && !authStore.readOnly
-    && authStore.hasPermission('emg:duty:schedule:edit')
+  if (!issue.dutyDate || issue.shiftId === null) return false
+  if (issue.dutyDate < todayText.value) return false
+  return !authStore.readOnly && authStore.hasPermission('emg:duty:schedule:edit')
+}
+
+function issueActionLabel(issue: DutyScheduleIssue) {
+  if (issue.code === 'INVALID_SHIFT') return '去配置'
+  if (issue.code === 'LEADER_ON_LEAVE') return '换组'
+  return '调整'
 }
 
 function jumpToIssue(issue: DutyScheduleIssue) {
@@ -673,9 +895,9 @@ function exportSchedule() {
           day.weekday,
           shift.label,
           shift.time,
-          groupName(groupId),
-          groupLeader(groupId),
-          String(groupMemberCount(groupId)),
+          cellGroupName(day, shift.shiftId, groupId),
+          cellLeaderName(day, shift.shiftId, groupId),
+          String(cellMemberCount(day, shift.shiftId, groupId)),
         ])
       }
     }
@@ -689,6 +911,38 @@ function exportSchedule() {
   const link = globalThis.document.createElement('a')
   link.href = url
   link.download = `值班排班-${activeMonth.value}.csv`
+  link.click()
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+}
+
+function exportLedger() {
+  if (!ledger.value) {
+    ElMessage.warning('暂无可导出的排班台账')
+    return
+  }
+  const header = ['月份', '状态', '版本', '应排岗位', '已排岗位', '覆盖率', '发布人', '发布时间', '调班次数', '考勤正常率', '已确认交接单']
+  const lines = ledger.value.months.map((row) => [
+    row.scheduleMonth,
+    row.status === 'PUBLISHED' ? '已发布' : '编制中',
+    `v${row.version}`,
+    String(row.requiredSlots),
+    String(row.assignedSlots),
+    `${row.coveragePercent}%`,
+    row.publishByName || '',
+    row.publishTime || '',
+    String(row.changeCount),
+    row.attendanceNormalRate == null ? '—' : `${row.attendanceNormalRate}%`,
+    String(row.handoverConfirmedCount),
+  ])
+  const csv = [header, ...lines]
+    .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
+    .join('\r\n')
+  const url = globalThis.URL.createObjectURL(
+    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
+  )
+  const link = globalThis.document.createElement('a')
+  link.href = url
+  link.download = `排班台账-${ledger.value.year}.csv`
   link.click()
   globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
 }
@@ -722,10 +976,23 @@ function groupMemberCount(groupId: number) {
       <div class="page-title">
         <h2>值班安排</h2>
         <el-tag type="info" effect="plain" size="small">{{ monthLabel }}</el-tag>
+        <el-tag v-if="schedule?.version" type="success" effect="plain" size="small">{{ versionLabel }}</el-tag>
+        <span v-if="schedule?.status === 'PUBLISHED' && schedule?.publishTime" class="publish-meta">
+          {{ schedule.publishByName || '—' }} 发布于 {{ schedule.publishTime.slice(0, 16) }}
+        </span>
+        <span v-else-if="schedule?.status === 'DRAFT' && schedule?.publishTime" class="publish-meta">
+          上次发布于 {{ schedule.publishTime.slice(0, 16) }}，当前为草稿
+        </span>
       </div>
-      <div class="header-actions">
+      <div v-if="activeTab === 'month'" class="header-actions">
         <el-button
-          v-if="!authStore.readOnly"
+          v-if="schedule && schedule.changeCount"
+          :icon="Refresh"
+          @click="openLogs"
+          >变更记录（{{ schedule.changeCount }}）</el-button
+        >
+        <el-button
+          v-if="!authStore.readOnly && !isHistoryMonth"
           v-permission="'emg:duty:schedule:generate'"
           type="primary"
           :icon="MagicStick"
@@ -733,7 +1000,7 @@ function groupMemberCount(groupId: number) {
           >生成排班</el-button
         >
         <el-button
-          v-if="schedule && !authStore.readOnly"
+          v-if="schedule && !authStore.readOnly && !isHistoryMonth"
           v-permission="published ? 'emg:duty:schedule:withdraw' : 'emg:duty:schedule:publish'"
           :type="published ? 'info' : 'success'"
           :icon="published ? Refresh : CircleCheck"
@@ -753,7 +1020,15 @@ function groupMemberCount(groupId: number) {
       </div>
     </div>
 
-    <div v-if="nextMonthNotice" class="next-month-tip">
+    <div class="schedule-tabs">
+      <el-radio-group :model-value="activeTab" @update:model-value="switchTab">
+        <el-radio-button value="month">月度排班</el-radio-button>
+        <el-radio-button value="ledger">排班台账</el-radio-button>
+        <el-radio-button value="my">我的值班</el-radio-button>
+      </el-radio-group>
+    </div>
+
+    <div v-if="activeTab === 'month' && nextMonthNotice" class="next-month-tip">
       <span>当前月排班已发布，下月排班尚未生成。</span>
       <el-button link type="primary" @click="switchToNextMonth">切换到下月</el-button>
     </div>
@@ -767,6 +1042,7 @@ function groupMemberCount(groupId: number) {
       />
     </div>
 
+    <template v-if="activeTab === 'month'">
     <div class="summary-strip">
       <div class="month-block">
         <el-date-picker
@@ -801,7 +1077,7 @@ function groupMemberCount(groupId: number) {
       <div class="summary-item">
         <span>人员冲突</span>
         <strong :class="{ danger: conflictCount > 0 }">{{ conflictCount }}</strong>
-        <small>重复、时间重叠、请假</small>
+        <small>重复、时段重叠、全组请假</small>
       </div>
       <div class="view-switch">
         <el-radio-group v-model="viewMode" size="small">
@@ -868,6 +1144,10 @@ function groupMemberCount(groupId: number) {
                   <td class="date-cell">
                     <strong>{{ day.date.slice(5) }}</strong>
                     <span>{{ day.weekday }}</span>
+                    <el-tag v-if="day.specialDate" :type="specialDateTagType(day)" size="small" effect="plain">
+                      {{ day.specialDate.dateName }}
+                    </el-tag>
+                    <el-icon v-if="day.isPast" class="lock-icon"><Lock /></el-icon>
                   </td>
                   <td
                     v-for="shift in displayShiftDefinitions"
@@ -876,6 +1156,7 @@ function groupMemberCount(groupId: number) {
                     :class="{
                       'is-issue': isCellIssue(day, shift.shiftId),
                       'is-selected': selectedDayIndex === day.index,
+                      'is-past': day.isPast,
                     }"
                     @click="openAssign(day, shift.shiftId)"
                   >
@@ -886,17 +1167,25 @@ function groupMemberCount(groupId: number) {
                     >
                       <span class="group-color" />
                       <span class="group-copy">
-                        <strong>{{ groupName(groupId) }}</strong>
+                        <strong>{{ cellGroupName(day, shift.shiftId, groupId) }}</strong>
                         <small
-                          >组长 {{ groupLeader(groupId) }} ·
-                          {{ groupMemberCount(groupId) }} 人</small
+                          >组长 {{ cellLeaderName(day, shift.shiftId, groupId) }} ·
+                          {{ cellMemberCount(day, shift.shiftId, groupId) }} 人</small
                         >
                       </span>
                     </span>
                     <span v-if="!(day.cells[shift.shiftId] || []).length" class="missing-chip">
                       未安排班组
                     </span>
-                    <ArrowRight class="cell-arrow" />
+                    <el-tooltip
+                      v-if="cellLeaveCount(day, shift.shiftId)"
+                      :content="cellLeaveNotes(day, shift.shiftId).join('；')"
+                      placement="top"
+                    >
+                      <span class="leave-badge">请假 {{ cellLeaveCount(day, shift.shiftId) }} 人</span>
+                    </el-tooltip>
+                    <el-icon v-if="day.isPast" class="cell-lock"><Lock /></el-icon>
+                    <ArrowRight v-else class="cell-arrow" />
                   </td>
                   <td class="rest-cell">
                     <span v-if="day.restGroups.length" class="rest-chip">
@@ -929,19 +1218,24 @@ function groupMemberCount(groupId: number) {
                 <span class="calendar-date">
                   <strong>{{ day.monthDay }}</strong>
                   <small>{{ day.weekday }}</small>
+                  <el-tag v-if="day.specialDate" :type="specialDateTagType(day)" size="small" effect="plain">
+                    {{ day.specialDate.dateName }}
+                  </el-tag>
+                  <el-icon v-if="day.isPast" class="lock-icon"><Lock /></el-icon>
                 </span>
                 <span
                   v-for="shift in displayShiftDefinitions"
                   :key="shift.shiftId"
                   class="calendar-shift"
-                  :class="{ 'is-issue': isCellIssue(day, shift.shiftId) }"
+                  :class="{ 'is-issue': isCellIssue(day, shift.shiftId), 'is-past': day.isPast }"
                   @click.stop="openAssign(day, shift.shiftId)"
                 >
                   <i />
                   <span>{{ shift.label }}</span>
                   <em>
-                    {{ (day.cells[shift.shiftId] || []).map(groupName).join('、') || '未安排' }}
+                    {{ (day.cells[shift.shiftId] || []).map((groupId) => cellGroupName(day, shift.shiftId, groupId)).join('、') || '未安排' }}
                   </em>
+                  <b v-if="cellLeaveCount(day, shift.shiftId)" class="calendar-leave">请假 {{ cellLeaveCount(day, shift.shiftId) }} 人</b>
                 </span>
                 <span v-if="day.restGroups.length" class="calendar-rest">
                   轮休：{{ day.restGroups.map((group) => group.groupName).join('、') }}
@@ -966,8 +1260,12 @@ function groupMemberCount(groupId: number) {
             <strong>发布前检查</strong>
             <span>覆盖班次、班组、人员和已批准请假</span>
           </div>
-          <el-tag v-if="schedule" :type="blockerIssues.length ? 'danger' : 'success'" effect="plain">
-            {{ published ? '已发布' : blockerIssues.length ? `${blockerIssues.length} 个阻塞` : '可发布' }}
+          <el-tag
+            v-if="schedule"
+            :type="blockerIssues.length ? 'danger' : warningCount ? 'warning' : 'success'"
+            effect="plain"
+          >
+            {{ blockerIssues.length ? `${blockerIssues.length} 个阻塞` : warningCount ? `可发布 · ${warningCount} 条提醒` : '可发布' }}
           </el-tag>
         </div>
         <div class="issue-body">
@@ -1003,7 +1301,7 @@ function groupMemberCount(groupId: number) {
               <small>{{ issue.detail }}</small>
             </span>
             <span v-if="canOpenIssue(issue)" class="issue-action">
-              {{ issue.code === 'INVALID_SHIFT' ? '去配置' : '调整' }}
+              {{ issueActionLabel(issue) }}
             </span>
           </component>
         </div>
@@ -1011,8 +1309,8 @@ function groupMemberCount(groupId: number) {
           <span>{{
             published
               ? warningIssues.length
-                ? '已发布：请假预警仅提示，按剩余人员值守'
-                : '已发布排班为只读'
+                ? '已发布：请假预警仅提示，未来日期可临时调班'
+                : '已发布排班；历史日期锁定，未来日期可临时调班'
               : '发布时服务端再次检查'
           }}</span>
           <el-button
@@ -1029,6 +1327,212 @@ function groupMemberCount(groupId: number) {
         </div>
       </aside>
     </div>
+    </template>
+
+    <template v-if="activeTab === 'ledger'">
+      <div v-loading="ledgerLoading" class="white-card ledger-card">
+        <div class="ledger-toolbar">
+          <div class="ledger-filters">
+            <el-date-picker
+              v-model="ledgerYear"
+              type="year"
+              value-format="YYYY"
+              format="YYYY年"
+              :clearable="false"
+              @change="loadLedger"
+            />
+            <el-select v-model="ledgerStatus" clearable placeholder="全部状态" @change="loadLedger">
+              <el-option label="已发布" value="PUBLISHED" />
+              <el-option label="编制中" value="DRAFT" />
+            </el-select>
+            <el-select v-model="ledgerGroupId" clearable placeholder="全部班组" @change="loadLedger">
+              <el-option v-for="group in meta.groups" :key="group.groupId" :label="group.groupName" :value="group.groupId" />
+            </el-select>
+            <el-select v-model="ledgerUserId" clearable filterable placeholder="全部人员" @change="loadLedger">
+              <el-option v-for="user in memberOptions" :key="user.userId" :label="user.nickName" :value="user.userId" />
+            </el-select>
+          </div>
+          <el-button :icon="Download" @click="exportLedger">导出年度台账</el-button>
+        </div>
+        <div class="ledger-summary">
+          <div><span>排班月份</span><strong>{{ ledger?.summary.totalMonths || 0 }}</strong></div>
+          <div><span>已发布</span><strong>{{ ledger?.summary.publishedMonths || 0 }}</strong></div>
+          <div><span>编制中</span><strong>{{ ledger?.summary.draftMonths || 0 }}</strong></div>
+          <div><span>调班次数</span><strong>{{ ledger?.summary.totalChanges || 0 }}</strong></div>
+          <div><span>岗位总数</span><strong>{{ ledger?.summary.totalDutySlots || 0 }}</strong></div>
+        </div>
+        <el-table :data="ledger?.months || []" class="ledger-table">
+          <el-table-column prop="scheduleMonth" label="月份" width="100" />
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'PUBLISHED' ? 'success' : 'info'" effect="plain">
+                {{ row.status === 'PUBLISHED' ? '已发布' : '编制中' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="版本" width="70">
+            <template #default="{ row }">v{{ row.version }}</template>
+          </el-table-column>
+          <el-table-column label="班次" min-width="150">
+            <template #default="{ row }">{{ row.shiftNames.join('、') || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="覆盖率" width="90">
+            <template #default="{ row }">{{ row.coveragePercent }}%</template>
+          </el-table-column>
+          <el-table-column prop="publishByName" label="发布人" width="100" />
+          <el-table-column label="发布时间" width="150">
+            <template #default="{ row }">{{ row.publishTime?.slice(0, 16) || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="changeCount" label="调班" width="70" />
+          <el-table-column label="考勤正常率" width="110">
+            <template #default="{ row }">{{ row.attendanceNormalRate == null ? '—' : `${row.attendanceNormalRate}%` }}</template>
+          </el-table-column>
+          <el-table-column prop="handoverConfirmedCount" label="已确认交接" width="100" />
+          <el-table-column label="操作" width="110" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openMonthFromLedger(row.scheduleMonth)">查看月度</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div class="ledger-section-title">班组年度班次均衡</div>
+        <el-table :data="ledger?.groupStats || []" class="ledger-table">
+          <el-table-column prop="groupName" label="班组" min-width="140" />
+          <el-table-column prop="leaderName" label="组长" width="100" />
+          <el-table-column prop="totalDays" label="总值班天数" width="110" />
+          <el-table-column label="白班 / 中班 / 夜班" min-width="220">
+            <template #default="{ row }">
+              <el-tag v-for="(count, name) in row.shiftCounts" :key="name" class="shift-count-tag" effect="plain">
+                {{ name }} {{ count }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="specialDateDays" label="特殊日期值班" width="120" />
+          <el-table-column prop="restDays" label="轮休天数" width="100" />
+        </el-table>
+      </div>
+    </template>
+
+    <template v-if="activeTab === 'my'">
+      <div v-loading="myLoading" class="white-card my-schedule-card">
+        <div class="my-schedule-toolbar">
+          <el-date-picker
+            v-model="myMonth"
+            type="month"
+            value-format="YYYY-MM"
+            format="YYYY年MM月"
+            :clearable="false"
+            @change="loadMy"
+          />
+          <el-button :icon="Refresh" circle title="刷新" @click="loadMy" />
+        </div>
+        <el-alert
+          v-if="my && !my.published"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="`${my.scheduleMonth} 排班尚未发布`"
+        />
+        <template v-else-if="my">
+          <div class="my-summary">
+            <div><span>本月应值</span><strong>{{ my.totalShifts }} 班</strong></div>
+            <div v-for="(count, name) in my.shiftCounts" :key="name">
+              <span>{{ name }}</span><strong>{{ count }} 班</strong>
+            </div>
+            <div><span>剩余待值</span><strong>{{ my.upcomingCount }} 班</strong></div>
+          </div>
+          <el-table :data="my.items" class="my-table">
+            <el-table-column label="日期" width="120">
+              <template #default="{ row }">{{ row.dutyDate }} {{ row.weekday }}</template>
+            </el-table-column>
+            <el-table-column label="特殊日期" width="110">
+              <template #default="{ row }">
+                <el-tag v-if="row.specialDateName" type="warning" effect="plain">{{ row.specialDateName }}</el-tag>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="shiftName" label="班次" width="90" />
+            <el-table-column prop="shiftTime" label="时间" width="120" />
+            <el-table-column prop="groupName" label="班组" min-width="130" />
+            <el-table-column label="角色" width="90">
+              <template #default="{ row }">{{ row.leader ? '值班长' : '组员' }}</template>
+            </el-table-column>
+            <el-table-column label="同班同事" min-width="180">
+              <template #default="{ row }">{{ row.teammates.join('、') || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="请假" width="150">
+              <template #default="{ row }">
+                <el-tag v-if="row.onLeave" type="warning" effect="plain">请假 {{ row.leavePeriod }}</el-tag>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </div>
+    </template>
+
+    <el-drawer
+      v-model="adjustVisible"
+      :title="`临时调班 - ${adjustDay?.date || ''} ${adjustShift?.label || ''}`"
+      size="520px"
+      :close-on-click-modal="false"
+    >
+      <div class="adjust-panel">
+        <el-alert
+          type="warning"
+          :closable="false"
+          show-icon
+          title="已发布排班可直接调班，不会撤回整月排班，也不会中断考勤与交接班。"
+        />
+        <el-form label-position="top" class="adjust-form">
+          <el-form-item label="当前班组">
+            <strong>{{ adjustDay && adjustShift ? cellGroupName(adjustDay, adjustShift.shiftId, scheduleCell(adjustDay, adjustShift.shiftId)?.groupId || 0) : '—' }}</strong>
+          </el-form-item>
+          <el-form-item label="调整后班组" required>
+            <el-select v-model="adjustForm.groupId" placeholder="选择新班组" style="width: 100%">
+              <el-option
+                v-for="group in meta.groups"
+                :key="group.groupId"
+                :label="`${group.groupName}（组长 ${group.leaderName || '未设置'}）`"
+                :value="group.groupId"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="调班原因" required>
+            <el-input v-model="adjustForm.reason" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="请填写调班原因，至少 2 个字" />
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="adjustVisible = false">取消</el-button>
+        <el-button type="primary" :loading="adjustSubmitting" @click="saveAdjust">确认调班</el-button>
+      </template>
+    </el-drawer>
+
+    <el-drawer v-model="logsVisible" title="排班变更记录" size="min(760px, 96vw)">
+      <div v-loading="logsLoading">
+        <el-empty v-if="!logs.length" description="暂无变更记录" />
+        <el-timeline v-else>
+          <el-timeline-item
+            v-for="log in logs"
+            :key="log.logId"
+            :timestamp="log.occurredAt"
+            placement="top"
+          >
+            <div class="log-item">
+              <div class="log-head">
+                <strong>{{ logActionLabel(log.action) }} · v{{ log.version }}</strong>
+                <span>{{ log.operatorName || '系统' }}</span>
+              </div>
+              <p v-if="log.action === 'ADJUST'">
+                {{ log.dutyDate }} {{ log.shiftName }}：{{ log.beforeGroupName || '空' }} → {{ log.afterGroupName || '空' }}
+                <span v-if="log.swappedShiftName">（与 {{ log.swappedShiftName }} 互换）</span>
+              </p>
+              <p v-if="log.reason" class="log-reason">{{ log.reason }}</p>
+            </div>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
+    </el-drawer>
 
     <el-drawer
       v-model="assignVisible"
@@ -2582,5 +3086,138 @@ function groupMemberCount(groupId: number) {
   .rotation-selects .el-select {
     width: 100%;
   }
+}
+
+.publish-meta {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.schedule-tabs {
+  margin: 0 0 12px;
+}
+
+.ledger-card,
+.my-schedule-card {
+  padding: 16px;
+}
+
+.ledger-toolbar,
+.my-schedule-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ledger-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ledger-filters .el-select,
+.ledger-filters .el-date-editor {
+  width: 150px;
+}
+
+.ledger-summary,
+.my-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  background: var(--bg);
+}
+
+.ledger-summary div,
+.my-summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ledger-summary span,
+.my-summary span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ledger-summary strong,
+.my-summary strong {
+  font-size: 18px;
+}
+
+.ledger-table,
+.my-table {
+  margin-bottom: 14px;
+}
+
+.ledger-section-title {
+  margin: 16px 0 10px;
+  font-weight: 600;
+}
+
+.shift-count-tag {
+  margin: 2px 6px 2px 0;
+}
+
+.adjust-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.adjust-form {
+  margin-top: 4px;
+}
+
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.log-head span,
+.log-reason {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.log-item p {
+  margin: 6px 0 0;
+}
+
+.lock-icon,
+.cell-lock {
+  color: var(--text-secondary);
+}
+
+.coverage-cell.is-past,
+.calendar-shift.is-past {
+  background: var(--bg);
+  cursor: not-allowed;
+}
+
+.leave-badge,
+.calendar-leave {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #fff7e6;
+  color: #b26a00;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.calendar-leave {
+  display: block;
+  width: fit-content;
 }
 </style>

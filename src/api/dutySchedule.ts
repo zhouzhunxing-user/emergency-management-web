@@ -3,9 +3,13 @@ import type {
   DutyGroup,
   DutyGroupSaveData,
   DutyLeaderCandidate,
+  DutyMySchedule,
   DutySchedule,
+  DutyScheduleAdjustData,
   DutyScheduleCellSaveData,
   DutyScheduleGenerateData,
+  DutyScheduleLedger,
+  DutyScheduleLog,
   DutyScheduleMeta,
 } from '@/types/dutySchedule'
 
@@ -51,6 +55,35 @@ export function generateDutySchedule(data: DutyScheduleGenerateData) {
 
 export function updateDutyScheduleCell(data: DutyScheduleCellSaveData) {
   return request.put<DutySchedule>('/emgDutySchedule/cell', data)
+}
+
+export function adjustDutySchedule(scheduleId: number, data: DutyScheduleAdjustData) {
+  return request.put<DutySchedule>(`/emgDutySchedule/${scheduleId}/adjust`, data)
+}
+
+export function getDutyScheduleLogs(scheduleId: number) {
+  return request.get<DutyScheduleLog[]>(`/emgDutySchedule/${scheduleId}/logs`)
+}
+
+export function getDutyScheduleLedger(params: {
+  year?: number
+  status?: string
+  groupId?: number
+  userId?: number
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.year) query.set('year', String(params.year))
+  if (params.status) query.set('status', params.status)
+  if (params.groupId) query.set('groupId', String(params.groupId))
+  if (params.userId) query.set('userId', String(params.userId))
+  const text = query.toString()
+  return request.get<DutyScheduleLedger>(`/emgDutySchedule/ledger${text ? `?${text}` : ''}`)
+}
+
+export function getMyDutySchedule(month?: string) {
+  return request.get<DutyMySchedule>(
+    `/emgDutySchedule/my${month ? `?month=${encodeURIComponent(month)}` : ''}`,
+  )
 }
 
 export function publishDutySchedule(scheduleId: number) {
