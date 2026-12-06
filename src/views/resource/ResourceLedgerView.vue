@@ -2238,7 +2238,7 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="12"
             ><el-form-item label="所属企业">
               <el-select v-model="vehicleForm.companyId" clearable style="width: 100%">
-                <el-option v-for="item in companies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
+                <el-option v-for="item in allCompanies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
@@ -2307,7 +2307,7 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="12"
             ><el-form-item label="所属企业">
               <el-select v-model="driverForm.companyId" clearable style="width: 100%">
-                <el-option v-for="item in companies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
+                <el-option v-for="item in allCompanies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
