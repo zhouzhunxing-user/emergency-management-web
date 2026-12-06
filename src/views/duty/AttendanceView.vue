@@ -26,6 +26,7 @@ import {
   attendanceDates,
   attendanceLabels,
   buildAttendanceMatrix,
+  effectiveAttendanceStatus,
   formatAttendanceRate,
   isAttendanceException,
 } from '@/utils/attendanceMatrix'
@@ -70,7 +71,7 @@ const matches = (row: DutyAttendance) =>
   !filter.value ||
   (filter.value === 'EXCEPTION'
     ? isAttendanceException(row) && (includeHandled.value || row.exceptionHandled !== 1)
-    : row.attendanceStatus === filter.value)
+    : effectiveAttendanceStatus(row) === filter.value)
 const filtered = computed(() => records.value.filter(matches))
 const matrix = computed(() =>
   buildAttendanceMatrix(records.value).filter((row) => row.records.some(matches)),
@@ -292,11 +293,18 @@ async function openAssessment() {
   await loadAssessment()
 }
 
-/** 申请审批/销假后刷新考勤主表与月度统计。 */
+/** 申请审批/销假后刷新考勤主表；考核汇总仅在有权限且弹窗打开时才拉取，避免普通值班员销假报 403。 */
 async function onApplicationChanged() {
   await load()
-  await loadAssessment()
+  if (canAssess.value && assessmentVisible.value) await loadAssessment()
 }
+
+/** 考核达标线取后端下发的机构配置，未下发时按 95% 兜底。 */
+const passRateText = computed(() => {
+  const configured = assessmentRows.value.find((row) => row.passRate != null)?.passRate
+  const value = Number(configured ?? 95)
+  return `${Number.isFinite(value) ? value.toFixed(1) : '95.0'}%`
+})
 
 async function loadAssessment() {
   assessmentLoading.value = true
@@ -751,7 +759,7 @@ function exportCurrent() {
         <el-button :icon="Download" :disabled="!assessmentRows.length" @click="exportAssessment"
           >导出考核</el-button
         >
-        <span class="scope">达标线：出勤率不低于 95%</span>
+        <span class="scope">达标线：出勤率不低于 {{ passRateText }}</span>
       </div>
       <el-table
         v-loading="assessmentLoading"

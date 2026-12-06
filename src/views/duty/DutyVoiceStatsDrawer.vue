@@ -181,6 +181,7 @@ function periodLabel(period: string) {
       <el-table-column prop="callCount" label="记录数" min-width="66" align="right" />
       <el-table-column prop="waitingCount" label="待登记" min-width="66" align="right" />
       <el-table-column prop="registeredCount" label="已登记" min-width="66" align="right" />
+      <el-table-column prop="ignoredCount" label="已忽略" min-width="66" align="right" />
       <el-table-column prop="manualCount" label="手工补录" min-width="82" align="right" />
       <el-table-column prop="demoCount" label="初始化" min-width="66" align="right" />
       <el-table-column label="操作" width="90" align="right">

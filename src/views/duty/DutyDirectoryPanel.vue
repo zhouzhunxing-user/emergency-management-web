@@ -44,9 +44,11 @@ const upcomingBirthdays = computed(() =>
     .map((item) => {
       const date = new Date(`${item.birthday}T00:00:00`)
       const now = new Date()
+      // 以今天零点为基准比较，生日当天才会算出 0 天而不是被推到明年
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
       date.setFullYear(now.getFullYear())
-      if (date.getTime() < now.getTime()) date.setFullYear(now.getFullYear() + 1)
-      const days = Math.ceil((date.getTime() - now.getTime()) / 86400000)
+      if (date.getTime() < todayStart) date.setFullYear(now.getFullYear() + 1)
+      const days = Math.round((date.getTime() - todayStart) / 86400000)
       return { name: item.displayName, birthday: item.birthday, days }
     })
     .filter((item) => item.days <= 30)
@@ -324,7 +326,7 @@ async function exportContacts() {
       :closable="false"
       show-icon
       :title="`近 30 天生日：${upcomingBirthdays
-        .map((item) => `${item.name}（${item.days} 天后）`)
+        .map((item) => `${item.name}（${item.days === 0 ? '今天生日' : `${item.days} 天后`}）`)
         .join('、')}`"
     />
 

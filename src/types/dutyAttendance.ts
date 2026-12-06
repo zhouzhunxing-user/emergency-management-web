@@ -43,6 +43,8 @@ export interface AttendanceAssessment {
   exceptionCount: number
   attendanceRate: number
   pass: boolean
+  /** 机构配置的达标线（百分比），缺省按 95 兜底 */
+  passRate?: number | null
 }
 
 export interface DutyAttendanceSummary {
@@ -59,7 +61,13 @@ export interface DutyAttendanceSummary {
 }
 
 export type AttendanceApplicationType = 'APPEAL' | 'LEAVE' | 'OVERTIME'
-export type AttendanceApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+export type AttendanceApplicationStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'WITHDRAWN'
+  /** 已批准的请假被本人或有审批权人员销假 */
+  | 'CANCELLED'
 
 export interface AttendanceApplication {
   applicationId: number

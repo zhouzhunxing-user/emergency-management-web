@@ -61,6 +61,13 @@ const stats = ref<DutyPatrolStats>()
 const reviewRemark = ref('')
 const revisingTask = ref<DutyPatrolTask>()
 const videoQuality = ref<DutyVideoQuality>()
+/** 点位离线或无可用视频流时，是否已通过监控大屏/现场人工核验 */
+const manualVerified = ref(false)
+const streamUnavailable = computed(() => {
+  const task = detailTask.value
+  if (!task?.cameraCode) return false
+  return !task.playbackPath || videoQuality.value === 'OFFLINE'
+})
 const qualityLabels: Record<DutyVideoQuality, string> = {
   CLEAR: '清晰',
   BLURRY: '模糊',
@@ -379,6 +386,7 @@ function openResult(task: DutyPatrolTask) {
   checkedItems.value = []
   executionNote.value = ''
   reviewRemark.value = ''
+  manualVerified.value = false
   videoQuality.value =
     task.videoQuality ?? (task.cameraCode && !task.playbackPath ? 'OFFLINE' : undefined)
   history.value = []
@@ -393,8 +401,12 @@ function openResult(task: DutyPatrolTask) {
 async function completeNormal() {
   const task = detailTask.value
   if (!task || !canReport.value || !task.executable || submitting.value) return
-  if (task.cameraCode && (!videoQuality.value || videoQuality.value === 'OFFLINE')) {
-    ElMessage.warning('请选择画质；离线时请走异常上报')
+  if (task.cameraCode && !videoQuality.value) {
+    ElMessage.warning('请选择视频画质')
+    return
+  }
+  if (streamUnavailable.value && !manualVerified.value) {
+    ElMessage.warning('当前点位离线或无可用画面，请勾选人工核验或走异常上报')
     return
   }
   if (checkedItems.value.length !== task.checklist.length) {
@@ -408,6 +420,7 @@ async function completeNormal() {
       checkedItems.value,
       executionNote.value.trim(),
       videoQuality.value,
+      streamUnavailable.value && manualVerified.value ? true : undefined,
     )
     resultVisible.value = false
     ElMessage.success('已记录正常巡查结果')
@@ -611,7 +624,13 @@ async function submitBatchAssign() {
   let count = 0
   try {
     for (const task of selectedTasks.value) {
-      if (task.taskStatus !== 'TODO' || task.planReviewStatus) continue
+      // 仅跳过未审批（PENDING）与被退回（RETURNED）的计划，其余 TODO 任务均可改派
+      if (
+        task.taskStatus !== 'TODO' ||
+        task.planReviewStatus === 'PENDING' ||
+        task.planReviewStatus === 'RETURNED'
+      )
+        continue
       await assignDutyPatrolTask(task.taskId, { ownerId: batchOwnerId.value })
       count++
     }
@@ -860,7 +879,12 @@ async function openStats() {
           <el-table-column label="操作" width="210" fixed="right" align="center">
             <template #default="{ row }">
               <el-button
-                v-if="row.taskStatus === 'TODO' && !row.planReviewStatus && canAssign"
+                v-if="
+                  row.taskStatus === 'TODO' &&
+                  row.planReviewStatus !== 'PENDING' &&
+                  row.planReviewStatus !== 'RETURNED' &&
+                  canAssign
+                "
                 link
                 type="warning"
                 size="small"
@@ -876,7 +900,11 @@ async function openStats() {
                     : '任务详情'
               }}</el-button>
               <el-button
-                v-if="row.recordId && row.taskStatus !== 'UNAVAILABLE'"
+                v-if="
+                  row.recordId &&
+                  row.taskStatus !== 'UNAVAILABLE' &&
+                  authStore.hasPermission('emg:duty:record:list')
+                "
                 link
                 type="primary"
                 size="small"
@@ -1067,6 +1095,14 @@ async function openStats() {
           </ol>
         </div>
         <el-form v-if="detailTask.executable && canReport" label-position="top" class="checklist">
+          <el-form-item v-if="streamUnavailable" label="人工核验">
+            <el-checkbox v-model="manualVerified"
+              >已通过监控大屏/现场人工核验，确认正常</el-checkbox
+            >
+            <div class="muted">
+              当前点位离线或无可播放画面，勾选后可凭大屏/现场核验结果按正常办结。
+            </div>
+          </el-form-item>
           <el-form-item label="正常巡查备注（选填）">
             <el-input
               v-model="executionNote"
@@ -1335,8 +1371,8 @@ async function openStats() {
           <el-table :data="stats.monthly" size="small" row-key="month">
             <el-table-column prop="month" label="月份" width="120" />
             <el-table-column prop="total" label="任务数" width="100" />
-            <el-table-column prop="accepted" label="已验收" width="100" />
-            <el-table-column label="验收率">
+            <el-table-column prop="accepted" label="已完成" width="100" />
+            <el-table-column label="完成率">
               <template #default="{ row }"
                 >{{ row.total ? ((row.accepted * 100) / row.total).toFixed(1) : '0.0' }}%</template
               >

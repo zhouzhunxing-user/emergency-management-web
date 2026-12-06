@@ -1,15 +1,27 @@
 import type { DutyAttendance } from '@/types/dutyAttendance'
 
+/**
+ * 出勤率口径与后端 `DutyAttendanceServiceImpl.assessment()` / 排班台账完全一致：
+ * 分母只含应出勤状态（NORMAL/LATE/EARLY/ABSENT），分子为正常或已补签/申诉通过。
+ */
 export function attendanceRate(records: DutyAttendance[]) {
-  const applicable = records.filter(
-    ({ attendanceStatus }) => attendanceStatus !== 'LEAVE' && attendanceStatus !== 'NOT_SYNCED',
+  const applicable = records.filter(({ attendanceStatus }) =>
+    ['NORMAL', 'LATE', 'EARLY', 'ABSENT'].includes(attendanceStatus),
   )
-  if (!applicable.length) return null
-  const absent = applicable.filter(
+  if (!applicable.length) return 100
+  const normalCount = applicable.filter(
     ({ attendanceStatus, appealPassed, makeupFlag }) =>
-      attendanceStatus === 'ABSENT' && appealPassed !== 1 && makeupFlag !== 1,
+      attendanceStatus === 'NORMAL' || appealPassed === 1 || makeupFlag === 1,
   ).length
-  return (100 * (applicable.length - absent)) / applicable.length
+  return Number(((normalCount * 100) / applicable.length).toFixed(1))
+}
+
+/** 已补签或申诉通过的行对外视为正常，保证状态筛选与考核/台账口径一致。 */
+export function effectiveAttendanceStatus(
+  record: DutyAttendance,
+): DutyAttendance['attendanceStatus'] {
+  if (record.makeupFlag === 1 || record.appealPassed === 1) return 'NORMAL'
+  return record.attendanceStatus
 }
 
 export function isAttendanceException(record: DutyAttendance) {
@@ -31,8 +43,7 @@ export const attendanceLabels: Record<DutyAttendance['attendanceStatus'], string
 }
 
 export function formatAttendanceRate(records: DutyAttendance[]) {
-  const value = attendanceRate(records)
-  return value === null ? '—' : `${value.toFixed(1)}%`
+  return `${attendanceRate(records).toFixed(1)}%`
 }
 
 export function buildAttendanceMatrix(records: DutyAttendance[]) {

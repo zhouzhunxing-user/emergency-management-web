@@ -30,6 +30,7 @@ const statusLabels: Record<AttendanceApplicationStatus, string> = {
   APPROVED: '已通过',
   REJECTED: '已驳回',
   WITHDRAWN: '已撤销',
+  CANCELLED: '已销假',
 }
 const visible = ref(false)
 const team = ref(false)

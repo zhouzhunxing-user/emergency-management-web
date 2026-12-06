@@ -474,7 +474,7 @@ function formatDuration(seconds: number) {
                   <el-button link type="info" size="small" @click="ignoreCall(row)">忽略</el-button>
                 </template>
                 <el-button
-                  v-else-if="row.recordId"
+                  v-else-if="row.recordId && authStore.hasPermission('emg:duty:record:list')"
                   link
                   type="primary"
                   size="small"

@@ -200,6 +200,8 @@ export interface DutyVoiceStatsRow {
   callCount: number
   waitingCount: number
   registeredCount: number
+  /** 已忽略记录数：待登记 + 已登记 + 已忽略 = 总记录数 */
+  ignoredCount?: number
   manualCount: number
   demoCount: number
 }
@@ -376,6 +378,11 @@ export interface DutyHandover {
   outgoingLeaderName: string | null
   incomingLeaderId: number | null
   incomingLeaderName: string | null
+  /** 按排班本单应当接班的值班长，前端据此推荐接班人 */
+  expectedIncomingLeaderId?: number | null
+  expectedIncomingLeaderName?: string | null
+  /** 本单所属班次是否开启主管审核 */
+  reviewRequired?: boolean | null
   handoverNote: string | null
   handoverStatus: DutyHandoverStatus
   notes: string | null
@@ -410,6 +417,9 @@ export interface DutyShiftContext {
   nextDutyDate: string | null
   nextLeaderId: number | null
   nextLeaderName: string | null
+  /** 接班班组ID与所属排班ID，用于按接班班组取指派候选人 */
+  nextGroupId?: number | null
+  nextScheduleId?: number | null
   /** 本机构是否要求交接主管审核，由班次上下文直接返回 */
   reviewRequired?: boolean
   nextHint: string | null
@@ -440,6 +450,8 @@ export interface DutyHandoverStats {
   total: number
   confirmed: number
   pendingReview: number
+  /** 待接班确认 */
+  pendingConfirm?: number
   returned: number
   overdue: number
   avgConfirmHours: number

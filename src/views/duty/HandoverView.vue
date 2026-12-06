@@ -124,9 +124,13 @@ const feedbackSaving = ref(false)
 const manualForm = reactive({ recordTitle: '', remark: '', focusFlag: false })
 // 接班人与排班下一班组长不一致时，代班说明变为必填
 const substituteIncoming = computed(() => {
-  const expected = shiftContext.value?.nextLeaderId ?? null
+  const expected = expectedIncomingLeaderId.value
   return Boolean(expected) && submitForm.incomingLeaderId !== expected
 })
+/** 本单应当接班的值班长：优先用后端按交接单日期班次下发的值，缺失才回退当前时刻上下文 */
+const expectedIncomingLeaderId = computed(
+  () => active.value?.expectedIncomingLeaderId ?? shiftContext.value?.nextLeaderId ?? null,
+)
 const submitForm = reactive({
   incomingLeaderId: undefined as number | undefined,
   handoverNote: '',
@@ -232,10 +236,17 @@ const shiftContextTitle = computed(() => {
   const next = context.nextLeaderName || context.nextHint || '未排班'
   return `当班 ${context.shiftName} ${context.shiftTime} · 值班长 ${context.leaderName || '未设置'}  →  下一班 ${context.nextShiftName} ${context.nextShiftTime} · ${next}`
 })
+// 审核开关优先取本单所属班次的开关，回退到当前班次上下文，避免值班长调管理员配置接口而 403
+const reviewRequired = computed(
+  () => active.value?.reviewRequired ?? shiftContext.value?.reviewRequired ?? false,
+)
+
 const stepActive = computed(() => {
-  if (active.value?.handoverStatus === 'CONFIRMED') return 4
-  if (active.value?.handoverStatus === 'PENDING') return 2
-  if (active.value?.handoverStatus === 'REVIEW') return 1
+  const status = active.value?.handoverStatus
+  if (status === 'CONFIRMED') return 4
+  // 免审模式下提交后直接进入「待接班确认」，步骤条不应跳到主管审核
+  if (status === 'PENDING') return reviewRequired.value ? 2 : 1
+  if (status === 'REVIEW') return 1
   return 0
 })
 
@@ -245,9 +256,6 @@ onMounted(() => {
   void loadShiftContext()
 })
 
-// 审核开关随班次上下文返回，避免值班长打开页面时去调管理员配置接口而 403
-const reviewRequired = computed(() => shiftContext.value?.reviewRequired ?? false)
-
 async function loadShiftContext() {
   try {
     shiftContext.value = await getDutyHandoverShiftContext()
@@ -256,9 +264,9 @@ async function loadShiftContext() {
   }
 }
 
-async function loadUsers() {
+async function loadUsers(handoverId?: number) {
   try {
-    users.value = await getDutyHandoverAssigneeOptions()
+    users.value = await getDutyHandoverAssigneeOptions(handoverId ?? active.value?.handoverId)
   } catch {
     users.value = []
   }
@@ -540,8 +548,8 @@ async function openSubmit() {
   submitVisible.value = true
   await loadLeaders(active.value.handoverId)
   if (!submitForm.incomingLeaderId) {
-    // 默认选中排班下一班组长，其次在只有一个候选时直接带出
-    const recommended = shiftContext.value?.nextLeaderId ?? undefined
+    // 默认选中本单应当接班的值班长（过零点/补交时以交接单为准），其次在只有一个候选时直接带出
+    const recommended = expectedIncomingLeaderId.value ?? undefined
     if (recommended && leaders.value.some((leader) => leader.userId === recommended)) {
       submitForm.incomingLeaderId = recommended
     } else if (leaders.value.length === 1) {
@@ -739,28 +747,40 @@ async function submitFeedback() {
   }
 }
 
-async function saveAssign() {  if (!active.value || !assignTargets.value.length || !assignForm.assigneeId) {
+async function saveAssign() {
+  if (!active.value || !assignTargets.value.length || !assignForm.assigneeId) {
     ElMessage.warning('请选择组员')
     return
   }
   submitting.value = true
-  const count = assignTargets.value.length
+  const handoverId = active.value.handoverId
+  const targets = [...assignTargets.value]
+  const failed: string[] = []
+  let assigned = 0
   try {
-    for (const item of assignTargets.value) {
-      await assignDutyHandoverItem(active.value.handoverId, item.itemId, {
-        assigneeId: assignForm.assigneeId,
-      })
+    // 批量指派逐条执行：单条失败（如巡查任务已执行）不中断其余事项，结束后统一刷新详情
+    for (const item of targets) {
+      try {
+        await assignDutyHandoverItem(handoverId, item.itemId, { assigneeId: assignForm.assigneeId })
+        assigned += 1
+      } catch {
+        failed.push(item.recordTitle || item.recordNo || `事项#${item.itemId}`)
+      }
     }
     assignVisible.value = false
     assignTargets.value = []
     assignForm.assigneeId = undefined
-    active.value = await getDutyHandover(active.value.handoverId)
+    active.value = await getDutyHandover(handoverId)
     itemsTableRef.value?.clearSelection()
     selectedItems.value = []
     await loadHistory()
-    ElMessage.success(`已指派 ${count} 项给组员，事项同步更新责任人`)
-  } catch {
-    return
+    if (failed.length) {
+      ElMessage.warning(
+        `已指派 ${assigned} 项，${failed.length} 项未成功（${failed.slice(0, 3).join('、')}${failed.length > 3 ? ' 等' : ''}）`,
+      )
+    } else {
+      ElMessage.success(`已指派 ${assigned} 项给组员，事项同步更新责任人`)
+    }
   } finally {
     submitting.value = false
   }
@@ -822,6 +842,10 @@ function currentStatusText(item: DutyHandoverItem) {
 }
 
 function isAssignable(item: DutyHandoverItem) {
+  // 巡查类事项未生成信息记录时，只有待处理状态才可勾选指派，避免批量指派整单失败
+  if (item.source === 'PATROL' && !item.recordId) {
+    return item.currentRecordStatus === 'TODO'
+  }
   return (
     !item.recordId ||
     item.currentRecordStatus === 'PENDING' ||
@@ -1259,7 +1283,13 @@ function formatFileSize(size: number) {
                 >重新汇总</el-button
               >
               <el-button type="primary" @click="openSubmit">
-                {{ active.handoverStatus === 'RETURNED' ? '重新提交' : '提交审核' }}
+                {{
+                  active.handoverStatus === 'RETURNED'
+                    ? '重新提交'
+                    : reviewRequired
+                      ? '提交交接'
+                      : '提交交接确认'
+                }}
               </el-button>
             </template>
             <template v-else-if="canReview || canSign">
@@ -1483,8 +1513,7 @@ function formatFileSize(size: number) {
                 row.pendingAction ||
                 canAssignHandover(row) ||
                 canFeedbackFor(row) ||
-                (['DRAFT', 'REVIEW'].includes(row.handoverStatus) &&
-                  row.urgency &&
+                (['DRAFT', 'REVIEW', 'PENDING'].includes(row.handoverStatus) &&
                   row.outgoingLeaderId === myId &&
                   !authStore.readOnly)
               "
@@ -1536,7 +1565,11 @@ function formatFileSize(size: number) {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="submitVisible" title="提交交接审核" width="520px">
+    <el-dialog
+      v-model="submitVisible"
+      :title="reviewRequired ? '提交交接审核' : '提交交接确认'"
+      width="520px"
+    >
       <el-form label-position="top">
         <el-form-item label="接班值班长" required>
           <el-select
@@ -1585,7 +1618,9 @@ function formatFileSize(size: number) {
       </el-form>
       <template #footer>
         <el-button @click="submitVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="saveSubmit">提交审核</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveSubmit">{{
+          reviewRequired ? '提交交接' : '提交交接确认'
+        }}</el-button>
       </template>
     </el-dialog>
 
@@ -1839,6 +1874,7 @@ function formatFileSize(size: number) {
             <div><span>交接单总数</span><strong>{{ stats.total }}</strong></div>
             <div><span>已签字归档</span><strong>{{ stats.confirmed }}</strong></div>
             <div><span>待审核</span><strong>{{ stats.pendingReview }}</strong></div>
+            <div><span>待接班确认</span><strong>{{ stats.pendingConfirm || 0 }}</strong></div>
             <div><span>退回补正</span><strong>{{ stats.returned }}</strong></div>
             <div><span>超期未确认</span><strong class="danger">{{ stats.overdue }}</strong></div>
             <div><span>平均确认耗时</span><strong>{{ stats.avgConfirmHours }} 小时</strong></div>

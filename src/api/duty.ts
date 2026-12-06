@@ -241,8 +241,9 @@ export function getDutyHandoverShiftContext() {
   return request.get<DutyShiftContext>('/emgDutyHandover/shift-context')
 }
 
-export function getDutyHandoverAssigneeOptions() {
-  return request.get<UserOption[]>('/emgDutyHandover/assignee-options')
+export function getDutyHandoverAssigneeOptions(handoverId?: number) {
+  const query = handoverId ? `?handoverId=${handoverId}` : ''
+  return request.get<UserOption[]>(`/emgDutyHandover/assignee-options${query}`)
 }
 
 export function addDutyHandoverItem(id: number, data: DutyHandoverItemAddRequest) {
@@ -313,11 +314,13 @@ export function completeDutyPatrolTask(
   checkedItems: number[],
   executionNote: string,
   videoQuality?: DutyVideoQuality,
+  manualVerified?: boolean,
 ) {
   return request.post<DutyPatrolTask>(`/emgDutyPatrol/${taskId}/complete`, {
     checkedItems,
     executionNote,
     videoQuality,
+    manualVerified,
   })
 }
 

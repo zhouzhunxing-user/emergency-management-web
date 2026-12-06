@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import {
@@ -167,28 +167,53 @@ const fieldLabels = (() => {
   return labels
 })()
 
-onMounted(() => {
+/** 无信息记录查看权时只允许通过 query 唤起收发文/转接咨诉抽屉，不拉取记录数据（避免 403） */
+const canViewRecords = computed(() => authStore.hasPermission('emg:duty:record:list'))
+
+function applyRouteQuery() {
   const scopeQuery = String(route.query.scope || '')
   if (['mine', 'group', 'todo', 'review', 'focus'].includes(scopeQuery)) {
     scope.value = scopeQuery as ScopeKey
   }
-  void loadRecords()
-  void loadSummary()
-  void loadCounts()
-  void loadUsers()
-  const recordId = Number(route.query.recordId)
   if (route.query.documents === '1') {
     void documentsPanel.value?.open({
       status: String(route.query.documentStatus || ''),
       ack: route.query.documentScope === 'ack',
     })
   }
+  if (route.query.transfers === '1') {
+    transferVisible.value = true
+  }
+  const recordId = Number(route.query.recordId)
   if (recordId) {
     void openDetail(recordId)
   } else if (route.query.action === 'create' && !authStore.readOnly) {
     openCreate()
   }
+}
+
+onMounted(() => {
+  if (canViewRecords.value) {
+    void loadRecords()
+    void loadSummary()
+    void loadCounts()
+    void loadUsers()
+  }
+  applyRouteQuery()
 })
+
+// 同一页面内从工作台待办/站内信再次跳转时也要立即唤起对应抽屉
+watch(
+  () => route.query,
+  () => {
+    if (canViewRecords.value) {
+      void loadRecords()
+      void loadSummary()
+      void loadCounts()
+    }
+    applyRouteQuery()
+  },
+)
 
 function todayString() {
   const now = new Date()
@@ -705,12 +730,28 @@ async function exportRecords() {
   exportDutyRecordsCsv(list)
 }
 
-function exportShiftSummary() {
+async function exportShiftSummary() {
   const today = todayString()
-  const open = records.value.filter(
-    (item) => item.recordStatus === 'PENDING' || item.recordStatus === 'PROCESSING',
+  // 值班总结必须覆盖当前筛选的全量数据，不能只取当前分页的 10 条
+  const fetched = await listDutyRecords({
+    keyword: query.keyword.trim() || undefined,
+    recordType: query.recordType || undefined,
+    source: query.source || undefined,
+    recordStatus: query.recordStatus || undefined,
+    shiftDate: query.shiftDate || undefined,
+    mine: scope.value === 'mine' || undefined,
+    todo: scope.value === 'todo' || undefined,
+    groupView: scope.value === 'group' || undefined,
+    focusFlag: scope.value === 'focus' ? true : undefined,
+    includeChildren: authStore.includeChildren,
+  }).catch(() => null)
+  const source = fetched?.length ? fetched : records.value
+  const open = source.filter(
+    (item) =>
+      !!item.recordStatus &&
+      ['PENDING', 'PROCESSING', 'PENDING_REVIEW', 'REVIEW_RETURNED'].includes(item.recordStatus),
   )
-  const logs = records.value.filter((item) => item.recordType === 'SHIFT_LOG')
+  const logs = source.filter((item) => item.recordType === 'SHIFT_LOG')
   const lines = [
     '值班工作总结',
     `生成时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`,
@@ -721,12 +762,10 @@ function exportShiftSummary() {
     '',
     '二、未闭环事项',
     ...(open.length
-      ? open
-          .slice(0, 20)
-          .map(
-            (item, index) =>
-              `${index + 1}. ${item.recordNo} ${item.recordTitle}（${item.assigneeName || item.ownerName || '未指派'}）`,
-          )
+      ? open.map(
+          (item, index) =>
+            `${index + 1}. ${item.recordNo} ${item.recordTitle}（${item.assigneeName || item.ownerName || '未指派'}）`,
+        )
       : ['无']),
     '',
     '三、值班日志',
@@ -734,7 +773,7 @@ function exportShiftSummary() {
       ? logs.map((item) => `${item.recordNo} ${item.recordTitle}：${item.recordContent || '—'}`)
       : ['本页暂无值班日志记录']),
     '',
-    `统计口径：当前筛选结果，共 ${records.value.length} 条；仅供值班交接与总结参考。`,
+    `统计口径：当前筛选结果，共 ${source.length} 条；仅供值班交接与总结参考。`,
   ]
   const blob = new globalThis.Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' })
   const url = globalThis.URL.createObjectURL(blob)

@@ -41,7 +41,12 @@ const typeLabels: Record<string, string> = { CONSULTATION: '咨询转办', COORD
 const statusLabels: Record<DutyTransferStatus, string> = { PENDING_APPROVAL: '待审批', RETURNED: '已退回', ASSIGNED: '待办理', IN_PROGRESS: '办理中', RESOLVED: '待反馈', CLOSED: '已办结', CANCELLED: '已撤回' }
 const priorityLabels: Record<string, string> = { LOW: '低', NORMAL: '普通', HIGH: '高', URGENT: '紧急' }
 const statusType: Record<string, string> = { PENDING_APPROVAL: 'warning', RETURNED: 'danger', ASSIGNED: 'info', IN_PROGRESS: 'primary', RESOLVED: 'success', CLOSED: 'info', CANCELLED: 'info' }
-const actionTitle: Record<string, string> = { APPROVE: '审批通过', RETURN: '退回补充', RESUBMIT: '修正后重新提交', START: '开始办理', PROGRESS: '记录进展', RESOLVE: '提交处理结果', CLOSE: '完成回访并办结', CANCEL: '取消转办', REASSIGN: '改派承办人' }
+const actionTitle: Record<string, string> = { APPROVE: '审批通过', RETURN: '退回', RESUBMIT: '修正后重新提交', START: '开始办理', PROGRESS: '记录进展', RESOLVE: '提交处理结果', CLOSE: '完成回访并办结', CANCEL: '取消转办', REASSIGN: '改派承办人' }
+/** 已办结任务的 RETURN 语义是「退回重办」，其余场景为审批退回 */
+function actionLabel(action: string) {
+  if (action === 'RETURN' && detail.value?.task.status === 'RESOLVED') return '退回重办'
+  return actionTitle[action]
+}
 const overdue = (task: DutyTransferTask) => !['CLOSED', 'CANCELLED'].includes(task.status) && new Date(task.dueAt).getTime() < Date.now()
 
 async function load() {
@@ -77,11 +82,18 @@ function availableActions(task: DutyTransferTask) {
   const actions: string[] = []
   // 放开自审：具备审批权即可办理，不再排除发起人
   if (task.status === 'PENDING_APPROVAL' && canApprove.value) actions.push('APPROVE', 'RETURN')
-  if (task.status === 'RETURNED' && canDispatch.value && isRequester(task)) actions.push('RESUBMIT', 'CANCEL')
+  if (task.status === 'RETURNED' && canDispatch.value && isRequester(task)) actions.push('RESUBMIT')
   if (task.status === 'ASSIGNED' && canWork.value && isAssignee.value) actions.push('START')
   if (task.status === 'IN_PROGRESS' && canWork.value && isAssignee.value) actions.push('PROGRESS', 'RESOLVE')
   if (['ASSIGNED', 'IN_PROGRESS'].includes(task.status) && canDispatch.value) actions.push('REASSIGN')
-  if (task.status === 'RESOLVED' && canDispatch.value) actions.push('CLOSE')
+  // 已办结但客户不满意可退回重办
+  if (task.status === 'RESOLVED' && canDispatch.value) actions.push('CLOSE', 'RETURN')
+  // 发起人可取消未闭环任务，有审批权限的人员也可代为取消
+  if (
+    ['PENDING_APPROVAL', 'RETURNED', 'ASSIGNED', 'IN_PROGRESS'].includes(task.status) &&
+    (isRequester(task) || canApprove.value)
+  )
+    actions.push('CANCEL')
   return actions
 }
 async function openAction(action: string) {
@@ -154,7 +166,7 @@ onMounted(() => { void load() })
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
       <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看流程</el-button><el-button v-if="['PENDING_APPROVAL','RETURNED'].includes(row.status) && canDispatch && isRequester(row)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
+      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看流程</el-button><el-button v-if="['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -179,12 +191,12 @@ onMounted(() => { void load() })
         <div v-if="detail.task.resolution" class="note-box"><label>处理结果</label><p>{{ detail.task.resolution }}</p></div>
         <div v-if="detail.task.customerFeedback" class="note-box"><label>客户反馈 · {{ detail.task.satisfaction }} 分</label><p>{{ detail.task.customerFeedback }}</p></div>
         <div class="timeline-title">流转记录</div><el-timeline><el-timeline-item v-for="item in detail.timeline" :key="item.logId" :timestamp="formatTime(item.createTime)" placement="top"><b>{{ item.actorName }} · {{ item.action }}</b><p>{{ item.remark || '状态更新' }}</p></el-timeline-item></el-timeline>
-        <div v-if="taskActionable(detail.task)" class="detail-actions"><el-button v-for="action in availableActions(detail.task)" :key="action" :type="['APPROVE','RESOLVE','CLOSE'].includes(action) ? 'primary' : 'default'" @click="openAction(action)">{{ actionTitle[action] }}</el-button></div>
+        <div v-if="taskActionable(detail.task)" class="detail-actions"><el-button v-for="action in availableActions(detail.task)" :key="action" :type="['APPROVE','RESOLVE','CLOSE'].includes(action) ? 'primary' : 'default'" @click="openAction(action)">{{ actionLabel(action) }}</el-button></div>
       </div>
       <el-empty v-else-if="!detailLoading" description="无法加载任务详情" />
     </el-drawer>
 
-    <el-dialog v-model="actionVisible" :title="actionTitle[actionType]" width="480px" append-to-body>
+    <el-dialog v-model="actionVisible" :title="actionLabel(actionType)" width="480px" append-to-body>
       <el-form label-width="96px"><el-form-item v-if="['APPROVE','RETURN','PROGRESS'].includes(actionType)" :label="actionType === 'RETURN' ? '退回原因' : actionType === 'APPROVE' ? '审批意见' : '办理进展'" :required="true"><el-input v-model="actionRemark" type="textarea" :rows="3" maxlength="1200" /></el-form-item>
         <el-form-item v-if="actionType === 'RESOLVE'" label="处理结果" required><el-input v-model="actionResolution" type="textarea" :rows="4" maxlength="2000" /></el-form-item>
         <template v-if="actionType === 'RESUBMIT'">

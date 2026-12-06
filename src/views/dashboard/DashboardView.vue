@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -34,6 +34,21 @@ const canCreate = computed(
 )
 // F-01：普通值班员无排班列表权限，工作台只暴露「我的值班」，避免跳 403
 const canViewScheduleList = computed(() => authStore.hasPermission('emg:duty:schedule:list'))
+// 快捷入口与顶部按钮按菜单权限显隐，无权则不显示，杜绝点进 /403
+const canViewRecords = computed(() => authStore.hasPermission('emg:duty:record:list'))
+const canViewComm = computed(() => authStore.hasPermission('emg:duty:comm:list'))
+const canViewPatrol = computed(() => authStore.hasPermission('emg:duty:patrol:list'))
+const canViewAttendance = computed(() => authStore.hasPermission('emg:duty:attendance:list'))
+const canViewHandover = computed(() => authStore.hasPermission('emg:duty:handover:list'))
+const hasQuickEntry = computed(
+  () =>
+    canViewRecords.value ||
+    canViewComm.value ||
+    canViewPatrol.value ||
+    canViewScheduleList.value ||
+    canViewAttendance.value ||
+    canViewHandover.value,
+)
 const items = computed(() =>
   itemTab.value === 'mine' ? data.value?.myItems || [] : data.value?.unclosedItems || [],
 )
@@ -63,6 +78,14 @@ const statusTone = (
 onMounted(() => {
   void load()
 })
+
+// 切机构/切含下级后立即刷新工作台，避免停留在上一个机构的数据
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    void load()
+  },
+)
 
 async function load() {
   loading.value = true
@@ -140,7 +163,9 @@ async function readAllNotices() {
       </div>
       <div class="head-actions">
         <el-button :icon="Refresh" circle title="刷新" @click="load" />
-        <el-button :icon="Document" @click="go('/duty/records')">信息记录</el-button>
+        <el-button v-if="canViewRecords" :icon="Document" @click="go('/duty/records')"
+          >信息记录</el-button
+        >
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate">
           新增记录
         </el-button>
@@ -152,7 +177,7 @@ async function readAllNotices() {
       type="error"
       :closable="false"
       show-icon
-      title="工作台数据加载失败：请重启后端服务后再刷新（新接口需重启生效）。"
+      title="工作台数据加载失败，请稍后刷新重试。"
       class="load-error"
     >
       <el-button size="small" @click="load">重新加载</el-button>
@@ -191,7 +216,7 @@ async function readAllNotices() {
       <div v-else class="ss-main ss-empty">
         <div class="ss-eyebrow"><span class="live-dot off"></span>当前班次未就绪</div>
         <p>{{ data?.shiftHint || '本月排班尚未发布' }}</p>
-        <el-button link type="primary" @click="go('/duty/schedule')">
+        <el-button v-if="canViewScheduleList" link type="primary" @click="go('/duty/schedule')">
           去值班安排<el-icon><ArrowRight /></el-icon>
         </el-button>
       </div>
@@ -365,27 +390,28 @@ async function readAllNotices() {
       </aside>
     </div>
 
-    <section class="quick-row">
-      <button type="button" class="quick" @click="go('/duty/records')">
+    <section v-if="hasQuickEntry" class="quick-row">
+      <button v-if="canViewRecords" type="button" class="quick" @click="go('/duty/records')">
         <el-icon><Document /></el-icon><span>信息记录</span>
       </button>
-      <button type="button" class="quick" @click="go('/duty/communications')">
+      <button v-if="canViewComm" type="button" class="quick" @click="go('/duty/communications')">
         <el-icon><Phone /></el-icon><span>通信受理</span>
       </button>
-      <button type="button" class="quick" @click="go('/duty/patrols')">
+      <button v-if="canViewPatrol" type="button" class="quick" @click="go('/duty/patrols')">
         <el-icon><View /></el-icon><span>日常巡查</span>
       </button>
       <button
+        v-if="canViewScheduleList"
         type="button"
         class="quick"
-        @click="go(canViewScheduleList ? '/duty/schedule' : '/duty/schedule?tab=my')"
+        @click="go('/duty/schedule')"
       >
-        <el-icon><Calendar /></el-icon><span>{{ canViewScheduleList ? '值班安排' : '我的值班' }}</span>
+        <el-icon><Calendar /></el-icon><span>值班安排</span>
       </button>
-      <button type="button" class="quick" @click="go('/duty/attendance')">
+      <button v-if="canViewAttendance" type="button" class="quick" @click="go('/duty/attendance')">
         <el-icon><Clock /></el-icon><span>考勤管理</span>
       </button>
-      <button type="button" class="quick" @click="go('/duty/handovers')">
+      <button v-if="canViewHandover" type="button" class="quick" @click="go('/duty/handovers')">
         <el-icon><Connection /></el-icon><span>交接班</span>
       </button>
       <span class="quick-tip">

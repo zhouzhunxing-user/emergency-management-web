@@ -103,6 +103,16 @@ export function registerDynamicRoutes() {
       meta: { title: '我的值班', module: '值班值守' },
     })
   }
+  // 收发文/转接咨诉抽屉挂在信息记录页，菜单未注册该路径时同样补兜底，
+  // 否则从工作台待办点 /duty/records?transfers=1 会直接落到 /403。
+  if (!pages.some(({ node }) => node.route === '/duty/records')) {
+    router.addRoute('RootLayout', {
+      path: 'duty/records',
+      name: 'DutyRecordsFallback',
+      component: () => import('@/views/duty/DutyRecordList.vue'),
+      meta: { title: '信息记录', module: '值班值守' },
+    })
+  }
   dynamicRoutesReady = true
 }
 
