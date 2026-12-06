@@ -32,6 +32,8 @@ const noticeLoading = ref(false)
 const canCreate = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:record:create'),
 )
+// F-01：普通值班员无排班列表权限，工作台只暴露「我的值班」，避免跳 403
+const canViewScheduleList = computed(() => authStore.hasPermission('emg:duty:schedule:list'))
 const items = computed(() =>
   itemTab.value === 'mine' ? data.value?.myItems || [] : data.value?.unclosedItems || [],
 )
@@ -355,7 +357,7 @@ async function readAllNotices() {
             <el-button link type="primary" @click="go('/duty/schedule?tab=my')">
               我的值班<el-icon><ArrowRight /></el-icon>
             </el-button>
-            <el-button link type="primary" @click="go('/duty/schedule')">
+            <el-button v-if="canViewScheduleList" link type="primary" @click="go('/duty/schedule')">
               进入值班安排<el-icon><ArrowRight /></el-icon>
             </el-button>
           </div>
@@ -373,8 +375,12 @@ async function readAllNotices() {
       <button type="button" class="quick" @click="go('/duty/patrols')">
         <el-icon><View /></el-icon><span>日常巡查</span>
       </button>
-      <button type="button" class="quick" @click="go('/duty/schedule')">
-        <el-icon><Calendar /></el-icon><span>值班安排</span>
+      <button
+        type="button"
+        class="quick"
+        @click="go(canViewScheduleList ? '/duty/schedule' : '/duty/schedule?tab=my')"
+      >
+        <el-icon><Calendar /></el-icon><span>{{ canViewScheduleList ? '值班安排' : '我的值班' }}</span>
       </button>
       <button type="button" class="quick" @click="go('/duty/attendance')">
         <el-icon><Clock /></el-icon><span>考勤管理</span>

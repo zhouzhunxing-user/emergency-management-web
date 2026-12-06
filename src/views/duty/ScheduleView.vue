@@ -148,6 +148,8 @@ const activeTab = ref<ScheduleTab>('month')
 const viewMode = ref<ViewMode>('matrix')
 const todayText = ref(localDateText(new Date()))
 const isHistoryMonth = computed(() => activeMonth.value < currentMonth())
+// F-01：普通值班员没有排班列表权限，只能看「我的值班」，不能请求任何管理接口
+const canManageList = computed(() => authStore.hasPermission('emg:duty:schedule:list'))
 const versionLabel = computed(() => schedule.value?.version ? `v${schedule.value.version}` : '')
 
 const adjustVisible = ref(false)
@@ -375,6 +377,13 @@ onMounted(async () => {
     activeMonth.value = month
     myMonth.value = month
   }
+  if (!canManageList.value) {
+    // F-01：普通值班员只加载「我的值班」，跳过 meta / 月度排班 / 下月检查等管理接口
+    activeTab.value = 'my'
+    myMonth.value = activeMonth.value
+    await loadMy()
+    return
+  }
   const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
   if (tab === 'ledger' || tab === 'my') {
     activeTab.value = tab
@@ -390,6 +399,10 @@ watch(
     assignVisible.value = false
     leaderVisible.value = false
     generateVisible.value = false
+    if (!canManageList.value) {
+      void loadMy()
+      return
+    }
     void Promise.all([loadMeta(), loadSchedule()])
   },
 )
@@ -540,6 +553,12 @@ function specialDateTagType(day: ScheduleDay) {
 }
 
 async function switchTab(tab: ScheduleTab) {
+  // F-01：无排班列表权限时只允许停留在「我的值班」
+  if (!canManageList.value) {
+    activeTab.value = 'my'
+    await loadMy()
+    return
+  }
   activeTab.value = tab
   if (tab === 'ledger') await loadLedger()
   if (tab === 'my') await loadMy()
@@ -627,12 +646,13 @@ async function saveAdjust() {
   }
 }
 
-async function openLogs() {
-  if (!schedule.value) return
+async function openLogs(scheduleId?: number) {
+  const targetId = scheduleId ?? schedule.value?.scheduleId
+  if (!targetId) return
   logsVisible.value = true
   logsLoading.value = true
   try {
-    logs.value = await getDutyScheduleLogs(schedule.value.scheduleId)
+    logs.value = await getDutyScheduleLogs(targetId)
   } catch {
     logs.value = []
   } finally {
@@ -666,6 +686,16 @@ function groupInOtherActiveShift(groupId: number) {
 function groupActiveShiftLabel(groupId: number) {
   return activeAssignDay.value ? groupShiftLabel(activeAssignDay.value, groupId) : ''
 }
+
+// F-06：调班目标班组当天已排其他班次时，提示确认后会自动互换班次
+const adjustSwapHint = computed(() => {
+  const day = adjustDay.value
+  const shift = adjustShift.value
+  const groupId = adjustForm.groupId
+  if (!day || !shift || !groupId) return ''
+  if (!groupInOtherShift(day, groupId, shift.shiftId)) return ''
+  return `该班组当日已排 ${groupShiftLabel(day, groupId)}，确认调班后将自动互换班次`
+})
 
 function openAssign(day: ScheduleDay, shiftId: number) {
   if (!schedule.value) return
@@ -802,7 +832,12 @@ async function loadGenerateSuggest() {
   try {
     const data = await getDutyScheduleGenerateSuggest(generateForm.scheduleMonth)
     generateSuggest.value = data
-    if (data.inheritedFromPrevious && generateInherit.value) {
+    if (!data.inheritedFromPrevious) {
+      // F-05：无上月排班时后端会按班次/班组数量给出推荐模板，此时不涉及「承接」开关
+      generateInherit.value = false
+    }
+    // F-05：承接上月（且开关打开）或首次智能推荐，都要套用后端推荐参数
+    if (!data.inheritedFromPrevious || generateInherit.value) {
       applySuggest(data)
     }
   } catch {
@@ -1113,7 +1148,7 @@ function groupMemberCount(groupId: number) {
   <section class="schedule-page">
     <div class="page-header">
       <div class="page-title">
-        <h2>值班安排</h2>
+        <h2>{{ canManageList ? '值班安排' : '我的值班' }}</h2>
         <el-tag type="info" effect="plain" size="small">{{ monthLabel }}</el-tag>
         <el-tag v-if="schedule?.version" type="success" effect="plain" size="small">{{ versionLabel }}</el-tag>
         <span v-if="schedule?.status === 'PUBLISHED' && schedule?.publishTime" class="publish-meta">
@@ -1123,12 +1158,12 @@ function groupMemberCount(groupId: number) {
           上次发布于 {{ schedule.publishTime.slice(0, 16) }}，当前为草稿
         </span>
       </div>
-      <div v-if="activeTab === 'month'" class="header-actions">
+      <div v-if="canManageList && activeTab === 'month'" class="header-actions">
         <el-button
-          v-if="schedule && schedule.changeCount"
+          v-if="schedule"
           :icon="Refresh"
           @click="openLogs"
-          >变更记录（{{ schedule.changeCount }}）</el-button
+          >{{ schedule.changeCount ? `变更记录（${schedule.changeCount}）` : '变更记录' }}</el-button
         >
         <el-button
           v-if="!authStore.readOnly && !isHistoryMonth && !published"
@@ -1161,8 +1196,8 @@ function groupMemberCount(groupId: number) {
 
     <div class="schedule-tabs">
       <el-radio-group :model-value="activeTab" @update:model-value="switchTab">
-        <el-radio-button value="month">月度排班</el-radio-button>
-        <el-radio-button value="ledger">排班台账</el-radio-button>
+        <el-radio-button v-if="canManageList" value="month">月度排班</el-radio-button>
+        <el-radio-button v-if="canManageList" value="ledger">排班台账</el-radio-button>
         <el-radio-button value="my">我的值班</el-radio-button>
       </el-radio-group>
     </div>
@@ -1172,7 +1207,7 @@ function groupMemberCount(groupId: number) {
       <el-button link type="primary" @click="switchToNextMonth">切换到下月</el-button>
     </div>
 
-    <div v-if="!metaLoading && (!meta.shifts.length || !meta.groups.length)" class="setup-alert">
+    <div v-if="canManageList && !metaLoading && (!meta.shifts.length || !meta.groups.length)" class="setup-alert">
       <el-alert
         type="warning"
         :closable="false"
@@ -1245,6 +1280,7 @@ function groupMemberCount(groupId: number) {
           <div v-if="!schedule" class="empty-schedule">
             <el-empty description="当前月份尚未生成排班">
               <el-button
+                v-if="!authStore.readOnly && !isHistoryMonth"
                 v-permission="'emg:duty:schedule:generate'"
                 type="primary"
                 :icon="MagicStick"
@@ -1527,9 +1563,10 @@ function groupMemberCount(groupId: number) {
             <template #default="{ row }">{{ row.attendanceNormalRate == null ? '—' : `${row.attendanceNormalRate}%` }}</template>
           </el-table-column>
           <el-table-column prop="handoverConfirmedCount" label="已确认交接" width="100" />
-          <el-table-column label="操作" width="110" fixed="right">
+          <el-table-column label="操作" width="170" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openMonthFromLedger(row.scheduleMonth)">查看月度</el-button>
+              <el-button link type="primary" @click="openLogs(row.scheduleId)">变更记录</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -1635,6 +1672,7 @@ function groupMemberCount(groupId: number) {
                 :value="group.groupId"
               />
             </el-select>
+            <div v-if="adjustSwapHint" class="adjust-swap-hint">{{ adjustSwapHint }}</div>
           </el-form-item>
           <el-form-item label="调班原因" required>
             <el-input v-model="adjustForm.reason" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="请填写调班原因，至少 2 个字" />
@@ -3257,6 +3295,16 @@ function groupMemberCount(groupId: number) {
 
 .inherit-alert {
   margin-top: 10px;
+}
+
+.adjust-swap-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--el-color-warning-light-9, #fdf6ec);
+  color: var(--el-color-warning-dark-2, #b88230);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .inherit-alert :deep(.el-alert__content) {

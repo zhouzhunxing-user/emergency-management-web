@@ -69,7 +69,8 @@ const router = createRouter({
 
 let dynamicRoutesReady = false
 
-function registerDynamicRoutes() {
+/** 按登录用户菜单注册动态路由；无排班菜单时补一条仅需登录的兜底路由（F-01）。 */
+export function registerDynamicRoutes() {
   if (dynamicRoutesReady) {
     return
   }
@@ -92,6 +93,16 @@ function registerDynamicRoutes() {
       },
     })
   })
+  // F-01：普通值班员没有「排班管理」菜单权限，但「我的值班」与站内信链接仍需可达，
+  // 因此菜单未注册该路径时补一条仅需登录的兜底路由，避免直接落到 /403。
+  if (!pages.some(({ node }) => node.route === '/duty/schedule')) {
+    router.addRoute('RootLayout', {
+      path: 'duty/schedule',
+      name: 'DutyScheduleFallback',
+      component: () => import('@/views/duty/ScheduleView.vue'),
+      meta: { title: '我的值班', module: '值班值守' },
+    })
+  }
   dynamicRoutesReady = true
 }
 
