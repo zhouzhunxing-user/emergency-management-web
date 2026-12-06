@@ -11,6 +11,8 @@ import type {
   DutyScheduleLedger,
   DutyScheduleLog,
   DutyScheduleMeta,
+  DutySchedulePreview,
+  DutyScheduleSuggest,
 } from '@/types/dutySchedule'
 
 export function getDutyScheduleMeta() {
@@ -51,6 +53,16 @@ export function getDutySchedule(month: string) {
 
 export function generateDutySchedule(data: DutyScheduleGenerateData) {
   return request.post<DutySchedule>('/emgDutySchedule/generate', data)
+}
+
+export function getDutyScheduleGenerateSuggest(month: string) {
+  return request.get<DutyScheduleSuggest>(
+    `/emgDutySchedule/generate-suggest?month=${encodeURIComponent(month)}`,
+  )
+}
+
+export function previewDutySchedule(data: DutyScheduleGenerateData) {
+  return request.post<DutySchedulePreview>('/emgDutySchedule/preview', data)
 }
 
 export function updateDutyScheduleCell(data: DutyScheduleCellSaveData) {

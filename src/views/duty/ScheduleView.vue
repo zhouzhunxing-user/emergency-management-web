@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
   ArrowRight,
@@ -18,10 +18,12 @@ import {
   generateDutySchedule,
   getDutyLeaderCandidates,
   getDutySchedule,
+  getDutyScheduleGenerateSuggest,
   getDutyScheduleLedger,
   getDutyScheduleLogs,
   getDutyScheduleMeta,
   getMyDutySchedule,
+  previewDutySchedule,
   publishDutySchedule,
   setDutyGroupLeader,
   updateDutyScheduleCell,
@@ -40,13 +42,21 @@ import type {
   DutyScheduleLog,
   DutyScheduleMeta,
   DutyScheduleIssue,
+  DutySchedulePreview,
+  DutyScheduleSuggest,
   DutySpecialDate,
 } from '@/types/dutySchedule'
 
 type ViewMode = 'matrix' | 'calendar'
 type ScheduleTab = 'month' | 'ledger' | 'my'
 type GenerateDirection = 'FORWARD' | 'BACKWARD'
-type ScheduleTemplateKey = 'TWO_TWO' | 'THREE_THREE' | 'FOUR_THREE' | 'FIXED' | 'CUSTOM'
+type ScheduleTemplateKey =
+  | 'FOUR_THREE'
+  | 'THREE_TWO'
+  | 'FOUR_TWO'
+  | 'THREE_THREE'
+  | 'FIXED'
+  | 'CUSTOM'
 
 interface ScheduleTemplateSpec {
   key: ScheduleTemplateKey
@@ -55,6 +65,8 @@ interface ScheduleTemplateSpec {
   shifts: number
   groups: number
   days: number
+  direction: GenerateDirection
+  hint?: string
 }
 
 interface ShiftDefinition {
@@ -80,10 +92,52 @@ interface ScheduleDay {
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 const SCHEDULE_TEMPLATES: ScheduleTemplateSpec[] = [
-  { key: 'TWO_TWO', label: '两班倒', desc: '2个班次 × 2个班组，每天轮换', shifts: 2, groups: 2, days: 1 },
-  { key: 'THREE_THREE', label: '三班三倒', desc: '3个班次 × 3个班组，每天轮换', shifts: 3, groups: 3, days: 1 },
-  { key: 'FOUR_THREE', label: '四班三倒', desc: '3个班次 × 4个班组，每班连值2天、轮休2天', shifts: 3, groups: 4, days: 2 },
-  { key: 'FIXED', label: '固定班组', desc: '班组整月固定值守同一班次', shifts: 0, groups: 0, days: 0 },
+  {
+    key: 'FOUR_THREE',
+    label: '四班三倒（推荐）',
+    desc: '3个班次 × 4个班组，连值2天、轮休2天',
+    shifts: 3,
+    groups: 4,
+    days: 2,
+    direction: 'FORWARD',
+  },
+  {
+    key: 'THREE_TWO',
+    label: '三班两倒',
+    desc: '2个班次 × 3个班组，白→夜→休，每天轮换',
+    shifts: 2,
+    groups: 3,
+    days: 1,
+    direction: 'FORWARD',
+  },
+  {
+    key: 'FOUR_TWO',
+    label: '四班两倒',
+    desc: '2个班次 × 4个班组，白→夜→休→休，每天轮换',
+    shifts: 2,
+    groups: 4,
+    days: 1,
+    direction: 'FORWARD',
+  },
+  {
+    key: 'THREE_THREE',
+    label: '三班三倒',
+    desc: '3个班次 × 3个班组，每7天逆轮换班',
+    shifts: 3,
+    groups: 3,
+    days: 7,
+    direction: 'BACKWARD',
+    hint: '无轮休组，换班日存在 8 小时短休，建议配置 4 个班组采用四班三倒',
+  },
+  {
+    key: 'FIXED',
+    label: '固定班组',
+    desc: '班组整月固定值守同一班次',
+    shifts: 0,
+    groups: 0,
+    days: 0,
+    direction: 'FORWARD',
+  },
 ]
 
 const authStore = useAuthStore()
@@ -151,7 +205,14 @@ const generateForm = reactive({
   direction: 'FORWARD' as GenerateDirection,
   startGroupId: undefined as number | undefined,
   startShiftId: undefined as number | undefined,
+  initialTurnOffset: 0,
 })
+const generateSuggestLoading = ref(false)
+const generateSuggest = ref<DutyScheduleSuggest | null>(null)
+const generateInherit = ref(true)
+const generatePreviewLoading = ref(false)
+const generatePreview = ref<DutySchedulePreview | null>(null)
+const generatePreviewExpanded = ref(false)
 const groupOrder = ref<number[]>([])
 
 const allShiftDefinitions = computed<ShiftDefinition[]>(() =>
@@ -231,18 +292,6 @@ const selectedGenerateShifts = computed(() =>
 const leaderMissing = computed(() =>
   selectedGenerateGroups.value.filter((group) => !group.leaderId),
 )
-const generatePreviewDays = computed(() =>
-  buildGeneratedDays(
-    generateForm.scheduleMonth,
-    selectedGenerateGroups.value.map((group) => group.groupId),
-    selectedGenerateShifts.value,
-    generateForm.daysPerTurn,
-    generateForm.direction,
-    generateForm.startGroupId || selectedGenerateGroups.value[0]?.groupId,
-    generateForm.startShiftId || selectedGenerateShifts.value[0]?.shiftId,
-  ),
-)
-const generatePreviewCounts = computed(() => countGroupAssignments(generatePreviewDays.value))
 const generateTemplateSpec = computed(() =>
   SCHEDULE_TEMPLATES.find((item) => item.key === generateForm.template),
 )
@@ -262,16 +311,52 @@ const generateRestHint = computed(() => {
   const surplus = selectedGenerateGroups.value.length - selectedGenerateShifts.value.length
   return surplus > 0 ? `班组多于班次，每天自动安排 ${surplus} 个班组轮休` : ''
 })
-const generatePreviewRows = computed(() =>
-  generatePreviewDays.value.slice(0, 8).map((day) => ({
-    date: day.date,
-    weekday: weekdays[new Date(`${day.date}T00:00:00`).getDay()],
-    cells: selectedGenerateShifts.value.map((shift) => {
-      const groupId = day.cells[shift.shiftId]?.[0]
-      return (groupId && groupMap.value.get(groupId)?.groupName) || '-'
+const generatePreviewRows = computed(() => {
+  const days = generatePreview.value?.days || []
+  const rows = generatePreviewExpanded.value ? days : days.slice(0, 8)
+  return rows.map((day) => ({
+    date: day.dutyDate,
+    weekday: day.weekday,
+    locked: day.locked,
+    specialDateName: day.specialDateName,
+    restGroupNames: day.restGroupNames,
+    cells: (generatePreview.value?.shifts || []).map((shift) => {
+      const cell = day.cells.find((item) => item.shiftId === shift.shiftId)
+      return cell?.groupName || '-'
     }),
-  })),
-)
+  }))
+})
+/** 最短换班间隔徽章：>=16h 健康、8~15h 短休、0h 连轴转 */
+const generateRestBadge = computed(() => {
+  const preview = generatePreview.value
+  if (!preview) return null
+  if (preview.zeroRestCount > 0) {
+    return { type: 'danger' as const, text: `${preview.minRestHours}h`, note: `${preview.zeroRestCount} 处连轴转` }
+  }
+  if (preview.shortRestCount > 0 || preview.minRestHours < 16) {
+    return { type: 'warning' as const, text: `${preview.minRestHours}h`, note: `${preview.shortRestCount} 处短休` }
+  }
+  return { type: 'success' as const, text: `${preview.minRestHours}h`, note: '休整充足' }
+})
+/** 同一个人跨班组兼职，生成前就要提示 */
+const generateCrossGroupMembers = computed(() => {
+  const seen = new Map<number, string[]>()
+  selectedGenerateGroups.value.forEach((group) => {
+    const members = [...group.memberIds]
+    if (group.leaderId) members.push(group.leaderId)
+    members.forEach((userId) => {
+      const names = seen.get(userId) || []
+      names.push(group.groupName)
+      seen.set(userId, names)
+    })
+  })
+  return [...seen.entries()]
+    .filter(([, groups]) => groups.length > 1)
+    .map(([userId, groups]) => {
+      const name = memberOptions.value.find((item) => item.userId === userId)?.nickName || `人员 ${userId}`
+      return { name, groups }
+    })
+})
 const generateReady = computed(
   () =>
     selectedGenerateShifts.value.length > 0 &&
@@ -306,6 +391,17 @@ watch(
     leaderVisible.value = false
     generateVisible.value = false
     void Promise.all([loadMeta(), loadSchedule()])
+  },
+)
+
+watch(
+  () => generateForm.scheduleMonth,
+  (value) => {
+    if (!generateVisible.value || !value) return
+    generateStep.value = 0
+    generatePreview.value = null
+    generatePreviewExpanded.value = false
+    void loadGenerateSuggest()
   },
 )
 
@@ -385,57 +481,6 @@ function buildScheduleDays(month: string): ScheduleDay[] {
       specialDate: specialMap.get(dateText),
       isPast: dateText < todayText.value,
     }
-  })
-}
-
-function buildGeneratedDays(
-  month: string,
-  order: number[],
-  shifts: ShiftDefinition[],
-  daysPerTurn: number,
-  direction: GenerateDirection,
-  startGroupId?: number,
-  startShiftId?: number,
-): Array<{ index: number; date: string; cells: Record<number, number[]> }> {
-  if (!order.length || !shifts.length) return []
-  const [year, monthNumber] = month.split('-').map(Number)
-  const totalDays = new Date(year, monthNumber, 0).getDate()
-  const startGroupIndex = Math.max(0, order.indexOf(startGroupId || order[0]))
-  const startShiftIndex = Math.max(
-    0,
-    shifts.findIndex((shift) => shift.shiftId === startShiftId),
-  )
-  const directionStep = direction === 'BACKWARD' ? 1 : -1
-  return Array.from({ length: totalDays }, (_, index) => {
-    const turn = daysPerTurn === 0 ? 0 : Math.floor(index / daysPerTurn)
-    const cells: Record<number, number[]> = {}
-    shifts.forEach((shift, shiftIndex) => {
-      const groupIndex =
-        (((startGroupIndex + shiftIndex - startShiftIndex + directionStep * turn) % order.length) +
-          order.length) %
-        order.length
-      cells[shift.shiftId] = [order[groupIndex]]
-    })
-    return {
-      index,
-      date: `${month}-${String(index + 1).padStart(2, '0')}`,
-      cells,
-    }
-  })
-}
-
-function countGroupAssignments(days: Array<{ cells: Record<number, number[]> }>) {
-  const counts = new Map<number, number>()
-  days.forEach((day) => {
-    Object.values(day.cells).forEach((groupIds) => {
-      groupIds.forEach((groupId) => {
-        counts.set(groupId, (counts.get(groupId) || 0) + 1)
-      })
-    })
-  })
-  return meta.value.groups.map((group) => {
-    const count = counts.get(group.groupId) || 0
-    return { group, count, restDays: days.length ? days.length - count : 0 }
   })
 }
 
@@ -725,7 +770,17 @@ async function publishSchedule() {
 }
 
 function openGenerate() {
+  if (schedule.value?.status === 'PUBLISHED') {
+    ElMessage.warning('已发布月份不能重新生成，请使用临时调班或先撤回草稿')
+    return
+  }
+  if (isHistoryMonth.value) {
+    ElMessage.warning('历史月份排班已归档，不能重新生成')
+    return
+  }
   generateStep.value = 0
+  generatePreview.value = null
+  generatePreviewExpanded.value = false
   generateForm.scheduleMonth = activeMonth.value
   generateForm.groupIds = meta.value.groups.map((group) => group.groupId)
   generateForm.shiftIds = meta.value.shifts.map((shift) => shift.shiftId)
@@ -734,8 +789,57 @@ function openGenerate() {
   generateForm.direction = 'FORWARD'
   generateForm.startGroupId = meta.value.groups[0]?.groupId
   generateForm.startShiftId = meta.value.shifts[0]?.shiftId
+  generateForm.initialTurnOffset = 0
   groupOrder.value = meta.value.groups.map((group) => group.groupId)
+  generateInherit.value = true
   generateVisible.value = true
+  void loadGenerateSuggest()
+}
+
+async function loadGenerateSuggest() {
+  if (!generateForm.scheduleMonth) return
+  generateSuggestLoading.value = true
+  try {
+    const data = await getDutyScheduleGenerateSuggest(generateForm.scheduleMonth)
+    generateSuggest.value = data
+    if (data.inheritedFromPrevious && generateInherit.value) {
+      applySuggest(data)
+    }
+  } catch {
+    generateSuggest.value = null
+  } finally {
+    generateSuggestLoading.value = false
+  }
+}
+
+/** 承接上月轮转：带入续接班组、班次与偏移量。 */
+function applySuggest(data: DutyScheduleSuggest) {
+  const shiftIds = sortShiftIds(data.shiftIds)
+  const groupIds = data.groupIds.filter((id) => groupMap.value.has(id))
+  if (!shiftIds.length || !groupIds.length) return
+  generateForm.shiftIds = shiftIds
+  generateForm.groupIds = groupIds
+  groupOrder.value = [...groupIds]
+  generateForm.template = (data.template as ScheduleTemplateKey) || 'CUSTOM'
+  generateForm.daysPerTurn = data.daysPerTurn
+  generateForm.direction = data.direction
+  generateForm.startGroupId = data.startGroupId || groupIds[0]
+  generateForm.startShiftId = data.startShiftId || shiftIds[0]
+  generateForm.initialTurnOffset = data.initialTurnOffset || 0
+}
+
+/** 勾选班次始终按配置顺序排列，不受点击先后影响。 */
+function sortShiftIds(ids: number[]) {
+  return meta.value.shifts.filter((shift) => ids.includes(shift.shiftId)).map((shift) => shift.shiftId)
+}
+
+function toggleInherit(value: boolean) {
+  generateInherit.value = value
+  if (value && generateSuggest.value?.inheritedFromPrevious) {
+    applySuggest(generateSuggest.value)
+  } else {
+    generateForm.initialTurnOffset = 0
+  }
 }
 
 function applyGenerateTemplate(key: ScheduleTemplateKey) {
@@ -745,15 +849,16 @@ function applyGenerateTemplate(key: ScheduleTemplateKey) {
   if (!spec) return
   const shiftIds = allShiftDefinitions.value.map((shift) => shift.shiftId)
   generateForm.daysPerTurn = spec.days
-  generateForm.direction = 'FORWARD'
+  generateForm.direction = spec.direction
+  generateForm.initialTurnOffset = 0
   if (spec.key === 'FIXED') {
-    generateForm.shiftIds = shiftIds
+    generateForm.shiftIds = sortShiftIds(shiftIds)
     generateForm.groupIds = meta.value.groups.map((group) => group.groupId)
   } else {
-    generateForm.shiftIds = shiftIds.slice(0, spec.shifts)
+    generateForm.shiftIds = sortShiftIds(shiftIds.slice(0, spec.shifts))
     generateForm.groupIds = meta.value.groups
       .slice()
-      .sort((a, b) => a.groupId - b.groupId)
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .slice(0, spec.groups)
       .map((group) => group.groupId)
     generateForm.groupIds.forEach((id) => {
@@ -794,7 +899,7 @@ function toggleGenerateShift(shiftId: number) {
       generateForm.startShiftId = generateForm.shiftIds[0]
     }
   } else {
-    generateForm.shiftIds.push(shiftId)
+    generateForm.shiftIds = sortShiftIds([...generateForm.shiftIds, shiftId])
   }
 }
 
@@ -833,7 +938,21 @@ async function saveLeader() {
   }
 }
 
-function nextGenerateStep() {
+function generatePayload() {
+  return {
+    scheduleMonth: generateForm.scheduleMonth,
+    groupIds: selectedGenerateGroups.value.map((group) => group.groupId),
+    shiftIds: selectedGenerateShifts.value.map((shift) => shift.shiftId),
+    daysPerTurn: generateForm.daysPerTurn,
+    direction: generateForm.direction,
+    startGroupId: generateForm.startGroupId as number,
+    startShiftId: generateForm.startShiftId as number,
+    initialTurnOffset: generateForm.initialTurnOffset,
+    template: generateForm.template,
+  }
+}
+
+async function nextGenerateStep() {
   if (!selectedGenerateShifts.value.length) {
     ElMessage.warning('请至少选择一个本月参与班次')
     return
@@ -846,7 +965,20 @@ function nextGenerateStep() {
     ElMessage.warning('存在未设置组长的班组，请先设置')
     return
   }
-  generateStep.value = 1
+  if (!generateForm.startGroupId || !generateForm.startShiftId) {
+    ElMessage.warning('请选择起始班组和起始班次')
+    return
+  }
+  generatePreviewLoading.value = true
+  try {
+    generatePreview.value = await previewDutySchedule(generatePayload())
+    generatePreviewExpanded.value = false
+    generateStep.value = 1
+  } catch {
+    return
+  } finally {
+    generatePreviewLoading.value = false
+  }
 }
 
 async function confirmGenerate() {
@@ -854,17 +986,24 @@ async function confirmGenerate() {
     ElMessage.warning('请选择起始班组和起始班次')
     return
   }
+  const locked = generatePreview.value?.lockedPastDays || 0
+  if (generateSuggest.value?.existingDraft) {
+    const tip = locked > 0
+      ? `本月 1 日至昨日共 ${locked} 天已锁定保留，仅覆盖今日及以后日期，确认重新生成？`
+      : '本月已有草稿，重新生成将覆盖现有排班，确认继续？'
+    try {
+      await ElMessageBox.confirm(tip, '覆盖确认', {
+        type: 'warning',
+        confirmButtonText: '确认生成',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  }
   generateSubmitting.value = true
   try {
-    schedule.value = await generateDutySchedule({
-      scheduleMonth: generateForm.scheduleMonth,
-      groupIds: selectedGenerateGroups.value.map((group) => group.groupId),
-      shiftIds: selectedGenerateShifts.value.map((shift) => shift.shiftId),
-      daysPerTurn: generateForm.daysPerTurn,
-      direction: generateForm.direction,
-      startGroupId: generateForm.startGroupId,
-      startShiftId: generateForm.startShiftId,
-    })
+    schedule.value = await generateDutySchedule(generatePayload())
     activeMonth.value = generateForm.scheduleMonth
     generateVisible.value = false
     ElMessage.success('已生成月度排班草稿，可继续微调')
@@ -992,7 +1131,7 @@ function groupMemberCount(groupId: number) {
           >变更记录（{{ schedule.changeCount }}）</el-button
         >
         <el-button
-          v-if="!authStore.readOnly && !isHistoryMonth"
+          v-if="!authStore.readOnly && !isHistoryMonth && !published"
           v-permission="'emg:duty:schedule:generate'"
           type="primary"
           :icon="MagicStick"
@@ -1614,6 +1753,49 @@ function groupMemberCount(groupId: number) {
               :clearable="false"
               class="month-picker"
             />
+            <el-alert
+              v-if="generateSuggest?.inheritedFromPrevious"
+              class="inherit-alert"
+              type="info"
+              :closable="false"
+              show-icon
+              :title="generateSuggest.previousSummary || '已承接上月月末轮转'"
+            >
+              <el-radio-group
+                :model-value="generateInherit"
+                size="small"
+                @change="(value: string | number | boolean) => toggleInherit(Boolean(value))"
+              >
+                <el-radio-button :value="true">承接上月轮转</el-radio-button>
+                <el-radio-button :value="false">重新指定起点</el-radio-button>
+              </el-radio-group>
+            </el-alert>
+            <el-alert
+              v-else-if="generateSuggest?.previousSummary && !generateSuggestLoading"
+              class="inherit-alert"
+              type="info"
+              :closable="false"
+              show-icon
+              :title="generateSuggest.previousSummary"
+            />
+            <el-alert
+              v-if="generateSuggest?.existingDraft"
+              class="inherit-alert"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="generateSuggest.lockedPastDays > 0
+                ? `本月已有草稿：1 日至昨日共 ${generateSuggest.lockedPastDays} 天已锁定保留，仅覆盖今日及以后日期`
+                : '本月已有草稿，重新生成将覆盖现有排班'"
+            />
+            <el-alert
+              v-if="generateSuggest?.note"
+              class="inherit-alert"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="generateSuggest.note"
+            />
           </section>
 
           <section class="generate-block">
@@ -1686,6 +1868,14 @@ function groupMemberCount(groupId: number) {
                 </el-icon>
               </div>
             </div>
+            <el-alert
+              v-if="generateCrossGroupMembers.length"
+              class="template-alert"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="`存在同人跨组兼职：${generateCrossGroupMembers.map((item) => `${item.name}（${item.groups.join('、')}）`).join('；')}，生成后可能出现同人同一时段多班冲突`"
+            />
           </section>
 
           <section class="generate-block">
@@ -1741,8 +1931,8 @@ function groupMemberCount(groupId: number) {
                   v-model="generateForm.direction"
                   size="small"
                 >
-                  <el-radio-button value="FORWARD">正轮（早→中→夜→休）</el-radio-button>
-                  <el-radio-button value="BACKWARD">逆轮（早→休→夜→中）</el-radio-button>
+                  <el-radio-button value="FORWARD">正轮（顺时间推进，换班休整 ≥ 24h）</el-radio-button>
+                  <el-radio-button value="BACKWARD">逆轮（逆时间回退）</el-radio-button>
                 </el-radio-group>
               </div>
               <div class="rotation-selects">
@@ -1762,8 +1952,23 @@ function groupMemberCount(groupId: number) {
                     :value="shift.shiftId"
                   />
                 </el-select>
+                <el-input-number
+                  v-if="generateForm.daysPerTurn > 0"
+                  v-model="generateForm.initialTurnOffset"
+                  :min="0"
+                  :max="Math.max(0, generateForm.daysPerTurn - 1)"
+                  size="small"
+                  controls-position="right"
+                />
               </div>
             </div>
+            <p class="rest-hint">
+              轮转按班次真实起止时间计算，与页面列顺序无关；
+              <template v-if="generateForm.initialTurnOffset > 0">
+                当前为承接上月第 {{ generateForm.initialTurnOffset + 1 }} 天，满 {{ generateForm.daysPerTurn }} 天后换班。
+              </template>
+              <template v-else>每 {{ generateForm.daysPerTurn || '整月' }} 天换一轮。</template>
+            </p>
             <p v-if="generateRestHint" class="rest-hint">{{ generateRestHint }}</p>
             <div class="rotation-order">
               <span class="order-label">轮转顺序</span>
@@ -1810,43 +2015,71 @@ function groupMemberCount(groupId: number) {
             </div>
             <div class="preview-stat">
               <span>参与班次</span>
-              <strong>{{ selectedGenerateShifts.length }} 个</strong>
+              <strong>{{ generatePreview?.shifts.length || 0 }} 个</strong>
             </div>
             <div class="preview-stat">
               <span>参与班组</span>
-              <strong>{{ selectedGenerateGroups.length }} 个</strong>
+              <strong>{{ generatePreview?.groupStats.length || 0 }} 个</strong>
             </div>
             <div class="preview-stat">
               <span>生成岗位</span>
-              <strong>{{ generatePreviewDays.length * selectedGenerateShifts.length }} 个</strong>
+              <strong>
+                {{ (generatePreview?.totalDays || 0) * (generatePreview?.shifts.length || 0) }} 个
+              </strong>
             </div>
             <div class="preview-stat">
-              <span>组长检查</span>
-              <strong :class="{ danger: leaderMissing.length }">
-                {{ leaderMissing.length ? '有缺失' : '全部已设置' }}
+              <span>最短换班间隔</span>
+              <el-tag v-if="generateRestBadge" :type="generateRestBadge.type" effect="dark" size="small">
+                {{ generateRestBadge.text }} · {{ generateRestBadge.note }}
+              </el-tag>
+              <strong v-else>—</strong>
+            </div>
+            <div class="preview-stat">
+              <span>发布前检查</span>
+              <strong :class="{ danger: (generatePreview?.blockerCount || 0) > 0 }">
+                {{ generatePreview?.blockerCount || 0 }} 阻塞 · {{ generatePreview?.warningCount || 0 }} 提醒
               </strong>
             </div>
           </section>
+          <el-alert
+            v-if="(generatePreview?.lockedPastDays || 0) > 0"
+            class="inherit-alert"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="`本月 1 日至昨日共 ${generatePreview?.lockedPastDays} 天已锁定保留，本次只覆盖今日及以后日期`"
+          />
           <section class="generate-block">
             <div class="block-heading">
               <div>
-                <strong>首周排班预览</strong>
-                <span>按当前参数计算前 8 天，未排到的班组即为轮休</span>
+                <strong>{{ generatePreviewExpanded ? '整月排班预览' : '首周排班预览' }}</strong>
+                <span>按后端统一算法计算，未排到的班组即为轮休</span>
               </div>
+              <el-button text size="small" @click="generatePreviewExpanded = !generatePreviewExpanded">
+                {{ generatePreviewExpanded ? '只看前 8 天' : '展开查看整月' }}
+              </el-button>
             </div>
             <table class="preview-matrix">
               <thead>
                 <tr>
                   <th>日期</th>
-                  <th v-for="shift in selectedGenerateShifts" :key="shift.shiftId">
-                    {{ shift.label }}
+                  <th v-for="shift in generatePreview?.shifts || []" :key="shift.shiftId">
+                    {{ shift.shiftName }}
                   </th>
+                  <th>轮休</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="row in generatePreviewRows" :key="row.date">
-                  <td>{{ row.date.slice(5) }} {{ row.weekday }}</td>
+                  <td>
+                    <el-icon v-if="row.locked" class="lock-icon"><Lock /></el-icon>
+                    {{ row.date.slice(5) }} {{ row.weekday }}
+                    <el-tag v-if="row.specialDateName" type="warning" effect="plain" size="small">
+                      {{ row.specialDateName }}
+                    </el-tag>
+                  </td>
                   <td v-for="(name, index) in row.cells" :key="index">{{ name }}</td>
+                  <td class="rest-cell">{{ row.restGroupNames.join('、') || '—' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -1855,21 +2088,43 @@ function groupMemberCount(groupId: number) {
             <div class="block-heading">
               <div>
                 <strong>班组值班量预览</strong>
-                <span>按当前轮转顺序计算，生成后仍可手工换班</span>
+                <span>白/中/夜分项统计，生成后仍可手工换班</span>
               </div>
             </div>
             <div class="count-list">
               <div
-                v-for="item in generatePreviewCounts"
-                :key="item.group.groupId"
+                v-for="item in generatePreview?.groupStats || []"
+                :key="item.groupId"
                 class="count-item"
               >
                 <span class="group-color" />
-                <span class="count-name">{{ item.group.groupName }}</span>
-                <span class="count-leader">组长 {{ item.group.leaderName || '未设置' }}</span>
-                <strong>{{ item.count }} 班 · {{ item.restDays }} 休</strong>
+                <span class="count-name">{{ item.groupName }}</span>
+                <span class="count-leader">组长 {{ item.leaderName || '未设置' }}</span>
+                <span class="count-breakdown">
+                  {{ Object.entries(item.shiftCounts).map(([name, count]) => `${name} ${count}`).join(' · ') || '—' }}
+                </span>
+                <strong>
+                  {{ item.totalShifts }} 班 · 休 {{ item.restDays }} · 特殊日 {{ item.specialDateDays }}
+                </strong>
               </div>
             </div>
+          </section>
+          <section v-if="generatePreview?.issues.length" class="generate-block">
+            <div class="block-heading">
+              <div>
+                <strong>前置风险（{{ generatePreview.issues.length }} 条，最多显示 10 条）</strong>
+                <span>可返回上一步调整参数，避免生成后返工</span>
+              </div>
+            </div>
+            <ul class="preview-issues">
+              <li v-for="(issue, index) in generatePreview.issues" :key="index">
+                <el-tag :type="issue.level === 'BLOCKER' ? 'danger' : 'warning'" effect="plain" size="small">
+                  {{ issue.level === 'BLOCKER' ? '阻塞' : '提醒' }}
+                </el-tag>
+                <span class="issue-title">{{ issue.title }}</span>
+                <span class="issue-detail">{{ issue.detail }}</span>
+              </li>
+            </ul>
           </section>
           <el-alert
             type="info"
@@ -1886,6 +2141,7 @@ function groupMemberCount(groupId: number) {
           v-if="generateStep === 0"
           type="primary"
           :disabled="!generateReady"
+          :loading="generatePreviewLoading"
           @click="nextGenerateStep"
           >生成预览</el-button
         >
@@ -2991,6 +3247,56 @@ function groupMemberCount(groupId: number) {
 .count-item strong {
   color: var(--brand);
   font-size: 13px;
+}
+
+.count-breakdown {
+  flex: 1;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.inherit-alert {
+  margin-top: 10px;
+}
+
+.inherit-alert :deep(.el-alert__content) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-matrix .rest-cell {
+  color: var(--ink-4);
+  font-size: 12px;
+}
+
+.preview-issues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-issues li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.preview-issues .issue-title {
+  color: var(--ink-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.preview-issues .issue-detail {
+  color: var(--ink-4);
 }
 
 .leader-dialog-body p {

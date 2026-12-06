@@ -175,10 +175,72 @@ export interface DutyScheduleGenerateData {
   shiftIds: number[]
   /** 每个班组在同一班次连续值守天数，0 表示整月固定 */
   daysPerTurn: number
-  /** 轮转方向：FORWARD 早→中→夜→休，BACKWARD 早→休→夜→中 */
+  /** 轮转方向：FORWARD 顺时间推进，BACKWARD 逆时间回退 */
   direction: 'FORWARD' | 'BACKWARD'
   startGroupId: number
   startShiftId: number
+  /** 跨月承接偏移量：0 表示从新一轮开始，n 表示上月底已连值 n 天 */
+  initialTurnOffset?: number
+  /** 模板标识，仅用于回显与快照记录 */
+  template?: string
+}
+
+export interface DutyScheduleSuggest {
+  inheritedFromPrevious: boolean
+  previousMonth: string | null
+  previousSummary: string | null
+  template: string
+  shiftIds: number[]
+  groupIds: number[]
+  daysPerTurn: number
+  direction: 'FORWARD' | 'BACKWARD'
+  startGroupId: number | null
+  startShiftId: number | null
+  initialTurnOffset: number
+  existingDraft: boolean
+  lockedPastDays: number
+  note: string | null
+}
+
+export interface DutySchedulePreview {
+  scheduleMonth: string
+  totalDays: number
+  lockedPastDays: number
+  shifts: Array<{
+    shiftId: number
+    shiftName: string
+    shiftTime: string
+    sortOrder: number | null
+  }>
+  days: Array<{
+    dutyDate: string
+    weekday: string
+    specialDateName: string | null
+    locked: boolean
+    cells: Array<{
+      shiftId: number
+      groupId: number
+      groupName: string | null
+      leaderName: string | null
+      memberCount: number
+    }>
+    restGroupNames: string[]
+  }>
+  groupStats: Array<{
+    groupId: number
+    groupName: string
+    leaderName: string | null
+    totalShifts: number
+    shiftCounts: Record<string, number>
+    restDays: number
+    specialDateDays: number
+  }>
+  minRestHours: number
+  zeroRestCount: number
+  shortRestCount: number
+  blockerCount: number
+  warningCount: number
+  issues: DutyScheduleIssue[]
 }
 
 export interface DutyGroupSaveData {
