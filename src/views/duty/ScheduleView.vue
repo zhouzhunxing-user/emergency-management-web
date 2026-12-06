@@ -647,7 +647,8 @@ async function saveAdjust() {
 }
 
 async function openLogs(scheduleId?: number) {
-  const targetId = scheduleId ?? schedule.value?.scheduleId
+  // 只接受数字参数：模板中若直接写 @click="openLogs" 会把 PointerEvent 传进来
+  const targetId = typeof scheduleId === 'number' ? scheduleId : schedule.value?.scheduleId
   if (!targetId) return
   logsVisible.value = true
   logsLoading.value = true
@@ -1162,7 +1163,7 @@ function groupMemberCount(groupId: number) {
         <el-button
           v-if="schedule"
           :icon="Refresh"
-          @click="openLogs"
+          @click="openLogs()"
           >{{ schedule.changeCount ? `变更记录（${schedule.changeCount}）` : '变更记录' }}</el-button
         >
         <el-button
