@@ -251,11 +251,19 @@ watch(
   () => {
     // 切机构后旧机构数据一律作废：清空表单与模板/批量状态，再按新机构重载选项
     form.value = createForm()
+    // form 的同步 deep watcher 会把 dirty 置 true，这里必须显式复位，否则切机构即误触发离开拦截
+    dirty.value = false
     planCode.value = ''
     planVersion.value = ''
     planStatus.value = ''
     templateId.value = null
-    Object.assign(templateForm, { planId: undefined, templateId: undefined })
+    Object.assign(templateForm, {
+      templateId: undefined,
+      planName: '',
+      roads: '',
+      direction: '',
+      region: '',
+    })
     Object.assign(batchForm, { templateId: undefined, region: '', roads: '', directions: [] })
     void loadBasisDocs()
     if (templates.value.length || mode.value !== 'wizard') {

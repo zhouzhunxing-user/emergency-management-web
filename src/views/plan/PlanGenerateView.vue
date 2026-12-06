@@ -272,14 +272,18 @@ function today() {
 }
 
 function nowText() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
+  // 只取一次当前时刻，避免跨零点时日期与时分秒来自不同瞬间拼出差一天的时间
+  const now = new Date()
+  const dateText = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now)
+  // 用 h23 而非 hour12:false，杜绝零点被格式化成 24:xx 导致后端拒收
+  const timeText = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Shanghai',
-    hour12: false,
+    hourCycle: 'h23',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-  }).format(new Date())
-  return `${today()} ${parts}`
+  }).format(now)
+  return `${dateText} ${timeText}`
 }
 
 function statusLabel(status: string | undefined) {
