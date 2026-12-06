@@ -40,15 +40,7 @@ const canViewComm = computed(() => authStore.hasPermission('emg:duty:comm:list')
 const canViewPatrol = computed(() => authStore.hasPermission('emg:duty:patrol:list'))
 const canViewAttendance = computed(() => authStore.hasPermission('emg:duty:attendance:list'))
 const canViewHandover = computed(() => authStore.hasPermission('emg:duty:handover:list'))
-const hasQuickEntry = computed(
-  () =>
-    canViewRecords.value ||
-    canViewComm.value ||
-    canViewPatrol.value ||
-    canViewScheduleList.value ||
-    canViewAttendance.value ||
-    canViewHandover.value,
-)
+// 「值班安排 / 我的值班」入口对所有值班人员常显，因此快捷入口区不再整体隐藏
 const items = computed(() =>
   itemTab.value === 'mine' ? data.value?.myItems || [] : data.value?.unclosedItems || [],
 )
@@ -390,7 +382,7 @@ async function readAllNotices() {
       </aside>
     </div>
 
-    <section v-if="hasQuickEntry" class="quick-row">
+    <section class="quick-row">
       <button v-if="canViewRecords" type="button" class="quick" @click="go('/duty/records')">
         <el-icon><Document /></el-icon><span>信息记录</span>
       </button>
@@ -401,12 +393,12 @@ async function readAllNotices() {
         <el-icon><View /></el-icon><span>日常巡查</span>
       </button>
       <button
-        v-if="canViewScheduleList"
         type="button"
         class="quick"
-        @click="go('/duty/schedule')"
+        @click="go(canViewScheduleList ? '/duty/schedule' : '/duty/schedule?tab=my')"
       >
-        <el-icon><Calendar /></el-icon><span>值班安排</span>
+        <el-icon><Calendar /></el-icon
+        ><span>{{ canViewScheduleList ? '值班安排' : '我的值班' }}</span>
       </button>
       <button v-if="canViewAttendance" type="button" class="quick" @click="go('/duty/attendance')">
         <el-icon><Clock /></el-icon><span>考勤管理</span>

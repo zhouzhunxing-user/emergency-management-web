@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import { actDutyTransfer, createDutyTransfer, getDutyTransfer, getDutyTransferCandidates, listDutyTransfers } from '@/api/duty'
@@ -7,13 +7,20 @@ import { useAuthStore } from '@/stores/auth'
 import AppPagination from '@/components/common/AppPagination.vue'
 import type { DutyTransferCandidate, DutyTransferDetail, DutyTransferStatus, DutyTransferTask } from '@/types/duty'
 
+/** 工作台「转接咨诉待审批 / 待办理」直达时带过来的初始筛选 */
+const props = withDefaults(
+  defineProps<{ initialStatus?: string; initialMine?: boolean }>(),
+  { initialStatus: '', initialMine: false },
+)
+
 const auth = useAuthStore()
 const loading = ref(false)
 const tasks = ref<DutyTransferTask[]>([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(20)
-const status = ref('')
+const status = ref(props.initialStatus ?? '')
+const mine = ref(props.initialMine === true)
 const keywordInput = ref('')
 const keyword = ref('')
 const detailVisible = ref(false)
@@ -52,13 +59,19 @@ const overdue = (task: DutyTransferTask) => !['CLOSED', 'CANCELLED'].includes(ta
 async function load() {
   loading.value = true
   try {
-    const result = await listDutyTransfers({ status: status.value || undefined, keyword: keyword.value || undefined, page: page.value, size: size.value })
+    const result = await listDutyTransfers({
+      status: status.value || undefined,
+      keyword: keyword.value || undefined,
+      mine: mine.value || undefined,
+      page: page.value,
+      size: size.value,
+    })
     tasks.value = result.records
     total.value = result.total
   } finally { loading.value = false }
 }
 function search() { keyword.value = keywordInput.value.trim(); page.value = 1; void load() }
-function resetFilters() { status.value = ''; keywordInput.value = ''; search() }
+function resetFilters() { status.value = ''; keywordInput.value = ''; mine.value = false; search() }
 function resetCreate() {
   Object.assign(form, { taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: localDateTime(new Date(Date.now() + 24 * 60 * 60 * 1000)), assigneeId: undefined })
 }
@@ -142,6 +155,16 @@ async function cancelTask(task: DutyTransferTask) {
 function statusText(value: string) { return statusLabels[value as DutyTransferStatus] || value }
 function formatTime(value?: string | null) { return value ? value.replace('T', ' ').slice(0, 16) : '—' }
 function taskActionable(task: DutyTransferTask) { return availableActions(task).length > 0 }
+// 抽屉已打开时再次从工作台跳转（同一路由仅 query 变化）也要同步筛选条件
+watch(
+  () => [props.initialStatus, props.initialMine] as const,
+  ([nextStatus, nextMine]) => {
+    status.value = nextStatus ?? ''
+    mine.value = nextMine === true
+    page.value = 1
+    void load()
+  },
+)
 onMounted(() => { void load() })
 </script>
 
@@ -154,6 +177,7 @@ onMounted(() => { void load() })
           <el-option v-for="(label, key) in statusLabels" :key="key" :label="label" :value="key" />
         </el-select>
         <el-button type="primary" plain :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
+        <el-checkbox v-model="mine" @change="page = 1; load()">只看我办理</el-checkbox>
         <el-button :icon="Refresh" circle title="刷新" @click="load" />
       </div>
       <el-button v-if="canDispatch" type="primary" :icon="Plus" @click="openCreate">新建转办</el-button>

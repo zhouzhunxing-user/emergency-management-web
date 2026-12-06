@@ -72,7 +72,17 @@ const showReviewScope = computed(() => authStore.hasPermission('emg:duty:record:
 
 const documentsPanel = ref<InstanceType<typeof DutyDocumentsPanel>>()
 const transferVisible = ref(false)
-const canViewTransfers = computed(() => authStore.hasPermission('emg:duty:comm:list'))
+/** 转接咨诉：沟通记录权之外，转办分派/审批/办理权同样可查看列表（后端已同步放开） */
+const canViewTransfers = computed(
+  () =>
+    authStore.hasPermission('emg:duty:comm:list') ||
+    authStore.hasPermission('emg:duty:transfer:dispatch') ||
+    authStore.hasPermission('emg:duty:transfer:approve') ||
+    authStore.hasPermission('emg:duty:transfer:work'),
+)
+/** 工作台直达时携带的转接咨诉筛选，抽屉打开/切换时透传给面板 */
+const transferStatus = ref('')
+const transferMine = ref(false)
 const canViewAssurance = computed(() => authStore.hasPermission('emg:duty:assurance:list'))
 const records = ref<DutyRecord[]>([])
 const loading = ref(false)
@@ -182,6 +192,8 @@ function applyRouteQuery() {
     })
   }
   if (route.query.transfers === '1') {
+    transferStatus.value = String(route.query.transferStatus || '')
+    transferMine.value = route.query.transferMine === '1'
     transferVisible.value = true
   }
   const recordId = Number(route.query.recordId)
@@ -190,6 +202,13 @@ function applyRouteQuery() {
   } else if (route.query.action === 'create' && !authStore.readOnly) {
     openCreate()
   }
+}
+
+/** 手动打开转接咨诉抽屉时清空工作台带入的筛选，避免沿用上一次直达条件 */
+function openTransfers() {
+  transferStatus.value = ''
+  transferMine.value = false
+  transferVisible.value = true
 }
 
 onMounted(() => {
@@ -932,7 +951,11 @@ function formatFileSize(size: number) {
     <DutyDocumentsPanel ref="documentsPanel" />
 
     <el-drawer v-model="transferVisible" title="转接咨诉" size="86%">
-      <DutyTransferPanel v-if="transferVisible" />
+      <DutyTransferPanel
+        v-if="transferVisible"
+        :initial-status="transferStatus"
+        :initial-mine="transferMine"
+      />
     </el-drawer>
     <header class="page-header">
       <div class="page-title">
@@ -1009,7 +1032,7 @@ function formatFileSize(size: number) {
           v-if="canViewTransfers"
           type="button"
           class="rail-row"
-          @click="transferVisible = true"
+          @click="openTransfers()"
         >
           <span class="rn">转接咨诉</span><b>›</b>
         </button>

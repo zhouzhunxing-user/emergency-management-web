@@ -690,19 +690,30 @@ async function handleWithdraw() {
   }
 }
 
-function openAssign(item: DutyHandoverItem) {
+// 候选人按「本单接班班组」生成，切换交接单后必须用本单 handoverId 重新拉取，
+// 否则下拉里出现的是上一单（或空上下文）的候选人，选中后会被后端 assignItem 拦截。
+async function ensureAssignUsers() {
+  if (!authStore.hasPermission('emg:duty:handover:assign')) return
+  const handoverId = active.value?.handoverId
+  if (!handoverId) return
+  await loadUsers(handoverId)
+}
+
+async function openAssign(item: DutyHandoverItem) {
   assignTargets.value = [item]
   assignForm.assigneeId = item.assignedToId ?? undefined
+  await ensureAssignUsers()
   assignVisible.value = true
 }
 
-function openBatchAssign() {
+async function openBatchAssign() {
   if (!selectedItems.value.length) {
     ElMessage.warning('请先勾选要指派的事项')
     return
   }
   assignTargets.value = [...selectedItems.value]
   assignForm.assigneeId = undefined
+  await ensureAssignUsers()
   assignVisible.value = true
 }
 
@@ -1287,8 +1298,8 @@ function formatFileSize(size: number) {
                   active.handoverStatus === 'RETURNED'
                     ? '重新提交'
                     : reviewRequired
-                      ? '提交交接'
-                      : '提交交接确认'
+                      ? '提交审核'
+                      : '提交交接'
                 }}
               </el-button>
             </template>
@@ -1581,7 +1592,7 @@ function formatFileSize(size: number) {
               v-for="leader in leaders"
               :key="leader.userId"
               :label="
-                leader.userId === shiftContext?.nextLeaderId
+                leader.userId === expectedIncomingLeaderId
                   ? `${leader.nickName}（排班下一班组长）`
                   : leader.nickName
               "
@@ -1619,7 +1630,7 @@ function formatFileSize(size: number) {
       <template #footer>
         <el-button @click="submitVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="saveSubmit">{{
-          reviewRequired ? '提交交接' : '提交交接确认'
+          reviewRequired ? '提交审核' : '提交交接'
         }}</el-button>
       </template>
     </el-dialog>
