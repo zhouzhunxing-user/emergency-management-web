@@ -50,6 +50,7 @@ import {
   saveStaffCert,
   saveVehicle,
 } from '@/api/resource'
+import { PLAN_EVENT_TYPES } from '@/types/plan'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
@@ -125,12 +126,15 @@ const linkForm = reactive<Partial<EmergencyOrgLink>>({})
 
 // ------------------------------------------------------------------ 队伍人员
 const teams = ref<RescueTeam[]>([])
+const teamKeyword = ref('')
+const teamAudit = ref('')
 const teamDialog = ref(false)
 const teamForm = reactive<Partial<RescueTeam>>({})
 const teamTypes = ['综合救援', '专业救援', '养护抢险', '医疗救援', '其他']
 const staff = ref<RescueStaff[]>([])
 const staffKeyword = ref('')
 const staffCert = ref('')
+const staffAudit = ref('')
 const staffDialog = ref(false)
 const staffForm = reactive<Partial<RescueStaff>>({})
 const posts = ['现场指挥员', '抢险队员', '通信保障员', '急救医生', '驾驶员', '后台调度员', '技术专家', '清障操作员']
@@ -150,7 +154,8 @@ const taskDialog = ref(false)
 const taskForm = reactive<Partial<RescueTask>>({})
 const matchRows = ref<Array<Record<string, unknown>>>([])
 const matching = ref(false)
-const eventTypes = ['交通事故', '恶劣天气', '危化品泄漏', '隧道事故', '防汛排涝']
+// 全站统一事件类别字典，避免台账与预案/事件中心口径不一致
+const eventTypes: string[] = [...PLAN_EVENT_TYPES]
 
 // ------------------------------------------------------------------ 专家
 const experts = ref<EmergencyExpert[]>([])
@@ -168,6 +173,9 @@ const companies = ref<TransportCompany[]>([])
 const vehicles = ref<TransportVehicle[]>([])
 const drivers = ref<TransportDriver[]>([])
 const transportKeyword = ref('')
+const transportAudit = ref('')
+// 全量企业：不受运输关键词过滤影响，专供车辆/驾驶员回显与编辑下拉
+const allCompanies = ref<TransportCompany[]>([])
 const companyDialog = ref(false)
 const companyForm = reactive<Partial<TransportCompany>>({})
 const vehicleDialog = ref(false)
@@ -175,7 +183,8 @@ const vehicleForm = reactive<Partial<TransportVehicle>>({})
 const driverDialog = ref(false)
 const driverForm = reactive<Partial<TransportDriver>>({})
 
-onMounted(() => {
+/** 只按目标 Tab 落筛选，避免总览跳转把审核状态串到其他页签 */
+function applyRouteQuery() {
   const queryTab = String(route.query.tab || '')
   if (['org', 'staff', 'expert', 'transport'].includes(queryTab)) {
     tab.value = queryTab as typeof tab.value
@@ -187,15 +196,34 @@ onMounted(() => {
   if (tab.value === 'transport' && ['company', 'vehicle', 'driver'].includes(subTab)) {
     transportTab.value = subTab as typeof transportTab.value
   }
-  if (typeof route.query.auditStatus === 'string') {
-    orgAudit.value = route.query.auditStatus
-    expertAudit.value = route.query.auditStatus
+  const audit = typeof route.query.auditStatus === 'string' ? route.query.auditStatus : ''
+  if (tab.value === 'org') {
+    orgAudit.value = audit
+  } else if (tab.value === 'expert') {
+    expertAudit.value = audit
+  } else if (tab.value === 'staff') {
+    if (staffTab.value === 'team') teamAudit.value = audit
+    else if (staffTab.value === 'person') staffAudit.value = audit
+  } else if (tab.value === 'transport') {
+    transportAudit.value = audit
   }
-  if (typeof route.query.certState === 'string') {
+  if (tab.value === 'staff' && typeof route.query.certState === 'string') {
     staffCert.value = route.query.certState
   }
+}
+
+onMounted(() => {
+  applyRouteQuery()
   void reload()
 })
+
+watch(
+  () => route.query,
+  () => {
+    applyRouteQuery()
+    void reload()
+  },
+)
 
 watch(
   () => authStore.scopeVersion,
@@ -206,6 +234,7 @@ watch(
     staff.value = []
     experts.value = []
     companies.value = []
+    allCompanies.value = []
     vehicles.value = []
     drivers.value = []
     tasks.value = []
@@ -263,7 +292,10 @@ async function loadOrgLinks() {
 
 async function loadTeams() {
   try {
-    teams.value = await listRescueTeams({})
+    teams.value = await listRescueTeams({
+      keyword: teamKeyword.value.trim(),
+      auditStatus: teamAudit.value,
+    })
   } catch {
     teams.value = []
   }
@@ -274,6 +306,7 @@ async function loadStaff() {
     staff.value = await listRescueStaff({
       keyword: staffKeyword.value.trim(),
       certState: staffCert.value,
+      auditStatus: staffAudit.value,
     })
   } catch {
     staff.value = []
@@ -369,18 +402,21 @@ async function loadExperts(reset = true) {
 async function loadTransport() {
   const keyword = transportKeyword.value.trim()
   try {
-    const [companyRows, vehicleRows, driverRows] = await Promise.all([
-      listCompanies(keyword),
-      listVehicles({ keyword }),
-      listDrivers({ keyword }),
+    const [companyRows, vehicleRows, driverRows, allRows] = await Promise.all([
+      listCompanies({ keyword, auditStatus: transportAudit.value }),
+      listVehicles({ keyword, auditStatus: transportAudit.value }),
+      listDrivers({ keyword, auditStatus: transportAudit.value }),
+      listCompanies({}),
     ])
     companies.value = companyRows
     vehicles.value = vehicleRows
     drivers.value = driverRows
+    allCompanies.value = allRows
   } catch {
     companies.value = []
     vehicles.value = []
     drivers.value = []
+    allCompanies.value = []
   }
 }
 
@@ -402,6 +438,7 @@ function resetOrgForm() {
     coverage: '',
     eventTypes: '',
     staffCount: 0,
+    auditRemark: undefined,
   })
 }
 
@@ -1067,7 +1104,11 @@ function ageOf(birthMonth?: string | null) {
 }
 
 function companyName(id: number | null | undefined) {
-  return companies.value.find((item) => item.companyId === id)?.companyName || '—'
+  return (
+    allCompanies.value.find((item) => item.companyId === id)?.companyName ||
+    companies.value.find((item) => item.companyId === id)?.companyName ||
+    '—'
+  )
 }
 
 function teamName(id: number | null | undefined) {
@@ -1222,6 +1263,19 @@ function vehicleStatusLabel(status: string) {
           <el-tabs v-model="staffTab">
             <el-tab-pane label="救援队伍" name="team">
               <div class="toolbar">
+                <el-input
+                  v-model="teamKeyword"
+                  placeholder="队伍名称 / 驻地"
+                  clearable
+                  style="width: 200px"
+                  @keyup.enter="loadTeams"
+                />
+                <el-select v-model="teamAudit" placeholder="审核状态" clearable style="width: 130px">
+                  <el-option label="待审核" value="PENDING" />
+                  <el-option label="已审核" value="APPROVED" />
+                  <el-option label="已驳回" value="REJECTED" />
+                </el-select>
+                <el-button :icon="Search" @click="loadTeams">查询</el-button>
                 <div class="toolbar-right">
                   <el-button v-if="canTeamCreate" type="primary" :icon="Plus" @click="openTeam()"
                     >新增队伍</el-button
@@ -1289,6 +1343,11 @@ function vehicleStatusLabel(status: string) {
                   <el-option label="即将到期" value="EXPIRING" />
                   <el-option label="已过期" value="EXPIRED" />
                   <el-option label="无资质" value="NONE" />
+                </el-select>
+                <el-select v-model="staffAudit" placeholder="审核状态" clearable style="width: 130px">
+                  <el-option label="待审核" value="PENDING" />
+                  <el-option label="已审核" value="APPROVED" />
+                  <el-option label="已驳回" value="REJECTED" />
                 </el-select>
                 <el-button :icon="Search" @click="loadStaff">查询</el-button>
                 <div class="toolbar-right">
@@ -1399,6 +1458,14 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column label="状态" width="100" align="center">
                   <template #default="{ row }">{{ taskStatusLabel(row.taskStatus) }}</template>
                 </el-table-column>
+                <el-table-column label="来源" width="110" align="center">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.eventId" size="small" type="warning" effect="plain"
+                      >事件联动</el-tag
+                    >
+                    <span v-else class="muted">手工派发</span>
+                  </template>
+                </el-table-column>
                 <el-table-column label="操作" width="160" fixed="right">
                   <template #default="{ row }">
                     <el-button
@@ -1409,19 +1476,20 @@ function vehicleStatusLabel(status: string) {
                       >接受</el-button
                     >
                     <el-button
-                      v-if="canStaffTask && row.taskStatus === 'ACCEPTED'"
+                      v-if="canStaffTask && !row.eventId && row.taskStatus === 'ACCEPTED'"
                       link
                       type="success"
                       @click="completeTask(row)"
                       >完成</el-button
                     >
                     <el-button
-                      v-if="canStaffTask && ['PENDING', 'ACCEPTED'].includes(row.taskStatus)"
+                      v-if="canStaffTask && !row.eventId && ['PENDING', 'ACCEPTED'].includes(row.taskStatus)"
                       link
                       type="danger"
                       @click="cancelTask(row)"
                       >取消</el-button
                     >
+                    <span v-if="row.eventId" class="muted">随事件闭环释放</span>
                   </template>
                 </el-table-column>
               </el-table>
@@ -1512,6 +1580,11 @@ function vehicleStatusLabel(status: string) {
               style="width: 220px"
               @keyup.enter="loadTransport"
             />
+            <el-select v-model="transportAudit" placeholder="审核状态" clearable style="width: 130px">
+              <el-option label="待审核" value="PENDING" />
+              <el-option label="已审核" value="APPROVED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
             <el-button :icon="Search" @click="loadTransport">查询</el-button>
           </div>
           <el-tabs v-model="transportTab">
@@ -1953,8 +2026,10 @@ function vehicleStatusLabel(status: string) {
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="任务占用">
-              <el-switch v-model="staffForm.taskBusy" :active-value="1" :inactive-value="0" />
-              <span class="switch-hint">占用期间不参与人员匹配</span></el-form-item
+              <el-tag :type="staffForm.taskBusy ? 'warning' : 'info'" size="small">{{
+                staffForm.taskBusy ? '占用中' : '空闲'
+              }}</el-tag>
+              <span class="switch-hint">由任务派发与事件处置自动维护，不可手工调整</span></el-form-item
             ></el-col>
         </el-row>
       </el-form>
@@ -1967,7 +2042,7 @@ function vehicleStatusLabel(status: string) {
     <!-- 资质抽屉 -->
     <el-drawer v-model="certDrawer" :title="`${certStaff?.staffName || ''} · 资质证书`" size="520px">
       <div class="toolbar">
-        <span class="muted">有效期不足 {{ certs[0]?.warnDays || 60 }} 天会标记为即将到期</span>
+        <span class="muted">有效期不足 {{ certs[0]?.warnDays ?? 60 }} 天会标记为即将到期</span>
         <el-button v-if="canStaffCert" type="primary" size="small" :icon="Plus" @click="openCertForm()"
           >新增资质</el-button
         >

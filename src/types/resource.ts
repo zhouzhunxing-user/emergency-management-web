@@ -381,6 +381,8 @@ export interface ResourceAttachment {
   fileSize: number
   contentType: string | null
   uploaderName?: string | null
+  /** 后端按「本人上传或具备该业务类型管理权限」计算，控制删除按钮显隐 */
+  canDelete?: boolean
   createTime: string
 }
 

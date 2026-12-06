@@ -80,10 +80,15 @@ const canTransferException = computed(() => canWrite('resource:transfer:exceptio
 const canCheckCreate = computed(() => canWrite('resource:check:create'))
 const canCheckApprove = computed(() => canWrite('resource:check:approve'))
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
+const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
 
 const categories = ref<ResourceCategory[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
 const materials = ref<ResourceMaterial[]>([])
+// 出入库/调拨下拉专用：不受台账 Tab 的搜索与「只看预警」过滤影响，只保留启用物资
+const activeMaterials = ref<ResourceMaterial[]>([])
+// 行级提交锁：防止双击导致同一单据重复审批/重复扣减库存
+const busyIds = ref<Set<string>>(new Set())
 const eventOptions = ref<ResourceEventOption[]>([])
 const transferEventOptions = ref<ResourceEventOption[]>([])
 const materialPage = ref(1)
@@ -143,26 +148,42 @@ const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
 
 const transferTargets = ref<Array<{ orgId: number; orgName: string; orgLevel?: number }>>([])
-const transferMaterial = computed(() =>
-  materials.value.find((item) => item.materialId === transferForm.materialId),
+const transferMaterial = computed(
+  () =>
+    activeMaterials.value.find((item) => item.materialId === transferForm.materialId) ||
+    materials.value.find((item) => item.materialId === transferForm.materialId),
 )
 
-onMounted(() => {
+/** 只按目标 Tab 设置对应筛选，避免总览跳转把状态串到其他页签 */
+function applyRouteQuery() {
   const queryTab = String(route.query.tab || '')
   if (['material', 'move', 'transfer', 'check', 'base'].includes(queryTab)) {
     tab.value = queryTab as typeof tab.value
   }
-  if (typeof route.query.status === 'string') {
-    if (tab.value === 'check') checkStatus.value = route.query.status
-    else {
-      moveStatus.value = route.query.status
-      transferStatus.value = route.query.status
-    }
+  const status = typeof route.query.status === 'string' ? route.query.status : ''
+  if (tab.value === 'move') {
+    moveStatus.value = status
+  } else if (tab.value === 'transfer') {
+    transferStatus.value = status
+  } else if (tab.value === 'check') {
+    checkStatus.value = status
   }
+}
+
+onMounted(() => {
+  applyRouteQuery()
   void reload().then(() => {
     if (route.query.create === '1') openMaterial()
   })
 })
+
+watch(
+  () => route.query,
+  () => {
+    applyRouteQuery()
+    void reload()
+  },
+)
 
 watch(
   () => authStore.scopeVersion,
@@ -170,12 +191,44 @@ watch(
     categories.value = []
     warehouses.value = []
     materials.value = []
+    activeMaterials.value = []
     moves.value = []
     transfers.value = []
     checks.value = []
+    // 切机构后清空分类/仓库筛选与所有打开中的弹窗，避免带着上一机构的上下文继续操作
+    materialCategory.value = undefined
+    materialWarehouse.value = undefined
+    materialDialog.value = false
+    moveDialog.value = false
+    transferDialog.value = false
+    signDialog.value = false
+    checkDialog.value = false
+    checkDetailVisible.value = false
+    progressVisible.value = false
+    reportVisible.value = false
+    attachmentVisible.value = false
+    editingCheckId.value = undefined
+    busyIds.value = new Set()
     void reload()
   },
 )
+
+/** 行级提交锁：同一单据提交中禁用按钮，提交完成（无论成败）后释放 */
+function isBusy(key: string) {
+  return busyIds.value.has(key)
+}
+
+async function withRowLock<T>(key: string, action: () => Promise<T>) {
+  if (busyIds.value.has(key)) return undefined
+  busyIds.value = new Set(busyIds.value).add(key)
+  try {
+    return await action()
+  } finally {
+    const next = new Set(busyIds.value)
+    next.delete(key)
+    busyIds.value = next
+  }
+}
 
 function today() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
@@ -184,7 +237,14 @@ function today() {
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([loadBase(), loadMaterials(), loadMoves(), loadTransfers(), loadChecks()])
+    await Promise.all([
+      loadBase(),
+      loadMaterials(),
+      loadActiveMaterials(),
+      loadMoves(),
+      loadTransfers(),
+      loadChecks(),
+    ])
   } finally {
     loading.value = false
   }
@@ -229,6 +289,15 @@ async function loadMaterials() {
     })
   } catch {
     materials.value = []
+  }
+}
+
+async function loadActiveMaterials() {
+  try {
+    const rows = await listMaterials({})
+    activeMaterials.value = rows.filter((item) => item.status === 1)
+  } catch {
+    activeMaterials.value = []
   }
 }
 
@@ -396,14 +465,17 @@ async function approveMoveRow(row: ResourceStockMove, approved: boolean) {
     if (!result) return
     remark = result.value.trim()
   }
-  try {
-    await auditStockMove(row.moveId, { approved, remark })
-    ElMessage.success(approved ? '审批通过，库存已更新' : '已驳回')
-    await loadMoves()
-    await loadMaterials()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `move:${row.moveId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await auditStockMove(row.moveId, { approved, remark })
+      ElMessage.success(approved ? '审批通过，库存已更新' : '已驳回')
+      await Promise.all([loadMoves(), loadMaterials(), loadActiveMaterials()])
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 // ------------------------------------------------------------------ 调拨
@@ -471,13 +543,17 @@ async function approveTransferRow(row: ResourceTransfer, approved: boolean) {
     if (!result) return
     reason = result.value.trim()
   }
-  try {
-    await approveTransfer(row.transferId, { approved, remark: reason })
-    ElMessage.success(approved ? '调拨已审批通过' : '已驳回')
-    await loadTransfers()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `transfer:${row.transferId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await approveTransfer(row.transferId, { approved, remark: reason })
+      ElMessage.success(approved ? '调拨已审批通过' : '已驳回')
+      await loadTransfers()
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 async function doOutbound(row: ResourceTransfer) {
@@ -485,14 +561,17 @@ async function doOutbound(row: ResourceTransfer) {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
-  try {
-    await outboundTransfer(row.transferId)
-    ElMessage.success('已出库，等待调入方签收')
-    await loadTransfers()
-    await loadMaterials()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `transfer:${row.transferId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await outboundTransfer(row.transferId)
+      ElMessage.success('已出库，等待调入方签收')
+      await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 async function doCancelTransfer(row: ResourceTransfer) {
@@ -501,13 +580,17 @@ async function doCancelTransfer(row: ResourceTransfer) {
     inputPlaceholder: '如 需求变更 / 改由其他仓库供应',
   }).catch(() => undefined)
   if (!result) return
-  try {
-    await cancelTransfer(row.transferId, result.value?.trim() || undefined)
-    ElMessage.success('调拨单已取消')
-    await loadTransfers()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `transfer:${row.transferId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await cancelTransfer(row.transferId, result.value?.trim() || undefined)
+      ElMessage.success('调拨单已取消')
+      await loadTransfers()
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 async function doRejectOutbound(row: ResourceTransfer) {
@@ -516,14 +599,17 @@ async function doRejectOutbound(row: ResourceTransfer) {
     confirmButtonText: '确认退回并回滚库存',
   }).catch(() => undefined)
   if (!result) return
-  try {
-    await rejectTransferOutbound(row.transferId, result.value.trim())
-    ElMessage.success('已退回出库，调出方库存已回滚')
-    await loadTransfers()
-    await loadMaterials()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `transfer:${row.transferId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await rejectTransferOutbound(row.transferId, result.value.trim())
+      ElMessage.success('已退回出库，调出方库存已回滚')
+      await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 async function doSign(row: ResourceTransfer) {
@@ -536,28 +622,34 @@ async function doSign(row: ResourceTransfer) {
   }
   const confirmed = await ElMessageBox.confirm('确认签收该调拨单？', '调拨签收').catch(() => false)
   if (!confirmed) return
-  try {
-    await signTransfer(row.transferId)
-    ElMessage.success('已签收')
-    await loadTransfers()
-    await loadMaterials()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `transfer:${row.transferId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await signTransfer(row.transferId)
+      ElMessage.success('已签收')
+      await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 async function confirmSignTransfer() {
   if (!signTarget.value) return
+  const key = `transfer:${signTarget.value.transferId}`
+  if (isBusy(key)) return
   submitting.value = true
   try {
-    await signTransfer(signTarget.value.transferId, {
-      receiveWarehouseId: signForm.receiveWarehouseId,
-      receiveLocation: signForm.receiveLocation.trim() || undefined,
+    await withRowLock(key, async () => {
+      await signTransfer(signTarget.value!.transferId, {
+        receiveWarehouseId: signForm.receiveWarehouseId,
+        receiveLocation: signForm.receiveLocation.trim() || undefined,
+      })
+      ElMessage.success('已签收并登记至目标仓库台账')
+      signDialog.value = false
+      await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
     })
-    ElMessage.success('已签收并登记至目标仓库台账')
-    signDialog.value = false
-    await loadTransfers()
-    await loadMaterials()
   } catch {
     /* request 层提示 */
   } finally {
@@ -570,14 +662,17 @@ async function doReturn(row: ResourceTransfer) {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
-  try {
-    await returnTransfer(row.transferId)
-    ElMessage.success('已归还')
-    await loadTransfers()
-    await loadMaterials()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `transfer:${row.transferId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await returnTransfer(row.transferId)
+      ElMessage.success('已归还')
+      await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 // ------------------------------------------------------------------ 盘点
@@ -707,14 +802,17 @@ async function approveCheckRow(row: ResourceStockCheck, approved: boolean) {
     if (!result) return
     remark = result.value.trim()
   }
-  try {
-    await auditStockCheck(row.checkId, { approved, remark })
-    ElMessage.success(approved ? '已按实盘调整库存' : '已驳回')
-    await loadChecks()
-    await loadMaterials()
-  } catch {
-    /* request 层提示 */
-  }
+  const key = `check:${row.checkId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await auditStockCheck(row.checkId, { approved, remark })
+      ElMessage.success(approved ? '已按实盘调整库存' : '已驳回')
+      await Promise.all([loadChecks(), loadMaterials(), loadActiveMaterials()])
+    } catch {
+      /* request 层提示 */
+    }
+  })
 }
 
 const attachmentVisible = ref(false)
@@ -1304,7 +1402,10 @@ function isToOrg(row: ResourceTransfer) {
           <p class="muted">仓库与物资分类统一在业务配置维护，本页仅展示。</p>
           <div class="section-head">
             <span>仓库</span>
-            <el-button size="small" @click="router.push('/config?tab=resource')"
+            <el-button
+              v-if="canConfig"
+              size="small"
+              @click="router.push('/config?tab=resource')"
               >去业务配置维护</el-button
             >
           </div>
@@ -1326,7 +1427,10 @@ function isToOrg(row: ResourceTransfer) {
 
           <div class="section-head">
             <span>物资分类</span>
-            <el-button size="small" @click="router.push('/config?tab=resource')"
+            <el-button
+              v-if="canConfig"
+              size="small"
+              @click="router.push('/config?tab=resource')"
               >去业务配置维护</el-button
             >
           </div>
@@ -1481,7 +1585,7 @@ function isToOrg(row: ResourceTransfer) {
         <el-form-item label="物资" required>
           <el-select v-model="moveForm.materialId" filterable style="width: 100%">
             <el-option
-              v-for="item in materials"
+              v-for="item in activeMaterials"
               :key="item.materialId"
               :label="`${item.materialName} ${item.spec || ''}（库存 ${item.quantity}${item.unit}）`"
               :value="item.materialId"
@@ -1543,7 +1647,7 @@ function isToOrg(row: ResourceTransfer) {
             style="width: 100%"
           >
             <el-option
-              v-for="item in materials"
+              v-for="item in activeMaterials"
               :key="item.materialId"
               :label="`${item.materialName} ${item.spec || ''}（库存 ${item.quantity}${item.unit}）`"
               :value="item.materialId"
@@ -1724,10 +1828,17 @@ function isToOrg(row: ResourceTransfer) {
           ></el-col>
           <el-col :span="5"
             ><el-form-item label="盘点方法">
-              <el-select v-model="checkForm.checkMethod" style="width: 100%">
+              <el-select
+                v-model="checkForm.checkMethod"
+                style="width: 100%"
+                :disabled="editingCheckId != null"
+              >
                 <el-option label="全盘" value="FULL" />
                 <el-option label="抽盘" value="SAMPLE" />
-              </el-select></el-form-item
+              </el-select>
+              <div v-if="editingCheckId != null" class="field-hint">
+                账面库存已按当前实时库存刷新，盘点方法不可再变更
+              </div></el-form-item
           ></el-col>
           <el-col :span="6"
             ><el-form-item label="盘点负责人">

@@ -28,8 +28,9 @@ const layers = [
 
 const canExport = computed(() => authStore.hasPermission('resource:overview:export'))
 const readOnly = computed(() => authStore.readOnly)
+const canMaterialList = computed(() => authStore.hasPermission('resource:material:list'))
 const canCreateMaterial = computed(
-  () => !readOnly.value && authStore.hasPermission('resource:material:create'),
+  () => !readOnly.value && canMaterialList.value && authStore.hasPermission('resource:material:create'),
 )
 const todoItems = computed(() => {
   const todo = summary.value.todo
@@ -41,57 +42,88 @@ const todoItems = computed(() => {
   const teamPending = todo.teamPending || 0
   const staffPending = todo.staffPending || 0
   const staffSubTab = teamPending > 0 && staffPending === 0 ? 'team' : 'person'
-  const warnDays = summary.value.certWarnDays || todo.certWarnDays || 60
-  return [
+  // 0 天是合法配置（只要过期就提醒），不能用 || 兜底成 60
+  const warnDays = summary.value.certWarnDays ?? todo.certWarnDays ?? 60
+  const items: Array<{
+    label: string
+    value: number
+    path: string
+    query: Record<string, string | undefined>
+    perm: string
+  }> = [
     {
       label: '调拨待审批',
       value: todo.transferPending || 0,
       path: '/resource/materials',
       query: { tab: 'transfer', status: 'PENDING' },
+      perm: 'resource:material:list',
+    },
+    {
+      label: '调拨待签收',
+      value: todo.transferSignPending || 0,
+      path: '/resource/materials',
+      query: { tab: 'transfer', status: 'OUTBOUND' },
+      perm: 'resource:material:list',
     },
     {
       label: '出入库待审批',
       value: todo.movePending || 0,
       path: '/resource/materials',
       query: { tab: 'move', status: 'PENDING' },
+      perm: 'resource:material:list',
     },
     {
       label: '盘点差异待审批',
       value: todo.checkPending || 0,
       path: '/resource/materials',
       query: { tab: 'check', status: 'DIFF_PENDING' },
+      perm: 'resource:material:list',
+    },
+    {
+      label: '周期盘点待填报',
+      value: todo.checkDraftPending || 0,
+      path: '/resource/materials',
+      query: { tab: 'check', status: 'DRAFT' },
+      perm: 'resource:material:list',
     },
     {
       label: '机构待审核',
       value: todo.orgPending || 0,
       path: '/resource/ledger',
       query: { tab: 'org', auditStatus: 'PENDING' },
+      perm: 'resource:ledger:view',
     },
     {
       label: '队伍与人员待审核',
       value: teamPending + staffPending,
       path: '/resource/ledger',
-      query: { tab: 'staff', subTab: staffSubTab },
+      query: { tab: 'staff', subTab: staffSubTab, auditStatus: 'PENDING' },
+      perm: 'resource:ledger:view',
     },
     {
       label: '专家待审核',
       value: todo.expertPending || 0,
       path: '/resource/ledger',
       query: { tab: 'expert', auditStatus: 'PENDING' },
+      perm: 'resource:ledger:view',
     },
     {
       label: '运力待审核',
       value: companyPending + vehiclePending + driverPending,
       path: '/resource/ledger',
       query: { tab: 'transport', subTab: transportSubTab, auditStatus: 'PENDING' },
+      perm: 'resource:ledger:view',
     },
     {
       label: `资质已过期 / ${warnDays} 天内到期`,
       value: todo.certExpiring || 0,
       path: '/resource/ledger',
       query: { tab: 'staff', subTab: 'person', certState: 'WARN' },
+      perm: 'resource:ledger:view',
     },
   ]
+  // 无目标菜单权限的待办直接隐藏，避免点击跳 /403
+  return items.filter((item) => authStore.hasPermission(item.perm))
 })
 const todoTotal = computed(() => todoItems.value.reduce((sum, item) => sum + (item.value || 0), 0))
 

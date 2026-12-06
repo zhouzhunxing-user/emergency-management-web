@@ -167,6 +167,8 @@ interface ConfigTab {
   label: string
   group: ConfigGroup
   perm?: string
+  /** 任一权限即可见（与 perm 二选一，优先 perms） */
+  perms?: string[]
 }
 
 const CONFIG_GROUPS: Array<{ value: ConfigGroup; label: string }> = [
@@ -184,8 +186,23 @@ const CONFIG_TABS: ConfigTab[] = [
   { name: 'groups', label: '班组与人员', group: 'duty' },
   { name: 'patrol', label: '巡查计划', group: 'duty' },
   { name: 'notice', label: '通知配置', group: 'duty' },
-  { name: 'resource', label: '资源参数与规则', group: 'resource' },
-  { name: 'template', label: '预案模板', group: 'plan' },
+  {
+    name: 'resource',
+    label: '资源参数与规则',
+    group: 'resource',
+    perms: [
+      'resource:setting:edit',
+      'resource:category:edit',
+      'resource:warehouse:edit',
+      'resource:share:rule',
+    ],
+  },
+  {
+    name: 'template',
+    label: '通知与业务模板',
+    group: 'resource',
+    perms: ['resource:template:edit', 'resource:setting:edit'],
+  },
   { name: 'plan', label: '复审与演练', group: 'plan' },
   {
     name: 'evalIndicator',
@@ -209,13 +226,14 @@ const CONFIG_TABS: ConfigTab[] = [
 
 const activeGroup = ref<ConfigGroup>('duty')
 
+function tabAllowed(tab: ConfigTab) {
+  if (tab.name === 'plan' && !canPlanSetting.value) return false
+  if (tab.perms?.length) return tab.perms.some((perm) => authStore.hasPermission(perm))
+  return !tab.perm || authStore.hasPermission(tab.perm)
+}
+
 function tabsOf(group: ConfigGroup) {
-  return CONFIG_TABS.filter(
-    (tab) =>
-      tab.group === group &&
-      (!tab.perm || authStore.hasPermission(tab.perm)) &&
-      (tab.name !== 'plan' || canPlanSetting.value),
-  )
+  return CONFIG_TABS.filter((tab) => tab.group === group && tabAllowed(tab))
 }
 
 const groupTabs = computed(() => tabsOf(activeGroup.value))
@@ -305,11 +323,7 @@ const groupRules: FormRules<GroupFormData> = {
 onMounted(() => {
   const queryTab = String(route.query.tab || '')
   const matched = CONFIG_TABS.find((tab) => tab.name === queryTab)
-  if (
-    matched &&
-    (!matched.perm || authStore.hasPermission(matched.perm)) &&
-    (matched.name !== 'plan' || canPlanSetting.value)
-  ) {
+  if (matched && tabAllowed(matched)) {
     activeGroup.value = matched.group
     activeTab.value = matched.name
   }

@@ -32,6 +32,28 @@ const canCategory = computed(() => !readOnly.value && authStore.hasPermission('r
 const canWarehouse = computed(() => !readOnly.value && authStore.hasPermission('resource:warehouse:edit'))
 const canRule = computed(() => !readOnly.value && authStore.hasPermission('resource:share:rule'))
 
+function hasAny(perms: string[]) {
+  return perms.some((perm) => authStore.hasPermission(perm))
+}
+
+// 每块按对应读取权限判断是否请求，避免无权接口 403 连坐导致整页空白
+const canViewSetting = computed(() => authStore.hasPermission('resource:setting:edit'))
+const canViewCategory = computed(() =>
+  hasAny(['resource:material:list', 'resource:category:edit', 'resource:setting:edit']),
+)
+const canViewWarehouse = computed(() =>
+  hasAny(['resource:material:list', 'resource:warehouse:edit', 'resource:setting:edit']),
+)
+const canViewRule = computed(() =>
+  hasAny([
+    'resource:share:view',
+    'resource:share:export',
+    'resource:share:rule',
+    'resource:knowledge:list',
+    'resource:setting:edit',
+  ]),
+)
+
 const setting = reactive<ResourceSetting>({ certWarnDays: 60, checkCycle: 'NONE' })
 const categories = ref<ResourceCategory[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
@@ -48,19 +70,29 @@ onMounted(load)
 
 async function load() {
   loading.value = true
+  // 各块独立请求、独立兜底：任一接口无权或失败不影响其余块展示
+  const tasks: Array<Promise<unknown>> = [
+    canViewSetting.value
+      ? getResourceSetting().then((data) => Object.assign(setting, data))
+      : Promise.resolve(),
+    canViewCategory.value
+      ? listCategories().then((rows) => {
+          categories.value = rows
+        })
+      : Promise.resolve(),
+    canViewWarehouse.value
+      ? listWarehouses().then((rows) => {
+          warehouses.value = rows
+        })
+      : Promise.resolve(),
+    canViewRule.value
+      ? listShareRules().then((rows) => {
+          rules.value = rows
+        })
+      : Promise.resolve(),
+  ]
   try {
-    const [settingData, categoryRows, warehouseRows, ruleRows] = await Promise.all([
-      getResourceSetting(),
-      listCategories(),
-      listWarehouses(),
-      listShareRules(),
-    ])
-    Object.assign(setting, settingData)
-    categories.value = categoryRows
-    warehouses.value = warehouseRows
-    rules.value = ruleRows
-  } catch {
-    /* request 层提示 */
+    await Promise.allSettled(tasks)
   } finally {
     loading.value = false
   }
@@ -232,7 +264,7 @@ defineExpose({ load })
 
 <template>
   <div v-loading="loading" class="resource-setting">
-    <section class="setting-block">
+    <section v-if="canViewSetting" class="setting-block">
       <div class="block-head">
         <span>资源规则</span>
         <el-button :icon="Refresh" size="small" circle title="刷新" @click="load" />
@@ -261,7 +293,7 @@ defineExpose({ load })
       </p>
     </section>
 
-    <section class="setting-block">
+    <section v-if="canViewCategory" class="setting-block">
       <div class="block-head">
         <span>物资分类</span>
         <el-button v-if="canCategory" size="small" :icon="Plus" @click="openCategory()">新增分类</el-button>
@@ -289,7 +321,7 @@ defineExpose({ load })
       </el-table>
     </section>
 
-    <section class="setting-block">
+    <section v-if="canViewWarehouse" class="setting-block">
       <div class="block-head">
         <span>仓库</span>
         <el-button v-if="canWarehouse" size="small" :icon="Plus" @click="openWarehouse()">新增仓库</el-button>
@@ -311,7 +343,7 @@ defineExpose({ load })
       </el-table>
     </section>
 
-    <section class="setting-block">
+    <section v-if="canViewRule" class="setting-block">
       <div class="block-head">
         <span>资源共享规则</span>
         <el-button v-if="canRule" size="small" :icon="Plus" @click="openRule()">新增规则</el-button>

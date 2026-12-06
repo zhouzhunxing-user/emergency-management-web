@@ -33,7 +33,21 @@ const canCreate = computed(() => canWrite('resource:knowledge:create'))
 const canEdit = computed(() => canWrite('resource:knowledge:edit'))
 const canDelete = computed(() => canWrite('resource:knowledge:delete'))
 const canReview = computed(() => canWrite('resource:knowledge:review'))
+const currentOrgId = computed(() => authStore.userInfo?.currentOrgId ?? null)
 
+/** 是否为本机构文献：非本机构（共享进来的）文献一律只读 */
+function isOwnDoc(row?: KnowledgeDoc) {
+  return !!row && currentOrgId.value !== null && row.orgId === currentOrgId.value
+}
+
+const canEditRow = (row: KnowledgeDoc) => canEdit.value && isOwnDoc(row)
+const canSubmitRow = (row: KnowledgeDoc) =>
+  (canCreate.value || canEdit.value) &&
+  isOwnDoc(row) &&
+  ['DRAFT', 'REJECTED'].includes(row.docStatus)
+const canReviewRow = (row: KnowledgeDoc) =>
+  canReview.value && isOwnDoc(row) && row.docStatus === 'PENDING'
+const canDeleteRow = (row: KnowledgeDoc) => canDelete.value && isOwnDoc(row)
 const docCategories = ['处置经验', '技术规范', '案例汇编', '管理制度', '培训教材', '其他']
 const docKeyword = ref('')
 const docCategory = ref('')
@@ -50,6 +64,13 @@ const detailVisible = ref(false)
 const detailDoc = ref<KnowledgeDoc>()
 const detailVersions = ref<KnowledgeVersion[]>([])
 const detailAttachments = ref<CommonAttachment[]>([])
+// 附件写操作：本机构文献、非待审核、且具备文献维护类权限
+const canWriteAttachment = computed(
+  () =>
+    isOwnDoc(detailDoc.value) &&
+    detailDoc.value?.docStatus !== 'PENDING' &&
+    (canCreate.value || canEdit.value || canDelete.value),
+)
 const reviewDialog = ref(false)
 const reviewTarget = ref<KnowledgeDoc>()
 const reviewForm = reactive<{ remark: string; shared: boolean }>({
@@ -331,7 +352,13 @@ function docStatusLabel(status: string) {
             <AppStatusTag :status="docStatusLabel(row.docStatus)" />
           </template>
         </el-table-column>
-        <el-table-column label="共享" width="70" align="center">
+        <el-table-column label="来源" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="isOwnDoc(row)" size="small" effect="plain">本机构</el-tag>
+            <el-tag v-else size="small" type="success" effect="plain">共享</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="对外共享" width="90" align="center">
           <template #default="{ row }">{{ row.shared ? '是' : '否' }}</template>
         </el-table-column>
         <el-table-column prop="ownerName" label="上传人" width="90" />
@@ -339,35 +366,30 @@ function docStatusLabel(status: string) {
         <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="canEdit && row.docStatus !== 'PENDING'"
+              v-if="canEditRow(row) && row.docStatus !== 'PENDING'"
               link
               type="primary"
               @click="openDoc(row)"
               >编辑</el-button
             >
             <el-button
-              v-if="(canCreate || canEdit) && ['DRAFT', 'REJECTED'].includes(row.docStatus)"
+              v-if="canSubmitRow(row)"
               link
               type="success"
               @click="submitReview(row)"
               >提交审核</el-button
             >
-            <template v-if="canReview && row.docStatus === 'PENDING'">
+            <template v-if="canReviewRow(row)">
               <el-button link type="success" @click="reviewDoc(row, true)">发布</el-button>
             </template>
-            <el-dropdown
-              v-if="(canReview && row.docStatus === 'PENDING') || canDelete"
-              trigger="click"
-            >
+            <el-dropdown v-if="canReviewRow(row) || canDeleteRow(row)" trigger="click">
               <el-button link type="primary">更多</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-if="canReview && row.docStatus === 'PENDING'"
-                    @click="reviewDoc(row, false)"
+                  <el-dropdown-item v-if="canReviewRow(row)" @click="reviewDoc(row, false)"
                     >退回</el-dropdown-item
                   >
-                  <el-dropdown-item v-if="canDelete" divided @click="removeDoc(row)"
+                  <el-dropdown-item v-if="canDeleteRow(row)" divided @click="removeDoc(row)"
                     >删除</el-dropdown-item
                   >
                 </el-dropdown-menu>
@@ -443,7 +465,7 @@ function docStatusLabel(status: string) {
         <div class="attach-head">
           <h4>附件</h4>
           <el-upload
-            v-if="canEdit"
+            v-if="canWriteAttachment"
             :show-file-list="false"
             :auto-upload="false"
             :on-change="onAttachmentChange"
@@ -460,7 +482,9 @@ function docStatusLabel(status: string) {
           <el-table-column label="操作" width="140" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="downloadAttachment(row)">下载</el-button>
-              <el-button v-if="canEdit" link type="danger" @click="removeAttachment(row)">删除</el-button>
+              <el-button v-if="canWriteAttachment" link type="danger" @click="removeAttachment(row)"
+                >删除</el-button
+              >
             </template>
           </el-table-column>
         </el-table>

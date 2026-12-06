@@ -28,10 +28,12 @@ const canShare = computed(
 const materials = ref<ResourceMaterial[]>([])
 const shareSelection = ref<ResourceMaterial[]>([])
 const shareKeyword = ref('')
+// 仅展示启用物资：停用物资后端也会拒绝共享，避免勾选后报错
+const activeMaterials = computed(() => materials.value.filter((item) => item.status === 1))
 const shareMaterials = computed(() => {
   const key = shareKeyword.value.trim()
-  if (!key) return materials.value
-  return materials.value.filter(
+  if (!key) return activeMaterials.value
+  return activeMaterials.value.filter(
     (item) =>
       item.materialName?.includes(key) ||
       item.categoryName?.includes(key) ||
@@ -45,6 +47,17 @@ const shareFormat = ref('CSV')
 const shareTextContent = ref('')
 const shareDialog = ref(false)
 const shareChannels = ['业务版移动端', 'QQ群', '微信群', '邻省推送']
+const tableRef = ref<{ clearSelection: () => void }>()
+const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
+const channelHint = computed(() => {
+  if (shareChannel.value === '邻省推送') {
+    return '邻省推送为协议通道：当前先导出清单并生成待推送任务，实际送达以对接情况为准。'
+  }
+  if (shareChannel.value === '微信群' || shareChannel.value === 'QQ群') {
+    return '群消息渠道：生成文本后请复制到对应群，系统仅记录共享台账。'
+  }
+  return '业务版移动端渠道：导出文件后可在移动端下发，系统记录共享台账。'
+})
 const records = ref<ResourceShareRecord[]>([])
 const rules = ref<ResourceShareRule[]>([])
 
@@ -70,6 +83,8 @@ watch(
     materials.value = []
     records.value = []
     rules.value = []
+    shareSelection.value = []
+    tableRef.value?.clearSelection()
     void reload()
   },
 )
@@ -130,7 +145,11 @@ async function exportShare() {
     })
     const ext = shareFormat.value === 'TEXT' ? 'txt' : 'csv'
     saveBlob(blob, `应急资源共享-${shareTarget.value.trim()}.${ext}`)
-    ElMessage.success('已生成共享文件并记录共享台账')
+    ElMessage.success(
+      shareChannel.value === '邻省推送'
+        ? '已生成共享清单并记录推送任务，实际送达以对接情况为准'
+        : '已生成共享文件并记录共享台账',
+    )
     await loadRecords()
     shareTab.value = 'records'
   } catch {
@@ -229,6 +248,7 @@ function shareModeLabel(mode: string) {
               </el-form-item>
             </el-col>
           </el-row>
+          <p class="muted channel-hint">{{ channelHint }}</p>
           <div class="share-filter">
             <el-input
               v-model="shareKeyword"
@@ -239,6 +259,7 @@ function shareModeLabel(mode: string) {
             <span class="muted">已选 {{ shareSelection.length }} 项</span>
           </div>
           <el-table
+            ref="tableRef"
             :data="shareMaterials"
             size="small"
             row-key="materialId"
@@ -291,7 +312,10 @@ function shareModeLabel(mode: string) {
           <div class="toolbar">
             <span class="muted">规则统一在业务配置维护；本期仅做配置与记录，实际推送通道未接入。</span>
             <div class="toolbar-right">
-              <el-button type="primary" @click="router.push('/config?tab=resource')"
+              <el-button
+                v-if="canConfig"
+                type="primary"
+                @click="router.push('/config?tab=resource')"
                 >去业务配置维护</el-button
               >
             </div>
@@ -363,5 +387,8 @@ function shareModeLabel(mode: string) {
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.channel-hint {
+  margin: 0 0 8px;
 }
 </style>

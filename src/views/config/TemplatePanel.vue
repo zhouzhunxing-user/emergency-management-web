@@ -23,8 +23,8 @@ const form = reactive<Partial<ResourceTemplate>>({})
 const typeOptions = [
   { value: 'NOTICE', label: '通知模板' },
   { value: 'IMPORT', label: '导入模板' },
-  { value: 'PLAN', label: '预案模板（预留）' },
-  { value: 'REPORT', label: '报告模板（预留）' },
+  { value: 'PLAN', label: '预案模板' },
+  { value: 'REPORT', label: '报告模板' },
 ]
 
 onMounted(load)
@@ -156,8 +156,16 @@ defineExpose({ load })
         <el-form-item v-if="form.templateType === 'NOTICE'" label="标题模板">
           <el-input v-model="form.titleTemplate" />
         </el-form-item>
-        <el-form-item v-if="form.templateType === 'NOTICE'" label="内容模板">
-          <el-input v-model="form.contentTemplate" type="textarea" :rows="4" />
+        <el-form-item
+          v-if="form.templateType === 'NOTICE' || form.templateType === 'REPORT'"
+          label="内容模板"
+        >
+          <el-input
+            v-model="form.contentTemplate"
+            type="textarea"
+            :rows="4"
+            placeholder="报告模板支持 {orgName}、{count}、{nearest}、{warnDays} 等变量"
+          />
         </el-form-item>
         <el-form-item v-if="form.templateType === 'IMPORT'" label="表头">
           <el-input v-model="form.headers" type="textarea" :rows="2" placeholder="逗号分隔" />

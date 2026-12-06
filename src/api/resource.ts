@@ -159,11 +159,13 @@ export function listRescueStaff(params: {
   teamId?: number
   keyword?: string
   certState?: string
+  auditStatus?: string
 }) {
   const query = new URLSearchParams()
   if (params.teamId) query.set('teamId', String(params.teamId))
   if (params.keyword) query.set('keyword', params.keyword)
   if (params.certState) query.set('certState', params.certState)
+  if (params.auditStatus) query.set('auditStatus', params.auditStatus)
   return request.get<RescueStaff[]>(`/emgResourceLedger/staff${qs(query)}`)
 }
 
@@ -269,10 +271,11 @@ export function exportExpertDirectory() {
 
 // ------------------------------------------------------------------ 运力
 
-export function listCompanies(keyword?: string) {
-  return request.get<TransportCompany[]>(
-    `/emgResourceLedger/companies${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`,
-  )
+export function listCompanies(params: { keyword?: string; auditStatus?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.auditStatus) query.set('auditStatus', params.auditStatus)
+  return request.get<TransportCompany[]>(`/emgResourceLedger/companies${qs(query)}`)
 }
 
 export function saveCompany(data: Partial<TransportCompany>) {

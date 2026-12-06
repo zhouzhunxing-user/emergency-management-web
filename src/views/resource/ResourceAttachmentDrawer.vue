@@ -8,6 +8,7 @@ import {
   listResourceAttachments,
   uploadResourceAttachment,
 } from '@/api/resource'
+import { useAuthStore } from '@/stores/auth'
 import type { ResourceAttachment } from '@/types/resource'
 
 const props = defineProps<{
@@ -23,6 +24,7 @@ const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit('update:modelValue', value),
 })
+const authStore = useAuthStore()
 const loading = ref(false)
 const uploading = ref(false)
 const rows = ref<ResourceAttachment[]>([])
@@ -31,6 +33,15 @@ watch(
   () => [props.modelValue, props.bizType, props.bizId],
   () => {
     if (props.modelValue) void load()
+  },
+)
+
+// 切换机构/视图范围后立即关闭抽屉并清空数据，避免把上一机构的附件继续操作
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    visible.value = false
+    rows.value = []
   },
 )
 
@@ -118,7 +129,7 @@ function sizeText(size: number) {
       <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
-          <el-button v-if="canUpload" link type="danger" @click="remove(row)">删除</el-button>
+          <el-button v-if="row.canDelete" link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
