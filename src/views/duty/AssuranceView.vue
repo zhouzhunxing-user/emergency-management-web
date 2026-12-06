@@ -489,9 +489,11 @@ function formatTime(value?: string | null) {
         <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
-            <el-button v-if="canStart(row)" link type="primary" @click="openDetail(row); openAction('START', row)">开始办理</el-button>
-            <el-button v-if="canProgress(row)" link type="primary" @click="openDetail(row); openAction('PROGRESS', row)">更新进度</el-button>
-            <el-button v-if="canAcceptTask(row)" link type="success" @click="openDetail(row); openAction('ACCEPT', row)">验收</el-button>
+            <!-- 行内动作只弹办理对话框：若同时 openDetail，抽屉在模板中位置靠后，
+                 同一次渲染里会拿到更高 z-index，把对话框整个盖住（表现为「点开始办理却弹出保障任务详情」） -->
+            <el-button v-if="canStart(row)" link type="primary" @click="openAction('START', row)">开始办理</el-button>
+            <el-button v-if="canProgress(row)" link type="primary" @click="openAction('PROGRESS', row)">更新进度</el-button>
+            <el-button v-if="canAcceptTask(row)" link type="success" @click="openAction('ACCEPT', row)">验收</el-button>
             <el-button v-if="canReassign(row)" link @click="openAssign(row)">分配</el-button>
           </template>
         </el-table-column>
