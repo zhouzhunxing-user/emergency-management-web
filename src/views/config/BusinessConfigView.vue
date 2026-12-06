@@ -208,13 +208,14 @@ const CONFIG_TABS: ConfigTab[] = [
     name: 'evalIndicator',
     label: '指标体系',
     group: 'eval',
-    perm: 'eval:indicator:view',
+    // 只有编辑权的角色也要能进页签查看，避免与接口口径分裂
+    perms: ['eval:indicator:view', 'eval:indicator:edit'],
   },
   {
     name: 'evalSetting',
     label: '评估参数',
     group: 'eval',
-    perm: 'eval:setting:view',
+    perms: ['eval:setting:view', 'eval:setting:edit'],
   },
   {
     name: 'integration',

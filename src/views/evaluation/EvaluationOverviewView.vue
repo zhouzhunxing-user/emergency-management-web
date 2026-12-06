@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -12,6 +13,7 @@ import {
   EVAL_STATUS_LABELS,
   EVAL_TYPE_LABELS,
   VERIFY_STATUS_LABELS,
+  periodText,
   scoreText,
   statusTone,
 } from '@/utils/evaluation'
@@ -23,7 +25,7 @@ const readOnly = computed(() => authStore.readOnly)
 
 const currentYear = new Date().getFullYear()
 const yearOptions = [currentYear, currentYear - 1, currentYear - 2, currentYear - 3]
-const filter = reactive({ period: String(currentYear), evalType: '' })
+const filter = reactive({ period: periodText(String(currentYear)) as string, evalType: '' })
 const loading = ref(false)
 const overview = ref<EvalOverview | null>(null)
 const todoTasks = ref<EvalTask[]>([])
@@ -89,7 +91,7 @@ async function load() {
 }
 
 function reset() {
-  filter.period = String(currentYear)
+  filter.period = periodText(String(currentYear)) as string
   filter.evalType = ''
   void load()
 }
@@ -108,7 +110,25 @@ function taskPathForType(evalType: string) {
   }[evalType] || '/evaluation/overview'
 }
 
+/** 各评估子页对应的菜单权限，未授权时不允许跳转，避免点开即 403。 */
+const TARGET_PERMISSIONS: Record<string, string> = {
+  SYSTEM: 'emg:evaluation:system:list',
+  CAPABILITY: 'emg:evaluation:capability:list',
+  PLAN: 'emg:evaluation:plan:list',
+  EFFECT: 'emg:evaluation:effect:list',
+  LOSS: 'emg:evaluation:loss:list',
+}
+
+function canOpenType(evalType: string) {
+  const permission = TARGET_PERMISSIONS[evalType]
+  return !permission || authStore.hasPermission(permission)
+}
+
 function openTask(task: EvalTask) {
+  if (!canOpenType(task.evalType)) {
+    ElMessage.warning('没有该评估页面的访问权限，请联系管理员授权')
+    return
+  }
   void router.push(taskPath(task))
 }
 </script>
@@ -126,7 +146,12 @@ function openTask(task: EvalTask) {
       <AppFilterBar>
         <el-select v-model="filter.period" placeholder="评估期间" style="width: 160px">
           <el-option label="全部期间" value="" />
-          <el-option v-for="year in yearOptions" :key="year" :label="`${year} 年度`" :value="String(year)" />
+          <el-option
+            v-for="year in yearOptions"
+            :key="year"
+            :label="`${year} 年度`"
+            :value="periodText(String(year)) as string"
+          />
         </el-select>
         <el-select v-model="filter.evalType" placeholder="评估类型" clearable style="width: 180px">
           <el-option
@@ -150,7 +175,8 @@ function openTask(task: EvalTask) {
         v-for="type in typeOrder"
         :key="type"
         class="type-card"
-        @click="router.push(taskPathForType(type))"
+        :class="{ 'is-disabled': !canOpenType(type) }"
+        @click="canOpenType(type) && router.push(taskPathForType(type))"
       >
         <div class="type-card__name">{{ EVAL_TYPE_LABELS[type] }}</div>
         <div class="type-card__value">{{ scoreText(overview?.byTypeAvg?.[type]) }}</div>
@@ -257,6 +283,11 @@ function openTask(task: EvalTask) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
+}
+
+.type-card.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .type-card {

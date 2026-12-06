@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import { listEvalImprovements, transferEvalImprovements } from '@/api/evaluation'
 import { getDutyAssuranceCandidates } from '@/api/dutyAssurance'
 import type { EvalImprovement } from '@/types/evaluation'
 import type { UserOption } from '@/types/system'
+
+const authStore = useAuthStore()
 
 const props = defineProps<{
   modelValue: boolean
@@ -27,11 +30,30 @@ const selected = ref<string[]>([])
 const ownerId = ref<number>()
 const dueAt = ref('')
 
+/** 已转办且保障任务未取消的建议文本，用于禁用复选框。 */
+const transferred = computed(() => {
+  const set = new Set<string>()
+  for (const row of improvements.value) {
+    if (row.assuranceTaskStatus === 'CANCELLED') continue
+    if (row.suggestionText) set.add(row.suggestionText.trim())
+  }
+  return set
+})
+
 const suggestionLines = computed(() =>
   (props.suggestions || '')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean),
+)
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    // 切机构后旧机构候选人一律失效，避免把别家人员选成本责任人
+    candidates.value = []
+    improvements.value = []
+  },
 )
 
 watch(
@@ -44,24 +66,21 @@ watch(
 async function load() {
   if (!props.taskId) return
   loading.value = true
-  selected.value = [...suggestionLines.value]
   if (!dueAt.value) {
     const date = new Date()
     date.setDate(date.getDate() + 7)
     dueAt.value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} 18:00:00`
   }
-  try {
-    const [rows, users] = await Promise.all([
-      listEvalImprovements(props.taskId),
-      candidates.value.length ? Promise.resolve(candidates.value) : getDutyAssuranceCandidates(),
-    ])
-    improvements.value = rows
-    candidates.value = users
-  } catch {
-    improvements.value = []
-  } finally {
-    loading.value = false
-  }
+  // 两个请求互不冲空：任一失败不影响另一侧的展示
+  const [rowsResult, usersResult] = await Promise.allSettled([
+    listEvalImprovements(props.taskId),
+    candidates.value.length ? Promise.resolve(candidates.value) : getDutyAssuranceCandidates(),
+  ])
+  improvements.value = rowsResult.status === 'fulfilled' ? rowsResult.value : []
+  if (usersResult.status === 'fulfilled') candidates.value = usersResult.value
+  // 已转办且仍在办理中的建议默认不勾选，避免重复建单后才发现
+  selected.value = suggestionLines.value.filter((line) => !transferred.value.has(line))
+  loading.value = false
 }
 
 async function submit() {
@@ -111,8 +130,16 @@ const STATUS_LABELS: Record<string, string> = {
       <template v-if="suggestionLines.length">
         <div class="section-title">选择改进建议</div>
         <el-checkbox-group v-model="selected" class="suggestion-list">
-          <el-checkbox v-for="line in suggestionLines" :key="line" :value="line">
+          <el-checkbox
+            v-for="line in suggestionLines"
+            :key="line"
+            :value="line"
+            :disabled="transferred.has(line)"
+          >
             {{ line }}
+            <el-tag v-if="transferred.has(line)" size="small" type="info" effect="plain">
+              已转办
+            </el-tag>
           </el-checkbox>
         </el-checkbox-group>
       </template>

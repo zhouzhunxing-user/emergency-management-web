@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
@@ -8,7 +8,9 @@ import {
   addEvalReward,
   addEvalTask,
   adjustEvalReward,
+  cancelEvalTask,
   confirmEvalCost,
+  confirmEvalTask,
   confirmEvalLoss,
   confirmEvalReward,
   generateEvalReport,
@@ -21,14 +23,18 @@ import {
   prefillEvalCost,
   revokeEvalCost,
   revokeEvalLoss,
+  revokeEvalTask,
   revokeEvalReward,
   saveEvalCost,
   saveEvalLoss,
+  saveEvalScores,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
+import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
+import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import {
   COST_CATEGORY_LABELS,
@@ -80,6 +86,7 @@ interface LossRow {
 }
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const loading = ref(false)
@@ -102,6 +109,25 @@ const canRewardConfirm = computed(() => !readOnly.value && authStore.hasPermissi
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
 const canCreateEventTask = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
+// 只授灾害损失权限的自定义角色也能补建任务、保存结论
+const canScore = computed(
+  () =>
+    !readOnly.value &&
+    (authStore.hasPermission('eval:task:score') ||
+      authStore.hasPermission('eval:cost:edit') ||
+      authStore.hasPermission('eval:loss:edit')),
+)
+const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
+const canReplay = computed(() => !readOnly.value && authStore.hasPermission('eval:replay:edit'))
+const canViewReport = computed(() => authStore.hasPermission('visual:report:list'))
+const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
+const costEditable = computed(() => editable.value && canCostEdit.value)
+const lossEditable = computed(() => editable.value && canLossEdit.value)
+const replayVisible = ref(false)
+const improvementVisible = ref(false)
+const conclusion = ref('')
+const problems = ref('')
+const suggestions = ref('')
 const createVisible = ref(false)
 const createSubmitting = ref(false)
 const eventObjects = ref<EvalObject[]>([])
@@ -207,6 +233,9 @@ async function loadDetail() {
     detail.value = await getEvalLossDetail(selectedId.value)
     costRows.value = detail.value.costItems.map(mapCost)
     lossRows.value = detail.value.lossItems.map(mapLoss)
+    conclusion.value = detail.value.task.conclusion ?? ''
+    problems.value = detail.value.task.problems ?? ''
+    suggestions.value = detail.value.task.suggestions ?? ''
     if (!standards.value.length) {
       standards.value = await listEvalLossStandards()
     }
@@ -461,6 +490,85 @@ async function revokeLoss() {
   }
 }
 
+/** 保存评估结论/问题/建议：灾害损失任务不传评分行，只保存文本。 */
+async function saveConclusion() {
+  if (!selectedId.value || !editable.value) return
+  saving.value = true
+  try {
+    await saveEvalScores(selectedId.value, {
+      scores: [],
+      conclusion: conclusion.value,
+      problems: problems.value,
+      suggestions: suggestions.value,
+    })
+    ElMessage.success('评估结论已保存')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmTask() {
+  if (!selectedId.value) return
+  const confirmed = await ElMessageBox.confirm(
+    '确认前请确保成本与损失均已核定，确认后评分与结论将冻结，是否继续？',
+    '确认评估结果',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await confirmEvalTask(selectedId.value)
+    ElMessage.success('评估结果已确认')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function revokeTask() {
+  if (!selectedId.value) return
+  const confirmed = await ElMessageBox.confirm('撤回后任务回到草稿状态，可继续修改，确认撤回？', '撤回确认', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await revokeEvalTask(selectedId.value)
+    ElMessage.success('已撤回确认')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function cancelTask() {
+  if (!selectedId.value) return
+  const result = await ElMessageBox.prompt('请填写取消原因', '取消评估任务', {
+    inputValidator: (value) => (value && value.trim() ? true : '请填写取消原因'),
+  }).catch(() => null)
+  if (!result) return
+  try {
+    await cancelEvalTask(selectedId.value, result.value.trim())
+    ElMessage.success('评估任务已取消')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function replayChanged() {
+  if (!selectedId.value) return
+  await loadDetail()
+  await loadTasks()
+}
+
+function viewReport() {
+  const reportId = detail.value?.task.reportId
+  if (!reportId) return
+  void router.push({ path: '/visualization/reports', query: { reportId: String(reportId) } })
+}
+
 async function generateReport() {
   if (!selectedId.value) return
   try {
@@ -635,6 +743,39 @@ async function submitCreateEventTask() {
         <el-button v-if="canCreateEventTask" :icon="Plus" @click="openCreateEventTask">
           补建事件评估
         </el-button>
+        <template v-if="detail">
+          <el-button v-if="canReplay" @click="replayVisible = true">
+            过程再现{{ replayDone ? '（已完成）' : '（未再现）' }}
+          </el-button>
+          <el-button
+            v-if="canConfirm && detail.task.status === 'DRAFT'"
+            :disabled="!editable"
+            @click="confirmTask"
+          >
+            确认评估结果
+          </el-button>
+          <el-button
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            @click="revokeTask"
+          >
+            撤回确认
+          </el-button>
+          <el-button
+            v-if="canConfirm && ['DRAFT', 'CONFIRMED'].includes(detail.task.status)"
+            @click="cancelTask"
+          >
+            取消任务
+          </el-button>
+          <el-button
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+            @click="improvementVisible = true"
+          >
+            改进建议转办
+          </el-button>
+          <el-button v-if="canViewReport && detail.task.reportId" @click="viewReport">
+            查看报告
+          </el-button>
+        </template>
         <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="loadDetail" />
       </template>
     </AppPageHeader>
@@ -670,6 +811,48 @@ async function submitCreateEventTask() {
           <div class="kpi"><span>两者合计（万元）</span><strong>{{ amountText(costTotal / 10000 + lossTotal) }}</strong></div>
           <div class="kpi"><span>奖励与责任</span><strong>{{ rewardCount }} 条</strong></div>
         </div>
+
+        <el-card shadow="never" class="conclusion-card">
+          <template #header>
+            <div class="conclusion-card__head">
+              <span>评估结论</span>
+              <AppStatusTag
+                :status="statusLabel(detail.task.status)"
+                :type="statusTone(detail.task.status)"
+              />
+            </div>
+          </template>
+          <el-form label-position="top">
+            <el-form-item label="评估结论（必填）">
+              <el-input
+                v-model="conclusion"
+                type="textarea"
+                :rows="3"
+                maxlength="2000"
+                show-word-limit
+                :disabled="!editable || !canScore"
+                placeholder="结合成本与损失核定结果填写评估结论"
+              />
+            </el-form-item>
+            <el-form-item label="存在的问题（一行一条）">
+              <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" />
+            </el-form-item>
+            <el-form-item label="改进建议（一行一条）">
+              <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" />
+            </el-form-item>
+          </el-form>
+          <div class="conclusion-card__actions">
+            <el-button v-if="editable && canScore" type="primary" :loading="saving" @click="saveConclusion">
+              保存结论
+            </el-button>
+            <el-button
+              v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+              @click="generateReport"
+            >
+              生成/更新报告
+            </el-button>
+          </div>
+        </el-card>
 
         <el-tabs v-model="activeTab">
           <el-tab-pane name="cost">
@@ -710,7 +893,7 @@ async function submitCreateEventTask() {
             <el-table :data="costRows" size="small" border>
               <el-table-column label="类别" width="110">
                 <template #default="{ row }">
-                  <el-select v-if="editable" v-model="row.category" size="small">
+                  <el-select v-if="costEditable" v-model="row.category" size="small">
                     <el-option
                       v-for="(label, code) in COST_CATEGORY_LABELS"
                       :key="code"
@@ -723,27 +906,27 @@ async function submitCreateEventTask() {
               </el-table-column>
               <el-table-column label="名称" min-width="170">
                 <template #default="{ row }">
-                  <el-input v-model="row.itemName" size="small" :disabled="!editable" />
+                  <el-input v-model="row.itemName" size="small" :disabled="!costEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="规格 / 说明" min-width="120">
                 <template #default="{ row }">
-                  <el-input v-model="row.spec" size="small" :disabled="!editable" />
+                  <el-input v-model="row.spec" size="small" :disabled="!costEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="数量" width="120">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.quantity" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                  <el-input-number v-model="row.quantity" :min="0" :precision="2" size="small" controls-position="right" :disabled="!costEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="单位" width="80">
                 <template #default="{ row }">
-                  <el-input v-model="row.unit" size="small" :disabled="!editable" />
+                  <el-input v-model="row.unit" size="small" :disabled="!costEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="单价（元）" width="130">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.unitPrice" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                  <el-input-number v-model="row.unitPrice" :min="0" :precision="2" size="small" controls-position="right" :disabled="!costEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="金额（元）" width="120" align="right">
@@ -760,10 +943,10 @@ async function submitCreateEventTask() {
               </el-table-column>
               <el-table-column label="说明" min-width="130">
                 <template #default="{ row }">
-                  <el-input v-model="row.note" size="small" :disabled="!editable" />
+                  <el-input v-model="row.note" size="small" :disabled="!costEditable" />
                 </template>
               </el-table-column>
-              <el-table-column v-if="editable" label="操作" width="70" fixed="right">
+              <el-table-column v-if="costEditable" label="操作" width="70" fixed="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" :icon="Delete" @click="removeCostRow($index)" />
                 </template>
@@ -812,7 +995,7 @@ async function submitCreateEventTask() {
             <el-table :data="lossRows" size="small" border>
               <el-table-column label="类别" width="130">
                 <template #default="{ row }">
-                  <el-select v-if="editable" v-model="row.category" size="small">
+                  <el-select v-if="lossEditable" v-model="row.category" size="small">
                     <el-option
                       v-for="(label, code) in LOSS_CATEGORY_LABELS"
                       :key="code"
@@ -825,7 +1008,7 @@ async function submitCreateEventTask() {
               </el-table-column>
               <el-table-column label="损失项目" min-width="170">
                 <template #default="{ row }">
-                  <el-input v-model="row.itemName" size="small" :disabled="!editable" />
+                  <el-input v-model="row.itemName" size="small" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="损失程度" width="120">
@@ -843,30 +1026,30 @@ async function submitCreateEventTask() {
               </el-table-column>
               <el-table-column label="数量" width="120">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.quantity" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                  <el-input-number v-model="row.quantity" :min="0" :precision="2" size="small" controls-position="right" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="单位" width="80">
                 <template #default="{ row }">
-                  <el-input v-model="row.unit" size="small" :disabled="!editable" />
+                  <el-input v-model="row.unit" size="small" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="金额（万元）" width="130">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.amount" :min="0" :precision="2" size="small" controls-position="right" :disabled="!editable" />
+                  <el-input-number v-model="row.amount" :min="0" :precision="2" size="small" controls-position="right" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="核定依据" min-width="160">
                 <template #default="{ row }">
-                  <el-input v-model="row.basis" size="small" :disabled="!editable" />
+                  <el-input v-model="row.basis" size="small" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
               <el-table-column label="说明" min-width="130">
                 <template #default="{ row }">
-                  <el-input v-model="row.note" size="small" :disabled="!editable" />
+                  <el-input v-model="row.note" size="small" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
-              <el-table-column v-if="editable" label="操作" width="70" fixed="right">
+              <el-table-column v-if="lossEditable" label="操作" width="70" fixed="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" :icon="Delete" @click="removeLossRow($index)" />
                 </template>
@@ -1106,6 +1289,20 @@ async function submitCreateEventTask() {
         </el-button>
       </template>
     </el-dialog>
+
+    <ReplayDrawer
+      v-model="replayVisible"
+      :task-id="selectedId"
+      :editable="editable && canReplay"
+      @changed="replayChanged"
+    />
+
+    <ImprovementDialog
+      v-model="improvementVisible"
+      :task-id="selectedId"
+      :suggestions="suggestions"
+      :can-transfer="canConfirm"
+    />
   </section>
 </template>
 
@@ -1175,6 +1372,25 @@ async function submitCreateEventTask() {
   color: var(--text-primary);
   font-size: 22px;
   font-variant-numeric: tabular-nums;
+}
+
+.conclusion-card {
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+}
+
+.conclusion-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.conclusion-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 .tab-toolbar {

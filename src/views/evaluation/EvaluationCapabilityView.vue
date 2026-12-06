@@ -27,7 +27,7 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
-import { EVAL_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
+import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
 import type {
   EvalIndicatorNode,
   EvalScore,
@@ -66,7 +66,7 @@ const activeDimensions = computed(() =>
 )
 
 const createVisible = ref(false)
-const createPeriod = ref(String(new Date().getFullYear()))
+const createPeriod = ref(periodText(String(new Date().getFullYear())) as string)
 
 onMounted(() => void loadTasks())
 
@@ -334,7 +334,7 @@ async function createTask() {
     return
   }
   try {
-    await addEvalTask({ evalType: 'CAPABILITY', period: createPeriod.value })
+    await addEvalTask({ evalType: 'CAPABILITY', period: periodText(createPeriod.value) })
     createVisible.value = false
     ElMessage.success('评估任务已创建')
     await loadTasks()
@@ -364,7 +364,7 @@ function handleMore(command: string) {
           </el-button>
           <el-button
             v-if="canConfirm && detail.task.status === 'DRAFT'"
-            :disabled="!editable"
+            :disabled="!editable || !canScore"
             @click="confirm"
           >
             确认结果
@@ -517,7 +517,7 @@ function handleMore(command: string) {
               />
             </el-tabs>
 
-            <ScoreTable :dimensions="activeDimensions" :editable="editable" @change="markDirty" />
+            <ScoreTable :dimensions="activeDimensions" :editable="editable && canScore" @change="markDirty" />
 
             <div class="conclusion">
               <el-form label-position="top">
@@ -528,7 +528,7 @@ function handleMore(command: string) {
                     :rows="2"
                     maxlength="2000"
                     show-word-limit
-                    :disabled="!editable"
+                    :disabled="!editable || !canScore"
                     placeholder="填写评估结论"
                     @input="markDirty"
                   />
@@ -538,7 +538,7 @@ function handleMore(command: string) {
                     v-model="problems"
                     type="textarea"
                     :rows="2"
-                    :disabled="!editable"
+                    :disabled="!editable || !canScore"
                     placeholder="每行一条问题"
                     @input="markDirty"
                   />
@@ -548,7 +548,7 @@ function handleMore(command: string) {
                     v-model="suggestions"
                     type="textarea"
                     :rows="2"
-                    :disabled="!editable"
+                    :disabled="!editable || !canScore"
                     placeholder="每行一条建议"
                     @input="markDirty"
                   />

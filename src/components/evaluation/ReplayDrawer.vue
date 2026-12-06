@@ -13,6 +13,7 @@ import {
   Upload,
 } from '@element-plus/icons-vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import { useAuthStore } from '@/stores/auth'
 import {
   addEvalReplayNode,
   confirmEvalReplay,
@@ -41,6 +42,8 @@ import type {
 const props = defineProps<{
   modelValue: boolean
   taskId?: number
+  /** 上层传入的可编辑开关（任务草稿态）；与 eval:replay:edit 权限同时满足才可写 */
+  editable?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -74,7 +77,14 @@ const detail = ref<EvalReplayDetail | null>(null)
 const stageFilter = ref('')
 
 const nodes = computed(() => detail.value?.nodes ?? [])
-const editable = computed(() => detail.value?.editable === true)
+const authStore = useAuthStore()
+// 只读视图或缺少再现编辑权时，节点行与材料删除按钮一律不出现
+const canEditReplay = computed(
+  () => !authStore.readOnly && authStore.hasPermission('eval:replay:edit'),
+)
+const editable = computed(
+  () => props.editable !== false && detail.value?.editable === true && canEditReplay.value,
+)
 const isConfirmed = computed(() => detail.value?.replay?.status === 'CONFIRMED')
 const keyCount = computed(() => nodes.value.filter((node) => node.isKey).length)
 const totalMinutes = computed(() =>
@@ -525,7 +535,7 @@ function sizeText(size: number) {
                       人工
                     </el-tag>
                   </div>
-                  <div v-if="editable" class="node-actions">
+                  <div v-if="editable && canEditReplay" class="node-actions">
                     <el-button link type="primary" size="small" @click="toggleKey(node)">
                       {{ node.isKey ? '取消关键' : '设为关键' }}
                     </el-button>

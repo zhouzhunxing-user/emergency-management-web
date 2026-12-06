@@ -25,7 +25,7 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
-import { EVAL_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
+import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
 import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 import type { PlanDoc } from '@/types/plan'
 
@@ -188,7 +188,7 @@ async function createTask() {
     const id = await addEvalTask({
       evalType: 'PLAN',
       objectId: selectedPlanId.value,
-      period: String(new Date().getFullYear()),
+      period: periodText(String(new Date().getFullYear())),
     })
     ElMessage.success('评估任务已创建')
     const page = await pageEvalTasks({ page: 1, pageSize: 200, evalType: 'PLAN' })
@@ -292,7 +292,7 @@ function handleMore(command: string) {
           </el-button>
           <el-button
             v-if="canConfirm && detail.task.status === 'DRAFT'"
-            :disabled="!editable"
+            :disabled="!editable || !canScore"
             @click="confirm"
           >
             确认结果
@@ -395,7 +395,7 @@ function handleMore(command: string) {
                 </div>
               </div>
 
-              <ScoreTable :dimensions="dimensions" :editable="editable" @change="dirty = true" />
+              <ScoreTable :dimensions="dimensions" :editable="editable && canScore" @change="dirty = true" />
 
               <div class="conclusion">
                 <el-form label-position="top">
@@ -406,16 +406,16 @@ function handleMore(command: string) {
                       :rows="2"
                       maxlength="2000"
                       show-word-limit
-                      :disabled="!editable"
+                      :disabled="!editable || !canScore"
                       placeholder="填写评估结论"
                       @input="dirty = true"
                     />
                   </el-form-item>
                   <el-form-item label="存在的问题（一行一条）">
-                    <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable" @input="dirty = true" />
+                    <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="dirty = true" />
                   </el-form-item>
                   <el-form-item label="改进建议（一行一条）">
-                    <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable" @input="dirty = true" />
+                    <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="dirty = true" />
                   </el-form-item>
                 </el-form>
                 <div class="conclusion-actions">

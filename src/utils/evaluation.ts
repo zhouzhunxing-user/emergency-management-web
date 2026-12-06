@@ -89,6 +89,17 @@ export const SCORE_TYPE_LABELS: Record<string, string> = {
   FORMULA: '自动取数',
 }
 
+/**
+ * 统一评估期间写法：纯 4 位年份补「年度」，其余（半年/季度）原样返回。
+ * 与后端 normalizePeriod 口径一致，避免前端传 "2026" 而库里是 "2026年度" 导致筛不到。
+ */
+export function periodText(value?: string | null) {
+  if (!value) return undefined
+  const text = String(value).trim()
+  if (!text) return undefined
+  return /^\d{4}$/.test(text) ? `${text}年度` : text
+}
+
 export function scoreText(value?: number | null) {
   return value === null || value === undefined ? '—' : Number(value).toFixed(1)
 }

@@ -32,6 +32,7 @@ import StrategyPanel from '@/components/evaluation/StrategyPanel.vue'
 import {
   EVAL_STATUS_LABELS,
   REPLAY_STATUS_LABELS,
+  periodText,
   scoreText,
   statusTone,
 } from '@/utils/evaluation'
@@ -76,7 +77,7 @@ const changeText = computed(() => {
 })
 
 const createVisible = ref(false)
-const createPeriod = ref(String(new Date().getFullYear()))
+const createPeriod = ref(periodText(String(new Date().getFullYear())) as string)
 
 onMounted(() => void loadTasks())
 
@@ -290,7 +291,7 @@ async function createTask() {
     return
   }
   try {
-    const id = await addEvalTask({ evalType: 'SYSTEM', period: createPeriod.value })
+    const id = await addEvalTask({ evalType: 'SYSTEM', period: periodText(createPeriod.value) })
     createVisible.value = false
     ElMessage.success('评估任务已创建')
     await loadTasks()
@@ -316,12 +317,22 @@ const replayDetail = ref<EvalReplayDetail | null>(null)
 const replayVisible = ref(false)
 
 async function loadReplayTasks() {
-  if (replayTasks.value.length) return
+  // 每次切入都重新拉取：原来的「有缓存直接 return」会让新闭环事件永远出不来
   replayLoading.value = true
   try {
-    const result = await pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT' })
-    replayTasks.value = result.records
-    if (replayTasks.value.length) await selectReplay(replayTasks.value[0])
+    const [effectPage, lossPage] = await Promise.all([
+      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT' }),
+      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'LOSS' }),
+    ])
+    const merged = new Map<number, EvalTask>()
+    // 同一事件优先用处置效果任务代表，纯损失事件单独保留，不遗漏也不重复
+    for (const task of [...effectPage.records, ...lossPage.records]) {
+      const key = task.eventId ?? task.taskId ?? 0
+      if (!merged.has(key)) merged.set(key, task)
+    }
+    replayTasks.value = [...merged.values()]
+    const keep = replayTasks.value.find((item) => item.taskId === replayTask.value?.taskId)
+    await selectReplay(keep ?? replayTasks.value[0])
   } catch {
     replayTasks.value = []
   } finally {
@@ -329,7 +340,12 @@ async function loadReplayTasks() {
   }
 }
 
-async function selectReplay(task: EvalTask) {
+async function selectReplay(task?: EvalTask) {
+  if (!task) {
+    replayTask.value = null
+    replayDetail.value = null
+    return
+  }
   replayTask.value = task
   try {
     replayDetail.value = await getEvalReplay(task.taskId!)
@@ -350,6 +366,8 @@ async function replayChanged() {
 }
 
 function switchTab(name: string | number) {
+  // 原来漏写 activeTab 赋值，导致「应急流程再现」「策略效果评估」页签内容永远不显示
+  activeTab.value = String(name) as 'system' | 'replay' | 'strategy'
   if (name === 'replay') void loadReplayTasks()
 }
 </script>
@@ -367,7 +385,7 @@ function switchTab(name: string | number) {
           </el-button>
           <el-button
             v-if="canConfirm && detail?.task.status === 'DRAFT'"
-            :disabled="!editable"
+            :disabled="!editable || !canScore"
             @click="confirm"
           >
             确认结果
@@ -514,7 +532,7 @@ function switchTab(name: string | number) {
 
             <ScoreTable
               :dimensions="detail.dimensions"
-              :editable="editable"
+              :editable="editable && canScore"
               @change="markDirty"
             />
 
@@ -527,7 +545,7 @@ function switchTab(name: string | number) {
                     :rows="2"
                     maxlength="2000"
                     show-word-limit
-                    :disabled="!editable"
+                    :disabled="!editable || !canScore"
                     placeholder="填写评估结论"
                     @input="markDirty"
                   />
@@ -537,7 +555,7 @@ function switchTab(name: string | number) {
                     v-model="problems"
                     type="textarea"
                     :rows="2"
-                    :disabled="!editable"
+                    :disabled="!editable || !canScore"
                     placeholder="每行一条问题"
                     @input="markDirty"
                   />
@@ -547,7 +565,7 @@ function switchTab(name: string | number) {
                     v-model="suggestions"
                     type="textarea"
                     :rows="2"
-                    :disabled="!editable"
+                    :disabled="!editable || !canScore"
                     placeholder="每行一条建议"
                     @input="markDirty"
                   />

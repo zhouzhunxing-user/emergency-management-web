@@ -231,7 +231,18 @@ async function exportTask() {
   }
 }
 
+const canOpenLoss = computed(() => authStore.hasPermission('emg:evaluation:loss:list'))
+
+/** 转办成功后无需额外刷新，占位避免事件未声明告警。 */
+function noop() {
+  /* intentionally empty */
+}
+
 function viewLoss() {
+  if (!canOpenLoss.value) {
+    ElMessage.warning('没有灾害损失评估页面的访问权限')
+    return
+  }
   if (!detail.value?.task.eventId) return
   void router.push({ path: '/evaluation/loss', query: { eventId: String(detail.value.task.eventId) } })
 }
@@ -315,7 +326,7 @@ async function submitCreateEventTask() {
           </el-button>
           <el-button
             v-if="canConfirm && detail.task.status === 'DRAFT'"
-            :disabled="!editable"
+            :disabled="!editable || !canScore"
             @click="confirm"
           >
             确认结果
@@ -327,7 +338,7 @@ async function submitCreateEventTask() {
             <el-button :icon="ArrowDown">更多</el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="loss">查看灾害损失</el-dropdown-item>
+                <el-dropdown-item v-if="canOpenLoss" command="loss">查看灾害损失</el-dropdown-item>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
                 </el-dropdown-item>
@@ -452,7 +463,7 @@ async function submitCreateEventTask() {
             </div>
 
             <template v-else>
-              <ScoreTable :dimensions="detail.dimensions" :editable="editable" show-target @change="markDirty" />
+              <ScoreTable :dimensions="detail.dimensions" :editable="editable && canScore" show-target @change="markDirty" />
 
               <div class="conclusion">
                 <el-form label-position="top">
@@ -463,16 +474,16 @@ async function submitCreateEventTask() {
                       :rows="2"
                       maxlength="2000"
                       show-word-limit
-                      :disabled="!editable"
+                      :disabled="!editable || !canScore"
                       placeholder="填写评估结论"
                       @input="markDirty"
                     />
                   </el-form-item>
                   <el-form-item label="存在的问题（一行一条）">
-                    <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable" @input="markDirty" />
+                    <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
                   </el-form-item>
                   <el-form-item label="改进建议（一行一条）">
-                    <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable" @input="markDirty" />
+                    <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
                   </el-form-item>
                 </el-form>
                 <div class="conclusion-actions">
@@ -501,6 +512,7 @@ async function submitCreateEventTask() {
       :task-id="selectedId"
       :suggestions="suggestions"
       :can-transfer="canConfirm"
+      @changed="noop"
     />
 
     <el-dialog v-model="createVisible" title="补建处置效果评估任务" width="480px">

@@ -207,6 +207,16 @@ export function getEvalReport(reportId: number) {
   return request.get<EvalReport>(`/emgReport/${reportId}`)
 }
 
+/** 草稿报告按最新评估结果重同步（不锁死评估任务）。 */
+export function resyncEvalReport(reportId: number) {
+  return request.post<void>(`/emgReport/${reportId}/resync`)
+}
+
+/** 删除草稿报告，并解除评估任务/过程再现绑定。 */
+export function deleteEvalReportDraft(reportId: number) {
+  return request.delete<void>(`/emgReport/${reportId}`)
+}
+
 // ------------------------------------------------------------------ 灾害损失
 
 export function getEvalLossDetail(taskId: number) {
