@@ -10,6 +10,7 @@ import {
   editPlanCase,
   exportPlanCases,
   exportPlanEventTrace,
+  getPlanCase,
   getPlanEvent,
   getPlanScopeSummary,
   listPlanCases,
@@ -52,7 +53,9 @@ const canHandleEvent = computed(
     (can('plan:event:close') || can('plan:event:push') || can('plan:event:generate')),
 )
 const canEventUpload = computed(
-  () => !readOnly.value && (can('plan:event:push') || can('plan:event:close')),
+  () =>
+    !readOnly.value &&
+    (can('plan:event:generate') || can('plan:event:push') || can('plan:event:close')),
 )
 const scopeSummary = ref<{ localCount: number; childCount: number; includeChildren: boolean }>()
 const showSwitchChildren = computed(
@@ -159,6 +162,7 @@ watch(
     selectedEventId.value = undefined
     eventDetail.value = undefined
     compare.value = undefined
+    casePage.value = 1
     void reload()
   },
 )
@@ -177,14 +181,13 @@ async function reload() {
 }
 
 async function loadBaseData() {
-  try {
-    const [planRows, templateRows] = await Promise.all([listPlanDocs({}), listPlanTemplates({})])
-    planDocs.value = planRows
-    templates.value = templateRows
-  } catch {
-    planDocs.value = []
-    templates.value = []
-  }
+  // 两个基础列表互相独立：一方 403/失败不冲空另一方
+  const [planResult, templateResult] = await Promise.allSettled([
+    listPlanDocs({}),
+    listPlanTemplates({}),
+  ])
+  planDocs.value = planResult.status === 'fulfilled' ? planResult.value : []
+  templates.value = templateResult.status === 'fulfilled' ? templateResult.value : []
 }
 
 async function loadEvents() {
@@ -227,9 +230,14 @@ async function selectEvent(event: PlanEvent) {
     ])
     eventDetail.value = detail
     timelineRows.value = timeline
-    versions.value = detail.event.linkedPlanId
-      ? await listPlanVersions(detail.event.linkedPlanId)
-      : []
+    // 关联预案可能已删除，版本记录单独容错，不影响事件详情与比对渲染
+    try {
+      versions.value = detail.event.linkedPlanId
+        ? await listPlanVersions(detail.event.linkedPlanId)
+        : []
+    } catch {
+      versions.value = []
+    }
     await loadCompare()
   } catch {
     eventDetail.value = undefined
@@ -340,16 +348,20 @@ async function loadScope() {
 async function switchToChildren() {
   const orgId = authStore.userInfo?.currentOrgId
   if (!orgId) return
+  // switchCurrentOrg 已递增 scopeVersion，watcher 会清态并 reload，不再重复请求
   await authStore.switchCurrentOrg(orgId, true)
-  selectedEventId.value = undefined
-  eventDetail.value = undefined
-  await reload()
 }
 
 // ------------------------------------------------------------------ 案例库
 function resetCases() {
   caseKeyword.value = ''
   caseEventType.value = ''
+  casePage.value = 1
+  void loadCases()
+}
+
+/** 案例查询：筛选变化后回到第一页再查，避免停在空页。 */
+function searchCases() {
   casePage.value = 1
   void loadCases()
 }
@@ -368,22 +380,32 @@ async function loadCases() {
   }
 }
 
-function openCase(row?: PlanCase) {
+async function openCase(row?: PlanCase) {
+  let source = row
+  if (row?.caseId) {
+    // 列表行不含 steps，编辑必须先拉完整详情，否则保存会把步骤全部清空
+    try {
+      source = await getPlanCase(row.caseId)
+    } catch {
+      ElMessage.error('案例详情加载失败，请刷新后重试')
+      return
+    }
+  }
   Object.assign(caseForm, {
-    caseId: row?.caseId,
-    title: row?.title || '',
-    eventType: row?.eventType || '交通事故',
-    level: row?.level || '',
-    caseDate: row?.caseDate || today(),
-    location: row?.location || '',
-    planId: row?.planId,
-    duration: row?.duration || '',
-    summary: row?.summary || '',
-    resources: row?.resources || '',
-    evaluation: row?.evaluation || '',
-    keywords: row?.keywords || '',
+    caseId: source?.caseId,
+    title: source?.title || '',
+    eventType: source?.eventType || '交通事故',
+    level: source?.level || '',
+    caseDate: source?.caseDate || today(),
+    location: source?.location || '',
+    planId: source?.planId,
+    duration: source?.duration || '',
+    summary: source?.summary || '',
+    resources: source?.resources || '',
+    evaluation: source?.evaluation || '',
+    keywords: source?.keywords || '',
   })
-  caseSteps.value = (row?.steps || []).map((step, index) => ({
+  caseSteps.value = (source?.steps || []).map((step, index) => ({
     ...step,
     no: step.no || index + 1,
   }))
@@ -615,14 +637,16 @@ function templateName(id?: number) {
                   <el-button
                     v-if="canCaseEdit && eventDetail.event.status === 'CLOSED'"
                     size="small"
+                    :disabled="!!eventDetail.caseId"
                     @click="sinkCase"
-                    >沉淀案例</el-button
+                    >{{ eventDetail.caseId ? '已沉淀案例' : '沉淀案例' }}</el-button
                   >
                   <el-button
-                    v-if="canTemplateCreate && eventDetail.event.status === 'CLOSED'"
+                    v-if="canTemplateCreate && eventDetail.event.status === 'CLOSED' && eventDetail.disposal"
                     size="small"
+                    :disabled="!!eventDetail.templateId"
                     @click="sinkTemplate"
-                    >沉淀模板</el-button
+                    >{{ eventDetail.templateId ? '已沉淀模板' : '沉淀模板' }}</el-button
                   >
                   <el-button v-if="canHandleEvent" size="small" type="primary" @click="goGenerate"
                     >到方案生成办理</el-button
@@ -800,6 +824,28 @@ function templateName(id?: number) {
                   <p class="paragraph">{{ text(compare?.case?.resources) }}</p>
                 </el-tab-pane>
 
+                <!-- 专家评价 -->
+                <el-tab-pane label="专家评价" name="reviews">
+                  <el-table
+                    :data="eventDetail.reviews || []"
+                    size="small"
+                    empty-text="该事件暂无专家评价"
+                  >
+                    <el-table-column prop="expertName" label="专家" width="120" />
+                    <el-table-column prop="expertField" label="领域" width="140" />
+                    <el-table-column label="评分" width="90" align="right">
+                      <template #default="{ row }">{{ row.score ?? '—' }}</template>
+                    </el-table-column>
+                    <el-table-column prop="reviewDate" label="评价日期" width="120" />
+                    <el-table-column
+                      prop="opinion"
+                      label="评价意见"
+                      min-width="280"
+                      show-overflow-tooltip
+                    />
+                  </el-table>
+                </el-tab-pane>
+
                 <!-- 版本迭代 -->
                 <el-tab-pane label="版本迭代" name="versions">
                   <el-table
@@ -839,7 +885,7 @@ function templateName(id?: number) {
               placeholder="案例标题 / 摘要 / 关键字"
               clearable
               style="width: 240px"
-              @keyup.enter="loadCases"
+              @keyup.enter="searchCases"
             />
             <el-select
               v-model="caseEventType"
@@ -852,7 +898,7 @@ function templateName(id?: number) {
             >
               <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="loadCases">查询</el-button>
+            <el-button type="primary" plain :icon="Search" @click="searchCases">查询</el-button>
             <el-button @click="resetCases">重置</el-button>
             <div class="toolbar-right">
               <el-button v-if="canCaseExport" :icon="Download" @click="exportCases"

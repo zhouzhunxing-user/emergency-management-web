@@ -56,6 +56,14 @@ const canCreate = computed(() => writable.value && can('plan:doc:create'))
 const canEdit = computed(() => writable.value && can('plan:doc:edit'))
 const canSubmit = computed(() => writable.value && can('plan:doc:submit'))
 const canBatch = computed(() => writable.value && can('plan:doc:batch'))
+// 编制页可进入的权限集合；含下级视图只读单独用 writable 控制，不再误报无权限
+const hasEditorPermission = computed(
+  () =>
+    can('plan:doc:create') ||
+    can('plan:doc:edit') ||
+    can('plan:doc:batch') ||
+    can('plan:doc:compose'),
+)
 
 interface EditorForm {
   planId?: number
@@ -145,7 +153,7 @@ const templateLoading = ref(false)
 const editingPublished = computed(() => planStatus.value === 'PUBLISHED')
 const abolished = computed(() => planStatus.value === 'ABOLISHED')
 const canEditCurrent = computed(() => (form.value.planId ? canEdit.value : canCreate.value))
-const noPermission = computed(() => !canCreate.value && !canEdit.value)
+const noPermission = computed(() => !hasEditorPermission.value)
 
 const templateForm = reactive({
   templateId: undefined as number | undefined,
@@ -241,6 +249,14 @@ watch(mode, (value) => {
 watch(
   () => authStore.scopeVersion,
   () => {
+    // 切机构后旧机构数据一律作废：清空表单与模板/批量状态，再按新机构重载选项
+    form.value = createForm()
+    planCode.value = ''
+    planVersion.value = ''
+    planStatus.value = ''
+    templateId.value = null
+    Object.assign(templateForm, { planId: undefined, templateId: undefined })
+    Object.assign(batchForm, { templateId: undefined, region: '', roads: '', directions: [] })
     void loadBasisDocs()
     if (templates.value.length || mode.value !== 'wizard') {
       void loadTemplates()
@@ -477,6 +493,11 @@ async function savePlan(withSubmit: boolean) {
         return
       }
       planId = await addPlanDoc(buildPayload())
+      // 立即回写 planId，避免提交失败后再点保存重复新建草稿
+      if (planId) {
+        form.value.planId = planId
+        planStatus.value = 'DRAFT'
+      }
       ElMessage.success('预案草稿已保存')
     }
     if (withSubmit) {

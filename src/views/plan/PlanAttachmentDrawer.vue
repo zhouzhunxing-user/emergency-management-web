@@ -8,7 +8,10 @@ import {
   listPlanAttachments,
   uploadPlanAttachment,
 } from '@/api/plan'
+import { useAuthStore } from '@/stores/auth'
 import type { PlanAttachment } from '@/types/plan'
+
+const authStore = useAuthStore()
 
 const props = defineProps<{
   modelValue: boolean
@@ -29,6 +32,15 @@ const loading = ref(false)
 const uploading = ref(false)
 const category = ref('其他')
 const rows = ref<PlanAttachment[]>([])
+
+// 切换机构后旧机构的附件列表与弹窗一律失效，避免串数据
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    visible.value = false
+    rows.value = []
+  },
+)
 
 watch(
   () => [props.modelValue, props.bizType, props.bizId],
@@ -126,7 +138,7 @@ function sizeText(size: number) {
       <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
-          <el-button v-if="canUpload" link type="danger" @click="remove(row)">删除</el-button>
+          <el-button v-if="canUpload && row.canDelete !== false" link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

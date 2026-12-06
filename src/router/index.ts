@@ -4,6 +4,9 @@ import { useAuthStore } from '@/stores/auth'
 import { flattenMenus } from '@/utils/menu'
 import { resolveView } from '@/utils/view'
 
+// P-10：预案编制页可由「编制/新建/编辑/批量生成」任一权限进入，避免自定义角色被单一权限锁死
+export const PLAN_EDITOR_PERMISSIONS = ['plan:doc:compose', 'plan:doc:create', 'plan:doc:edit', 'plan:doc:batch']
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -41,7 +44,7 @@ const router = createRouter({
           path: 'plan/editor',
           name: 'PlanEditorHidden',
           component: () => import('@/views/plan/PlanEditorView.vue'),
-          meta: { title: '预案编制', module: '应急预案', permission: 'plan:doc:compose' },
+          meta: { title: '预案编制', module: '应急预案', permission: PLAN_EDITOR_PERMISSIONS },
         },
       ],
     },
@@ -69,6 +72,7 @@ const router = createRouter({
 
 let dynamicRoutesReady = false
 
+
 /** 按登录用户菜单注册动态路由；无排班菜单时补一条仅需登录的兜底路由（F-01）。 */
 export function registerDynamicRoutes() {
   if (dynamicRoutesReady) {
@@ -88,7 +92,11 @@ export function registerDynamicRoutes() {
       meta: {
         title: node.menuName,
         module: parentName,
-        permission: node.perms || undefined,
+        // 菜单覆盖注册时也保留编制页的多权限放行
+        permission:
+          node.route === '/plan/editor'
+            ? PLAN_EDITOR_PERMISSIONS
+            : node.perms || undefined,
         menuId: node.menuId,
       },
     })
@@ -155,9 +163,14 @@ router.beforeEach(async (to) => {
   ) {
     return '/403'
   }
-  const permission = to.meta.permission as string | undefined
-  if (permission && !authStore.hasPermission(permission)) {
-    return '/403'
+  const permission = to.meta.permission as string | string[] | undefined
+  if (permission) {
+    const allowed = Array.isArray(permission)
+      ? permission.some((code) => authStore.hasPermission(code))
+      : authStore.hasPermission(permission)
+    if (!allowed) {
+      return '/403'
+    }
   }
   return true
 })

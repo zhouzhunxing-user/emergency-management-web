@@ -124,6 +124,9 @@ const matches = ref<PlanEventMatches>()
 const reviews = ref<PlanReview[]>([])
 const selectedCandidateKey = ref<string>()
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
+// 已沉淀的案例/模板来自事件详情，用于置灰按钮避免重复沉淀报错
+const depositedCaseId = computed(() => detail.value?.caseId || null)
+const depositedTemplateId = computed(() => detail.value?.templateId || null)
 
 const confirmForm = reactive({ level: '', impactDegree: '' })
 const levelDialogVisible = ref(false)
@@ -226,36 +229,57 @@ const canRegenerate = computed(
 
 onMounted(async () => {
   await reloadAll()
-  const eventId = Number(route.query.eventId)
-  if (eventId) {
+})
+
+// 站内信/回溯跳转同页切换事件时，直接切目标事件
+watch(
+  () => route.query.eventId,
+  async (value) => {
+    const eventId = Number(value)
+    if (!eventId) return
+    if (currentEvent.value?.eventId === eventId) return
     const row = events.value.find((item) => item.eventId === eventId)
     if (row) {
       await selectEvent(row)
+    } else {
+      await reloadAll()
     }
-  }
-})
+  },
+)
 
 watch(
   () => authStore.scopeVersion,
   () => {
+    // 切机构后旧机构的选中态、结果与打开中的弹窗一律作废
     currentEvent.value = undefined
     detail.value = undefined
     matches.value = undefined
+    outcome.value = undefined
+    reviews.value = []
+    selectedCandidateKey.value = ''
+    adjustNote.value = ''
+    adjustDialogVisible.value = false
+    outcomeDialog.value = false
+    levelDialogVisible.value = false
     linkOptions.value = { materials: [], staff: [], teams: [] }
     void reloadAll()
   },
 )
 
+// 统一按东八区取业务日期/时间，避免非东八区浏览器跨日偏移
 function today() {
-  const date = new Date()
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 }
 
 function nowText() {
-  const date = new Date()
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${today()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(new Date())
+  return `${today()} ${parts}`
 }
 
 function statusLabel(status: string | undefined) {
@@ -286,9 +310,14 @@ function moveStatusTag(status: string | undefined) {
 
 async function reloadAll() {
   await Promise.all([loadEvents(), loadKpi(), loadScope()])
-  if (!currentEvent.value && events.value.length) {
-    await selectEvent(events.value[0])
-  }
+  if (currentEvent.value) return
+  if (!events.value.length) return
+  // 首次带 eventId 进入时直接选中目标事件，避免先白拉 events[0] 全套详情
+  const queryEventId = Number(route.query.eventId)
+  const target = queryEventId
+    ? events.value.find((item) => item.eventId === queryEventId)
+    : undefined
+  await selectEvent(target || events.value[0])
 }
 
 async function loadScope() {
@@ -302,10 +331,8 @@ async function loadScope() {
 async function switchToChildren() {
   const orgId = authStore.userInfo?.currentOrgId
   if (!orgId) return
+  // switchCurrentOrg 会递增 scopeVersion，watcher 已负责清态与重载，不再重复请求
   await authStore.switchCurrentOrg(orgId, true)
-  currentEvent.value = undefined
-  detail.value = undefined
-  await reloadAll()
 }
 
 async function loadEvents() {
@@ -381,7 +408,8 @@ function openOutcome() {
   Object.assign(outcomeForm, {
     outcomeId: base?.outcomeId,
     eventId: event.eventId,
-    reportedAt: base?.reportedAt || event.reportedAt || event.occurredAt,
+    // 首次登记才默认带出上报/发生时间；编辑已有结果严格保留原值，避免误触发重新确认
+    reportedAt: base ? base.reportedAt || undefined : event.reportedAt || event.occurredAt,
     arrivedAt: base?.arrivedAt,
     recoveredAt: base?.recoveredAt,
     closedAt: base?.closedAt,
@@ -703,7 +731,11 @@ function onAdjustStaffChange(row: PlanSnapshotRow) {
     row.post = person.post || ''
     row.teamId = person.teamId
     row.team = person.teamName
+    // 换人必须清空上一位的明文手机号，改由后端按新台账人员回填
+    row.phone = ''
     if (!row.role) row.role = person.post || '抢险队员'
+  } else {
+    row.phone = ''
   }
 }
 
@@ -1429,7 +1461,10 @@ async function sinkTemplate() {
               <el-table-column prop="content" label="调整说明" min-width="260" />
             </el-table>
 
-            <div v-if="canGenerate && disposal.status === 'DRAFT'" class="adjust-box">
+            <div
+              v-if="canGenerate && disposal.status === 'DRAFT' && currentEvent.status !== 'CANCELED'"
+              class="adjust-box"
+            >
               <el-input
                 v-model="adjustNote"
                 type="textarea"
@@ -1612,7 +1647,11 @@ async function sinkTemplate() {
               <el-table-column prop="reviewDate" label="日期" width="110" />
               <el-table-column prop="opinion" label="评价意见" min-width="260" show-overflow-tooltip />
             </el-table>
-            <el-form v-if="canReview" label-position="top" class="review-form">
+            <el-form
+              v-if="canReview && currentEvent.status !== 'CANCELED'"
+              label-position="top"
+              class="review-form"
+            >
               <el-row :gutter="12">
                 <el-col :span="6">
                   <el-form-item label="专家姓名">
@@ -1663,11 +1702,20 @@ async function sinkTemplate() {
           <div v-if="currentEvent.status === 'CLOSED'" class="section">
             <div class="section-head"><span>沉淀复用</span></div>
             <div class="sink-actions">
-              <el-button v-if="canCase" :loading="submitting" @click="sinkCase"
-                >沉淀为历史案例</el-button
+              <el-button
+                v-if="canCase"
+                :loading="submitting"
+                :disabled="!!depositedCaseId"
+                @click="sinkCase"
+                >{{ depositedCaseId ? '已沉淀案例' : '沉淀为历史案例' }}</el-button
               >
-              <el-button v-if="canTemplate" :loading="submitting" @click="sinkTemplate"
-                >沉淀为预案模板</el-button
+              <!-- 无处置方案时不能沉淀模板 -->
+              <el-button
+                v-if="canTemplate && disposal"
+                :loading="submitting"
+                :disabled="!!depositedTemplateId"
+                @click="sinkTemplate"
+                >{{ depositedTemplateId ? '已沉淀模板' : '沉淀为预案模板' }}</el-button
               >
               <span class="muted">已闭环事件可沉淀案例与模板，用于后续预案编制与回溯比对。</span>
             </div>
@@ -1943,9 +1991,19 @@ async function sinkTemplate() {
                   <el-option
                     v-for="item in linkOptions.staff"
                     :key="item.staffId"
-                    :label="`${item.staffName}（${item.teamName}）`"
+                    :label="`${item.staffName}（${item.teamName}）${item.available === false ? ` · ${item.unavailableReason || '不可用'}` : ''}`"
                     :value="item.staffId"
-                  />
+                  >
+                    <span>{{ item.staffName }}（{{ item.teamName }}）</span>
+                    <el-tag
+                      v-if="item.available === false"
+                      size="small"
+                      type="warning"
+                      effect="plain"
+                      style="margin-left: 6px"
+                      >{{ item.unavailableReason || '不可用' }}</el-tag
+                    >
+                  </el-option>
                 </el-select>
               </template>
             </el-table-column>

@@ -332,6 +332,10 @@ export interface PlanEventDetail {
   pushChannel?: PlanPushChannel | null
   stockMoves?: PlanEventStockMove[]
   phonePlain?: boolean
+  /** 已沉淀的历史案例ID */
+  caseId?: number | null
+  /** 已沉淀的预案模板ID */
+  templateId?: number | null
 }
 
 export interface PlanScopeSummary {
@@ -348,6 +352,8 @@ export interface PlanLinkOptions {
     post: string | null
     teamId: number | null
     teamName: string
+    available?: boolean
+    unavailableReason?: string | null
   }>
   teams: Array<{ teamId: number; teamName: string }>
 }
@@ -448,6 +454,8 @@ export interface PlanAttachment {
   contentType?: string
   uploaderName?: string
   createTime?: string
+  /** 后端按 bizType 与归属计算的可删标记 */
+  canDelete?: boolean
 }
 
 export interface PlanSetting {

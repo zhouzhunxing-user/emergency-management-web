@@ -198,6 +198,12 @@ function resetFilters() {
   void loadTemplates()
 }
 
+/** 模板查询：筛选变化后回到第一页再查。 */
+function searchTemplates() {
+  templatePage.value = 1
+  void loadTemplates()
+}
+
 async function loadTemplates() {
   loading.value = true
   try {
@@ -606,7 +612,7 @@ async function submitFeedback() {
           placeholder="模板名称 / 编号 / 关键字"
           clearable
           style="width: 240px"
-          @keyup.enter="loadTemplates"
+          @keyup.enter="searchTemplates"
         />
         <el-select v-model="eventType" placeholder="事件类别" clearable style="width: 150px">
           <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
@@ -619,7 +625,7 @@ async function submitFeedback() {
             :value="value"
           />
         </el-select>
-        <el-button type="primary" plain :icon="Search" @click="loadTemplates">查询</el-button>
+        <el-button type="primary" plain :icon="Search" @click="searchTemplates">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
       </div>
 
@@ -947,7 +953,7 @@ async function submitFeedback() {
               </el-table-column>
               <el-table-column label="数量" width="150">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.qty" :min="0" :precision="2" style="width: 100%" />
+                  <el-input-number v-model="row.qty" :min="1" :precision="2" style="width: 100%" />
                 </template>
               </el-table-column>
               <el-table-column label="单位" width="110">

@@ -177,6 +177,7 @@ watch(
     docs.value = []
     refDocs.value = []
     drills.value = []
+    planPage.value = 1
     Object.assign(summary, createSummary())
     void reload()
   },
@@ -225,6 +226,14 @@ function resetDocs() {
   planPage.value = 1
   void loadDocs()
 }
+
+// 预案库筛选变化后回到第一页
+watch(
+  () => [docKeyword.value, docCategory.value, docEventType.value, docLevel.value, docStatus.value],
+  () => {
+    planPage.value = 1
+  },
+)
 
 async function loadDocs() {
   docsLoading.value = true
