@@ -194,7 +194,8 @@ async function calculate() {
 
 async function confirm() {
   if (!selectedId.value) return
-  if (dirty.value && !(await save(true))) return
+  // 纯审批角色没有评分权，不能触发 PUT /scores，否则 403
+  if (canScore.value && dirty.value && !(await save(true))) return
   const confirmed = await ElMessageBox.confirm('确认后评分与结论将冻结，确认结果？', '确认评估结果', {
     type: 'warning',
   }).catch(() => false)
@@ -327,6 +328,8 @@ async function loadReplayTasks() {
     const merged = new Map<number, EvalTask>()
     // 同一事件优先用处置效果任务代表，纯损失事件单独保留，不遗漏也不重复
     for (const task of [...effectPage.records, ...lossPage.records]) {
+      // 已取消任务不进再现列表，也不能按 eventId 把同事件的有效任务顶掉
+      if (task.status === 'CANCELLED') continue
       const key = task.eventId ?? task.taskId ?? 0
       if (!merged.has(key)) merged.set(key, task)
     }
@@ -385,13 +388,13 @@ function switchTab(name: string | number) {
           </el-button>
           <el-button
             v-if="canConfirm && detail?.task.status === 'DRAFT'"
-            :disabled="!editable || !canScore"
+            :disabled="!editable"
             @click="confirm"
           >
             确认结果
           </el-button>
           <el-button
-            v-if="canConfirm && detail?.task.status === 'CONFIRMED'"
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail?.task.status || '')"
             @click="revoke"
           >
             撤回确认

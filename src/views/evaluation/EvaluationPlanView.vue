@@ -201,7 +201,8 @@ async function createTask() {
 
 async function confirm() {
   if (!detail.value?.task.taskId) return
-  if (dirty.value && !(await save(true))) return
+  // 纯审批角色没有评分权，不能触发 PUT /scores，否则 403
+  if (canScore.value && dirty.value && !(await save(true))) return
   const confirmed = await ElMessageBox.confirm('确认后评分与结论将冻结，确认结果？', '确认评估结果', {
     type: 'warning',
   }).catch(() => false)
@@ -292,12 +293,15 @@ function handleMore(command: string) {
           </el-button>
           <el-button
             v-if="canConfirm && detail.task.status === 'DRAFT'"
-            :disabled="!editable || !canScore"
+            :disabled="!editable"
             @click="confirm"
           >
             确认结果
           </el-button>
-          <el-button v-if="canConfirm && detail.task.status === 'CONFIRMED'" @click="revoke">
+          <el-button
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            @click="revoke"
+          >
             撤回确认
           </el-button>
           <el-dropdown trigger="click" @command="handleMore">

@@ -107,7 +107,6 @@ const canLossConfirm = computed(() => !readOnly.value && authStore.hasPermission
 const canRewardEdit = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:edit'))
 const canRewardConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:reward:confirm'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
-const canCreateEventTask = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
 // 只授灾害损失权限的自定义角色也能补建任务、保存结论
 const canScore = computed(
@@ -117,6 +116,8 @@ const canScore = computed(
       authStore.hasPermission('eval:cost:edit') ||
       authStore.hasPermission('eval:loss:edit')),
 )
+// 只授成本/损失编辑权也要能补建 LOSS 任务，复用 canScore（已含 !readOnly）
+const canCreateEventTask = computed(() => canScore.value)
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canReplay = computed(() => !readOnly.value && authStore.hasPermission('eval:replay:edit'))
 const canViewReport = computed(() => authStore.hasPermission('visual:report:list'))
@@ -744,7 +745,7 @@ async function submitCreateEventTask() {
           补建事件评估
         </el-button>
         <template v-if="detail">
-          <el-button v-if="canReplay" @click="replayVisible = true">
+          <el-button @click="replayVisible = true">
             过程再现{{ replayDone ? '（已完成）' : '（未再现）' }}
           </el-button>
           <el-button
@@ -1013,7 +1014,7 @@ async function submitCreateEventTask() {
               </el-table-column>
               <el-table-column label="损失程度" width="120">
                 <template #default="{ row }">
-                  <el-select v-if="editable" v-model="row.degree" size="small" clearable>
+                  <el-select v-if="lossEditable" v-model="row.degree" size="small" clearable>
                     <el-option
                       v-for="(label, code) in DEGREE_LABELS"
                       :key="code"
