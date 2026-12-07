@@ -19,6 +19,7 @@ import {
   uploadDutyPatrolAttachment,
 } from '@/api/duty'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
@@ -1457,6 +1458,10 @@ async function openStats() {
   margin-top: 4px;
 }
 .patrol-page {
+  gap: var(--space-3);
+}
+
+.patrol-page .app-page__body {
   gap: var(--space-3);
 }
 

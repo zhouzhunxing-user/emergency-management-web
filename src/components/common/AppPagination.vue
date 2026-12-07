@@ -57,6 +57,8 @@ function handleSize(value: number) {
 <style scoped>
 .app-pagination {
   display: flex;
+  flex: 1;
+  width: 100%;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;

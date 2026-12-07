@@ -633,6 +633,7 @@ async function handleDelete(menu: MenuNode) {
   display: grid;
   flex: 1;
   grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   gap: var(--space-3);
 }
@@ -676,6 +677,7 @@ h2 {
 @media (max-width: 800px) {
   .menu-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
   }
   .tree-panel {
     min-height: 260px;

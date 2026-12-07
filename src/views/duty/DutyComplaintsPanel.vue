@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import {
   actOnComplaint,
   complaintActions,
@@ -315,12 +316,12 @@ onMounted(syncFocus)
       </el-table>
     </div>
     <div class="pagination">
-      <el-pagination
-        v-model:current-page="page"
+      <AppPagination
+        v-model:page="page"
         :page-size="pageSize"
         :total="total"
         layout="total, prev, pager, next"
-        @current-change="load"
+        @change="load"
       />
     </div>
 

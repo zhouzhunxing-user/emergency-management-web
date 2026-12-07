@@ -67,8 +67,11 @@ function handleCurrentChange(node: SystemTreeNode | undefined) {
 <style scoped>
 .tree-panel {
   display: flex;
+  height: 100%;
   min-width: 220px;
+  min-height: 0;
   flex-direction: column;
+  overflow: hidden;
   border: 1px solid var(--border-color);
   border-radius: var(--r-card);
   background: #fff;
@@ -76,12 +79,13 @@ function handleCurrentChange(node: SystemTreeNode | undefined) {
 
 .tree-panel-header {
   display: flex;
-  min-height: 54px;
+  height: 44px;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border-color);
+  gap: 8px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line-2);
 }
 
 h2 {
@@ -91,7 +95,7 @@ h2 {
 }
 
 .tree-body {
-  min-height: 280px;
+  min-height: 0;
   flex: 1;
   overflow: auto;
   padding: 12px 8px;

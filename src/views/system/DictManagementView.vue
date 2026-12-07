@@ -676,6 +676,7 @@ async function deleteData(item: DictData) {
   display: grid;
   flex: 1;
   grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   gap: var(--space-3);
 }
@@ -711,10 +712,23 @@ async function deleteData(item: DictData) {
 .toolbar-action {
   margin-left: auto;
 }
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
 .panel-heading > div:first-child {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
+}
+.panel-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
 }
 h2 {
   margin: 0;
@@ -740,6 +754,7 @@ h2 {
 @media (max-width: 800px) {
   .dict-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
   }
   .tree-panel {
     min-height: 260px;
@@ -747,13 +762,6 @@ h2 {
   .panel-heading {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .data-search {
-    grid-template-columns: 1fr 1fr;
-  }
-  .search-actions {
-    grid-column: 1 / -1;
-    padding-top: 0;
   }
 }
 </style>

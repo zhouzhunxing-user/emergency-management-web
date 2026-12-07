@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import {
   directory,
   type ContactInput,
@@ -455,14 +456,15 @@ async function exportContacts() {
       >
     </el-table>
     <div class="directory-footer">
-      <el-pagination
-        v-model:current-page="page"
-        :total="total"
+      <AppPagination
+        v-model:page="page"
         :page-size="size"
+        :total="total"
         layout="total, prev, pager, next"
-        @current-change="load"
-      />
-      <span>点击号码交给本机拨号，不经过语音网关。</span>
+        @change="load"
+      >
+        点击号码交给本机拨号，不经过语音网关。
+      </AppPagination>
     </div>
 
     <el-dialog

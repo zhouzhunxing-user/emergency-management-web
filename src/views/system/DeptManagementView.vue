@@ -445,11 +445,15 @@ async function handleDelete(dept: Dept) {
 
         <AppWorkspaceCard :padded="false">
           <template #toolbar>
-            <div>
+            <div class="toolbar-title">
               <h2>部门人员</h2>
               <span class="panel-caption">共 {{ departmentUsers.length }} 人</span>
             </div>
-            <el-button :icon="Refresh" :loading="usersLoading" @click="loadUsers"
+            <el-button
+              class="toolbar-refresh"
+              :icon="Refresh"
+              :loading="usersLoading"
+              @click="loadUsers"
               >刷新人员</el-button
             >
           </template>
@@ -608,6 +612,7 @@ async function handleDelete(dept: Dept) {
   display: grid;
   flex: 1;
   grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   gap: var(--space-3);
 }
@@ -639,9 +644,26 @@ h2 {
   margin: 0;
   font-size: 17px;
 }
+.toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-title h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.toolbar-refresh {
+  margin-left: auto;
+}
+
 .panel-caption {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
 }
 .panel-actions {
   display: flex;
@@ -671,6 +693,7 @@ h2 {
 @media (max-width: 760px) {
   .dept-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
   }
   .org-filter-panel {
     align-items: stretch;

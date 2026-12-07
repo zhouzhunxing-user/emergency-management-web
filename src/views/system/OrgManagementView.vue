@@ -288,7 +288,7 @@ async function handleDelete(org: Org) {
 
           <AppWorkspaceCard :padded="false">
             <template #toolbar>
-              <div>
+              <div class="toolbar-title">
                 <h2>下级机构</h2>
                 <span class="panel-caption">共 {{ currentOrg.children.length }} 个</span>
               </div>
@@ -444,6 +444,7 @@ async function handleDelete(org: Org) {
   display: grid;
   flex: 1;
   grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   gap: var(--space-3);
 }
@@ -556,9 +557,22 @@ async function handleDelete(org: Org) {
   font-size: 16px;
   font-weight: 600;
 }
+.toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-title h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .panel-caption {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
 }
 .panel-actions {
   display: flex;
@@ -582,6 +596,7 @@ async function handleDelete(org: Org) {
 @media (max-width: 760px) {
   .org-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
   }
   .tree-panel {
     min-height: 260px;

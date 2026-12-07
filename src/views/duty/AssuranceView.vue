@@ -507,6 +507,7 @@ function formatTime(value?: string | null) {
       </el-table>
 
       <template #footer>
+        <span class="footer-total">共 {{ total }} 条</span>
         <AppPagination
           v-if="total > size"
           v-model:page="page"
@@ -663,6 +664,7 @@ function formatTime(value?: string | null) {
 
 <style scoped>
 .assurance-page { gap: var(--space-3); }
+.footer-total { color: var(--text-secondary); font-size: 12px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .keyword { width: 280px; }
 .status { width: 140px; }
