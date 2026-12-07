@@ -22,6 +22,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -38,6 +39,7 @@ const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const filter = reactive({ period: '', status: '', keyword: '' })
 const tasks = ref<EvalTask[]>([])
+const taskPage = reactive({ page: 1, pageSize: 20, total: 0 })
 const loading = ref(false)
 const selectedId = ref<number>()
 const detail = ref<EvalTaskDetail | null>(null)
@@ -110,14 +112,15 @@ async function loadTasks() {
   loading.value = true
   try {
     const result = await pageEvalTasks({
-      page: 1,
-      pageSize: 100,
+      page: taskPage.page,
+      pageSize: taskPage.pageSize,
       evalType: 'EFFECT',
       period: filter.period || undefined,
       status: filter.status || undefined,
       keyword: filter.keyword || undefined,
     })
     tasks.value = result.records
+    taskPage.total = result.total ?? 0
     if (!tasks.value.length) {
       selectedId.value = undefined
       detail.value = null
@@ -127,9 +130,22 @@ async function loadTasks() {
     await selectTask(current ?? tasks.value[0], true)
   } catch {
     tasks.value = []
+    taskPage.total = 0
   } finally {
     loading.value = false
   }
+}
+
+/** 分页切换：按新页重拉任务并自动选中首条。 */
+function onTaskPageChange() {
+  selectedId.value = undefined
+  void loadTasks()
+}
+
+/** 查询条件变化后回到第一页，避免停在越界页。 */
+function searchTasks() {
+  taskPage.page = 1
+  void loadTasks()
 }
 
 async function selectTask(task: EvalTask, force = false) {
@@ -350,6 +366,7 @@ async function submitCreateEventTask() {
     ElMessage.success('处置效果评估任务已补建')
     createVisible.value = false
     selectedId.value = taskId
+    taskPage.page = 1
     await loadTasks()
   } catch {
     /* request 层提示 */
@@ -438,16 +455,16 @@ async function submitCreateEventTask() {
             class="app-filter-keyword"
             placeholder="事件名称 / 任务编号"
             clearable
-            @keyup.enter="loadTasks"
+            @keyup.enter="searchTasks"
           />
           <template #actions>
-            <el-button type="primary" @click="loadTasks">查询</el-button>
+            <el-button type="primary" @click="searchTasks">查询</el-button>
             <el-button
               @click="
                 filter.period = '';
                 filter.status = '';
                 filter.keyword = '';
-                loadTasks();
+                searchTasks();
               "
             >
               重置
@@ -479,6 +496,17 @@ async function submitCreateEventTask() {
               </div>
             </div>
             <el-empty v-if="!loading && !tasks.length" description="暂无可评估事件" :image-size="60" />
+          </template>
+          <template #footer>
+            <AppPagination
+              v-model:page="taskPage.page"
+              v-model:page-size="taskPage.pageSize"
+              :total="taskPage.total"
+              :page-sizes="[20, 50, 100]"
+              layout="prev, pager, next"
+              small
+              @change="onTaskPageChange"
+            />
           </template>
 
           <div v-if="detail" class="task-detail">

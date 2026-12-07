@@ -973,13 +973,16 @@ async function submitCreateEventTask() {
               />
             </template>
             <div class="tab-toolbar">
-              <el-button v-if="canCostEdit && editable" :icon="Upload" :loading="prefilling" @click="prefill">
+              <el-button v-if="costEditable" :icon="Upload" :loading="prefilling" @click="prefill">
                 自动带入
               </el-button>
-              <el-button v-if="canCostEdit && editable" :icon="Plus" @click="addCostRow">新增明细</el-button>
-              <el-button v-if="canCostEdit && editable" type="primary" :loading="saving" @click="saveCost">
+              <el-button v-if="costEditable" :icon="Plus" @click="addCostRow">新增明细</el-button>
+              <el-button v-if="costEditable" type="primary" :loading="saving" @click="saveCost">
                 保存
               </el-button>
+              <span v-if="detail.costStatus === 'CONFIRMED'" class="locked-tip">
+                已核定，如需修改请先撤销核定
+              </span>
               <el-button
                 v-if="canCostConfirm && editable && detail.costStatus === 'PENDING'"
                 @click="confirmCost"
@@ -993,7 +996,6 @@ async function submitCreateEventTask() {
                 撤销核定
               </el-button>
               <el-button @click="showLossLogs('COST')">核定日志</el-button>
-              <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
               <el-button
                 v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
                 @click="generateReport"
@@ -1078,12 +1080,15 @@ async function submitCreateEventTask() {
               />
             </template>
             <div class="tab-toolbar">
-              <el-button v-if="canLossEdit && editable" :icon="Plus" @click="openLossDialog">
+              <el-button v-if="lossEditable" :icon="Plus" @click="openLossDialog">
                 新增损失项
               </el-button>
-              <el-button v-if="canLossEdit && editable" type="primary" :loading="saving" @click="saveLoss">
+              <el-button v-if="lossEditable" type="primary" :loading="saving" @click="saveLoss">
                 保存
               </el-button>
+              <span v-if="detail.lossStatus === 'CONFIRMED'" class="locked-tip">
+                已核定，如需修改请先撤销核定
+              </span>
               <el-button
                 v-if="canLossConfirm && editable && detail.lossStatus === 'PENDING'"
                 @click="confirmLoss"
@@ -1096,6 +1101,7 @@ async function submitCreateEventTask() {
               >
                 撤销核定
               </el-button>
+              <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
               <el-button
                 v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
                 @click="generateReport"
@@ -1402,7 +1408,10 @@ async function submitCreateEventTask() {
         </el-table-column>
         <el-table-column prop="operator" label="操作人" width="100" />
         <el-table-column label="状态变化" width="170">
-          <template #default="{ row }">{{ row.statusFrom || '—' }} → {{ row.statusTo || '—' }}</template>
+          <template #default="{ row }">
+            {{ VERIFY_STATUS_LABELS[row.statusFrom] || row.statusFrom || '—' }} →
+            {{ VERIFY_STATUS_LABELS[row.statusTo] || row.statusTo || '—' }}
+          </template>
         </el-table-column>
         <el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
       </el-table>
@@ -1560,8 +1569,14 @@ async function submitCreateEventTask() {
 .tab-toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.locked-tip {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .chart-block {

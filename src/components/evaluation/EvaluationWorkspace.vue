@@ -25,6 +25,9 @@ withDefaults(
       <div v-loading="loading" class="eval-workspace__list">
         <slot name="list" />
       </div>
+      <div class="eval-workspace__footer">
+        <slot name="footer" />
+      </div>
     </aside>
     <div class="eval-workspace__main">
       <slot />
@@ -86,6 +89,15 @@ withDefaults(
   flex: 1;
   flex-direction: column;
   padding: 16px 20px;
+}
+
+.eval-workspace__footer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border-divider);
+}
+
+.eval-workspace__footer:empty {
+  display: none;
 }
 
 @media (max-width: 1080px) {

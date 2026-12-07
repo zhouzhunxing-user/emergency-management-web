@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download } from '@element-plus/icons-vue'
 import {
@@ -31,6 +32,7 @@ import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskD
 import type { PlanDoc } from '@/types/plan'
 
 const authStore = useAuthStore()
+const route = useRoute()
 const readOnly = computed(() => authStore.readOnly)
 const loading = ref(false)
 const plans = ref<EvalObject[]>([])
@@ -54,7 +56,15 @@ const editable = computed(() => detail.value?.editable === true && !readOnly.val
 const selectedPlan = computed(() => plans.value.find((item) => item.objectId === selectedPlanId.value))
 const dimensions = computed(() => detail.value?.dimensions ?? [])
 
-onMounted(() => void loadAll())
+onMounted(() => void bootstrap())
+
+watch(
+  () => route.query.taskId,
+  (value) => {
+    const taskId = Number(value)
+    if (taskId) void locateTask(taskId)
+  },
+)
 
 watch(
   () => authStore.scopeVersion,
@@ -67,8 +77,43 @@ watch(
 
 // 该预案全部非取消任务（多期复评切换用）
 const planTasks = computed(() =>
-  tasks.value.filter((item) => item.planId === selectedPlanId.value || item.objectId === selectedPlanId.value),
+  tasks.value.filter(
+    (item) =>
+      (item.planId === selectedPlanId.value || item.objectId === selectedPlanId.value)
+      && item.status !== 'CANCELLED',
+  ),
 )
+
+/** 工作台/总览跳转带 ?taskId=：先定位任务所属预案，再加载该期详情。 */
+async function bootstrap() {
+  await loadAll()
+  const taskId = Number(route.query.taskId)
+  if (taskId) await locateTask(taskId)
+}
+
+async function locateTask(taskId: number) {
+  const task = tasks.value.find((item) => item.taskId === taskId)
+  if (!task) return
+  const planId = task.planId ?? task.objectId
+  const plan = plans.value.find((item) => item.objectId === planId)
+  if (plan) {
+    await selectPlan(plan, taskId)
+  } else {
+    await loadDetail(taskId)
+  }
+}
+
+/** 多期复评：切换到该预案的其他评估期间。 */
+async function switchPeriod(taskId?: number) {
+  if (!taskId || taskId === detail.value?.task.taskId) return
+  if (dirty.value) {
+    const leave = await ElMessageBox.confirm('当前评估有未保存内容，确认切换期间？', '未保存提示', {
+      type: 'warning',
+    }).catch(() => false)
+    if (!leave) return
+  }
+  await loadDetail(taskId)
+}
 
 /** 发起评估按钮：该预案没有进行中的 DRAFT 任务即可再发起新一期评估。 */
 const canStartNewPeriod = computed(
@@ -128,7 +173,7 @@ function latestTask(planId?: number) {
     .sort((a, b) => Number(b.taskId) - Number(a.taskId))[0]
 }
 
-async function selectPlan(plan: EvalObject) {
+async function selectPlan(plan: EvalObject, preferredTaskId?: number) {
   if (dirty.value) {
     const leave = await ElMessageBox.confirm('当前评估有未保存内容，确认切换预案？', '未保存提示', {
       type: 'warning',
@@ -147,7 +192,9 @@ async function selectPlan(plan: EvalObject) {
   } catch {
     relatedEvents.value = []
   }
-  const task = latestTask(plan.objectId)
+  const task = preferredTaskId
+    ? tasks.value.find((item) => item.taskId === preferredTaskId)
+    : latestTask(plan.objectId)
   if (task) {
     await loadDetail(task.taskId!)
   } else {
@@ -418,6 +465,12 @@ async function recalculate() {
               :label="`${year}年下半年`"
               :value="`${year}下半年`"
             />
+            <el-option
+              v-for="quarter in ['第一季度', '第二季度', '第三季度', '第四季度']"
+              :key="`${new Date().getFullYear()}${quarter}`"
+              :label="`${new Date().getFullYear()}年${quarter}`"
+              :value="`${new Date().getFullYear()}${quarter}`"
+            />
           </el-select>
         </el-form-item>
       </el-form>
@@ -478,6 +531,22 @@ async function recalculate() {
                   <span>编制人：{{ planDoc?.ownerName || '—' }}</span>
                   <span>适用类别：{{ planDoc?.category || '—' }}</span>
                   <span>适用级别：{{ planDoc?.levels || '—' }}</span>
+                </div>
+                <div v-if="planTasks.length > 1" class="summary-period">
+                  <span class="summary-period__label">评估期间</span>
+                  <el-select
+                    :model-value="detail?.task.taskId"
+                    size="small"
+                    style="width: 220px"
+                    @update:model-value="(value: number) => switchPeriod(value)"
+                  >
+                    <el-option
+                      v-for="task in planTasks"
+                      :key="task.taskId"
+                      :label="`${task.period || '未设期间'} · ${EVAL_STATUS_LABELS[task.status] || task.status}`"
+                      :value="task.taskId!"
+                    />
+                  </el-select>
                 </div>
               </div>
               <div class="summary-score">
@@ -600,6 +669,18 @@ async function recalculate() {
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.summary-period {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.summary-period__label {
   color: var(--text-muted);
   font-size: 12px;
 }

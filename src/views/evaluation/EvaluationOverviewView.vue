@@ -5,11 +5,13 @@ import { ElMessage } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { getEvalOverview, pageEvalTasks } from '@/api/evaluation'
 import { pageReports } from '@/api/visualization'
 import type { Report } from '@/types/visualization'
+import { reportStatusLabel, reportTypeLabel } from '@/utils/visualization'
 import { useAuthStore } from '@/stores/auth'
 import {
   EVAL_STATUS_LABELS,
@@ -33,6 +35,7 @@ const loading = ref(false)
 const overview = ref<EvalOverview | null>(null)
 const todoTasks = ref<EvalTask[]>([])
 const coverageTasks = ref<EvalTask[]>([])
+const coveragePage = reactive({ page: 1, pageSize: 20, total: 0 })
 const onlyOverdue = ref(false)
 const recentReports = ref<Report[]>([])
 
@@ -127,6 +130,14 @@ onMounted(() => {
   void load()
 })
 
+// 工作台「评估任务已逾期」跳转带 ?overdue=1，页面内切换参数也要同步筛选
+watch(
+  () => route.query.overdue,
+  (value) => {
+    onlyOverdue.value = value === '1'
+  },
+)
+
 watch(
   () => authStore.scopeVersion,
   () => void load(),
@@ -135,30 +146,53 @@ watch(
 async function load() {
   loading.value = true
   try {
-    const [summary, todoPage, coveragePage, reportPage] = await Promise.all([
+    const [summary, todoPage, reportPage] = await Promise.all([
       getEvalOverview(filter.period || undefined),
       pageEvalTasks({ page: 1, pageSize: 100, status: 'DRAFT', period: filter.period || undefined }),
-      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT', period: filter.period || undefined }),
       pageReports({ pageNum: 1, pageSize: 5 }),
     ])
     overview.value = summary
     todoTasks.value = todoPage.records
-    coverageTasks.value = coveragePage.records
     recentReports.value = reportPage.records
+    await loadCoverage()
   } catch {
     overview.value = null
     todoTasks.value = []
     coverageTasks.value = []
+    coveragePage.total = 0
     recentReports.value = []
   } finally {
     loading.value = false
   }
 }
 
+/** 事件评估覆盖明细：服务端分页，每页 20 条。 */
+async function loadCoverage() {
+  const result = await pageEvalTasks({
+    page: coveragePage.page,
+    pageSize: coveragePage.pageSize,
+    evalType: 'EFFECT',
+    period: filter.period || undefined,
+  })
+  coverageTasks.value = result.records
+  coveragePage.total = result.total ?? 0
+}
+
+function onCoveragePageChange() {
+  void loadCoverage()
+}
+
+/** 顶部查询：条件变化后回到第一页，避免停在越界页。 */
+function onQuery() {
+  coveragePage.page = 1
+  void load()
+}
+
 function reset() {
   filter.period = periodText(String(currentYear)) as string
   filter.evalType = ''
   onlyOverdue.value = false
+  coveragePage.page = 1
   void load()
 }
 </script>
@@ -193,7 +227,7 @@ function reset() {
           />
         </el-select>
         <template #actions>
-          <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+          <el-button type="primary" :loading="loading" @click="onQuery">查询</el-button>
           <el-button @click="reset">重置</el-button>
         </template>
       </AppFilterBar>
@@ -283,6 +317,15 @@ function reset() {
           </template>
         </el-table-column>
       </el-table>
+      <AppPagination
+        v-model:page="coveragePage.page"
+        v-model:page-size="coveragePage.pageSize"
+        :total="coveragePage.total"
+        :page-sizes="[20, 50, 100]"
+        layout="total, sizes, prev, pager, next"
+        small
+        @change="onCoveragePageChange"
+      />
     </div>
 
     <div class="page-card">
@@ -298,10 +341,12 @@ function reset() {
       >
         <el-table-column prop="reportNo" label="报告编号" width="180" />
         <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="reportType" label="类型" width="140" />
+        <el-table-column label="类型" width="170">
+          <template #default="{ row }">{{ reportTypeLabel(row.reportType) }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="120">
           <template #default="{ row }">
-            <AppStatusTag :status="row.status" :type="statusTone(row.status)" />
+            <AppStatusTag :status="reportStatusLabel(row.status)" :type="statusTone(row.status)" />
           </template>
         </el-table-column>
         <el-table-column prop="updateTime" label="更新时间" width="170" />

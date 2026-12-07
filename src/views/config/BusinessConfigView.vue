@@ -461,6 +461,11 @@ async function refreshAll() {
     await evalSettingRef.value?.load()
     return
   }
+  // 班组与人员页签：原先漏了分支，点刷新会错调值守班次接口
+  if (activeTab.value === 'groups') {
+    await Promise.all([loadGroups(), loadGroupCandidates()])
+    return
+  }
   await Promise.all([loadShifts(), loadRule(), loadSpecialDates()])
 }
 

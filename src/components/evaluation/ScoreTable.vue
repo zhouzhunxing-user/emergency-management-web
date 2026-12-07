@@ -32,6 +32,17 @@ const evidenceVisible = ref(false)
 const evidenceScoreId = ref<number>()
 const evidenceName = ref('')
 
+/** 佐证材料弹窗回传真实附件总数：上传与删除都以弹窗侧 count 为准，杜绝删除反而 +1。 */
+function onEvidenceChanged(count: number) {
+  const scoreId = evidenceScoreId.value
+  if (scoreId) {
+    evidenceCounts.value[scoreId] = count
+    emit('evidence-changed', scoreId)
+    return
+  }
+  emit('evidence-changed')
+}
+
 function ensureScore(indicator: EvalIndicatorNode): EvalScore {
   if (!indicator.score) {
     indicator.score = {
@@ -135,10 +146,6 @@ function openEvidence(indicator: EvalIndicatorNode) {
   evidenceName.value = indicator.indicatorName
   evidenceVisible.value = true
 }
-
-function bumpEvidence(scoreId: number) {
-  evidenceCounts.value[scoreId] = (evidenceCounts.value[scoreId] ?? 0) + 1
-}
 </script>
 
 <template>
@@ -206,7 +213,7 @@ function bumpEvidence(scoreId: number) {
                 controls-position="right"
                 @update:model-value="(value: number | undefined) => setScore(row, value)"
               />
-              <span v-if="row.scoreType === 'GRADE' && !editable" class="readonly-score">
+              <span v-else-if="row.scoreType === 'GRADE' && !editable" class="readonly-score">
                 {{ row.score?.gradeLabel || '未评' }}
               </span>
               <el-select
@@ -223,7 +230,7 @@ function bumpEvidence(scoreId: number) {
                   :value="option.name"
                 />
               </el-select>
-              <span v-if="row.scoreType === 'CHECKLIST' && !editable" class="readonly-score">
+              <span v-else-if="row.scoreType === 'CHECKLIST' && !editable" class="readonly-score">
                 {{ row.score?.gradeLabel || '未评' }}
               </span>
               <el-radio-group
@@ -236,12 +243,12 @@ function bumpEvidence(scoreId: number) {
                   {{ option.name }}
                 </el-radio-button>
               </el-radio-group>
-              <div v-else class="formula">
-                <span>自动 {{ scoreText(row.score?.autoScore) }}</span>
-                <span v-if="row.score?.autoValueText" class="muted">
-                  {{ row.score.autoValueText }}
-                </span>
+              <div v-else-if="row.scoreType === 'FORMULA'" class="formula">
                 <template v-if="editable">
+                  <span>自动 {{ scoreText(row.score?.autoScore) }}</span>
+                  <span v-if="row.score?.autoValueText" class="muted">
+                    {{ row.score.autoValueText }}
+                  </span>
                   <el-button
                     v-if="row.score?.manualFlag !== 1"
                     link
@@ -321,7 +328,7 @@ function bumpEvidence(scoreId: number) {
       :score-id="evidenceScoreId"
       :indicator-name="evidenceName"
       :editable="editable"
-      @changed="evidenceScoreId && bumpEvidence(evidenceScoreId); emit('evidence-changed', evidenceScoreId)"
+      @changed="onEvidenceChanged"
     />
   </div>
 </template>

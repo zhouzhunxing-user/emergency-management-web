@@ -16,7 +16,7 @@ const props = defineProps<{
   indicatorName?: string
   editable: boolean
 }>()
-const emit = defineEmits<{ 'update:modelValue': [value: boolean]; changed: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: boolean]; changed: [count: number] }>()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -59,7 +59,7 @@ async function upload(options: UploadRequestOptions) {
     await uploadCommonAttachment('EVAL_EVIDENCE', props.scoreId, options.file)
     ElMessage.success('佐证材料已上传')
     await load()
-    emit('changed')
+    emit('changed', rows.value.length)
   } catch {
     /* request 层提示 */
   } finally {
@@ -90,7 +90,7 @@ async function remove(row: CommonAttachment) {
     await deleteCommonAttachment(row.attachmentId)
     ElMessage.success('佐证材料已删除')
     await load()
-    emit('changed')
+    emit('changed', rows.value.length)
   } catch {
     /* request 层提示 */
   }
