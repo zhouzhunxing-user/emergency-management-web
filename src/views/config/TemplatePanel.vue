@@ -27,6 +27,22 @@ const typeOptions = [
   { value: 'REPORT', label: '报告模板' },
 ]
 
+/** 通知模板可用变量 */
+const NOTICE_VARIABLES =
+  '{orgName}、{count}、{operator}、{materialName}、{quantity}、{unit}、{toLocation}、{warehouseName}、{diffCount}、{checkNo}、{nearest}'
+/** 报告模板可用变量（由报告生成服务实际替换） */
+const REPORT_VARIABLES =
+  '{orgName}、{period}、{score}、{grade}、{planName}、{version}、{eventTitle}、{cost}、{loss}、{nodeCount}、{keyCount}'
+
+/** 弹窗是否为只读查看（全局模板不允许直接改，需本机构覆盖） */
+const viewOnly = ref(false)
+
+const variableHint = computed(() =>
+  form.templateType === 'REPORT'
+    ? `报告模板支持变量：${REPORT_VARIABLES}`
+    : `通知模板支持变量：${NOTICE_VARIABLES}；全局模板只读，本机构可覆盖。`,
+)
+
 onMounted(load)
 
 function resetFilters() {
@@ -46,6 +62,7 @@ async function load() {
 }
 
 function open(row?: ResourceTemplate) {
+  viewOnly.value = false
   Object.assign(form, {
     templateId: row?.templateId,
     templateType: row?.templateType || 'NOTICE',
@@ -56,6 +73,29 @@ function open(row?: ResourceTemplate) {
     headers: row?.headers || '',
     description: row?.description || '',
     enabled: row?.enabled ?? 1,
+  })
+  dialog.value = true
+}
+
+/** 只读查看全局模板 */
+function view(row: ResourceTemplate) {
+  open(row)
+  viewOnly.value = true
+}
+
+/** 以全局模板为底稿，新建一份本机构覆盖模板 */
+function override(row: ResourceTemplate) {
+  viewOnly.value = false
+  Object.assign(form, {
+    templateId: undefined,
+    templateType: row.templateType,
+    templateCode: row.templateCode,
+    templateName: row.templateName,
+    titleTemplate: row.titleTemplate || '',
+    contentTemplate: row.contentTemplate || '',
+    headers: row.headers || '',
+    description: row.description ? `${row.description}（本机构覆盖）` : '本机构覆盖',
+    enabled: 1,
   })
   dialog.value = true
 }
@@ -113,7 +153,7 @@ defineExpose({ load })
       </div>
     </div>
     <p class="muted">
-      通知模板支持变量：{orgName}、{count}、{operator}、{materialName}、{quantity}、{unit}、{toLocation}、{warehouseName}、{diffCount}、{checkNo}、{nearest}；全局模板只读，本机构可覆盖。
+      {{ variableHint }}
     </p>
     <el-table :data="templates" size="small" row-key="templateId" empty-text="暂无模板">
       <el-table-column label="类型" width="130">
@@ -128,16 +168,26 @@ defineExpose({ load })
       <el-table-column label="启用" width="70" align="center">
         <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="130" fixed="right">
+      <el-table-column label="操作" width="190" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="canEdit && row.orgId !== 0" link type="primary" @click="open(row)">编辑</el-button>
-          <el-button v-if="canEdit && row.orgId !== 0" link type="danger" @click="remove(row)">删除</el-button>
+          <template v-if="row.orgId === 0">
+            <el-button link type="primary" @click="view(row)">查看</el-button>
+            <el-button v-if="canEdit" link type="primary" @click="override(row)">本机构覆盖</el-button>
+          </template>
+          <template v-else>
+            <el-button v-if="canEdit" link type="primary" @click="open(row)">编辑</el-button>
+            <el-button v-if="canEdit" link type="danger" @click="remove(row)">删除</el-button>
+          </template>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialog" :title="form.templateId ? '编辑模板' : '新增模板'" width="680px">
-      <el-form label-position="top">
+    <el-dialog
+      v-model="dialog"
+      :title="viewOnly ? '查看模板' : form.templateId ? '编辑模板' : '新增模板'"
+      width="680px"
+    >
+      <el-form label-position="top" :disabled="viewOnly">
         <el-row :gutter="12">
           <el-col :span="8">
             <el-form-item label="类型" required>
@@ -164,7 +214,11 @@ defineExpose({ load })
             v-model="form.contentTemplate"
             type="textarea"
             :rows="4"
-            placeholder="报告模板支持 {orgName}、{count}、{nearest}、{warnDays} 等变量"
+            :placeholder="
+              form.templateType === 'REPORT'
+                ? `报告模板支持 ${REPORT_VARIABLES} 等变量`
+                : '通知模板支持 {orgName}、{count}、{nearest} 等变量'
+            "
           />
         </el-form-item>
         <el-form-item v-if="form.templateType === 'IMPORT'" label="表头">
@@ -176,8 +230,8 @@ defineExpose({ load })
         /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submit">保存</el-button>
+        <el-button @click="dialog = false">{{ viewOnly ? '关闭' : '取消' }}</el-button>
+        <el-button v-if="!viewOnly" type="primary" :loading="submitting" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>

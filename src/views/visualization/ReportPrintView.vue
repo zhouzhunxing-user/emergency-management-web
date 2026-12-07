@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getReportPrint } from '@/api/visualization'
 import { parseReportContent, reportTypeLabel } from '@/utils/visualization'
@@ -10,15 +10,25 @@ const router = useRouter()
 const report = ref<(Report & { printedAt?: string }) | null>(null)
 const loading = ref(true)
 const error = ref('')
+/** 自动打印定时器，卸载时必须清理，避免离开页面后仍触发打印 */
+let printTimer: ReturnType<typeof setTimeout> | null = null
 
 const parsed = computed(() => parseReportContent(report.value?.contentJson || null))
+const isDraft = computed(() => report.value?.status === 'DRAFT')
+const isUploaded = computed(() => report.value?.source === 'UPLOADED')
 
 onMounted(async () => {
+  const reportId = Number(route.params.id)
+  if (!Number.isFinite(reportId) || reportId <= 0) {
+    error.value = '报告编号不正确'
+    loading.value = false
+    return
+  }
   try {
-    report.value = await getReportPrint(Number(route.params.id))
+    report.value = await getReportPrint(reportId)
     await nextTick()
     if (route.query.auto !== '0') {
-      setTimeout(() => printNow(), 400)
+      printTimer = setTimeout(() => printNow(), 400)
     }
   } catch {
     error.value = '报告加载失败或无权查看'
@@ -27,7 +37,15 @@ onMounted(async () => {
   }
 })
 
+onUnmounted(() => {
+  if (printTimer) {
+    clearTimeout(printTimer)
+    printTimer = null
+  }
+})
+
 function printNow() {
+  if (isUploaded.value) return
   globalThis.window.print()
 }
 </script>
@@ -36,10 +54,20 @@ function printNow() {
   <div class="print-page">
     <div class="print-toolbar no-print">
       <el-button @click="router.back()">返回</el-button>
-      <el-button type="primary" @click="printNow">打印</el-button>
+      <el-button v-if="!isUploaded" type="primary" @click="printNow">打印</el-button>
     </div>
 
+    <el-alert
+      v-if="isUploaded"
+      class="no-print"
+      type="info"
+      :closable="false"
+      show-icon
+      title="该报告为外部上传原件，请在报告列表中使用「下载原件」查看，系统不提供在线打印。"
+    />
+
     <article v-if="report" class="paper">
+      <div v-if="isDraft" class="draft-banner">【草稿 · 未确认】本报告尚未审核确认，仅作内部预览，不得对外使用</div>
       <h1 class="paper-title">{{ report.title }}</h1>
       <p class="paper-subtitle">{{ reportTypeLabel(report.reportType) }}</p>
 
@@ -52,10 +80,28 @@ function printNow() {
             <td>{{ report.orgName }}</td>
           </tr>
           <tr>
+            <th>关联对象</th>
+            <td>{{ report.relatedLabel || '—' }}</td>
+            <th>版本号</th>
+            <td>V{{ report.versionNo || 1 }}</td>
+          </tr>
+          <tr>
+            <th>统计周期</th>
+            <td>{{ report.period || '—' }}</td>
+            <th>报告状态</th>
+            <td>{{ isDraft ? '草稿（未确认）' : report.status === 'ARCHIVED' ? '已归档' : '已确认' }}</td>
+          </tr>
+          <tr>
             <th>编制人</th>
             <td>{{ report.authorName || '—' }}</td>
-            <th>日期</th>
+            <th>打印时间</th>
             <td>{{ report.printedAt || '—' }}</td>
+          </tr>
+          <tr v-if="report.confirmedAt || report.archivedAt">
+            <th>确认时间</th>
+            <td>{{ report.confirmedAt || '—' }}</td>
+            <th>归档时间</th>
+            <td>{{ report.archivedAt || '—' }}</td>
           </tr>
         </tbody>
       </table>
@@ -134,6 +180,17 @@ function printNow() {
 .paper-title {
   margin: 0;
   font-size: 22px;
+  text-align: center;
+}
+
+.draft-banner {
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border: 1px dashed #d97706;
+  border-radius: 4px;
+  background: #fff7e6;
+  color: #b45309;
+  font-size: 12px;
   text-align: center;
 }
 

@@ -6,12 +6,15 @@ import {
   downloadIntegrationTemplate,
   getIntegrationStatus,
   getIntegrationSyncLogs,
+  getOutboundLogs,
   importIntegrationData,
 } from '@/api/integration'
 import { generateAttendanceSamples } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
 import type {
   IntegrationCapability,
+  IntegrationImportFailure,
+  IntegrationOutboundLog,
   IntegrationStatusValue,
   IntegrationSyncLog,
 } from '@/types/integration'
@@ -25,12 +28,24 @@ const logVisible = ref(false)
 const logLoading = ref(false)
 const logs = ref<IntegrationSyncLog[]>([])
 const logTitle = ref('')
+const outboundVisible = ref(false)
+const outboundLoading = ref(false)
+const outboundLogs = ref<IntegrationOutboundLog[]>([])
+const outboundTitle = ref('')
 const importVisible = ref(false)
 const importing = ref(false)
 const importTarget = ref<IntegrationCapability>()
 const selectedFile = ref<globalThis.File>()
 const uploadRef = ref<UploadInstance>()
 const generatingDemo = ref(false)
+const importFailures = ref<IntegrationImportFailure[]>([])
+
+/** 手工导入是否为 Excel 模板（历史事件为 xlsx，考勤/仓储为 csv） */
+const importIsExcel = computed(() => importTarget.value?.importFormat === 'EXCEL')
+const importAccept = computed(() =>
+  importIsExcel.value ? '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.csv,text/csv',
+)
+const importFileLabel = computed(() => (importIsExcel.value ? 'Excel (.xlsx)' : 'CSV (.csv)'))
 
 onMounted(() => {
   void load()
@@ -47,8 +62,9 @@ async function load() {
   }
 }
 
-function statusType(status: IntegrationStatusValue): 'success' | 'warning' | 'info' {
+function statusType(status: IntegrationStatusValue): 'success' | 'warning' | 'info' | 'primary' {
   if (status === 'LIVE') return 'success'
+  if (status === 'MANUAL_IMPORT') return 'primary'
   if (status === 'MOCK') return 'warning'
   return 'info'
 }
@@ -73,16 +89,52 @@ function resultText(result: string | null) {
   )
 }
 
-async function openLogs(row: IntegrationCapability) {
+function sourceText(source: string | null | undefined) {
+  if (source === 'IMPORT') return '手工导入'
+  if (source === 'PUSH') return '外部推送'
+  return '—'
+}
+
+/** 是否有可查看的记录：本系统自建与完全未接入的能力不展示记录按钮 */
+function hasLogs(row: IntegrationCapability) {
+  return row.kind === 'INBOUND' || row.kind === 'OUTBOUND'
+}
+
+function logButtonText(row: IntegrationCapability) {
+  return row.kind === 'OUTBOUND' ? '调用记录' : '同步记录'
+}
+
+function openLogs(row: IntegrationCapability) {
+  if (row.kind === 'OUTBOUND') {
+    void openOutboundLogs(row)
+    return
+  }
   logTitle.value = `同步记录 · ${row.name}`
   logVisible.value = true
   logLoading.value = true
+  logs.value = []
+  void (async () => {
+    try {
+      logs.value = await getIntegrationSyncLogs(row.capability)
+    } catch {
+      logs.value = []
+    } finally {
+      logLoading.value = false
+    }
+  })()
+}
+
+async function openOutboundLogs(row: IntegrationCapability) {
+  outboundTitle.value = `调用记录 · ${row.name}`
+  outboundVisible.value = true
+  outboundLoading.value = true
+  outboundLogs.value = []
   try {
-    logs.value = await getIntegrationSyncLogs(row.capability)
+    outboundLogs.value = await getOutboundLogs(row.capability)
   } catch {
-    logs.value = []
+    outboundLogs.value = []
   } finally {
-    logLoading.value = false
+    outboundLoading.value = false
   }
 }
 
@@ -90,6 +142,7 @@ function openImport(row: IntegrationCapability) {
   if (readOnly.value) return
   importTarget.value = row
   selectedFile.value = undefined
+  importFailures.value = []
   uploadRef.value?.clearFiles()
   importVisible.value = true
 }
@@ -113,7 +166,8 @@ async function downloadTemplate() {
   if (!importTarget.value) return
   try {
     const blob = await downloadIntegrationTemplate(importTarget.value.capability)
-    saveBlob(blob, `${importTarget.value.capability}-导入模板.csv`)
+    const suffix = importIsExcel.value ? 'xlsx' : 'csv'
+    saveBlob(blob, `${importTarget.value.capability}-导入模板.${suffix}`)
   } catch {
     /* request 层统一提示 */
   }
@@ -138,20 +192,48 @@ async function generateDemo() {
   }
 }
 
-async function submitImport() {  if (!importTarget.value || !selectedFile.value) {
-    ElMessage.warning('请先选择要导入的 CSV 文件')
+function failureRow(failure: IntegrationImportFailure) {
+  return failure.rowNumber ?? failure.row ?? '—'
+}
+
+function failureReason(failure: IntegrationImportFailure) {
+  return failure.message ?? failure.reason ?? '—'
+}
+
+async function copyFailures() {
+  const text = importFailures.value
+    .map((failure) => `第 ${failureRow(failure)} 行：${failureReason(failure)}`)
+    .join('\n')
+  try {
+    await globalThis.navigator.clipboard.writeText(text)
+    ElMessage.success('失败明细已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择文本复制')
+  }
+}
+
+async function submitImport() {
+  if (!importTarget.value || !selectedFile.value) {
+    ElMessage.warning(`请先选择要导入的 ${importFileLabel.value} 文件`)
     return
   }
   importing.value = true
   try {
     const result = await importIntegrationData(importTarget.value.capability, selectedFile.value)
+    const failures = result.failures || []
     if (result.failed > 0) {
+      // 存在失败行时保留弹窗，直接展示行号与原因，便于修正后重传
+      importFailures.value = failures
       ElMessage.warning(
-        `导入完成：成功 ${result.success} 条，失败 ${result.failed} 条，可在同步记录中查看原因`,
+        failures.length
+          ? `导入完成：成功 ${result.success} 条，失败 ${result.failed} 条，请按下方明细修正后重新上传`
+          : `导入完成：成功 ${result.success} 条，失败 ${result.failed} 条，可在同步记录中查看原因`,
       )
-    } else {
-      ElMessage.success(`导入完成：成功 ${result.success} 条`)
+      await load()
+      return
     }
+    importFailures.value = []
+    ElMessage.success(`导入完成：成功 ${result.success} 条`)
     importVisible.value = false
     await load()
   } catch {
@@ -180,7 +262,7 @@ defineExpose({ load })
       type="info"
       :closable="false"
       show-icon
-      title="状态按实际接入情况显示：已接入、模拟、未接入。模拟与未接入的能力不会产生真实的外部调用。"
+      title="状态按实际接入情况显示：已接入、手工导入、模拟、未接入。手工导入表示当前靠导表录入，尚未接入外部自动推送；模拟与未接入的能力不会产生真实的外部调用。"
     />
     <div class="panel-table">
       <el-table
@@ -231,12 +313,13 @@ defineExpose({ load })
           <template #default="{ row }">
             <div class="cell-actions">
               <el-button
+                v-if="hasLogs(row)"
                 v-permission="'emg:config:integration:log'"
                 link
                 type="primary"
                 size="small"
                 @click="openLogs(row)"
-                >同步记录</el-button
+                >{{ logButtonText(row) }}</el-button
               >
               <el-button
                 v-if="row.importable"
@@ -275,7 +358,14 @@ defineExpose({ load })
         height="100%"
         empty-text="暂无同步记录"
       >
-        <el-table-column prop="batchNo" label="批次号" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="batchNo" label="批次号" min-width="180" show-overflow-tooltip />
+        <el-table-column label="来源" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.source === 'IMPORT' ? 'primary' : 'success'" size="small" effect="plain">
+              {{ sourceText(row.source) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="条数" width="150" align="center">
           <template #default="{ row }">
             {{ row.successCount }}/{{ row.totalCount }}
@@ -296,6 +386,39 @@ defineExpose({ load })
       </el-table>
     </el-drawer>
 
+    <el-drawer v-model="outboundVisible" :title="outboundTitle" size="760px">
+      <el-table
+        v-loading="outboundLoading"
+        :data="outboundLogs"
+        row-key="logId"
+        stripe
+        size="small"
+        height="100%"
+        empty-text="暂无调用记录"
+      >
+        <el-table-column prop="createdAt" label="调用时间" width="160" align="center" />
+        <el-table-column prop="bizType" label="业务类型" width="110" align="center">
+          <template #default="{ row }">{{ row.bizType || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="receivers" label="接收方" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.receivers || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="content" label="内容摘要" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.content || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="结果" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="resultType(row.result)" size="small" effect="plain">
+              {{ resultText(row.result) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="errorMsg" label="失败原因" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.errorMsg || '—' }}</template>
+        </el-table-column>
+      </el-table>
+    </el-drawer>
+
     <el-dialog
       v-model="importVisible"
       :title="`手工导入 · ${importTarget?.name || ''}`"
@@ -306,7 +429,7 @@ defineExpose({ load })
     >
       <div class="import-body">
         <p class="import-tip">
-          按模板整理 CSV 后导入，数据来源记为手工导入；导入结果与失败原因写入同步记录。
+          按模板整理 {{ importFileLabel }} 后导入，数据来源记为手工导入；导入结果与失败原因写入同步记录。
         </p>
         <div class="import-actions">
           <el-button :icon="Download" @click="downloadTemplate">下载模板</el-button>
@@ -314,14 +437,31 @@ defineExpose({ load })
             ref="uploadRef"
             :auto-upload="false"
             :limit="1"
-            accept=".csv,text/csv"
+            :accept="importAccept"
             :on-change="onFileChange"
             :on-exceed="onExceed"
           >
-            <el-button :icon="Upload">选择 CSV 文件</el-button>
+            <el-button :icon="Upload">选择 {{ importFileLabel }} 文件</el-button>
           </el-upload>
         </div>
         <p v-if="selectedFile" class="selected-file">已选择：{{ selectedFile.name }}</p>
+        <div v-if="importFailures.length" class="failure-block">
+          <div class="failure-head">
+            <span>失败明细（{{ importFailures.length }} 行）</span>
+            <el-button link type="primary" size="small" @click="copyFailures()">复制明细</el-button>
+          </div>
+          <el-table :data="importFailures" size="small" stripe max-height="220">
+            <el-table-column label="行号" width="80" align="center">
+              <template #default="{ row }">{{ failureRow(row) }}</template>
+            </el-table-column>
+            <el-table-column prop="externalNo" label="外部编号" width="150">
+              <template #default="{ row }">{{ row.externalNo || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="失败原因" min-width="220">
+              <template #default="{ row }">{{ failureReason(row) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
       </div>
       <template #footer>
         <el-button :disabled="importing" @click="importVisible = false">取消</el-button>
@@ -411,5 +551,19 @@ defineExpose({ load })
   margin: 0;
   color: var(--ink-3);
   font-size: 12px;
+}
+
+.failure-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.failure-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--danger, #dc2626);
+  font-size: 12.5px;
 }
 </style>

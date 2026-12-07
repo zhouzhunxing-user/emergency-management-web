@@ -99,6 +99,16 @@ export function updateReport(id: number, data: ReportEditRequest) {
   return request.put<void>(`/emgReport/${id}`, data)
 }
 
+/** 按最新评估结果/再现节点重同步草稿 */
+export function resyncReport(id: number) {
+  return request.post<void>(`/emgReport/${id}/resync`)
+}
+
+/** 删除草稿报告（级联清理报告附件） */
+export function deleteReportDraft(id: number) {
+  return request.delete<void>(`/emgReport/${id}`)
+}
+
 export function confirmReport(id: number, note: string) {
   return request.post<void>(`/emgReport/${id}/confirm`, { note })
 }

@@ -88,8 +88,11 @@ function openTask(task: EvalTask) {
 
 /** 查看报告：无报告菜单权时提示而非跳 403。 */
 function openReport(row: Report) {
-  if (!authStore.hasPermission('visual:report:list')) {
-    ElMessage.warning('没有报告管理页面的访问权限')
+  if (
+    !authStore.hasPermission('emg:visual:report:list') &&
+    !authStore.hasPermission('visual:report:list')
+  ) {
+    ElMessage.warning('没有报告管理页面的访问权限，请联系管理员授权')
     return
   }
   void router.push({ path: '/visualization/reports', query: { reportId: String(row.reportId) } })

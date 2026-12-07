@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /* global File, FormData */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -11,6 +11,7 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import {
   archiveReport,
   confirmReport,
+  deleteReportDraft,
   downloadAttachment,
   exportReportWord,
   exportStatReport,
@@ -18,6 +19,7 @@ import {
   getReport,
   pageReports,
   previewStatReport,
+  resyncReport,
   revokeReport,
   updateReport,
   uploadExternalReport,
@@ -45,6 +47,7 @@ import type {
 } from '@/types/visualization'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 
 const activeTab = ref<'stat' | 'report'>('stat')
@@ -94,14 +97,28 @@ const preview = ref<StatReportPreview | null>(null)
 const statLoading = ref(false)
 const statExporting = ref(false)
 
-const canExport = computed(() => authStore.hasPermission('visual:export'))
+const canExport = computed(
+  () => authStore.hasPermission('visual:export') || authStore.hasPermission('visual:report:export'),
+)
 
-function statRequest(): StatReportRequest {
+function statRequest(): StatReportRequest | null {
   if (template.value === 'STAT_MONTH') {
+    if (!statMonth.value) {
+      ElMessage.warning('请选择统计月份')
+      return null
+    }
     return { template: template.value, period: statMonth.value }
   }
   if (template.value === 'STAT_YEAR') {
+    if (!statYear.value) {
+      ElMessage.warning('请选择统计年度')
+      return null
+    }
     return { template: template.value, period: statYear.value }
+  }
+  if (!statRange.value || !statRange.value[0] || !statRange.value[1]) {
+    ElMessage.warning('请选择统计期间')
+    return null
   }
   const request: StatReportRequest = {
     template: template.value,
@@ -120,9 +137,11 @@ async function loadPreview() {
     ElMessage.warning('统计指标至少选择一项')
     return
   }
+  const request = statRequest()
+  if (!request) return
   statLoading.value = true
   try {
-    preview.value = await previewStatReport(statRequest())
+    preview.value = await previewStatReport(request)
   } catch {
     preview.value = null
   } finally {
@@ -135,9 +154,11 @@ async function exportStat() {
     ElMessage.warning('统计指标至少选择一项')
     return
   }
+  const request = statRequest()
+  if (!request) return
   statExporting.value = true
   try {
-    const blob = await exportStatReport(statRequest())
+    const blob = await exportStatReport(request)
     saveBlob(blob, `${preview.value?.title || '统计报表'}-${formatDate(new Date())}.xlsx`)
   } finally {
     statExporting.value = false
@@ -166,6 +187,27 @@ const canConfirm = computed(() => authStore.hasPermission('visual:report:confirm
 const canArchive = computed(() => authStore.hasPermission('visual:report:archive'))
 const canUpload = computed(() => authStore.hasPermission('visual:report:upload'))
 const canExportReport = computed(() => authStore.hasPermission('visual:report:export'))
+/** 草稿重同步与删除：报告编辑权或评估报告生成权任一即可 */
+const canManageDraft = computed(
+  () => authStore.hasPermission('visual:report:edit') || authStore.hasPermission('eval:report:generate'),
+)
+const isUploaded = computed(() => selected.value?.source === 'UPLOADED')
+const canResyncDraft = computed(
+  () =>
+    canManageDraft.value &&
+    selected.value?.status === 'DRAFT' &&
+    selected.value?.source === 'GENERATED' &&
+    (selected.value?.relatedType === 'EVAL_TASK' || selected.value?.relatedType === 'EVAL_REPLAY'),
+)
+
+/** 生成弹窗可选报告类型：只列 6 类评估报告，统计报表与外部报告不在此生成 */
+const GENERATE_TYPE_OPTIONS = Object.entries(REPORT_TYPE_LABELS)
+  .filter(([value]) => value.startsWith('EVAL_'))
+  .map(([value, label]) => ({ value, label }))
+/** 列表筛选类型：去掉不能存库的 STAT_* 与外部上传 */
+const FILTER_TYPE_OPTIONS = Object.entries(REPORT_TYPE_LABELS)
+  .filter(([value]) => value.startsWith('EVAL_') || value === 'EXTERNAL')
+  .map(([value, label]) => ({ value, label }))
 
 const reportFilter = reactive<ReportPageQuery>({
   keyword: '',
@@ -190,6 +232,11 @@ const generateForm = reactive<{ reportType: string; taskId?: number; title: stri
 })
 const confirmedTasks = ref<EvalTask[]>([])
 const taskLoading = ref(false)
+const generating = ref(false)
+const resyncing = ref(false)
+const savingEdit = ref(false)
+const confirming = ref(false)
+const uploading = ref(false)
 
 const editVisible = ref(false)
 const editForm = reactive({
@@ -222,9 +269,45 @@ const dataStatuses = computed(() => {
 })
 
 onMounted(() => {
+  void openFromQuery()
   void loadPreview()
   void loadReports()
 })
+
+/** 从其它页面带 ?reportId= 跳转：切到报告页签并定位该报告 */
+async function openFromQuery() {
+  const raw = route.query.reportId
+  const reportId = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!raw || Number.isNaN(reportId) || reportId <= 0) return
+  activeTab.value = 'report'
+  detailLoading.value = true
+  try {
+    selected.value = await getReport(reportId)
+  } catch {
+    selected.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+watch(
+  () => route.query.reportId,
+  () => {
+    void openFromQuery()
+  },
+)
+
+// 切换机构/含下级后重置并重拉，避免残留上一机构的数据
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    selected.value = null
+    preview.value = null
+    reportFilter.pageNum = 1
+    void loadPreview()
+    void loadReports()
+  },
+)
 
 watch(template, () => {
   void loadPreview()
@@ -279,16 +362,47 @@ async function selectReport(row: Report) {
   }
 }
 
+/** 报告类型 → 评估任务类型 */
+const TYPE_TO_EVAL: Record<string, string> = {
+  EVAL_SYSTEM: 'SYSTEM',
+  EVAL_CAPABILITY: 'CAPABILITY',
+  EVAL_PLAN: 'PLAN',
+  EVAL_EFFECT: 'EFFECT',
+  EVAL_LOSS: 'LOSS',
+}
+
 async function openGenerate() {
   generateForm.reportType = ''
   generateForm.taskId = undefined
   generateForm.title = ''
   generateForm.summary = ''
   generateVisible.value = true
+  await loadGenerateTasks()
+}
+
+/** 按所选报告类型拉取可选任务：再现报告要已完成的再现，其它按评估类型取已确认/已出报告 */
+async function loadGenerateTasks() {
   taskLoading.value = true
   try {
-    const page = await pageEvalTasks({ page: 1, pageSize: 200, status: 'CONFIRMED' })
-    confirmedTasks.value = page.records
+    if (generateForm.reportType === 'EVAL_REPLAY') {
+      const page = await pageEvalTasks({ page: 1, pageSize: 200 })
+      confirmedTasks.value = page.records.filter(
+        (task) => task.status !== 'CANCELLED' && task.replayStatus === 'REPLAYED',
+      )
+      return
+    }
+    const request: { page: number; pageSize: number; evalType?: string; status?: string } = {
+      page: 1,
+      pageSize: 200,
+    }
+    const evalType = TYPE_TO_EVAL[generateForm.reportType]
+    if (evalType) {
+      request.evalType = evalType
+    }
+    const page = await pageEvalTasks(request)
+    confirmedTasks.value = page.records.filter((task) =>
+      ['CONFIRMED', 'REPORTED'].includes(task.status),
+    )
   } catch {
     confirmedTasks.value = []
   } finally {
@@ -296,11 +410,23 @@ async function openGenerate() {
   }
 }
 
+watch(
+  () => generateForm.reportType,
+  (value, oldValue) => {
+    if (!generateVisible.value || value === oldValue) return
+    // 切换类型后清空已选任务，避免类型与任务不匹配
+    generateForm.taskId = undefined
+    void loadGenerateTasks()
+  },
+)
+
 async function submitGenerate() {
   if (!generateForm.taskId) {
     ElMessage.warning('请选择关联的评估任务')
     return
   }
+  if (generating.value) return
+  generating.value = true
   try {
     const id = await generateReport({
       reportType: generateForm.reportType || undefined,
@@ -317,6 +443,52 @@ async function submitGenerate() {
     } else {
       selected.value = await getReport(id)
     }
+  } catch {
+    // 错误提示由请求层处理
+  } finally {
+    generating.value = false
+  }
+}
+
+/** 按最新评估结果/再现节点重同步草稿 */
+async function resyncDraft() {
+  if (!selected.value || resyncing.value) return
+  try {
+    await ElMessageBox.confirm('按最新数据重写草稿正文并生成新版本，确定重同步吗？', '重同步草稿', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  resyncing.value = true
+  try {
+    await resyncReport(selected.value.reportId)
+    ElMessage.success('草稿已按最新数据重同步')
+    await selectReport(selected.value)
+    await loadReports()
+  } catch {
+    // 错误提示由请求层处理
+  } finally {
+    resyncing.value = false
+  }
+}
+
+/** 删除草稿报告（后端级联清理报告附件与关联绑定） */
+async function removeDraft() {
+  if (!selected.value) return
+  try {
+    await ElMessageBox.confirm('删除后草稿与附件一并清除，且不可恢复，确定删除吗？', '删除草稿', {
+      type: 'warning',
+      confirmButtonText: '删除',
+    })
+  } catch {
+    return
+  }
+  try {
+    await deleteReportDraft(selected.value.reportId)
+    ElMessage.success('草稿已删除')
+    selected.value = null
+    await loadReports()
   } catch {
     // 错误提示由请求层处理
   }
@@ -351,7 +523,7 @@ function moveItem(list: string[], index: number, offset: number) {
 }
 
 async function saveEdit() {
-  if (!selected.value) return
+  if (!selected.value || savingEdit.value) return
   if (!editForm.title.trim()) {
     ElMessage.warning('报告标题不能为空')
     return
@@ -362,6 +534,7 @@ async function saveEdit() {
     suggestions: editForm.suggestions.filter((item) => item.trim()),
     tables: editForm.tables,
   }
+  savingEdit.value = true
   try {
     await updateReport(selected.value.reportId, {
       title: editForm.title,
@@ -375,6 +548,8 @@ async function saveEdit() {
     await loadReports()
   } catch {
     // 错误提示由请求层处理
+  } finally {
+    savingEdit.value = false
   }
 }
 
@@ -384,11 +559,12 @@ function openConfirm() {
 }
 
 async function submitConfirm() {
-  if (!selected.value) return
+  if (!selected.value || confirming.value) return
   if (!confirmNote.value.trim()) {
     ElMessage.warning('请填写确认意见')
     return
   }
+  confirming.value = true
   try {
     await confirmReport(selected.value.reportId, confirmNote.value)
     ElMessage.success('报告已确认')
@@ -397,6 +573,8 @@ async function submitConfirm() {
     await loadReports()
   } catch {
     // 错误提示由请求层处理
+  } finally {
+    confirming.value = false
   }
 }
 
@@ -447,9 +625,11 @@ async function submitUpload() {
     ElMessage.warning('请选择报告文件')
     return
   }
+  if (uploading.value) return
   const form = new FormData()
   form.append('title', uploadTitle.value)
   form.append('file', uploadFile.value)
+  uploading.value = true
   try {
     const id = await uploadExternalReport(form)
     ElMessage.success('外部报告已上传')
@@ -458,6 +638,8 @@ async function submitUpload() {
     selected.value = await getReport(id)
   } catch {
     // 错误提示由请求层处理
+  } finally {
+    uploading.value = false
   }
 }
 
@@ -488,6 +670,19 @@ async function downloadFile(attachmentId: number, fileName: string) {
 function openVersion(version: ReportVersion) {
   activeVersion.value = version
   versionVisible.value = true
+}
+
+/** 外部上传报告只提供原件下载，不提供 Word 导出 */
+function downloadOrigin() {
+  const report = selected.value
+  if (!report) return
+  const attachment = report.attachments?.find((item) => item.attachmentId === report.fileAttachmentId)
+    || report.attachments?.[0]
+  if (!attachment) {
+    ElMessage.warning('该报告没有可下载的原件')
+    return
+  }
+  void downloadFile(attachment.attachmentId, attachment.fileName)
 }
 
 const activeVersionContent = computed(() => parseReportContent(activeVersion.value?.contentJson || null))
@@ -551,6 +746,7 @@ function changePageSize(value: number) {
                   type="month"
                   value-format="YYYY-MM"
                   placeholder="统计月份"
+                  :clearable="false"
                   style="width: 160px"
                 />
                 <el-select v-if="template === 'STAT_YEAR'" v-model="statYear" style="width: 130px">
@@ -563,6 +759,7 @@ function changePageSize(value: number) {
                   value-format="YYYY-MM-DD"
                   start-placeholder="开始日期"
                   end-placeholder="结束日期"
+                  :clearable="false"
                   style="width: 250px"
                 />
                 <el-select v-if="template === 'STAT_CUSTOM'" v-model="customDimension" style="width: 150px">
@@ -623,10 +820,10 @@ function changePageSize(value: number) {
               />
               <el-select v-model="reportFilter.reportType" placeholder="报告类型" clearable style="width: 190px">
                 <el-option
-                  v-for="(label, value) in REPORT_TYPE_LABELS"
-                  :key="value"
-                  :label="label"
-                  :value="value"
+                  v-for="item in FILTER_TYPE_OPTIONS"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
                 />
               </el-select>
               <el-select v-model="reportFilter.status" placeholder="状态" clearable style="width: 130px">
@@ -695,13 +892,31 @@ function changePageSize(value: number) {
                   <template v-if="selectedStatus === 'DRAFT'">
                     <el-button v-if="canEdit && !readOnly" size="small" type="primary" @click="openEdit">编辑</el-button>
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="openConfirm">审核确认</el-button>
+                    <el-button
+                      v-if="canResyncDraft && !readOnly"
+                      size="small"
+                      :loading="resyncing"
+                      @click="resyncDraft"
+                      >重同步草稿</el-button
+                    >
+                    <el-button
+                      v-if="canManageDraft && !readOnly"
+                      size="small"
+                      type="danger"
+                      plain
+                      @click="removeDraft"
+                      >删除草稿</el-button
+                    >
                   </template>
                   <template v-else-if="selectedStatus === 'CONFIRMED'">
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>
                     <el-button v-if="canArchive && !readOnly" size="small" type="primary" @click="archive">归档</el-button>
                   </template>
-                  <el-button v-if="canExportReport" size="small" @click="exportWord">导出 Word</el-button>
-                  <el-button v-if="canExportReport" size="small" @click="printReport">打印</el-button>
+                  <el-button v-if="isUploaded" size="small" type="primary" @click="downloadOrigin">下载原件</el-button>
+                  <template v-else>
+                    <el-button v-if="canExportReport" size="small" @click="exportWord">导出 Word</el-button>
+                    <el-button v-if="canExportReport" size="small" @click="printReport">打印</el-button>
+                  </template>
                 </div>
 
                 <div class="detail-section">
@@ -761,8 +976,12 @@ function changePageSize(value: number) {
                 <div class="detail-section">
                   <h3>关联对象</h3>
                   <p class="detail-text">
-                    {{ selected.relatedType || '无' }}<span v-if="selected.relatedId"> · {{ selected.relatedId }}</span>
+                    {{ selected.relatedLabel || selected.relatedType || '无' }}
                     <span v-if="selected.period"> · 期间 {{ selected.period }}</span>
+                  </p>
+                  <p v-if="selected.confirmedAt || selected.archivedAt" class="muted">
+                    <span v-if="selected.confirmedAt">确认时间 {{ selected.confirmedAt }}</span>
+                    <span v-if="selected.archivedAt"> · 归档时间 {{ selected.archivedAt }}</span>
                   </p>
                 </div>
 
@@ -814,10 +1033,10 @@ function changePageSize(value: number) {
         <el-form-item label="报告类型">
           <el-select v-model="generateForm.reportType" placeholder="留空按评估任务类型自动确定" clearable style="width: 100%">
             <el-option
-              v-for="(label, value) in REPORT_TYPE_LABELS"
-              :key="value"
-              :label="label"
-              :value="value"
+              v-for="item in GENERATE_TYPE_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
             />
           </el-select>
         </el-form-item>
@@ -840,7 +1059,7 @@ function changePageSize(value: number) {
       </el-form>
       <template #footer>
         <el-button @click="generateVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitGenerate">生成草稿</el-button>
+        <el-button type="primary" :loading="generating" @click="submitGenerate">生成草稿</el-button>
       </template>
     </el-dialog>
 
@@ -916,7 +1135,7 @@ function changePageSize(value: number) {
       </div>
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveEdit">保存并生成版本</el-button>
+        <el-button type="primary" :loading="savingEdit" @click="saveEdit">保存并生成版本</el-button>
       </template>
     </el-drawer>
 
@@ -928,7 +1147,7 @@ function changePageSize(value: number) {
       </el-form>
       <template #footer>
         <el-button @click="confirmVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitConfirm">确认</el-button>
+        <el-button type="primary" :loading="confirming" @click="submitConfirm">确认</el-button>
       </template>
     </el-dialog>
 
@@ -948,7 +1167,7 @@ function changePageSize(value: number) {
       </el-form>
       <template #footer>
         <el-button @click="uploadVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitUpload">上传</el-button>
+        <el-button type="primary" :loading="uploading" @click="submitUpload">上传</el-button>
       </template>
     </el-dialog>
 
@@ -967,6 +1186,36 @@ function changePageSize(value: number) {
           <ol class="detail-list">
             <li v-for="(item, index) in activeVersionContent.conclusion" :key="index">{{ item }}</li>
           </ol>
+        </div>
+        <div v-if="activeVersionContent.problems.length" class="detail-section">
+          <h3>主要问题</h3>
+          <ol class="detail-list">
+            <li v-for="(item, index) in activeVersionContent.problems" :key="index">{{ item }}</li>
+          </ol>
+        </div>
+        <div v-if="activeVersionContent.suggestions.length" class="detail-section">
+          <h3>工作建议</h3>
+          <ol class="detail-list">
+            <li v-for="(item, index) in activeVersionContent.suggestions" :key="index">{{ item }}</li>
+          </ol>
+        </div>
+        <div v-if="activeVersionContent.tables.length" class="detail-section">
+          <h3>报告表格</h3>
+          <div v-for="(table, tableIndex) in activeVersionContent.tables" :key="tableIndex" class="detail-table">
+            <div class="detail-table__title">{{ table.title }}</div>
+            <table class="preview-table">
+              <thead>
+                <tr>
+                  <th v-for="header in table.headers" :key="header">{{ header }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, rowIndex) in table.rows" :key="rowIndex">
+                  <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </template>
       <template #footer>

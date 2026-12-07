@@ -624,6 +624,13 @@ async function replayChanged() {
 function viewReport() {
   const reportId = detail.value?.task.reportId
   if (!reportId) return
+  if (
+    !authStore.hasPermission('emg:visual:report:list') &&
+    !authStore.hasPermission('visual:report:list')
+  ) {
+    ElMessage.warning('没有报告管理页面的访问权限，请联系管理员授权')
+    return
+  }
   void router.push({ path: '/visualization/reports', query: { reportId: String(reportId) } })
 }
 

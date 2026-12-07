@@ -237,6 +237,7 @@ export interface Report {
   versionNo: number
   fileAttachmentId: number | null
   orgName?: string
+  relatedLabel?: string
   printedAt?: string
   createTime?: string
   updateTime?: string
