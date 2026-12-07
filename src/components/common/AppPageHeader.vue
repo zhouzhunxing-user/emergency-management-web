@@ -14,10 +14,16 @@ withDefaults(
 
 <template>
   <header class="app-page-header">
-    <div class="app-page-header__main">
+    <div class="app-page-header__left">
       <div v-if="eyebrow" class="app-page-header__eyebrow">{{ eyebrow }}</div>
-      <h1>{{ title }}</h1>
-      <p v-if="description">{{ description }}</p>
+      <h1 class="app-page-header__title">{{ title }}</h1>
+      <p v-if="description" class="app-page-header__desc">{{ description }}</p>
+      <div v-if="$slots.meta" class="app-page-header__meta">
+        <slot name="meta" />
+      </div>
+      <div v-if="$slots.tabs" class="app-page-header__tabs">
+        <slot name="tabs" />
+      </div>
     </div>
     <div v-if="$slots.actions" class="app-page-header__actions">
       <slot name="actions" />
@@ -26,38 +32,106 @@ withDefaults(
 </template>
 
 <style scoped>
+/* 单行紧凑页头：标题 16px/600 + 同行 meta / tabs，右侧操作同行右对齐 */
 .app-page-header {
   display: flex;
   flex: 0 0 auto;
-  align-items: flex-start;
+  min-height: 36px;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px;
 }
 
-.app-page-header__main {
+.app-page-header__left {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  gap: 10px;
 }
 
 .app-page-header__eyebrow {
-  margin-bottom: 2px;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 20px;
+  white-space: nowrap;
 }
 
-.app-page-header h1 {
+.app-page-header__title {
   margin: 0;
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 26px;
+  line-height: 24px;
+  white-space: nowrap;
 }
 
-.app-page-header p {
-  margin: 4px 0 0;
+.app-page-header__desc {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-page-header__meta {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.app-page-header__tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+/* 页签以轻量分段胶囊紧贴标题右侧，不另起整行 */
+.app-page-header__tabs :deep(.el-radio-group) {
+  display: inline-flex;
+  height: 28px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+}
+
+.app-page-header__tabs :deep(.el-radio-button__inner) {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px !important;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 24px;
+}
+
+.app-page-header__tabs :deep(.el-radio-button__inner:hover) {
+  color: var(--primary);
+}
+
+.app-page-header__tabs :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.app-page-header__tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+
+.app-page-header__tabs :deep(.el-tabs__nav-wrap::after) {
+  display: none;
 }
 
 .app-page-header__actions {
@@ -65,13 +139,22 @@ withDefaults(
   flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
 @media (max-width: 760px) {
   .app-page-header {
-    flex-direction: column;
-    gap: 10px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .app-page-header__left {
+    flex-wrap: wrap;
+  }
+
+  .app-page-header__desc {
+    display: none;
   }
 }
 </style>

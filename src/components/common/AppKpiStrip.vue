@@ -8,9 +8,12 @@ withDefaults(
       hint?: string
     }>
     columns?: number
+    /** 单行 44px 紧凑胶囊带（label 12px + value 18px/700，轻分隔线），取代 78px 三行堆叠卡 */
+    compact?: boolean
   }>(),
   {
     columns: 0,
+    compact: false,
   },
 )
 </script>
@@ -18,6 +21,7 @@ withDefaults(
 <template>
   <section
     class="app-kpi-strip"
+    :class="{ 'is-compact': compact }"
     :style="columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined"
   >
     <div v-for="item in items" :key="item.label" class="app-kpi-strip__item">
@@ -25,7 +29,7 @@ withDefaults(
       <strong class="app-kpi-strip__value" :class="`is-${item.tone || 'default'}`">
         {{ item.value }}
       </strong>
-      <span v-if="item.hint" class="app-kpi-strip__hint">{{ item.hint }}</span>
+      <span v-if="item.hint && !compact" class="app-kpi-strip__hint">{{ item.hint }}</span>
     </div>
   </section>
 </template>
@@ -87,5 +91,45 @@ withDefaults(
   color: var(--text-muted);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* 紧凑模式：单行 44px 横向胶囊带，标签与数值同行、项间用轻分隔线 */
+.app-kpi-strip.is-compact {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  gap: 0;
+  padding: 0 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.app-kpi-strip.is-compact .app-kpi-strip__item {
+  display: inline-flex;
+  min-height: 0;
+  height: 28px;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 14px;
+  background: transparent;
+}
+
+.app-kpi-strip.is-compact .app-kpi-strip__item + .app-kpi-strip__item {
+  border-left: 1px solid var(--line-2);
+}
+
+.app-kpi-strip.is-compact .app-kpi-strip__label {
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.app-kpi-strip.is-compact .app-kpi-strip__value {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
 }
 </style>

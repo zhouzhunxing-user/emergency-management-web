@@ -29,7 +29,9 @@ import {
   updateDutyScheduleCell,
   withdrawDutySchedule,
 } from '@/api/dutySchedule'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
+import { formatDateTime } from '@/utils/format'
 import { useRoute, useRouter } from 'vue-router'
 import type {
   DutyGroup,
@@ -252,7 +254,6 @@ const memberOptions = computed(() => {
 const assignedGroupNames = computed(() => new Map(
   schedule.value?.cells.map((cell) => [cell.groupId, cell.groupName]),
 ))
-const monthLabel = computed(() => formatMonth(activeMonth.value))
 const scheduleDays = computed(() => buildScheduleDays(activeMonth.value))
 const blockerIssues = computed(
   () => schedule.value?.issues.filter((issue) => issue.level === 'BLOCKER') || [],
@@ -272,6 +273,18 @@ const conflictCount = computed(
     || issue.code === 'LEAVE_EMPTY_GROUP').length,
 )
 const coveragePercent = computed(() => schedule.value?.coveragePercent || 0)
+/** 发布前检查无任何阻断/预警时视为健康 */
+const checkHealthy = computed(() => blockerIssues.value.length === 0 && warningIssues.value.length === 0)
+/** 用户手动展开/收起；未手动时按「已发布且健康」自动折叠 */
+const checkPanelOverride = ref<boolean | null>(null)
+const checkPanelOpen = computed(
+  () => checkPanelOverride.value ?? !(published.value && checkHealthy.value),
+)
+
+function toggleCheckPanel() {
+  checkPanelOverride.value = !checkPanelOpen.value
+}
+
 const published = computed(() => schedule.value?.published || false)
 const calendarOffset = computed(() => firstWeekdayOffset(activeMonth.value))
 const activeAssignDay = computed(() =>
@@ -432,6 +445,7 @@ async function loadMeta() {
 async function loadSchedule() {
   loading.value = true
   selectedDayIndex.value = undefined
+  checkPanelOverride.value = null
   try {
     schedule.value = await getDutySchedule(activeMonth.value)
   } catch {
@@ -1146,115 +1160,126 @@ function groupMemberCount(groupId: number) {
 </script>
 
 <template>
-  <section class="schedule-page">
-    <div class="page-header">
-      <div class="page-title">
-        <h2>{{ canManageList ? '值班安排' : '我的值班' }}</h2>
-        <el-tag type="info" effect="plain" size="small">{{ monthLabel }}</el-tag>
-        <el-tag v-if="schedule?.version" type="success" effect="plain" size="small">{{ versionLabel }}</el-tag>
+  <section class="schedule-page app-page--fixed">
+    <AppPageHeader :title="canManageList ? '值班安排' : '我的值班'">
+      <template #tabs>
+        <el-radio-group :model-value="activeTab" @update:model-value="switchTab">
+          <el-radio-button v-if="canManageList" value="month">月度排班</el-radio-button>
+          <el-radio-button v-if="canManageList" value="ledger">排班台账</el-radio-button>
+          <el-radio-button value="my">我的值班</el-radio-button>
+        </el-radio-group>
+      </template>
+      <template v-if="activeTab === 'month'" #meta>
+        <el-tag v-if="schedule?.version" type="success" effect="plain" size="small">
+          {{ versionLabel }}
+        </el-tag>
         <span v-if="schedule?.status === 'PUBLISHED' && schedule?.publishTime" class="publish-meta">
-          {{ schedule.publishByName || '—' }} 发布于 {{ schedule.publishTime.slice(0, 16) }}
+          {{ schedule.publishByName || '—' }} 发布于 {{ formatDateTime(schedule.publishTime) }}
         </span>
         <span v-else-if="schedule?.status === 'DRAFT' && schedule?.publishTime" class="publish-meta">
-          上次发布于 {{ schedule.publishTime.slice(0, 16) }}，当前为草稿
+          上次发布于 {{ formatDateTime(schedule.publishTime) }}，当前为草稿
+        </span>
+      </template>
+      <template #actions>
+        <template v-if="canManageList && activeTab === 'month'">
+          <el-button
+            v-if="schedule"
+            :icon="Refresh"
+            @click="openLogs()"
+            >{{ schedule.changeCount ? `变更记录（${schedule.changeCount}）` : '变更记录' }}</el-button
+          >
+          <el-button
+            v-if="!authStore.readOnly && !isHistoryMonth && !published"
+            v-permission="'emg:duty:schedule:generate'"
+            type="primary"
+            :icon="MagicStick"
+            @click="openGenerate"
+            >生成排班</el-button
+          >
+          <el-button
+            v-if="schedule && !authStore.readOnly && !isHistoryMonth"
+            v-permission="published ? 'emg:duty:schedule:withdraw' : 'emg:duty:schedule:publish'"
+            :type="published ? 'warning' : 'success'"
+            :plain="published"
+            :icon="published ? Refresh : CircleCheck"
+            :disabled="checking || loading || (!published && blockerIssues.length > 0)"
+            :loading="publishing"
+            @click="publishSchedule"
+          >
+            {{ published ? '撤回草稿' : '发布排班' }}
+          </el-button>
+          <el-button
+            v-if="schedule"
+            v-permission="'emg:duty:schedule:export'"
+            :icon="Download"
+            @click="exportSchedule"
+            >导出排班</el-button
+          >
+        </template>
+      </template>
+    </AppPageHeader>
+
+    <!-- 第 2 层：单行 44px 紧凑工作条（月份 / 状态 / 指标 / 轻提示 / 视图切换） -->
+    <div v-if="activeTab === 'month'" class="schedule-workbar">
+      <el-date-picker
+        v-model="activeMonth"
+        type="month"
+        format="YYYY年MM月"
+        value-format="YYYY-MM"
+        :clearable="false"
+        :disabled="publishing || checking"
+        class="workbar-month"
+        @change="loadSchedule"
+      />
+      <el-tag :type="published ? 'success' : 'info'" effect="plain" class="workbar-status">
+        {{ schedule ? (published ? '已发布' : '编制中') : '未生成' }}
+      </el-tag>
+      <div class="workbar-metrics">
+        <span class="workbar-metric">
+          <em>覆盖率</em>
+          <strong>{{ coveragePercent }}%</strong>
+          <el-progress
+            :percentage="coveragePercent"
+            :show-text="false"
+            :stroke-width="4"
+            color="#1677ff"
+            class="workbar-progress"
+          />
+        </span>
+        <span class="workbar-metric">
+          <em>未排班次</em>
+          <strong :class="{ danger: missingCount > 0 }">{{ missingCount }}</strong>
+        </span>
+        <span class="workbar-metric">
+          <em>人员冲突</em>
+          <strong :class="{ danger: conflictCount > 0 }">{{ conflictCount }}</strong>
         </span>
       </div>
-      <div v-if="canManageList && activeTab === 'month'" class="header-actions">
+      <el-button
+        v-if="nextMonthNotice"
+        link
+        type="primary"
+        size="small"
+        class="workbar-next"
+        @click="switchToNextMonth"
+      >
+        下月排班未生成 · 切换到下月
+      </el-button>
+      <div class="workbar-right">
         <el-button
-          v-if="schedule"
-          :icon="Refresh"
-          @click="openLogs()"
-          >{{ schedule.changeCount ? `变更记录（${schedule.changeCount}）` : '变更记录' }}</el-button
+          v-if="!checkPanelOpen"
+          size="small"
+          plain
+          :type="checkHealthy ? 'success' : 'warning'"
+          class="check-toggle-btn"
+          @click="toggleCheckPanel"
         >
-        <el-button
-          v-if="!authStore.readOnly && !isHistoryMonth && !published"
-          v-permission="'emg:duty:schedule:generate'"
-          type="primary"
-          :icon="MagicStick"
-          @click="openGenerate"
-          >生成排班</el-button
-        >
-        <el-button
-          v-if="schedule && !authStore.readOnly && !isHistoryMonth"
-          v-permission="published ? 'emg:duty:schedule:withdraw' : 'emg:duty:schedule:publish'"
-          :type="published ? 'info' : 'success'"
-          :icon="published ? Refresh : CircleCheck"
-          :disabled="checking || loading || (!published && blockerIssues.length > 0)"
-          :loading="publishing"
-          @click="publishSchedule"
-        >
-          {{ published ? '撤回草稿' : '发布排班' }}
+          <el-icon>
+            <CircleCheck v-if="checkHealthy" />
+            <Warning v-else />
+          </el-icon>
+          {{ checkHealthy ? '检查通过' : '查看检查项' }}
         </el-button>
-        <el-button
-          v-if="schedule"
-          v-permission="'emg:duty:schedule:export'"
-          :icon="Download"
-          @click="exportSchedule"
-          >导出排班</el-button
-        >
-      </div>
-    </div>
-
-    <div class="schedule-tabs">
-      <el-radio-group :model-value="activeTab" @update:model-value="switchTab">
-        <el-radio-button v-if="canManageList" value="month">月度排班</el-radio-button>
-        <el-radio-button v-if="canManageList" value="ledger">排班台账</el-radio-button>
-        <el-radio-button value="my">我的值班</el-radio-button>
-      </el-radio-group>
-    </div>
-
-    <div v-if="activeTab === 'month' && nextMonthNotice" class="next-month-tip">
-      <span>当前月排班已发布，下月排班尚未生成。</span>
-      <el-button link type="primary" @click="switchToNextMonth">切换到下月</el-button>
-    </div>
-
-    <div v-if="canManageList && !metaLoading && (!meta.shifts.length || !meta.groups.length)" class="setup-alert">
-      <el-alert
-        type="warning"
-        :closable="false"
-        show-icon
-        title="值班安排尚未准备好：请先在业务配置中维护班次，并确保当前机构已建立班组。"
-      />
-    </div>
-
-    <template v-if="activeTab === 'month'">
-    <div class="summary-strip">
-      <div class="month-block">
-        <el-date-picker
-          v-model="activeMonth"
-          type="month"
-          format="YYYY年MM月"
-          value-format="YYYY-MM"
-          :clearable="false"
-          :disabled="publishing || checking"
-          class="summary-month-picker"
-          @change="loadSchedule"
-        />
-        <el-tag :type="published ? 'success' : 'info'" effect="plain">
-          {{ schedule ? (published ? '已发布' : '编制中') : '未生成' }}
-        </el-tag>
-      </div>
-      <div class="summary-item">
-        <span>覆盖率</span>
-        <strong>{{ coveragePercent }}%</strong>
-        <el-progress
-          :percentage="coveragePercent"
-          :show-text="false"
-          :stroke-width="5"
-          color="#1487FE"
-        />
-      </div>
-      <div class="summary-item">
-        <span>未排班次</span>
-        <strong :class="{ danger: missingCount > 0 }">{{ missingCount }}</strong>
-        <small>发布前必须补齐</small>
-      </div>
-      <div class="summary-item">
-        <span>人员冲突</span>
-        <strong :class="{ danger: conflictCount > 0 }">{{ conflictCount }}</strong>
-        <small>重复、时段重叠、全组请假</small>
-      </div>
-      <div class="view-switch">
         <el-radio-group v-model="viewMode" size="small">
           <el-radio-button value="matrix">编制矩阵</el-radio-button>
           <el-radio-button value="calendar">月历视图</el-radio-button>
@@ -1262,19 +1287,26 @@ function groupMemberCount(groupId: number) {
       </div>
     </div>
 
-    <div class="schedule-layout">
+    <div
+      v-if="canManageList && !metaLoading && (!meta.shifts.length || !meta.groups.length)"
+      class="app-inline-banner app-inline-banner--warning"
+    >
+      <el-icon><Warning /></el-icon>
+      值班安排尚未准备好：请先在业务配置中维护班次，并确保当前机构已建立班组。
+    </div>
+
+    <div class="app-page__body">
+    <template v-if="activeTab === 'month'">
+    <div class="schedule-layout" :class="{ 'is-check-hidden': !checkPanelOpen }">
       <div class="white-card matrix-card">
-        <div class="card-toolbar">
-          <div>
-            <strong>{{ viewMode === 'matrix' ? '排班覆盖矩阵' : '月历视图' }}</strong>
-            <span>点击班次格可调整当班班组</span>
-          </div>
-          <div class="shift-legend">
-            <span v-for="shift in displayShiftDefinitions" :key="shift.shiftId" class="legend-item">
-              <i />
-              {{ shift.label }} {{ shift.time }}
-            </span>
-          </div>
+        <!-- 32px 轻图例条：替代原 57px 大标题栏 -->
+        <div class="shift-legend-bar">
+          <span class="legend-title">{{ viewMode === 'matrix' ? '排班覆盖矩阵' : '月历视图' }}</span>
+          <span v-for="shift in displayShiftDefinitions" :key="shift.shiftId" class="legend-item">
+            <i />
+            {{ shift.label }} {{ shift.time }}
+          </span>
+          <span class="legend-hint">点击班次格可调整当班班组</span>
         </div>
 
         <div v-loading="loading" class="matrix-content">
@@ -1430,7 +1462,7 @@ function groupMemberCount(groupId: number) {
         </div>
       </div>
 
-      <aside class="white-card issue-card">
+      <aside v-if="checkPanelOpen" class="white-card issue-card">
         <div class="issue-head">
           <div>
             <strong>发布前检查</strong>
@@ -1443,6 +1475,14 @@ function groupMemberCount(groupId: number) {
           >
             {{ blockerIssues.length ? `${blockerIssues.length} 个阻塞` : warningCount ? `可发布 · ${warningCount} 条提醒` : '可发布' }}
           </el-tag>
+          <el-button
+            v-if="!blockerIssues.length && !warningIssues.length"
+            link
+            type="primary"
+            class="issue-collapse"
+            @click="toggleCheckPanel"
+            >收起</el-button
+          >
         </div>
         <div class="issue-body">
           <div v-if="!schedule" class="issue-empty">
@@ -1557,7 +1597,7 @@ function groupMemberCount(groupId: number) {
           </el-table-column>
           <el-table-column prop="publishByName" label="发布人" width="100" />
           <el-table-column label="发布时间" width="150">
-            <template #default="{ row }">{{ row.publishTime?.slice(0, 16) || '—' }}</template>
+            <template #default="{ row }">{{ formatDateTime(row.publishTime) }}</template>
           </el-table-column>
           <el-table-column prop="changeCount" label="调班" width="70" />
           <el-table-column label="考勤正常率" width="110">
@@ -1646,6 +1686,8 @@ function groupMemberCount(groupId: number) {
         </template>
       </div>
     </template>
+
+    </div>
 
     <el-drawer
       v-model="adjustVisible"
@@ -2214,25 +2256,95 @@ function groupMemberCount(groupId: number) {
 
 <style scoped>
 .schedule-page {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
   gap: 10px;
 }
 
-.next-month-tip {
+/* 第 2 层：单行 44px 紧凑工作条 */
+.schedule-workbar {
   display: flex;
   flex: 0 0 auto;
+  height: 44px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
+  gap: 10px;
+  padding: 0 12px;
+  overflow: hidden;
   border: 1px solid var(--line-2);
   border-radius: var(--r-card);
   background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.workbar-month {
+  width: 132px;
+  flex: 0 0 auto;
+}
+
+.workbar-status {
+  flex: 0 0 auto;
+}
+
+.workbar-metrics {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0;
+  overflow: hidden;
+}
+
+.workbar-metric {
+  display: inline-flex;
+  height: 24px;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+
+.workbar-metric em {
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.workbar-metric strong {
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.workbar-metric strong.danger {
+  color: var(--danger);
+}
+
+.workbar-progress {
+  width: 64px;
+  align-self: center;
+}
+
+.workbar-next {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.workbar-right {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.check-toggle-btn {
+  font-weight: 500;
+}
+
+.setup-alert {
+  flex: 0 0 auto;
 }
 
 .page-header {
@@ -2253,9 +2365,9 @@ function groupMemberCount(groupId: number) {
 .page-title h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 24px;
 }
 
 .header-actions {
@@ -2264,79 +2376,17 @@ function groupMemberCount(groupId: number) {
   gap: 8px;
 }
 
-.setup-alert {
-  flex: 0 0 auto;
-}
-
-.summary-strip {
-  display: flex;
-  flex: 0 0 auto;
-  min-height: 72px;
-  align-items: center;
-  gap: 24px;
-  padding: 12px 18px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
-}
-
-.month-block {
-  display: flex;
-  min-width: 170px;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding-right: 24px;
-  border-right: 1px solid var(--line-2);
-}
-
-.summary-month-picker {
-  width: 150px;
-}
-
-.summary-item {
-  display: flex;
-  min-width: 108px;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.summary-item span {
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
-.summary-item strong {
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
-  line-height: 1;
-}
-
-.summary-item strong.danger {
-  color: var(--danger);
-}
-
-.summary-item small {
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.summary-item :deep(.el-progress) {
-  width: 130px;
-}
-
-.view-switch {
-  margin-left: auto;
-}
-
 .schedule-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   min-height: 0;
   gap: 12px;
+}
+
+/* 检查栏折叠后矩阵 100% 占满全宽 */
+.schedule-layout.is-check-hidden {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .white-card {
@@ -2344,64 +2394,60 @@ function groupMemberCount(groupId: number) {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .matrix-card {
   flex: 1;
 }
 
-.card-toolbar {
+/* 32px 轻图例条：替代原 57px 大标题栏 */
+.shift-legend-bar {
   display: flex;
   flex: 0 0 auto;
-  min-height: 57px;
+  height: 32px;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border-color);
+  gap: 12px;
+  padding: 0 12px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line-2);
   background: var(--panel);
 }
 
-.card-toolbar strong {
+.legend-title {
+  flex: 0 0 auto;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
-.card-toolbar span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.card-toolbar > div:first-child {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.shift-legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 12px;
-}
-
-.legend-item {
+.shift-legend-bar .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.legend-item i {
+.shift-legend-bar .legend-item i {
   display: block;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--brand);
+}
+
+.legend-hint {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .matrix-content {
@@ -2433,9 +2479,9 @@ function groupMemberCount(groupId: number) {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 10px 14px;
-  border-bottom: 1px solid #d5dedb;
-  background: var(--hover);
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--thead);
   color: var(--ink-3);
   font-size: 12px;
   font-weight: 600;
@@ -2449,7 +2495,7 @@ function groupMemberCount(groupId: number) {
 .shift-head {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .shift-head span {
@@ -2459,12 +2505,12 @@ function groupMemberCount(groupId: number) {
 }
 
 .coverage-table tbody tr.is-selected td {
-  background: #f3faf9;
+  background: var(--primary-soft);
 }
 
 .date-cell {
   width: 108px;
-  padding: 9px 14px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line-2);
   color: var(--ink-2);
   vertical-align: middle;
@@ -2484,29 +2530,29 @@ function groupMemberCount(groupId: number) {
 .coverage-cell {
   position: relative;
   min-width: 210px;
-  padding: 9px 14px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line-2);
   cursor: pointer;
   vertical-align: middle;
 }
 
 .coverage-cell:hover {
-  background: #f2f8f6;
+  background: var(--hover);
 }
 
 .coverage-cell.is-issue {
-  background: #fff8f6;
+  background: var(--danger-bg);
 }
 
 .coverage-cell.is-issue:hover {
-  background: #fff1ed;
+  background: #fde8e8;
 }
 
 .rest-cell {
   min-width: 150px;
-  padding: 9px 14px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line-2);
-  background: #fbfcfb;
+  background: var(--panel);
   color: var(--ink-3);
   font-size: 12px;
   vertical-align: middle;
@@ -2516,7 +2562,7 @@ function groupMemberCount(groupId: number) {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eef3f0;
+  background: var(--neutral-bg);
   color: var(--ink-2);
   font-size: 11px;
 }
@@ -2540,8 +2586,8 @@ function groupMemberCount(groupId: number) {
 
 .group-color {
   display: block;
-  width: 7px;
-  height: 28px;
+  width: 6px;
+  height: 22px;
   flex: 0 0 auto;
   border-radius: 4px;
   background: var(--brand);
@@ -2570,10 +2616,10 @@ function groupMemberCount(groupId: number) {
 
 .missing-chip {
   display: inline-flex;
-  padding: 3px 8px;
-  border: 1px dashed #ebd9a8;
-  border-radius: var(--r-card);
-  background: #faf3e0;
+  padding: 2px 8px;
+  border: 1px dashed #fde68a;
+  border-radius: var(--r-sm);
+  background: var(--warning-bg);
   color: var(--warning);
   font-size: 11px;
 }
@@ -2583,7 +2629,7 @@ function groupMemberCount(groupId: number) {
   top: 50%;
   right: 10px;
   width: 12px;
-  color: #b8c4c0;
+  color: var(--ink-5);
   opacity: 0;
   transform: translateY(-50%);
 }
@@ -2627,8 +2673,8 @@ function groupMemberCount(groupId: number) {
 
 .calendar-day:hover,
 .calendar-day.is-selected {
-  border-color: #75a89f;
-  background: #f8fcfb;
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
 }
 
 .calendar-date {
@@ -2659,7 +2705,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .calendar-shift.is-issue {
-  background: #fff1ed;
+  background: var(--danger-bg);
   color: var(--danger);
 }
 
@@ -2695,13 +2741,13 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-card {
-  flex: 0 0 330px;
+  flex: 0 0 280px;
 }
 
 .issue-head {
   display: flex;
   flex: 0 0 auto;
-  min-height: 57px;
+  height: 40px;
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
@@ -2717,7 +2763,13 @@ function groupMemberCount(groupId: number) {
 
 .issue-head strong {
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.issue-collapse {
+  margin-left: 4px;
+  font-size: 12px;
 }
 
 .issue-head span {
@@ -2759,12 +2811,12 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-item.blocker .issue-icon {
-  background: #fcede9;
+  background: var(--danger-bg);
   color: var(--danger);
 }
 
 .issue-item.warning .issue-icon {
-  background: #faf3e0;
+  background: var(--warning-bg);
   color: var(--warning);
 }
 
@@ -2797,7 +2849,7 @@ function groupMemberCount(groupId: number) {
 
 .issue-empty {
   display: flex;
-  min-height: 180px;
+  min-height: 120px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
@@ -2806,7 +2858,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .issue-empty :deep(.el-icon) {
-  color: #35a861;
+  color: var(--success);
   font-size: 26px;
 }
 
@@ -2880,12 +2932,12 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-option:hover {
-  border-color: #aecdc7;
+  border-color: var(--primary-line);
 }
 
 .group-option.is-selected {
-  border-color: var(--brand);
-  background: #eef7f9;
+  border-color: var(--primary);
+  background: var(--primary-soft);
 }
 
 .group-option.has-other-shift {
@@ -3004,8 +3056,8 @@ function groupMemberCount(groupId: number) {
 }
 
 .shift-select-card.is-selected {
-  border-color: var(--brand);
-  background: #eef7f9;
+  border-color: var(--primary);
+  background: var(--primary-soft);
 }
 
 .shift-select-card :deep(.el-icon) {
@@ -3030,13 +3082,13 @@ function groupMemberCount(groupId: number) {
 }
 
 .group-select-card:hover {
-  border-color: #aecdc7;
+  border-color: var(--primary-line);
 }
 
 .group-select-card.is-selected {
-  border-color: var(--brand);
-  background: #eef7f9;
-  box-shadow: inset 0 0 0 1px var(--brand);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px var(--primary);
 }
 
 .group-select-copy {
@@ -3359,17 +3411,12 @@ function groupMemberCount(groupId: number) {
 }
 
 @media (max-width: 1180px) {
-  .summary-strip {
-    flex-wrap: wrap;
-    gap: 14px 20px;
-  }
-
-  .view-switch {
-    margin-left: 0;
-  }
-
   .schedule-layout {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+
+  .schedule-layout.is-check-hidden {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .group-select-grid {
@@ -3385,6 +3432,12 @@ function groupMemberCount(groupId: number) {
   .schedule-page {
     height: auto;
     min-height: 100%;
+  }
+
+  .schedule-workbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 8px 12px;
   }
 
   .schedule-layout {
@@ -3410,26 +3463,8 @@ function groupMemberCount(groupId: number) {
 }
 
 @media (max-width: 700px) {
-  .summary-strip {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .month-block {
-    width: 100%;
-    padding-right: 0;
-    padding-bottom: 10px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line-2);
-  }
-
-  .card-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .shift-legend {
-    justify-content: flex-start;
+  .legend-hint {
+    display: none;
   }
 
   .rotation-grid,
@@ -3448,13 +3483,12 @@ function groupMemberCount(groupId: number) {
   font-size: 12px;
 }
 
-.schedule-tabs {
-  margin: 0 0 12px;
-}
-
 .ledger-card,
 .my-schedule-card {
-  padding: 16px;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: auto;
 }
 
 .ledger-toolbar,

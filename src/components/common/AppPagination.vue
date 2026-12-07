@@ -60,8 +60,7 @@ function handleSize(value: number) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-top: 14px;
+  gap: 8px;
 }
 
 .app-pagination__left {

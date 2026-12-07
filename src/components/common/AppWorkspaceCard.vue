@@ -3,10 +3,13 @@ withDefaults(
   defineProps<{
     padded?: boolean
     flushTabs?: boolean
+    /** 非表格详情内容开启内部滚动；表格场景由 el-table height="100%" 自行滚动 */
+    scrollable?: boolean
   }>(),
   {
     padded: true,
     flushTabs: true,
+    scrollable: false,
   },
 )
 </script>
@@ -19,7 +22,10 @@ withDefaults(
     <div v-if="$slots.toolbar" class="app-workspace-card__toolbar">
       <slot name="toolbar" />
     </div>
-    <div class="app-workspace-card__body" :class="{ 'is-padded': padded }">
+    <div
+      class="app-workspace-card__body"
+      :class="{ 'is-padded': padded, 'is-scrollable': scrollable }"
+    >
       <slot />
     </div>
     <div v-if="$slots.footer" class="app-workspace-card__footer">
@@ -29,8 +35,10 @@ withDefaults(
 </template>
 
 <style scoped>
+/* 标准锁高 Flex 容器：撑满父级剩余高度，只有内部数据区滚动 */
 .app-workspace-card {
   display: flex;
+  height: 100%;
   min-height: 0;
   flex: 1;
   flex-direction: column;
@@ -43,7 +51,7 @@ withDefaults(
 
 .app-workspace-card__tabs {
   flex: 0 0 auto;
-  padding: 0 20px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border-light);
 }
 
@@ -61,16 +69,24 @@ withDefaults(
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 20px 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .app-workspace-card__body {
+  display: flex;
   min-height: 0;
   flex: 1;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .app-workspace-card__body.is-padded {
-  padding: 16px 20px;
+  padding: 12px 16px;
+}
+
+.app-workspace-card__body.is-scrollable {
+  overflow: auto;
 }
 
 .app-workspace-card__footer {
@@ -79,7 +95,7 @@ withDefaults(
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 20px;
+  padding: 8px 16px;
   border-top: 1px solid var(--border-divider);
 }
 </style>

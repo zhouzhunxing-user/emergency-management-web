@@ -117,7 +117,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">
-          <el-icon :size="22"><Management /></el-icon>
+          <el-icon :size="17"><Management /></el-icon>
         </span>
         <span v-if="isMobile || !appStore.collapsed" class="brand-text">
           <b>应急管理平台</b>
@@ -148,6 +148,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
         <el-select
           :model-value="authStore.userInfo?.currentOrgId"
           class="org-select"
+          size="small"
           :loading="switching"
           @change="changeOrg"
         >
@@ -224,7 +225,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 
 <style scoped>
 .app-shell {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   background: var(--bg);
 }
 
@@ -244,8 +246,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
   width: var(--sidebar-width);
   flex: none;
   align-items: center;
-  gap: 12px;
-  padding: 0 20px;
+  gap: 8px;
+  padding: 0 14px;
   overflow: hidden;
   border-right: 1px solid rgb(255 255 255 / 14%);
   background: rgb(0 0 0 / 4%);
@@ -253,18 +255,18 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 }
 
 .is-collapsed .brand {
-  width: 72px;
+  width: 64px;
   justify-content: center;
   padding: 0;
 }
 
 .brand-mark {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 30px;
+  height: 30px;
   flex: none;
   place-items: center;
-  border-radius: var(--r-card);
+  border-radius: 6px;
   background: linear-gradient(150deg, #fff 0%, #eaf3ff 100%);
   box-shadow: 0 4px 12px rgb(3 44 95 / 18%);
   color: var(--brand);
@@ -276,9 +278,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 
 .brand-text b {
   display: block;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
   line-height: 1.2;
 }
 
@@ -450,11 +452,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 
 .side-menu :deep(.el-menu-item),
 .side-menu :deep(.el-sub-menu__title) {
-  height: 46px;
-  margin: 2px 0;
+  height: 40px;
+  margin: 1px 0;
   border-radius: 6px;
   color: rgb(255 255 255 / 88%);
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .side-menu :deep(.el-menu-item:hover),
@@ -478,9 +480,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 }
 
 .side-menu :deep(.el-sub-menu .el-menu-item) {
-  height: 40px;
-  margin: 2px 0;
-  padding-left: 44px !important;
+  height: 36px;
+  margin: 1px 0;
+  padding-left: 40px !important;
   border-radius: 6px;
   color: rgb(255 255 255 / 82%);
   font-size: 13px;
@@ -516,7 +518,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 16px 20px 20px;
+  padding: 10px 16px;
   border-top: 1px solid rgb(255 255 255 / 12%);
   color: rgb(255 255 255 / 62%);
   font-size: 12px;
@@ -536,11 +538,18 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 }
 
 .page-content {
-  min-height: calc(100vh - var(--top-h));
+  height: calc(100vh - var(--top-h));
   margin-top: var(--top-h);
   margin-left: var(--sidebar-width);
-  padding: 16px 20px 20px;
+  padding: 12px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
   transition: margin-left 0.2s ease;
+}
+
+/* 锁高工作区页面：关闭外层滚动条，完全交由内部数据区独立滚动 */
+.page-content:has(> .app-page--fixed) {
+  overflow: hidden;
 }
 
 @media (max-width: 1100px) {
@@ -555,8 +564,16 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
 }
 
 @media (max-width: 900px) {
+  .app-shell {
+    height: auto;
+    overflow: visible;
+  }
+
   .page-content {
+    height: auto;
+    min-height: calc(100vh - var(--top-h));
     margin-left: 0;
+    overflow: visible;
   }
 
   .topbar {

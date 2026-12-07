@@ -6,6 +6,7 @@ defineProps<{
 </script>
 
 <template>
+  <!-- 与 AppPageHeader 对齐的紧凑单行页头，兼容现有系统页默认插槽调用 -->
   <header class="system-page-header">
     <div class="header-copy">
       <h1>{{ title }}</h1>
@@ -18,42 +19,61 @@ defineProps<{
 <style scoped>
 .system-page-header {
   display: flex;
+  flex: 0 0 auto;
+  min-height: 36px;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 18px;
+  gap: 12px;
 }
 
 .header-copy {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  gap: 10px;
 }
 
 h1 {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--ink);
-  font-size: 24px;
-  line-height: 1.3;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  white-space: nowrap;
 }
 
 p {
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
   color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header-actions {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 @media (max-width: 700px) {
   .system-page-header {
+    flex-wrap: wrap;
     align-items: flex-start;
-    flex-direction: column;
-    gap: 14px;
+  }
+
+  .header-copy {
+    flex-wrap: wrap;
+  }
+
+  p {
+    display: none;
   }
 }
 </style>

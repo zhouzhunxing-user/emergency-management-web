@@ -37,8 +37,9 @@ const REPORT_VARIABLES =
 /** 弹窗是否为只读查看（全局模板不允许直接改，需本机构覆盖） */
 const viewOnly = ref(false)
 
+/** 页面顶部变量说明跟随工具栏筛选类型联动（弹窗内仍按表单类型提示） */
 const variableHint = computed(() =>
-  form.templateType === 'REPORT'
+  type.value === 'REPORT'
     ? `报告模板支持变量：${REPORT_VARIABLES}`
     : `通知模板支持变量：${NOTICE_VARIABLES}；全局模板只读，本机构可覆盖。`,
 )
