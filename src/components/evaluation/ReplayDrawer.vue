@@ -86,6 +86,9 @@ const editable = computed(
   () => props.editable !== false && detail.value?.editable === true && canEditReplay.value,
 )
 const isConfirmed = computed(() => detail.value?.replay?.status === 'CONFIRMED')
+// 已确认态必须先「重新打开」，编辑/上传/删除一律锁定
+const canMutate = computed(() => editable.value && !isConfirmed.value)
+const lockedByTask = computed(() => detail.value?.lockedByTask === true)
 const keyCount = computed(() => nodes.value.filter((node) => node.isKey).length)
 const totalMinutes = computed(() =>
   nodes.value.reduce((sum, node) => sum + (node.durationMinutes ?? 0), 0),
@@ -203,6 +206,8 @@ const nodeForm = reactive({
   actor: '',
   mediaType: 'TEXT' as EvalReplayMediaType,
   isKey: 0,
+  // 编辑文本时必须透传，否则已挂接的附件会被清空
+  attachmentIds: '' as string | null,
 })
 
 function resetForm() {
@@ -213,6 +218,7 @@ function resetForm() {
   nodeForm.actor = ''
   nodeForm.mediaType = 'TEXT'
   nodeForm.isKey = 0
+  nodeForm.attachmentIds = null
 }
 
 function openCreate() {
@@ -233,6 +239,7 @@ function openEdit(node: EvalReplayNode) {
   nodeForm.actor = node.actor ?? ''
   nodeForm.mediaType = node.mediaType ?? 'TEXT'
   nodeForm.isKey = node.isKey
+  nodeForm.attachmentIds = node.attachmentIds ?? null
   nodeFormVisible.value = true
 }
 
@@ -256,6 +263,7 @@ async function saveNode() {
       actor: nodeForm.actor || null,
       mediaType: nodeForm.mediaType,
       isKey: nodeForm.isKey,
+      attachmentIds: nodeForm.attachmentIds ?? null,
     }
     if (nodeFormMode.value === 'create') {
       await addEvalReplayNode(payload)
@@ -445,6 +453,15 @@ function sizeText(size: number) {
         <el-button link :icon="Close" @click="visible = false" />
       </header>
 
+      <el-alert
+        v-if="lockedByTask"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="同事件已有已确认或归档的评估任务，共享过程再现已锁定，如需修改请先撤回对应评估任务"
+        class="replay-lock-alert"
+      />
+
       <div class="replay-toolbar">
         <div class="replay-stats">
           <span>节点 <strong>{{ nodes.length }}</strong> 个</span>
@@ -453,7 +470,7 @@ function sizeText(size: number) {
         </div>
         <div class="replay-actions">
           <el-button
-            v-if="editable"
+            v-if="canMutate"
             v-permission="'eval:replay:edit'"
             :icon="Refresh"
             :loading="extracting"
@@ -461,7 +478,7 @@ function sizeText(size: number) {
           >
             自动提取
           </el-button>
-          <el-button v-if="editable" v-permission="'eval:replay:edit'" :icon="Plus" @click="openCreate">
+          <el-button v-if="canMutate" v-permission="'eval:replay:edit'" :icon="Plus" @click="openCreate">
             新增节点
           </el-button>
           <el-button
@@ -472,7 +489,7 @@ function sizeText(size: number) {
             重新打开
           </el-button>
           <el-button
-            v-if="editable && !isConfirmed"
+            v-if="canMutate"
             v-permission="'eval:replay:edit'"
             type="primary"
             :icon="CircleCheck"
@@ -491,7 +508,7 @@ function sizeText(size: number) {
       <div v-loading="loading" class="replay-body">
         <el-empty v-if="!loading && !detail?.replay" description="尚未提取事件过程节点">
           <el-button
-            v-if="editable"
+            v-if="canMutate"
             v-permission="'eval:replay:edit'"
             type="primary"
             :icon="Refresh"
@@ -535,7 +552,7 @@ function sizeText(size: number) {
                       人工
                     </el-tag>
                   </div>
-                  <div v-if="editable && canEditReplay" class="node-actions">
+                  <div v-if="canMutate" class="node-actions">
                     <el-button link type="primary" size="small" @click="toggleKey(node)">
                       {{ node.isKey ? '取消关键' : '设为关键' }}
                     </el-button>
@@ -572,7 +589,7 @@ function sizeText(size: number) {
                 <div class="node-attachments">
                   <span class="muted">材料 {{ attachmentCount(node) }} 个</span>
                   <el-button link type="primary" size="small" @click="openAttachments(node)">
-                    查看/上传材料
+                    {{ canMutate ? '查看/上传材料' : '查看材料' }}
                   </el-button>
                 </div>
               </div>
@@ -684,7 +701,7 @@ function sizeText(size: number) {
       <div class="attachment-toolbar">
         <span class="muted">支持视频片段、轨迹、指令文件等，单个不超过 10MB</span>
         <el-upload
-          v-if="editable"
+          v-if="canMutate"
           v-permission="'eval:replay:edit'"
           :show-file-list="false"
           :http-request="uploadAttachment"
@@ -710,7 +727,7 @@ function sizeText(size: number) {
             <el-button link type="primary" :icon="Download" @click="downloadAttachment(row)">
               下载
             </el-button>
-            <el-button v-if="editable" link type="danger" @click="removeAttachment(row)">
+            <el-button v-if="canMutate" link type="danger" @click="removeAttachment(row)">
               删除
             </el-button>
           </template>
@@ -751,6 +768,10 @@ function sizeText(size: number) {
   gap: 12px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.replay-lock-alert {
+  margin-bottom: 10px;
 }
 
 .replay-toolbar {

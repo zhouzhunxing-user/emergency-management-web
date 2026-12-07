@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Plus } from '@element-plus/icons-vue'
 import {
@@ -43,6 +44,7 @@ import type {
   EvalTaskDetail,
 } from '@/types/evaluation'
 
+const route = useRoute()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const activeTab = ref<'system' | 'replay' | 'strategy'>('system')
@@ -79,7 +81,41 @@ const changeText = computed(() => {
 const createVisible = ref(false)
 const createPeriod = ref(periodText(String(new Date().getFullYear())) as string)
 
-onMounted(() => void loadTasks())
+onMounted(async () => {
+  await loadTasks()
+  void locateFromRoute()
+})
+
+watch(
+  () => route.query.taskId,
+  () => void locateFromRoute(),
+)
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    selectedId.value = undefined
+    detail.value = null
+    void loadTasks()
+  },
+)
+
+/** 站内信/总览带 taskId 进入时定位任务；列表没拉到就直接按 ID 加载详情，绝不静默丢弃。 */
+async function locateFromRoute() {
+  const taskId = Number(route.query.taskId)
+  if (!taskId || selectedId.value === taskId) return
+  const target = tasks.value.find((item) => item.taskId === taskId)
+  if (target) {
+    await selectTask(target, true)
+    return
+  }
+  try {
+    detail.value = await getEvalTaskDetail(taskId)
+    selectedId.value = taskId
+  } catch {
+    /* request 层提示 */
+  }
+}
 
 async function loadTasks() {
   loading.value = true
@@ -581,7 +617,7 @@ function switchTab(name: string | number) {
                 >
                   转办改进建议
                 </el-button>
-                <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
+                <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
                   保存草稿
                 </el-button>
               </div>

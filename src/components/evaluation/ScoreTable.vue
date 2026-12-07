@@ -15,7 +15,18 @@ withDefaults(
   },
 )
 
-const emit = defineEmits<{ change: [] }>()
+const emit = defineEmits<{ change: []; 'evidence-changed': [scoreId?: number] }>()
+
+/** 佐证材料计数（由父级 detail 回填，上传/删除后本地同步刷新）。 */
+const evidenceCounts = ref<Record<number, number>>({})
+
+function evidenceCountOf(row: EvalIndicatorNode) {
+  const scoreId = row.score?.scoreId
+  if (scoreId && evidenceCounts.value[scoreId] !== undefined) {
+    return evidenceCounts.value[scoreId]
+  }
+  return row.score?.evidenceCount ?? 0
+}
 
 const evidenceVisible = ref(false)
 const evidenceScoreId = ref<number>()
@@ -54,11 +65,23 @@ function applyGrade(indicator: EvalIndicatorNode, label: string) {
   emit('change')
 }
 
+/** 清单类档位：优先读指标 gradeOptions，空则兜底 是/部分/否。 */
+function checklistOptions(indicator: EvalIndicatorNode) {
+  const options = parseGradeOptions(indicator.gradeOptions)
+  if (options.length) return options
+  return [
+    { name: '是', score: 100 },
+    { name: '部分', score: 60 },
+    { name: '否', score: 0 },
+  ]
+}
+
 function applyChecklist(indicator: EvalIndicatorNode, label: string | number | boolean | undefined) {
   const score = ensureScore(indicator)
   const text = String(label ?? '')
   score.gradeLabel = text
-  score.score = text === '是' ? 100 : text === '部分' ? 60 : text === '否' ? 0 : null
+  const hit = checklistOptions(indicator).find((item) => item.name === text)
+  score.score = hit?.score ?? null
   emit('change')
 }
 
@@ -112,6 +135,10 @@ function openEvidence(indicator: EvalIndicatorNode) {
   evidenceName.value = indicator.indicatorName
   evidenceVisible.value = true
 }
+
+function bumpEvidence(scoreId: number) {
+  evidenceCounts.value[scoreId] = (evidenceCounts.value[scoreId] ?? 0) + 1
+}
 </script>
 
 <template>
@@ -136,13 +163,14 @@ function openEvidence(indicator: EvalIndicatorNode) {
             <div class="indicator-name">{{ row.indicatorName }}</div>
             <div v-if="row.standardDesc" class="indicator-desc">{{ row.standardDesc }}</div>
             <el-button
-              v-if="row.evidenceRequired"
+              v-if="row.evidenceRequired || row.score?.evidenceCount"
               link
               type="primary"
               size="small"
               @click="openEvidence(row)"
             >
-              佐证材料
+              佐证材料（{{ evidenceCountOf(row) }}）
+              <span v-if="row.evidenceRequired" class="evidence-required">必填</span>
             </el-button>
           </template>
         </el-table-column>
@@ -164,8 +192,12 @@ function openEvidence(indicator: EvalIndicatorNode) {
           <template #default="{ row }">
             <div v-if="row.score?.notApplicable === 1" class="muted">不适用</div>
             <template v-else>
+              <!-- 人工评分 -->
+              <span v-if="row.scoreType === 'MANUAL' && !editable" class="readonly-score">
+                人工评分（{{ scoreText(row.score?.score) }}）
+              </span>
               <el-input-number
-                v-if="row.scoreType === 'MANUAL' && editable"
+                v-else-if="row.scoreType === 'MANUAL' && editable"
                 :model-value="row.score?.score ?? undefined"
                 :min="0"
                 :max="100"
@@ -174,6 +206,9 @@ function openEvidence(indicator: EvalIndicatorNode) {
                 controls-position="right"
                 @update:model-value="(value: number | undefined) => setScore(row, value)"
               />
+              <span v-if="row.scoreType === 'GRADE' && !editable" class="readonly-score">
+                {{ row.score?.gradeLabel || '未评' }}
+              </span>
               <el-select
                 v-else-if="row.scoreType === 'GRADE' && editable"
                 :model-value="row.score?.gradeLabel ?? ''"
@@ -188,15 +223,18 @@ function openEvidence(indicator: EvalIndicatorNode) {
                   :value="option.name"
                 />
               </el-select>
+              <span v-if="row.scoreType === 'CHECKLIST' && !editable" class="readonly-score">
+                {{ row.score?.gradeLabel || '未评' }}
+              </span>
               <el-radio-group
                 v-else-if="row.scoreType === 'CHECKLIST' && editable"
                 :model-value="row.score?.gradeLabel ?? ''"
                 size="small"
                 @update:model-value="(value: string | number | boolean | undefined) => applyChecklist(row, value)"
               >
-                <el-radio-button value="是">是</el-radio-button>
-                <el-radio-button value="部分">部分</el-radio-button>
-                <el-radio-button value="否">否</el-radio-button>
+                <el-radio-button v-for="option in checklistOptions(row)" :key="option.name" :value="option.name">
+                  {{ option.name }}
+                </el-radio-button>
               </el-radio-group>
               <div v-else class="formula">
                 <span>自动 {{ scoreText(row.score?.autoScore) }}</span>
@@ -232,7 +270,13 @@ function openEvidence(indicator: EvalIndicatorNode) {
                     <el-button link size="small" @click="toAuto(row)">恢复自动</el-button>
                   </template>
                 </template>
-                <span v-else class="muted">取数评分</span>
+                <span v-else-if="row.score?.manualFlag === 1" class="readonly-score">
+                  人工覆写（原自动 {{ scoreText(row.score?.autoScore) }}）· 理由：{{ row.score?.overrideReason || '—' }}
+                </span>
+                <span v-else class="readonly-score">
+                  自动 {{ scoreText(row.score?.autoScore) }}
+                  <span v-if="row.score?.autoValueText" class="muted">{{ row.score.autoValueText }}</span>
+                </span>
               </div>
             </template>
           </template>
@@ -277,7 +321,7 @@ function openEvidence(indicator: EvalIndicatorNode) {
       :score-id="evidenceScoreId"
       :indicator-name="evidenceName"
       :editable="editable"
-      @changed="emit('change')"
+      @changed="evidenceScoreId && bumpEvidence(evidenceScoreId); emit('evidence-changed', evidenceScoreId)"
     />
   </div>
 </template>
@@ -336,6 +380,17 @@ function openEvidence(indicator: EvalIndicatorNode) {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.readonly-score {
+  color: var(--text-regular);
+  font-size: 12px;
+}
+
+.evidence-required {
+  margin-left: 4px;
+  color: var(--warning, #d48806);
+  font-size: 11px;
 }
 
 .muted {

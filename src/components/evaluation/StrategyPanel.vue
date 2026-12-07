@@ -50,10 +50,20 @@ const form = reactive({
 })
 
 const selected = computed(() => strategies.value.find((item) => item.strategyId === selectedId.value))
+// 仅草稿可编辑；新建（未选中）始终可编辑
+const formEditable = computed(() => canEdit.value && (!selected.value || selected.value.status === 'DRAFT'))
 
 onMounted(async () => {
   await Promise.all([load(), loadPlans()])
 })
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    selectedId.value = undefined
+    void Promise.all([load(), loadPlans()])
+  },
+)
 
 async function loadPlans() {
   try {
@@ -200,9 +210,6 @@ async function remove() {
   }
 }
 
-watch(selectedId, () => {
-  if (selectedId.value) void loadDiff()
-})
 </script>
 
 <template>
@@ -245,7 +252,7 @@ watch(selectedId, () => {
       <div class="strategy-toolbar">
         <span class="section-title">{{ selectedId ? '策略详情' : '新建策略' }}</span>
         <div class="strategy-actions">
-          <el-button v-if="canEdit" type="primary" :loading="saving" @click="save">保存</el-button>
+          <el-button v-if="formEditable" type="primary" :loading="saving" @click="save">保存</el-button>
           <el-button
             v-if="canEdit && selected && selected.status !== 'ACTIVE'"
             @click="enable"
@@ -273,10 +280,10 @@ watch(selectedId, () => {
       <el-form label-position="top" class="strategy-form">
         <div class="form-grid">
           <el-form-item label="策略名称" required>
-            <el-input v-model="form.name" maxlength="100" :disabled="!canEdit" />
+            <el-input v-model="form.name" maxlength="100" :disabled="!formEditable" />
           </el-form-item>
           <el-form-item label="适用场景">
-            <el-select v-model="form.scenarioCategory" clearable style="width: 100%" :disabled="!canEdit">
+            <el-select v-model="form.scenarioCategory" clearable style="width: 100%" :disabled="!formEditable">
               <el-option
                 v-for="item in SCENARIO_OPTIONS"
                 :key="item"
@@ -291,7 +298,7 @@ watch(selectedId, () => {
               clearable
               filterable
               style="width: 100%"
-              :disabled="!canEdit"
+              :disabled="!formEditable"
             >
               <el-option
                 v-for="plan in plans"
@@ -309,21 +316,21 @@ watch(selectedId, () => {
             :rows="2"
             maxlength="1000"
             show-word-limit
-            :disabled="!canEdit"
+            :disabled="!formEditable"
           />
         </el-form-item>
         <div class="form-grid">
           <el-form-item label="预计到场时长（分钟）">
-            <el-input-number v-model="form.arrive" :min="0" :precision="1" style="width: 100%" :disabled="!canEdit" />
+            <el-input-number v-model="form.arrive" :min="0" :precision="1" style="width: 100%" :disabled="!formEditable" />
           </el-form-item>
           <el-form-item label="预计恢复通行时长（分钟）">
-            <el-input-number v-model="form.recover" :min="0" :precision="1" style="width: 100%" :disabled="!canEdit" />
+            <el-input-number v-model="form.recover" :min="0" :precision="1" style="width: 100%" :disabled="!formEditable" />
           </el-form-item>
           <el-form-item label="预计影响范围（公里）">
-            <el-input-number v-model="form.range" :min="0" :precision="1" style="width: 100%" :disabled="!canEdit" />
+            <el-input-number v-model="form.range" :min="0" :precision="1" style="width: 100%" :disabled="!formEditable" />
           </el-form-item>
           <el-form-item label="预计处置成本（万元）">
-            <el-input-number v-model="form.cost" :min="0" :precision="2" style="width: 100%" :disabled="!canEdit" />
+            <el-input-number v-model="form.cost" :min="0" :precision="2" style="width: 100%" :disabled="!formEditable" />
           </el-form-item>
         </div>
       </el-form>

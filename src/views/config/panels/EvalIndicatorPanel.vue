@@ -428,6 +428,12 @@ async function remove(row: EvalIndicatorSystem) {
     /* request 层提示 */
   }
 }
+watch(
+  () => authStore.scopeVersion,
+  () => void load(),
+)
+
+defineExpose({ load })
 </script>
 
 <template>

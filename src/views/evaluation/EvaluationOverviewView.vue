@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
@@ -8,6 +8,8 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { getEvalOverview, pageEvalTasks } from '@/api/evaluation'
+import { pageReports } from '@/api/visualization'
+import type { Report } from '@/types/visualization'
 import { useAuthStore } from '@/stores/auth'
 import {
   EVAL_STATUS_LABELS,
@@ -19,6 +21,7 @@ import {
 } from '@/utils/evaluation'
 import type { EvalOverview, EvalTask } from '@/types/evaluation'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
@@ -30,6 +33,8 @@ const loading = ref(false)
 const overview = ref<EvalOverview | null>(null)
 const todoTasks = ref<EvalTask[]>([])
 const coverageTasks = ref<EvalTask[]>([])
+const onlyOverdue = ref(false)
+const recentReports = ref<Report[]>([])
 
 const typeOrder = ['SYSTEM', 'CAPABILITY', 'PLAN', 'EFFECT', 'LOSS']
 
@@ -65,49 +70,26 @@ function todoReason(task: EvalTask) {
 const todoRows = computed(() =>
   todoTasks.value
     .filter((task) => (filter.evalType ? task.evalType === filter.evalType : true))
+    .filter((task) => (onlyOverdue.value ? task.overdue === true : true))
     .map((task) => ({ ...task, reason: todoReason(task) })),
 )
 
-onMounted(() => void load())
-
-async function load() {
-  loading.value = true
-  try {
-    const [summary, todoPage, coveragePage] = await Promise.all([
-      getEvalOverview(filter.period || undefined),
-      pageEvalTasks({ page: 1, pageSize: 100, status: 'DRAFT' }),
-      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT' }),
-    ])
-    overview.value = summary
-    todoTasks.value = todoPage.records
-    coverageTasks.value = coveragePage.records
-  } catch {
-    overview.value = null
-    todoTasks.value = []
-    coverageTasks.value = []
-  } finally {
-    loading.value = false
+/** 打开评估任务并带 taskId 定位参数。 */
+function openTask(task: EvalTask) {
+  if (!canOpenType(task.evalType)) {
+    ElMessage.warning('没有该评估页面的访问权限，请联系管理员授权')
+    return
   }
+  void router.push({ path: taskPath(task), query: { taskId: String(task.taskId) } })
 }
 
-function reset() {
-  filter.period = periodText(String(currentYear)) as string
-  filter.evalType = ''
-  void load()
-}
-
-function taskPath(task: EvalTask) {
-  return taskPathForType(task.evalType)
-}
-
-function taskPathForType(evalType: string) {
-  return {
-    SYSTEM: '/evaluation/system',
-    CAPABILITY: '/evaluation/capability',
-    PLAN: '/evaluation/plan',
-    EFFECT: '/evaluation/effect',
-    LOSS: '/evaluation/loss',
-  }[evalType] || '/evaluation/overview'
+/** 查看报告：无报告菜单权时提示而非跳 403。 */
+function openReport(row: Report) {
+  if (!authStore.hasPermission('visual:report:list')) {
+    ElMessage.warning('没有报告管理页面的访问权限')
+    return
+  }
+  void router.push({ path: '/visualization/reports', query: { reportId: String(row.reportId) } })
 }
 
 /** 各评估子页对应的菜单权限，未授权时不允许跳转，避免点开即 403。 */
@@ -124,12 +106,60 @@ function canOpenType(evalType: string) {
   return !permission || authStore.hasPermission(permission)
 }
 
-function openTask(task: EvalTask) {
-  if (!canOpenType(task.evalType)) {
-    ElMessage.warning('没有该评估页面的访问权限，请联系管理员授权')
-    return
+function taskPath(task: EvalTask) {
+  return taskPathForType(task.evalType)
+}
+
+function taskPathForType(evalType: string) {
+  return {
+    SYSTEM: '/evaluation/system',
+    CAPABILITY: '/evaluation/capability',
+    PLAN: '/evaluation/plan',
+    EFFECT: '/evaluation/effect',
+    LOSS: '/evaluation/loss',
+  }[evalType] || '/evaluation/overview'
+}
+
+onMounted(() => {
+  if (route.query.overdue === '1') {
+    onlyOverdue.value = true
   }
-  void router.push(taskPath(task))
+  void load()
+})
+
+watch(
+  () => authStore.scopeVersion,
+  () => void load(),
+)
+
+async function load() {
+  loading.value = true
+  try {
+    const [summary, todoPage, coveragePage, reportPage] = await Promise.all([
+      getEvalOverview(filter.period || undefined),
+      pageEvalTasks({ page: 1, pageSize: 100, status: 'DRAFT', period: filter.period || undefined }),
+      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT', period: filter.period || undefined }),
+      pageReports({ pageNum: 1, pageSize: 5 }),
+    ])
+    overview.value = summary
+    todoTasks.value = todoPage.records
+    coverageTasks.value = coveragePage.records
+    recentReports.value = reportPage.records
+  } catch {
+    overview.value = null
+    todoTasks.value = []
+    coverageTasks.value = []
+    recentReports.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function reset() {
+  filter.period = periodText(String(currentYear)) as string
+  filter.evalType = ''
+  onlyOverdue.value = false
+  void load()
 }
 </script>
 
@@ -153,6 +183,7 @@ function openTask(task: EvalTask) {
             :value="periodText(String(year)) as string"
           />
         </el-select>
+        <el-checkbox v-model="onlyOverdue">仅看逾期任务</el-checkbox>
         <el-select v-model="filter.evalType" placeholder="评估类型" clearable style="width: 180px">
           <el-option
             v-for="type in typeOrder"
@@ -259,7 +290,28 @@ function openTask(task: EvalTask) {
         <span>最近评估报告</span>
         <span class="muted">报告生成与归档在报告管理中查看</span>
       </div>
-      <el-empty description="暂无评估报告" :image-size="60" />
+      <el-table
+        v-if="recentReports.length"
+        :data="recentReports"
+        size="small"
+        empty-text="暂无评估报告"
+      >
+        <el-table-column prop="reportNo" label="报告编号" width="180" />
+        <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="reportType" label="类型" width="140" />
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }">
+            <AppStatusTag :status="row.status" :type="statusTone(row.status)" />
+          </template>
+        </el-table-column>
+        <el-table-column prop="updateTime" label="更新时间" width="170" />
+        <el-table-column label="操作" width="80" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openReport(row)">查看</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-else description="暂无评估报告" :image-size="60" />
     </div>
   </section>
 </template>

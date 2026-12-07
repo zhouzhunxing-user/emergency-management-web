@@ -49,7 +49,11 @@ async function load() {
 }
 
 async function upload(options: UploadRequestOptions) {
-  if (!props.scoreId || uploading.value) return
+  if (!props.scoreId) {
+    ElMessage.warning('请先保存草稿后再上传佐证材料')
+    return
+  }
+  if (uploading.value) return
   uploading.value = true
   try {
     await uploadCommonAttachment('EVAL_EVIDENCE', props.scoreId, options.file)

@@ -5,6 +5,7 @@ import type {
   EvalIndicatorSystem,
   EvalLossDetail,
   EvalLossItem,
+  EvalLossLog,
   EvalLossStandard,
   EvalObject,
   EvalOutcome,
@@ -291,6 +292,12 @@ export function adjustEvalReward(
 
 export function revokeEvalReward(id: number, note: string) {
   return request.post<void>(`/emgEvalLoss/rewards/${id}/revoke`, { note })
+}
+
+/** 成本/损失核定操作日志：SAVE/CONFIRM/REVOKE 全留痕。 */
+export function getEvalLossLogs(taskId: number, bizType?: 'COST' | 'LOSS') {
+  const query = bizType ? `?bizType=${bizType}` : ''
+  return request.get<EvalLossLog[]>(`/emgEvalLoss/${taskId}/logs${query}`)
 }
 
 export function listEvalRewardLogs(id: number) {

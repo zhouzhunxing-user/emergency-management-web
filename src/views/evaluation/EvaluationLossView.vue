@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import {
   addEvalReward,
+  editEvalReward,
   addEvalTask,
   adjustEvalReward,
   cancelEvalTask,
@@ -15,6 +16,7 @@ import {
   confirmEvalReward,
   generateEvalReport,
   getEvalLossDetail,
+  getEvalLossLogs,
   getEvalObjects,
   getEvalReport,
   listEvalRewardLogs,
@@ -38,6 +40,7 @@ import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import {
   COST_CATEGORY_LABELS,
+  EVAL_STATUS_LABELS,
   DEGREE_LABELS,
   LOSS_CATEGORY_LABELS,
   REWARD_KIND_LABELS,
@@ -51,6 +54,7 @@ import type {
   EvalCostItem,
   EvalLossDetail,
   EvalLossItem,
+  EvalLossLog,
   EvalLossStandard,
   EvalObject,
   EvalReward,
@@ -122,8 +126,12 @@ const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('ev
 const canReplay = computed(() => !readOnly.value && authStore.hasPermission('eval:replay:edit'))
 const canViewReport = computed(() => authStore.hasPermission('visual:report:list'))
 const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
-const costEditable = computed(() => editable.value && canCostEdit.value)
-const lossEditable = computed(() => editable.value && canLossEdit.value)
+const costEditable = computed(
+  () => editable.value && canCostEdit.value && detail.value?.costStatus !== 'CONFIRMED',
+)
+const lossEditable = computed(
+  () => editable.value && canLossEdit.value && detail.value?.lossStatus !== 'CONFIRMED',
+)
 const replayVisible = ref(false)
 const improvementVisible = ref(false)
 const conclusion = ref('')
@@ -202,7 +210,41 @@ const lossChartOption = computed<EChartsOption>(() => {
   }
 })
 
-onMounted(() => void loadTasks())
+onMounted(async () => {
+  await loadTasks()
+  void locateFromRoute()
+})
+
+watch(
+  () => route.query.taskId,
+  () => void locateFromRoute(),
+)
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    selectedId.value = undefined
+    detail.value = null
+    void loadTasks()
+  },
+)
+
+/** 站内信/总览带 taskId 进入时定位损失任务；列表没拉到就直接按 ID 加载详情。 */
+async function locateFromRoute() {
+  const taskId = Number(route.query.taskId)
+  if (!taskId || selectedId.value === taskId) return
+  if (tasks.value.some((item) => item.taskId === taskId)) {
+    selectedId.value = taskId
+    await loadDetail()
+    return
+  }
+  try {
+    detail.value = await getEvalLossDetail(taskId)
+    selectedId.value = taskId
+  } catch {
+    /* request 层提示 */
+  }
+}
 
 async function loadTasks() {
   loading.value = true
@@ -401,14 +443,29 @@ function openLossDialog() {
   lossDialogVisible.value = true
 }
 
+/** 选中参考标准的单价，数量变化时按 数量 × 单价 联动重算金额。 */
+const selectedStandardUnitAmount = ref(0)
+
 function applyStandard(standardId?: number) {
   const standard = standards.value.find((item) => item.standardId === standardId)
-  if (!standard) return
+  if (!standard) {
+    selectedStandardUnitAmount.value = 0
+    return
+  }
   lossForm.category = standard.category
   lossForm.itemName = standard.itemName
   lossForm.unit = standard.unit ?? ''
-  lossForm.amount = Number(standard.unitAmount ?? 0)
+  selectedStandardUnitAmount.value = Number(standard.unitAmount ?? 0)
+  // 参考标准按 数量 × 单价 计价：数量缺省按 1 件套用
+  if (Number(lossForm.quantity) <= 0) lossForm.quantity = 1
+  lossForm.amount = Number((selectedStandardUnitAmount.value * Number(lossForm.quantity || 0)).toFixed(2))
   lossForm.basis = standard.basisDesc ?? ''
+}
+
+function onLossQuantityChange() {
+  if (lossForm.standardId && selectedStandardUnitAmount.value > 0) {
+    lossForm.amount = Number((selectedStandardUnitAmount.value * Number(lossForm.quantity || 0)).toFixed(2))
+  }
 }
 
 function addLossRow() {
@@ -595,11 +652,43 @@ const rewardForm = reactive({
 const adjustVisible = ref(false)
 const adjustForm = reactive({ rewardId: 0, measure: '', basis: '', note: '' })
 const logVisible = ref(false)
+// 与后端 requireRewardWritable 口径一致：CONFIRMED 任务也能维护奖励
+const rewardEditable = computed(() => detail.value?.rewardEditable === true && !readOnly.value)
 const rewardLogs = ref<EvalRewardLog[]>([])
 const logTitle = ref('')
+const lossLogVisible = ref(false)
+const lossLogTitle = ref('')
+const lossLogs = ref<EvalLossLog[]>([])
+const REWARD_LOG_ACTION_LABELS: Record<string, string> = {
+  CREATE: '新建',
+  EDIT: '编辑',
+  CONFIRM: '确认',
+  ADJUST: '调整',
+  REVOKE: '撤销',
+}
+const LOSS_LOG_ACTION_LABELS: Record<string, string> = {
+  SAVE: '保存',
+  CONFIRM: '核定',
+  REVOKE: '撤销核定',
+}
+
+/** 打开成本/损失核定日志弹窗。 */
+async function showLossLogs(bizType: 'COST' | 'LOSS') {
+  if (!selectedId.value) return
+  lossLogTitle.value = bizType === 'COST' ? '处置成本核定日志' : '灾害损失核定日志'
+  try {
+    lossLogs.value = await getEvalLossLogs(selectedId.value, bizType)
+    lossLogVisible.value = true
+  } catch {
+    lossLogs.value = []
+  }
+}
+
+const editingRewardId = ref<number | null>(null)
 
 function openRewardDialog(kind: 'REWARD' | 'DUTY') {
   rewardKind.value = kind
+  editingRewardId.value = null
   rewardForm.targetType = kind === 'REWARD' ? 'UNIT' : 'PERSON'
   rewardForm.targetName = ''
   rewardForm.deed = ''
@@ -608,23 +697,42 @@ function openRewardDialog(kind: 'REWARD' | 'DUTY') {
   rewardDialogVisible.value = true
 }
 
-async function createReward() {
+/** 编辑待确认奖励：复用新增弹窗，提交时按 editingRewardId 分流。 */
+function openEditReward(item: EvalReward) {
+  if (!item.rewardId) return
+  rewardKind.value = item.kind === 'DUTY' ? 'DUTY' : 'REWARD'
+  editingRewardId.value = item.rewardId
+  rewardForm.targetType = item.targetType === 'PERSON' ? 'PERSON' : 'UNIT'
+  rewardForm.targetName = item.targetName ?? ''
+  rewardForm.deed = item.deed ?? ''
+  rewardForm.basis = item.basis ?? ''
+  rewardForm.measure = item.measure ?? ''
+  rewardDialogVisible.value = true
+}
+
+async function submitReward() {
   if (!selectedId.value) return
   if (!rewardForm.targetName.trim() || !rewardForm.deed.trim()) {
     ElMessage.warning('请填写对象和主要事迹或主要问题')
     return
   }
   try {
-    await addEvalReward(selectedId.value, {
+    const payload = {
       kind: rewardKind.value,
       targetType: rewardForm.targetType,
       targetName: rewardForm.targetName.trim(),
       deed: rewardForm.deed.trim(),
       basis: rewardForm.basis || null,
       measure: rewardForm.measure || null,
-    })
+    }
+    if (editingRewardId.value) {
+      await editEvalReward(editingRewardId.value, payload)
+      ElMessage.success('建议已更新')
+    } else {
+      await addEvalReward(selectedId.value, payload)
+      ElMessage.success('建议已登记')
+    }
     rewardDialogVisible.value = false
-    ElMessage.success('建议已登记')
     await loadDetail()
   } catch {
     /* request 层提示 */
@@ -818,7 +926,7 @@ async function submitCreateEventTask() {
             <div class="conclusion-card__head">
               <span>评估结论</span>
               <AppStatusTag
-                :status="statusLabel(detail.task.status)"
+                :status="EVAL_STATUS_LABELS[detail.task.status] || detail.task.status"
                 :type="statusTone(detail.task.status)"
               />
             </div>
@@ -884,6 +992,8 @@ async function submitCreateEventTask() {
               >
                 撤销核定
               </el-button>
+              <el-button @click="showLossLogs('COST')">核定日志</el-button>
+              <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
               <el-button
                 v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
                 @click="generateReport"
@@ -1060,8 +1170,27 @@ async function submitCreateEventTask() {
               处置结果登记：直接经济损失 {{ amountText(detail.outcome.directLoss) }} 万元，
               通行费损失 {{ amountText(detail.outcome.tollLoss) }} 万元，
               死亡 {{ detail.outcome.deathCount ?? 0 }} 人、受伤 {{ detail.outcome.injuryCount ?? 0 }} 人。
-              <span v-if="detail.outcome.directLoss !== null && detail.outcome.directLoss !== undefined && Number(detail.outcome.directLoss) !== lossTotal" class="warn">
-                与直接经济损失合计不一致，请核对。
+              <span
+                v-if="
+                  detail.outcome.directLoss !== null &&
+                  detail.outcome.directLoss !== undefined &&
+                  Math.abs(Number(detail.outcome.directLoss) - (detail.directLossAmount ?? 0)) > 0.01
+                "
+                class="warn"
+              >
+                直接损失（路产/车辆/伤亡 {{ detail.directLossAmount }} 万元）与处置结果登记
+                {{ detail.outcome.directLoss }} 万元不一致，请核对。
+              </span>
+              <span
+                v-if="
+                  detail.outcome.tollLoss !== null &&
+                  detail.outcome.tollLoss !== undefined &&
+                  Math.abs(Number(detail.outcome.tollLoss) - (detail.tollLossAmount ?? 0)) > 0.01
+                "
+                class="warn"
+              >
+                通行费损失（{{ detail.tollLossAmount }} 万元）与处置结果登记
+                {{ detail.outcome.tollLoss }} 万元不一致，请核对。
               </span>
             </div>
             <div class="chart-block">
@@ -1072,10 +1201,10 @@ async function submitCreateEventTask() {
 
           <el-tab-pane label="奖励与责任" name="reward">
             <div class="tab-toolbar">
-              <el-button v-if="canRewardEdit && editable" :icon="Plus" @click="openRewardDialog('REWARD')">
+              <el-button v-if="canRewardEdit && rewardEditable" :icon="Plus" @click="openRewardDialog('REWARD')">
                 新增奖励建议
               </el-button>
-              <el-button v-if="canRewardEdit && editable" :icon="Plus" @click="openRewardDialog('DUTY')">
+              <el-button v-if="canRewardEdit && rewardEditable" :icon="Plus" @click="openRewardDialog('DUTY')">
                 新增责任认定建议
               </el-button>
             </div>
@@ -1099,7 +1228,7 @@ async function submitCreateEventTask() {
                   <div v-if="item.basis" class="reward-card__line">认定依据：{{ item.basis }}</div>
                   <div class="reward-card__actions">
                     <el-button
-                      v-if="canRewardConfirm && editable && item.status === 'PENDING'"
+                      v-if="canRewardConfirm && rewardEditable && ['PENDING', 'ADJUSTED'].includes(item.status)"
                       link
                       type="primary"
                       @click="confirmReward(item)"
@@ -1107,7 +1236,7 @@ async function submitCreateEventTask() {
                       确认
                     </el-button>
                     <el-button
-                      v-if="canRewardConfirm && editable && ['PENDING', 'CONFIRMED'].includes(item.status)"
+                      v-if="canRewardConfirm && rewardEditable && ['PENDING', 'CONFIRMED', 'ADJUSTED'].includes(item.status)"
                       link
                       type="primary"
                       @click="openAdjust(item)"
@@ -1115,7 +1244,15 @@ async function submitCreateEventTask() {
                       调整
                     </el-button>
                     <el-button
-                      v-if="canRewardConfirm && editable && ['PENDING', 'CONFIRMED'].includes(item.status)"
+                      v-if="canRewardEdit && rewardEditable && item.status === 'PENDING'"
+                      link
+                      type="primary"
+                      @click="openEditReward(item)"
+                    >
+                      编辑
+                    </el-button>
+                    <el-button
+                      v-if="canRewardConfirm && rewardEditable && ['PENDING', 'CONFIRMED', 'ADJUSTED'].includes(item.status)"
                       link
                       type="danger"
                       @click="revokeReward(item)"
@@ -1182,7 +1319,13 @@ async function submitCreateEventTask() {
             </el-select>
           </el-form-item>
           <el-form-item label="数量">
-            <el-input-number v-model="lossForm.quantity" :min="0" :precision="2" style="width: 100%" />
+            <el-input-number
+              v-model="lossForm.quantity"
+              :min="0"
+              :precision="2"
+              style="width: 100%"
+              @change="onLossQuantityChange"
+            />
           </el-form-item>
           <el-form-item label="单位">
             <el-input v-model="lossForm.unit" maxlength="20" />
@@ -1229,7 +1372,7 @@ async function submitCreateEventTask() {
       </el-form>
       <template #footer>
         <el-button @click="rewardDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="createReward">保存</el-button>
+        <el-button type="primary" @click="submitReward">保存</el-button>
       </template>
     </el-dialog>
 
@@ -1251,13 +1394,33 @@ async function submitCreateEventTask() {
       </template>
     </el-dialog>
 
+    <el-dialog v-model="lossLogVisible" :title="lossLogTitle" width="680px">
+      <el-table :data="lossLogs" size="small" empty-text="暂无操作记录">
+        <el-table-column prop="logTime" label="时间" width="160" />
+        <el-table-column label="动作" width="100">
+          <template #default="{ row }">{{ LOSS_LOG_ACTION_LABELS[row.action] || row.action }}</template>
+        </el-table-column>
+        <el-table-column prop="operator" label="操作人" width="100" />
+        <el-table-column label="状态变化" width="170">
+          <template #default="{ row }">{{ row.statusFrom || '—' }} → {{ row.statusTo || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
+      </el-table>
+      <template #footer>
+        <el-button @click="lossLogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="logVisible" :title="`变更历史 · ${logTitle}`" width="620px">
       <el-table :data="rewardLogs" size="small" empty-text="暂无变更记录">
         <el-table-column prop="logTime" label="时间" width="160" />
-        <el-table-column prop="action" label="动作" width="90" />
-        <el-table-column label="状态变化" width="150">
+        <el-table-column label="动作" width="100">
+          <template #default="{ row }">{{ REWARD_LOG_ACTION_LABELS[row.action] || row.action }}</template>
+        </el-table-column>
+        <el-table-column label="状态变化" width="170">
           <template #default="{ row }">
-            {{ row.statusFrom || '—' }} → {{ row.statusTo || '—' }}
+            {{ REWARD_STATUS_LABELS[row.statusFrom] || row.statusFrom || '—' }} →
+            {{ REWARD_STATUS_LABELS[row.statusTo] || row.statusTo || '—' }}
           </template>
         </el-table-column>
         <el-table-column prop="operator" label="操作人" width="90" />

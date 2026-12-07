@@ -425,6 +425,9 @@ async function loadGroupCandidates() {
   }
 }
 
+const evalIndicatorRef = ref<{ load: () => Promise<void> } | null>(null)
+const evalSettingRef = ref<{ load: () => Promise<void> } | null>(null)
+
 async function refreshAll() {
   if (activeTab.value === 'patrol') {
     await patrolPlans.value?.load()
@@ -448,6 +451,14 @@ async function refreshAll() {
   }
   if (activeTab.value === 'integration') {
     await integrationPanel.value?.load()
+    return
+  }
+  if (activeTab.value === 'evalIndicator') {
+    await evalIndicatorRef.value?.load()
+    return
+  }
+  if (activeTab.value === 'evalSetting') {
+    await evalSettingRef.value?.load()
     return
   }
   await Promise.all([loadShifts(), loadRule(), loadSpecialDates()])
@@ -884,8 +895,13 @@ function dateTypeLabel(type: string) {
         <EvalIndicatorPanel
           v-if="activeTab === 'evalIndicator'"
           :key="authStore.scopeVersion"
+          ref="evalIndicatorRef"
         />
-        <EvalSettingPanel v-if="activeTab === 'evalSetting'" :key="authStore.scopeVersion" />
+        <EvalSettingPanel
+          v-if="activeTab === 'evalSetting'"
+          :key="authStore.scopeVersion"
+          ref="evalSettingRef"
+        />
         <el-table
           v-if="activeTab === 'shifts'"
           v-loading="shiftLoading"

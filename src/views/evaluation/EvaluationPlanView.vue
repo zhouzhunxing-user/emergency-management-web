@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download } from '@element-plus/icons-vue'
 import {
   addEvalTask,
+  calculateEvalTask,
   cancelEvalTask,
   confirmEvalTask,
   downloadEvalTask,
@@ -54,6 +55,52 @@ const selectedPlan = computed(() => plans.value.find((item) => item.objectId ===
 const dimensions = computed(() => detail.value?.dimensions ?? [])
 
 onMounted(() => void loadAll())
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    selectedPlanId.value = undefined
+    detail.value = null
+    void loadAll()
+  },
+)
+
+// 该预案全部非取消任务（多期复评切换用）
+const planTasks = computed(() =>
+  tasks.value.filter((item) => item.planId === selectedPlanId.value || item.objectId === selectedPlanId.value),
+)
+
+/** 发起评估按钮：该预案没有进行中的 DRAFT 任务即可再发起新一期评估。 */
+const canStartNewPeriod = computed(
+  () => Boolean(selectedPlanId.value) && !planTasks.value.some((item) => item.status === 'DRAFT'),
+)
+
+const periodDialogVisible = ref(false)
+const newPeriod = ref('')
+
+function openPeriodDialog() {
+  newPeriod.value = periodText(String(new Date().getFullYear())) as string
+  periodDialogVisible.value = true
+}
+
+/** 多期复评：允许对同一预案发起新期间任务（后端按期间防重）。 */
+async function createTaskForPeriod() {
+  if (!selectedPlanId.value || !newPeriod.value) return
+  try {
+    const id = await addEvalTask({
+      evalType: 'PLAN',
+      objectId: selectedPlanId.value,
+      period: periodText(newPeriod.value),
+    })
+    ElMessage.success('新一期评估任务已创建')
+    periodDialogVisible.value = false
+    const page = await pageEvalTasks({ page: 1, pageSize: 200, evalType: 'PLAN' })
+    tasks.value = page.records
+    await loadDetail(id)
+  } catch {
+    /* request 层提示 */
+  }
+}
 
 async function loadAll() {
   loading.value = true
@@ -277,6 +324,18 @@ function handleMore(command: string) {
   if (command === 'cancel') void cancel()
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
+  else if (command === 'calculate') void recalculate()
+}
+
+/** 重新计算 3 项自动取数指标并刷新详情。 */
+async function recalculate() {
+  if (!detail.value?.task.taskId) return
+  try {
+    detail.value = await calculateEvalTask(detail.value.task.taskId)
+    ElMessage.success('自动指标已重算')
+  } catch {
+    /* request 层提示 */
+  }
 }
 </script>
 
@@ -308,6 +367,12 @@ function handleMore(command: string) {
             <el-button :icon="ArrowDown">更多</el-button>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item
+                  v-if="canScore && editable"
+                  command="calculate"
+                >
+                  重新计算
+                </el-dropdown-item>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
                 </el-dropdown-item>
@@ -331,6 +396,37 @@ function handleMore(command: string) {
       </template>
     </AppPageHeader>
 
+    <el-dialog v-model="periodDialogVisible" title="选择评估期间" width="420px">
+      <el-form label-position="top">
+        <el-form-item label="评估期间" required>
+          <el-select v-model="newPeriod" style="width: 100%" placeholder="选择年度/半年/季度">
+            <el-option
+              v-for="year in [new Date().getFullYear(), new Date().getFullYear() + 1]"
+              :key="year"
+              :label="`${year}年度`"
+              :value="`${year}年度`"
+            />
+            <el-option
+              v-for="year in [new Date().getFullYear()]"
+              :key="`${year}上半年`"
+              :label="`${year}年上半年`"
+              :value="`${year}年上半年`"
+            />
+            <el-option
+              v-for="year in [new Date().getFullYear()]"
+              :key="`${year}下半年`"
+              :label="`${year}年下半年`"
+              :value="`${year}下半年`"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="periodDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="createTaskForPeriod">发起评估</el-button>
+      </template>
+    </el-dialog>
+
     <ReadOnlyAlert v-if="readOnly" />
 
     <AppWorkspaceCard :padded="false">
@@ -338,10 +434,10 @@ function handleMore(command: string) {
         <EvaluationWorkspace aside-title="已发布预案" :loading="loading" flat>
           <template #aside-actions>
             <el-button
-              v-if="canScore && !readOnly && selectedPlan && !latestTask(selectedPlanId)"
+              v-if="canScore && !readOnly && selectedPlan && (canStartNewPeriod || !latestTask(selectedPlanId))"
               size="small"
               type="primary"
-              @click="createTask"
+              @click="openPeriodDialog"
             >
               发起评估
             </el-button>

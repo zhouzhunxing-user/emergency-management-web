@@ -154,7 +154,8 @@ export interface EvalReplayDetail {
   event: EvalReplayEvent | null
   replay: EvalReplay | null
   nodes: EvalReplayNode[]
-  editable: boolean
+  editable: boolean  /** 同事件已有已确认/出报告/归档任务，共享再现被锁定 */
+  lockedByTask?: boolean
 }
 
 export interface EvalPage<T> {
@@ -190,7 +191,8 @@ export interface EvalScore {
   actualText?: string | null
   diffText?: string | null
   evidenceAttachmentIds?: string | null
-  remark?: string | null
+  remark?: string | null  /** 佐证材料数量（detail 返回，不入库） */
+  evidenceCount?: number
 }
 
 export interface EvalIndicatorNode {
@@ -345,6 +347,19 @@ export interface EvalOutcome {
   satisfaction?: number | null
 }
 
+/** 成本/损失核定操作日志 */
+export interface EvalLossLog {
+  logId: number
+  taskId: number
+  bizType: 'COST' | 'LOSS'
+  action: 'SAVE' | 'CONFIRM' | 'REVOKE'
+  statusFrom?: string | null
+  statusTo?: string | null
+  note?: string | null
+  operator?: string | null
+  logTime?: string | null
+}
+
 export interface EvalLossDetail {
   task: EvalTask
   event: EvalReplayEvent | null
@@ -354,6 +369,12 @@ export interface EvalLossDetail {
   rewards: EvalReward[]
   costStatus: string
   lossStatus: string
+  /** 直接经济损失（万元）：路产+车辆+伤亡，不含通行费/环境/社会 */
+  directLossAmount: number
+  /** 通行费损失（万元） */
+  tollLossAmount: number
+  /** 与后端 requireRewardWritable 口径一致，CONFIRMED 任务也可维护奖励 */
+  rewardEditable: boolean
   costAmount: number
   lossAmount: number
   totalAmountWan: number
@@ -373,7 +394,8 @@ export interface EvalStrategy {
   preMetrics?: string | null
   preMetricList?: Array<{ code: string; name: string; unit: string; expected?: number | string | null }>
   status: 'DRAFT' | 'ACTIVE' | 'DISABLED'
-  createTime?: string
+  createTime?: string  /** 启用生效时间 */
+  activatedAt?: string | null
 }
 
 export interface EvalStrategyRequest {

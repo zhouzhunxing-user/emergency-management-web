@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref , watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Check, Refresh } from '@element-plus/icons-vue'
 import { getEvalSetting, saveEvalSetting } from '@/api/evaluation'
@@ -97,6 +97,12 @@ async function submit() {
     submitting.value = false
   }
 }
+watch(
+  () => authStore.scopeVersion,
+  () => void load(),
+)
+
+defineExpose({ load })
 </script>
 
 <template>
