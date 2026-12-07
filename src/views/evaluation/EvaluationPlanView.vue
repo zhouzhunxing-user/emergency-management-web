@@ -21,6 +21,7 @@ import {
 import { getPlanDoc } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -387,7 +388,7 @@ async function recalculate() {
 </script>
 
 <template>
-  <section class="eval-page">
+  <section class="eval-page app-page--fixed">
     <AppPageHeader
       title="预案评估"
       description="评估已发布预案的适用性、处置效果与危害性，低分预案自动提醒修订。"
@@ -613,8 +614,12 @@ async function recalculate() {
               <el-table :data="relatedEvents" size="small" empty-text="评估期间内没有使用该预案的事件">
                 <el-table-column prop="title" label="事件" min-width="220" show-overflow-tooltip />
                 <el-table-column prop="level" label="级别" width="80" />
-                <el-table-column prop="occurredAt" label="发生时间" width="160" />
-                <el-table-column prop="closedAt" label="结束时间" width="160" />
+                <el-table-column label="发生时间" width="160">
+                  <template #default="{ row }">{{ formatDateTime(row.occurredAt) }}</template>
+                </el-table-column>
+                <el-table-column label="结束时间" width="160">
+                  <template #default="{ row }">{{ formatDateTime(row.closedAt) }}</template>
+                </el-table-column>
               </el-table>
             </div>
           </div>
@@ -634,13 +639,15 @@ async function recalculate() {
 
 <style scoped>
 .eval-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .card-body {
-  padding: 12px 20px 16px;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 10px 16px 14px;
 }
 
 .plan-detail {

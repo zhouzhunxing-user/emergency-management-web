@@ -22,6 +22,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -377,7 +378,7 @@ async function submitCreateEventTask() {
 </script>
 
 <template>
-  <section class="eval-page">
+  <section class="eval-page app-page--fixed">
     <AppPageHeader
       title="处置效果评估"
       description="按预判与实际对比评估事件处置成效；事件必须完成过程再现后才能评分确认。"
@@ -491,7 +492,7 @@ async function submitCreateEventTask() {
                 />
               </div>
               <div class="task-item__meta">
-                <span>{{ task.eventLevel || '—' }} · {{ task.eventOccurredAt || '—' }}</span>
+                <span>{{ task.eventLevel || '—' }} · {{ formatDateTime(task.eventOccurredAt) }}</span>
                 <span v-if="task.overdue" class="text-danger">已逾期</span>
               </div>
             </div>
@@ -524,11 +525,11 @@ async function submitCreateEventTask() {
                   />
                 </div>
                 <div class="summary-meta">
-                  <span>发生时间：{{ detail.task.eventOccurredAt || '—' }}</span>
-                  <span>上报时间：{{ outcome?.reportedAt || '—' }}</span>
-                  <span>到场时间：{{ outcome?.arrivedAt || '—' }}</span>
-                  <span>恢复通行：{{ outcome?.recoveredAt || '—' }}</span>
-                  <span>结束时间：{{ detail.task.eventClosedAt || '—' }}</span>
+                  <span>发生时间：{{ formatDateTime(detail.task.eventOccurredAt) }}</span>
+                  <span>上报时间：{{ formatDateTime(outcome?.reportedAt) }}</span>
+                  <span>到场时间：{{ formatDateTime(outcome?.arrivedAt) }}</span>
+                  <span>恢复通行：{{ formatDateTime(outcome?.recoveredAt) }}</span>
+                  <span>结束时间：{{ formatDateTime(detail.task.eventClosedAt) }}</span>
                 </div>
               </div>
               <div class="summary-score">
@@ -631,13 +632,15 @@ async function submitCreateEventTask() {
 
 <style scoped>
 .eval-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .card-body {
-  padding: 12px 20px 16px;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 10px 16px 14px;
 }
 
 .task-detail {

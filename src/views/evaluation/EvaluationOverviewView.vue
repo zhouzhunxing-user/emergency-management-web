@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -201,7 +202,7 @@ function reset() {
 </script>
 
 <template>
-  <section class="eval-page">
+  <section class="eval-page app-page--scroll">
     <AppPageHeader
       title="评估总览"
       description="汇总五类评估的开展情况、待办任务与事件评估覆盖，点击指标进入对应页面。"
@@ -294,7 +295,9 @@ function reset() {
       <el-table v-loading="loading" :data="coverageTasks" size="small" empty-text="暂无事件评估任务">
         <el-table-column prop="objectName" label="事件" min-width="220" show-overflow-tooltip />
         <el-table-column prop="eventLevel" label="级别" width="80" />
-        <el-table-column prop="eventClosedAt" label="结束时间" width="160" />
+        <el-table-column label="结束时间" width="160">
+          <template #default="{ row }">{{ formatDateTime(row.eventClosedAt) }}</template>
+        </el-table-column>
         <el-table-column label="处置效果得分" width="130" align="right">
           <template #default="{ row }">{{ scoreText(row.totalScore) }}</template>
         </el-table-column>
@@ -352,7 +355,9 @@ function reset() {
             <AppStatusTag :status="reportStatusLabel(row.status)" :type="statusTone(row.status)" />
           </template>
         </el-table-column>
-        <el-table-column prop="updateTime" label="更新时间" width="170" />
+        <el-table-column label="更新时间" width="170">
+          <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="80" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openReport(row)">查看</el-button>
@@ -369,14 +374,6 @@ function reset() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
 }
 
 .type-cards {

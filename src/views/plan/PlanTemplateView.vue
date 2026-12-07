@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanTemplate,
@@ -583,19 +586,18 @@ async function submitFeedback() {
 </script>
 
 <template>
-  <section class="plan-page">
-    <header class="page-header">
-      <div>
-        <h2>预案模板</h2>
-        <p>沉淀处置流程、任务规则、联动物资与人员规则；模板发布后可直接用于预案编制和事件匹配。</p>
-      </div>
-      <div class="header-actions">
+  <section class="plan-page app-page--fixed">
+    <AppPageHeader
+      title="预案模板"
+      description="沉淀处置流程、任务规则、联动物资与人员规则，发布后可直接用于编制与事件匹配"
+    >
+      <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openTemplate()"
           >新建模板</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <el-alert
       v-if="authStore.readOnly"
@@ -605,7 +607,9 @@ async function submitFeedback() {
       title="当前为含下级监管视图，模板维护为只读，如需新增或修改请切换到本级。"
     />
 
-    <div class="page-card">
+    <div class="app-page__body">
+    <AppWorkspaceCard :padded="false">
+      <template #toolbar>
       <div class="filter-bar">
         <el-input
           v-model="keyword"
@@ -628,10 +632,12 @@ async function submitFeedback() {
         <el-button type="primary" plain :icon="Search" @click="searchTemplates">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
       </div>
+      </template>
 
       <el-table
         v-loading="loading"
         :data="pagedTemplates"
+        height="100%"
         size="small"
         row-key="templateId"
         empty-text="暂无预案模板"
@@ -682,7 +688,9 @@ async function submitFeedback() {
           </template>
         </el-table-column>
         <el-table-column prop="ownerName" label="维护人" width="90" />
-        <el-table-column prop="updateTime" label="更新时间" width="165" />
+        <el-table-column label="更新时间" width="165">
+          <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openView(row)">查看</el-button>
@@ -718,11 +726,14 @@ async function submitFeedback() {
           </template>
         </el-table-column>
       </el-table>
-      <AppPagination
-        v-model:page="templatePage"
-        v-model:page-size="templatePageSize"
-        :total="templates.length"
-      />
+      <template #footer>
+        <AppPagination
+          v-model:page="templatePage"
+          v-model:page-size="templatePageSize"
+          :total="templates.length"
+        />
+      </template>
+    </AppWorkspaceCard>
     </div>
 
     <!-- 新建 / 编辑 -->
@@ -1192,7 +1203,9 @@ async function submitFeedback() {
         <el-table-column prop="version" label="版本" width="90" />
         <el-table-column prop="operator" label="操作人" width="100" />
         <el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="createTime" label="时间" width="165" />
+        <el-table-column label="时间" width="165">
+          <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+        </el-table-column>
       </el-table>
     </el-drawer>
 
@@ -1249,45 +1262,14 @@ async function submitFeedback() {
 
 <style scoped>
 .plan-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-.page-header h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-.page-header p {
-  margin: 0;
-  color: var(--ink-4);
-  font-size: 13px;
-}
-.header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.page-card {
-  padding: 14px 16px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+  gap: var(--space-3);
 }
 .filter-bar {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
 }
 .table-head {
   display: flex;

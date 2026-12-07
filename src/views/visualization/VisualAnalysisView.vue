@@ -181,7 +181,7 @@ function reset() {
 </script>
 
 <template>
-  <section class="visual-page">
+  <section class="visual-page app-page--scroll">
     <AppPageHeader
       title="数据分析"
       description="当期与基准期对比、趋势与短期预测、类型与区域变化，并自动生成分析结论。"
@@ -330,14 +330,6 @@ function reset() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
 }
 
 .two-column {

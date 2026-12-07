@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { Download, Upload } from '@element-plus/icons-vue'
@@ -134,7 +135,9 @@ function sizeText(size: number) {
         <template #default="{ row }">{{ sizeText(row.fileSize) }}</template>
       </el-table-column>
       <el-table-column prop="uploaderName" label="上传人" width="90" />
-      <el-table-column prop="createTime" label="上传时间" width="160" />
+      <el-table-column label="上传时间" width="160">
+        <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+      </el-table-column>
       <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>

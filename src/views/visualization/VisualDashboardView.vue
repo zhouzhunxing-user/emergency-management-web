@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { EChartsOption } from 'echarts'
@@ -329,7 +330,7 @@ function goImport() {
 </script>
 
 <template>
-  <section class="visual-page">
+  <section class="visual-page app-page--scroll">
     <AppPageHeader
       title="综合态势"
       description="汇总事件数量、级别构成、区域风险与处置效率，点击指标或分类下钻到事件明细。"
@@ -397,7 +398,7 @@ function goImport() {
             <li v-for="row in recentMajor" :key="row.eventId" @click="openMajorDrawer(row)">
               <div class="major-list__top">
                 <AppStatusTag :status="row.level || '待确认'" :type="levelTone(row.level)" />
-                <span class="major-list__time">{{ row.occurredAt }}</span>
+                <span class="major-list__time">{{ formatDateTime(row.occurredAt) }}</span>
               </div>
               <div class="major-list__title">{{ row.title }}</div>
               <div class="major-list__meta">{{ row.category }} · {{ row.region || '未填写区域' }}</div>
@@ -451,14 +452,6 @@ function goImport() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
 }
 
 .chart-grid {

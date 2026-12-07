@@ -24,6 +24,8 @@ import {
   pushPlanEvent,
 } from '@/api/plan'
 import { createMovesFromEvent } from '@/api/resource'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
@@ -1020,19 +1022,18 @@ async function sinkTemplate() {
 </script>
 
 <template>
-  <section class="plan-page">
-    <header class="page-header">
-      <div>
-        <h2>方案生成</h2>
-        <p>登记或接收突发事件后确认级别、匹配预案模板，自动生成处置方案并推送协同调度，闭环后沉淀案例。</p>
-      </div>
-      <div class="header-actions">
+  <section class="plan-page app-page--fixed">
+    <AppPageHeader
+      title="方案生成"
+      description="确认事件级别、匹配预案模板，自动生成处置方案并推送协同调度"
+    >
+      <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reloadAll" />
         <el-button v-if="canCreateEvent" type="primary" :icon="Plus" @click="openRegister"
           >登记事件</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <el-alert
       v-if="authStore.readOnly"
@@ -1102,7 +1103,7 @@ async function sinkTemplate() {
               <span>{{ item.category }}</span>
               <span>{{ item.level || '级别待确认' }}</span>
             </div>
-            <div class="event-sub">{{ item.eventNo }}｜{{ item.occurredAt || item.createTime }}</div>
+            <div class="event-sub">{{ item.eventNo }}｜{{ formatDateTime(item.occurredAt || item.createTime) }}</div>
           </button>
           <el-empty
             v-if="!loading && !events.length"
@@ -1182,7 +1183,7 @@ async function sinkTemplate() {
               <el-descriptions-item label="方向 / 区域">
                 {{ currentEvent.direction || '—' }} / {{ currentEvent.region || '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="发生时间">{{ currentEvent.occurredAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="发生时间">{{ formatDateTime(currentEvent.occurredAt) }}</el-descriptions-item>
               <el-descriptions-item label="来源系统">{{ currentEvent.sourceSystem || '—' }}</el-descriptions-item>
               <el-descriptions-item label="上报人">{{ currentEvent.reporter || '—' }}</el-descriptions-item>
               <el-descriptions-item label="伤亡 / 天气 / 车辆">
@@ -1453,7 +1454,9 @@ async function sinkTemplate() {
                   </template>
                 </el-table-column>
                 <el-table-column prop="operator" label="申请人" width="90" />
-                <el-table-column prop="moveTime" label="申请时间" width="160" />
+                <el-table-column label="申请时间" width="160">
+                  <template #default="{ row }">{{ formatDateTime(row.moveTime) }}</template>
+                </el-table-column>
                 <el-table-column prop="note" label="备注" min-width="160" show-overflow-tooltip />
               </el-table>
             </template>
@@ -1566,7 +1569,7 @@ async function sinkTemplate() {
             </el-descriptions>
             <el-descriptions v-if="disposal?.receipt" :column="3" border size="small">
               <el-descriptions-item label="推送目标">{{ disposal.pushTarget || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="推送时间">{{ disposal.pushedAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="推送时间">{{ formatDateTime(disposal.pushedAt) }}</el-descriptions-item>
               <el-descriptions-item label="任务 / 节点">
                 {{ disposal.pushTasks ?? 0 }} / {{ disposal.pushNodes ?? 0 }}
               </el-descriptions-item>
@@ -1584,7 +1587,9 @@ async function sinkTemplate() {
               <el-table-column prop="tasks" label="任务" width="80" align="right" />
               <el-table-column prop="nodes" label="节点" width="80" align="right" />
               <el-table-column prop="operator" label="操作人" width="100" />
-              <el-table-column prop="pushTime" label="推送时间" width="165" />
+              <el-table-column label="推送时间" width="165">
+                <template #default="{ row }">{{ formatDateTime(row.pushTime) }}</template>
+              </el-table-column>
               <el-table-column prop="receipt" label="回执" min-width="220" show-overflow-tooltip />
             </el-table>
           </div>
@@ -1616,10 +1621,10 @@ async function sinkTemplate() {
               </div>
             </div>
             <el-descriptions v-if="outcome" :column="3" border size="small">
-              <el-descriptions-item label="上报时间">{{ outcome.reportedAt || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="到场时间">{{ outcome.arrivedAt || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="恢复通行">{{ outcome.recoveredAt || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="处置结束">{{ outcome.closedAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="上报时间">{{ formatDateTime(outcome.reportedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="到场时间">{{ formatDateTime(outcome.arrivedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="恢复通行">{{ formatDateTime(outcome.recoveredAt) }}</el-descriptions-item>
+              <el-descriptions-item label="处置结束">{{ formatDateTime(outcome.closedAt) }}</el-descriptions-item>
               <el-descriptions-item label="伤亡">
                 死亡 {{ outcome.deathCount ?? 0 }} / 受伤 {{ outcome.injuryCount ?? 0 }}
               </el-descriptions-item>
@@ -2309,24 +2314,33 @@ async function sinkTemplate() {
 }
 .kpi-strip {
   display: flex;
+  flex: 0 0 auto;
+  height: 44px;
   align-items: center;
-  gap: 28px;
-  padding: 13px 18px;
-  border: 1px solid var(--line);
+  gap: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .kpi-item {
-  display: flex;
+  display: inline-flex;
+  height: 26px;
   align-items: baseline;
-  gap: 8px;
-  color: var(--ink-4);
-  font-size: 13px;
+  gap: 6px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line-2);
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .kpi-item strong {
   color: var(--ink);
   font-family: var(--num-font);
-  font-size: 21px;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .kpi-item strong.warning {
   color: var(--warning);
@@ -2338,18 +2352,21 @@ async function sinkTemplate() {
 }
 .workspace {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  gap: var(--space-3);
 }
 .event-panel {
   display: flex;
   width: 320px;
+  min-height: 0;
   flex: none;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
+  background: var(--panel);
 }
 .panel-head {
   display: flex;
@@ -2371,8 +2388,8 @@ async function sinkTemplate() {
   gap: 6px;
 }
 .event-list {
-  max-height: calc(100vh - 330px);
-  min-height: 240px;
+  min-height: 0;
+  flex: 1;
   overflow-y: auto;
   padding: 6px;
 }
@@ -2420,8 +2437,10 @@ async function sinkTemplate() {
   display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3);
+  overflow: auto;
 }
 .info-card,
 .section {
@@ -2523,9 +2542,7 @@ async function sinkTemplate() {
   }
   .event-panel {
     width: 100%;
-  }
-  .event-list {
-    max-height: 320px;
+    height: 320px;
   }
 }
 </style>

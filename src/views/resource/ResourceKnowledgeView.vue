@@ -18,6 +18,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { CommonAttachment, KnowledgeDoc, KnowledgeVersion } from '@/types/resource'
 
@@ -302,7 +303,7 @@ function docStatusLabel(status: string) {
 </script>
 
 <template>
-  <section class="resource-page">
+  <section class="resource-page app-page--fixed">
     <AppPageHeader
       title="知识文献"
       description="应急资料建档、附件归档、审核发布与版本管理；资源共享已拆为独立菜单。"
@@ -314,7 +315,9 @@ function docStatusLabel(status: string) {
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <div class="page-card">
+    <div class="app-page__body">
+    <AppWorkspaceCard :padded="false">
+      <template #toolbar>
       <div class="toolbar">
         <el-input
           v-model="docKeyword"
@@ -338,7 +341,15 @@ function docStatusLabel(status: string) {
           <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()">新建文献</el-button>
         </div>
       </div>
-      <el-table v-loading="loading" :data="pagedDocs" size="small" row-key="docId" empty-text="暂无文献">
+      </template>
+      <el-table
+        v-loading="loading"
+        :data="pagedDocs"
+        size="small"
+        row-key="docId"
+        height="100%"
+        empty-text="暂无文献"
+      >
         <el-table-column label="文献标题" min-width="280">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">{{ row.title }}</el-button>
@@ -398,7 +409,10 @@ function docStatusLabel(status: string) {
           </template>
         </el-table-column>
       </el-table>
-      <AppPagination v-model:page="docPage" v-model:page-size="docPageSize" :total="docs.length" />
+      <template #footer>
+        <AppPagination v-model:page="docPage" v-model:page-size="docPageSize" :total="docs.length" />
+      </template>
+    </AppWorkspaceCard>
     </div>
 
     <!-- 文献表单 -->
@@ -506,9 +520,7 @@ function docStatusLabel(status: string) {
 
 <style scoped>
 .resource-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .toolbar,
 .toolbar-right {
@@ -518,7 +530,11 @@ function docStatusLabel(status: string) {
   flex-wrap: wrap;
 }
 .toolbar {
-  margin-bottom: 12px;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 .toolbar-right {
   margin-left: auto;

@@ -6,6 +6,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import {
@@ -700,7 +701,7 @@ function changePageSize(value: number) {
 </script>
 
 <template>
-  <section class="report-page">
+  <section class="report-page app-page--scroll">
     <AppPageHeader
       title="报表与报告"
       description="按月度、年度、路段或自定义维度生成统计报表；评估报告按草稿、确认、归档流转并导出 Word。"
@@ -800,7 +801,7 @@ function changePageSize(value: number) {
                   </table>
                   <div class="preview-footer">
                     <span>编制单位：{{ preview.orgName }}</span>
-                    <span>编制时间：{{ preview.compiledAt }}</span>
+                    <span>编制时间：{{ formatDateTime(preview.compiledAt) }}</span>
                   </div>
                 </template>
                 <el-empty v-else description="请选择报表模板并查询" :image-size="60" />
@@ -861,7 +862,7 @@ function changePageSize(value: number) {
                   <div class="report-item__meta">
                     {{ reportTypeLabel(item.reportType) }} · {{ item.orgName || '' }}
                   </div>
-                  <div class="report-item__time">{{ item.updateTime || item.createTime || '' }}</div>
+                  <div class="report-item__time">{{ formatDateTime(item.updateTime || item.createTime) }}</div>
                 </button>
                 <el-empty v-if="!reports.length" description="没有符合条件的报告" :image-size="60" />
               </div>
@@ -980,8 +981,8 @@ function changePageSize(value: number) {
                     <span v-if="selected.period"> · 期间 {{ selected.period }}</span>
                   </p>
                   <p v-if="selected.confirmedAt || selected.archivedAt" class="muted">
-                    <span v-if="selected.confirmedAt">确认时间 {{ selected.confirmedAt }}</span>
-                    <span v-if="selected.archivedAt"> · 归档时间 {{ selected.archivedAt }}</span>
+                    <span v-if="selected.confirmedAt">确认时间 {{ formatDateTime(selected.confirmedAt) }}</span>
+                    <span v-if="selected.archivedAt"> · 归档时间 {{ formatDateTime(selected.archivedAt) }}</span>
                   </p>
                 </div>
 
@@ -1176,7 +1177,7 @@ function changePageSize(value: number) {
         <el-descriptions :column="2" border size="small">
           <el-descriptions-item label="版本号">v{{ activeVersion.versionNo }}</el-descriptions-item>
           <el-descriptions-item label="编辑人">{{ activeVersion.editorName || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="编辑时间">{{ activeVersion.editedAt || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="编辑时间">{{ formatDateTime(activeVersion.editedAt) }}</el-descriptions-item>
           <el-descriptions-item label="修改说明">{{ activeVersion.changeNote || '—' }}</el-descriptions-item>
         </el-descriptions>
         <h3 class="version-title">{{ activeVersion.title }}</h3>
@@ -1230,14 +1231,6 @@ function changePageSize(value: number) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
 }
 
 .page-card--inner {

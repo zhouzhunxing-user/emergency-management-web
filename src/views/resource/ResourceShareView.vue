@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -202,7 +203,7 @@ function shareModeLabel(mode: string) {
 </script>
 
 <template>
-  <section class="resource-page">
+  <section class="resource-page app-page--fixed">
     <AppPageHeader
       title="资源共享"
       description="勾选本级应急资源生成共享清单或群消息，共享记录与规则可追溯。"
@@ -263,7 +264,6 @@ function shareModeLabel(mode: string) {
             :data="shareMaterials"
             size="small"
             row-key="materialId"
-            max-height="420"
             empty-text="暂无物资"
             @selection-change="onShareSelection"
           >
@@ -304,7 +304,9 @@ function shareModeLabel(mode: string) {
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="shareTime" label="时间" width="160" />
+            <el-table-column label="时间" width="160">
+              <template #default="{ row }">{{ formatDateTime(row.shareTime) }}</template>
+            </el-table-column>
           </el-table>
         </el-tab-pane>
 
@@ -353,11 +355,63 @@ function shareModeLabel(mode: string) {
   gap: 12px;
 }
 .page-card {
-  padding: 16px 18px;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: #fff;
+  border-radius: var(--r-card);
+  background: var(--panel);
   box-shadow: var(--shadow);
+}.page-card {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.page-card :deep(.el-tabs) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.page-card :deep(.el-tabs__header) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.page-card :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+
+.page-card :deep(.el-tabs__content) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 10px 16px;
+}
+
+.page-card :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.page-card :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
 }
 .toolbar,
 .toolbar-right {
@@ -390,5 +444,15 @@ function shareModeLabel(mode: string) {
 }
 .channel-hint {
   margin: 0 0 8px;
+}
+
+/* 分页吸底：滚动时固定在页签内容区底部 */
+.page-card :deep(.app-pagination) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--panel);
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -144,7 +145,7 @@ async function save() {
       <el-table-column label="派发周期" min-width="135">
         <template #default="{ row }"
           >{{ row.plan.frequency === 'DAILY' ? '每天' : days[row.plan.weekday - 1] }}
-          {{ row.plan.planAt }}</template
+          {{ formatDateTime(row.plan.planAt) }}</template
         >
       </el-table-column>
       <el-table-column prop="plan.startsOn" label="生效日期" width="120" />

@@ -1125,7 +1125,7 @@ function vehicleStatusLabel(status: string) {
 </script>
 
 <template>
-  <section class="resource-page">
+  <section class="resource-page app-page--fixed">
     <AppPageHeader
       title="资源台账"
       description="应急机构、救援队伍与人员、专家库、运输企业车辆驾驶员；新增与变更需审核后生效。"
@@ -2383,4 +2383,18 @@ function vehicleStatusLabel(status: string) {
   max-width: 108px;
   margin-top: 2px;
 }
+
+/* lock */
+.resource-page { gap: var(--space-3); }
+.page-card {
+  display: flex; min-height: 0; flex: 1; flex-direction: column;
+  overflow: hidden; padding: 0; border: 1px solid var(--line-2);
+  border-radius: var(--r-card); background: var(--panel); box-shadow: var(--shadow);
+}
+.page-card :deep(.el-tabs) { display: flex; height: 100%; min-height: 0; flex-direction: column; }
+.page-card :deep(.el-tabs__header) { flex: 0 0 auto; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--line-2); }
+.page-card :deep(.el-tabs__nav-wrap::after) { display: none; }
+.page-card :deep(.el-tabs__content) { min-height: 0; flex: 1; overflow: auto; padding: 10px 16px; }
+.page-card :deep(.el-table__header-wrapper) { position: sticky; top: 0; z-index: 3; }
+.page-card :deep(.app-pagination) { position: sticky; bottom: 0; z-index: 2; background: var(--panel); padding-top: 8px; border-top: 1px solid var(--line-2); }
 </style>

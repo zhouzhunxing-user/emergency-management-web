@@ -6,6 +6,7 @@ import { Box, Download, OfficeBuilding, Plus, Refresh, WarningFilled } from '@el
 import { exportResourceOverview, getResourceDistribution, getResourceSummary } from '@/api/resource'
 import ResourceMap from './ResourceMap.vue'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { ResourceMapPoint, ResourceSummary } from '@/types/resource'
 
@@ -192,21 +193,20 @@ function warningText() {
 </script>
 
 <template>
-  <section class="resource-page">
-    <header class="page-header">
-      <div>
-        <h2>资源总览</h2>
-        <p>汇总本级及下级应急机构、队伍人员、专家、运力与物资库存，支撑快速调度。</p>
-      </div>
-      <div class="header-actions">
+  <section class="resource-page app-page--scroll">
+    <AppPageHeader
+      title="资源总览"
+      description="汇总应急机构、队伍人员、专家、运力与物资库存，支撑快速调度"
+    >
+      <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button v-if="canCreateMaterial" type="primary" :icon="Plus" @click="openQuickCreate"
           >快速录入资源</el-button
         >
         <el-button v-if="canExport" :icon="Download" @click="exportCsv">导出资源</el-button>
         <el-button :icon="OfficeBuilding" @click="warningText">地图说明</el-button>
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <ReadOnlyAlert v-if="readOnly" />
 
@@ -364,8 +364,8 @@ function warningText() {
   position: relative;
   padding: 16px 18px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: #fff;
+  border-radius: var(--r-card);
+  background: var(--panel);
   box-shadow: var(--shadow);
 }
 .map-panel {

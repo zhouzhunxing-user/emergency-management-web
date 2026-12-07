@@ -22,6 +22,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -429,7 +430,7 @@ function switchTab(name: string | number) {
 </script>
 
 <template>
-  <section class="eval-page">
+  <section class="eval-page app-page--fixed">
     <AppPageHeader
       title="体系评估"
       description="按组织体系、应急流程与策略效果开展评估；事件类评估需先完成过程再现。"
@@ -674,7 +675,7 @@ function switchTab(name: string | number) {
               </div>
               <div class="task-item__meta">
                 <span>{{ task.eventLevel || '—' }}</span>
-                <span>{{ task.eventClosedAt || '—' }}</span>
+                <span>{{ formatDateTime(task.eventClosedAt) }}</span>
               </div>
             </div>
             <el-empty v-if="!replayLoading && !replayTasks.length" description="暂无可再现事件" :image-size="60" />
@@ -684,14 +685,14 @@ function switchTab(name: string | number) {
             <div class="summary-title">{{ replayTask.objectName || replayTask.title }}</div>
             <div class="summary-meta">
               <span>事件级别：{{ replayTask.eventLevel || '—' }}</span>
-              <span>发生时间：{{ replayTask.eventOccurredAt || '—' }}</span>
-              <span>结束时间：{{ replayTask.eventClosedAt || '—' }}</span>
+              <span>发生时间：{{ formatDateTime(replayTask.eventOccurredAt) }}</span>
+              <span>结束时间：{{ formatDateTime(replayTask.eventClosedAt) }}</span>
               <span>再现状态：{{ REPLAY_STATUS_LABELS[replayTask.replayStatus || ''] || '未再现' }}</span>
             </div>
             <div class="replay-stats">
               <div><span>节点</span><strong>{{ replayDetail?.nodes?.length ?? 0 }}</strong></div>
               <div><span>关键节点</span><strong>{{ replayDetail?.nodes?.filter((node) => node.isKey).length ?? 0 }}</strong></div>
-              <div><span>提取时间</span><strong>{{ replayDetail?.replay?.extractedAt || '—' }}</strong></div>
+              <div><span>提取时间</span><strong>{{ formatDateTime(replayDetail?.replay?.extractedAt) }}</strong></div>
             </div>
             <el-alert
               v-if="replayTask.replayStatus !== 'REPLAYED'"
@@ -754,13 +755,15 @@ function switchTab(name: string | number) {
 
 <style scoped>
 .eval-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .card-body {
-  padding: 12px 20px 16px;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 10px 16px 14px;
 }
 
 .task-detail {

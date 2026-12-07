@@ -343,8 +343,17 @@ defineExpose({ fit, flyTo })
 <style scoped>
 .base-map {
   position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-card);
+}
+
+.base-map__canvas {
+  min-height: 360px;
+  flex: 1;
 }
 
 .base-map.is-light {

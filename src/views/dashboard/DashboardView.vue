@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -17,6 +18,7 @@ import {
 } from '@element-plus/icons-vue'
 import { getWorkbench } from '@/api/dashboard'
 import { markAllNoticesRead, markNoticeRead } from '@/api/notice'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { Workbench, WorkbenchNotice, WorkbenchRecord } from '@/types/dashboard'
 
@@ -146,14 +148,13 @@ async function readAllNotices() {
 </script>
 
 <template>
-  <section v-loading="loading" class="workbench">
-    <header class="page-head">
-      <div>
-        <div class="eyebrow">{{ data?.date || '' }} {{ data?.weekday || '' }}</div>
-        <h1>值守工作台</h1>
-        <p v-if="data?.roleLabel">当前为「{{ data.roleLabel }}」视角</p>
-      </div>
-      <div class="head-actions">
+  <section v-loading="loading" class="workbench app-page--scroll">
+    <AppPageHeader title="值守工作台">
+      <template #meta>
+        <span class="eyebrow">{{ data?.date || '' }} {{ data?.weekday || '' }}</span>
+        <span v-if="data?.roleLabel" class="muted">当前为「{{ data.roleLabel }}」视角</span>
+      </template>
+      <template #actions>
         <el-button :icon="Refresh" circle title="刷新" @click="load" />
         <el-button v-if="canViewRecords" :icon="Document" @click="go('/duty/records')"
           >信息记录</el-button
@@ -161,8 +162,8 @@ async function readAllNotices() {
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate">
           新增记录
         </el-button>
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <el-alert
       v-if="loadError"
@@ -240,7 +241,7 @@ async function readAllNotices() {
             :class="{ focus: item.focus, overdue: item.overdue }"
             @click="openRecord(item)"
           >
-            <div class="fr-time">{{ item.happenAt || '—' }}</div>
+            <div class="fr-time">{{ formatDateTime(item.happenAt) }}</div>
             <div class="fr-body">
               <div class="fr-top">
                 <el-tag size="small" effect="plain">{{ item.typeLabel || item.type }}</el-tag>
@@ -416,34 +417,18 @@ async function readAllNotices() {
 
 <style scoped>
 .workbench {
-  max-width: 1800px;
-  margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 18px;
+  gap: var(--space-3);
 }
 
 .eyebrow {
-  margin-bottom: 6px;
   color: var(--brand);
   font-size: 12px;
   font-weight: 600;
 }
 
-h1 {
-  margin: 0 0 6px;
-  font-size: 18px;
-}
-
-.page-head p {
-  margin: 0;
+.muted {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .head-actions {
@@ -461,9 +446,9 @@ h1 {
   gap: 20px;
   padding: 18px 22px;
   margin-bottom: 16px;
-  border: 1px solid #dbe6f0;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: linear-gradient(135deg, #ffffff 0%, #f4f9fd 100%);
+  background: linear-gradient(135deg, var(--panel) 0%, var(--primary-soft) 100%);
 }
 
 .ss-eyebrow {
@@ -479,19 +464,19 @@ h1 {
 }
 
 .ss-sep {
-  color: #c3cedd;
+  color: var(--ink-5);
 }
 
 .live-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #17a05e;
+  background: var(--success);
   box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.15);
 }
 
 .live-dot.off {
-  background: #b6c1d0;
+  background: var(--ink-5);
   box-shadow: 0 0 0 3px rgba(182, 193, 208, 0.2);
 }
 
@@ -523,7 +508,7 @@ h1 {
 .ss-track {
   height: 6px;
   border-radius: 999px;
-  background: #e3edf6;
+  background: var(--primary-soft);
   overflow: hidden;
 }
 
@@ -531,7 +516,7 @@ h1 {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #7fb4ff, var(--brand));
+  background: linear-gradient(90deg, var(--primary), var(--brand));
   transition: width 0.4s ease;
 }
 
@@ -564,11 +549,11 @@ h1 {
   align-items: center;
   gap: 6px;
   padding: 4px 9px 4px 4px;
-  border: 1px solid #e2ebf5;
+  border: 1px solid var(--line-2);
   border-radius: 999px;
-  background: #fff;
+  background: var(--panel);
   font-size: 12px;
-  color: #33445c;
+  color: var(--ink-2);
 }
 
 .ss-person i {
@@ -577,7 +562,7 @@ h1 {
   height: 22px;
   place-items: center;
   border-radius: 50%;
-  background: #e8f1fa;
+  background: var(--primary-soft);
   color: var(--brand);
   font-size: 10px;
   font-style: normal;
@@ -586,7 +571,7 @@ h1 {
 
 .ss-person i.lead {
   background: var(--brand);
-  color: #fff;
+  color: var(--panel);
 }
 
 .ss-person em {
@@ -621,9 +606,9 @@ h1 {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border: 1px solid #e4ecf5;
+  border: 1px solid var(--line-2);
   border-radius: 9px;
-  background: #fff;
+  background: var(--panel);
 }
 
 .ss-metric span {
@@ -644,11 +629,11 @@ h1 {
 }
 
 .ss-metric b.warn {
-  color: #b97a12;
+  color: var(--warning);
 }
 
 .ss-metric b.danger {
-  color: #b23a3a;
+  color: var(--danger);
 }
 
 .wb-grid {
@@ -660,7 +645,7 @@ h1 {
 .card {
   border: 1px solid var(--border-color);
   border-radius: var(--r-card);
-  background: #fff;
+  background: var(--panel);
 }
 
 .card-head {
@@ -669,7 +654,7 @@ h1 {
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .card-head h2 {
@@ -690,8 +675,8 @@ h1 {
 .count-chip {
   padding: 3px 9px;
   border-radius: 999px;
-  background: #fff6e6;
-  color: #9a6409;
+  background: var(--warning-bg);
+  color: var(--warning);
   font-size: 12px;
   font-weight: 600;
 }
@@ -706,7 +691,7 @@ h1 {
   gap: 12px;
   align-items: center;
   padding: 12px 0;
-  border-bottom: 1px dashed #e8eef6;
+  border-bottom: 1px dashed var(--line-3);
   cursor: pointer;
 }
 
@@ -728,12 +713,12 @@ h1 {
   width: 3px;
   height: 28px;
   border-radius: 3px;
-  background: #d9962b;
+  background: var(--warning);
   content: '';
 }
 
 .fr-time {
-  color: #6b7789;
+  color: var(--ink-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -801,7 +786,7 @@ h1 {
   height: 6px;
   margin-right: 5px;
   border-radius: 50%;
-  background: #e5484d;
+  background: var(--danger);
   vertical-align: middle;
 }
 
@@ -813,7 +798,7 @@ h1 {
   gap: 10px;
   padding: 10px 0;
   border: 0;
-  border-bottom: 1px dashed #e8eef6;
+  border-bottom: 1px dashed var(--line-3);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -830,8 +815,8 @@ h1 {
   height: 30px;
   place-items: center;
   border-radius: var(--r-card);
-  background: #fff3e0;
-  color: #9a6409;
+  background: var(--panel)3e0;
+  color: var(--warning);
   font-size: 13px;
   font-weight: 700;
 }
@@ -879,7 +864,7 @@ h1 {
   gap: 2px;
   padding: 8px;
   border-radius: var(--r-card);
-  background: #f6f9fc;
+  background: var(--hover);
   text-align: center;
 }
 
@@ -922,14 +907,14 @@ h1 {
   padding: 7px 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--r-card);
-  background: #fff;
+  background: var(--panel);
   color: var(--ink-3);
   font-size: 12px;
   cursor: pointer;
 }
 
 .quick:hover {
-  border-color: #bcd4e6;
+  border-color: var(--primary-line);
   color: var(--brand);
 }
 

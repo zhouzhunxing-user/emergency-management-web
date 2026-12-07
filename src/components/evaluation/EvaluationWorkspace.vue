@@ -38,7 +38,9 @@ withDefaults(
 <style scoped>
 .eval-workspace {
   display: flex;
-  min-height: 560px;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
   overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--r-card);
@@ -47,7 +49,7 @@ withDefaults(
 }
 
 .eval-workspace.is-flat {
-  min-height: 480px;
+  min-height: 0;
   border: none;
   border-radius: 0;
   box-shadow: none;
@@ -86,9 +88,12 @@ withDefaults(
 .eval-workspace__main {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex: 1;
   flex-direction: column;
-  padding: 16px 20px;
+  gap: 10px;
+  overflow: auto;
+  padding: 12px 16px;
 }
 
 .eval-workspace__footer {

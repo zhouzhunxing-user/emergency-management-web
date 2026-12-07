@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -58,7 +59,7 @@ const maySubmit = computed(
 const filtered = computed(() =>
   status.value ? rows.value.filter((row) => row.status === status.value) : rows.value,
 )
-const time = (value: string | null) => value?.replace('T', ' ').slice(0, 16) ?? '—'
+const time = (value: string | null) => formatDateTime(value)
 
 let generation = 0
 async function load() {

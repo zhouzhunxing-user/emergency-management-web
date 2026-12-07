@@ -238,7 +238,7 @@ async function handleExport() {
 </script>
 
 <template>
-  <section class="visual-page">
+  <section class="visual-page app-page--scroll">
     <AppPageHeader
       title="查询统计"
       description="按单个维度或组合维度统计事件，结果可出图、出表并导出 Excel。"
@@ -325,14 +325,6 @@ async function handleExport() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
 }
 
 .section-head {

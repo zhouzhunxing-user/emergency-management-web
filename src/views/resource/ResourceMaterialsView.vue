@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
@@ -994,7 +995,7 @@ function isToOrg(row: ResourceTransfer) {
 </script>
 
 <template>
-  <section class="resource-page">
+  <section class="resource-page app-page--fixed">
     <AppPageHeader
       title="物资装备"
       description="物资分类、仓库、库存台账、出入库、跨机构调拨与盘点；库存变动均留痕。"
@@ -1195,7 +1196,9 @@ function isToOrg(row: ResourceTransfer) {
               <template #default="{ row }">{{ row.eventNo || '—' }}</template>
             </el-table-column>
             <el-table-column prop="operator" label="经办人" width="100" />
-            <el-table-column prop="moveTime" label="时间" width="160" />
+            <el-table-column label="时间" width="160">
+              <template #default="{ row }">{{ formatDateTime(row.moveTime) }}</template>
+            </el-table-column>
             <el-table-column prop="note" label="备注" min-width="180" show-overflow-tooltip>
               <template #default="{ row }">{{ row.note || '—' }}</template>
             </el-table-column>
@@ -1856,7 +1859,7 @@ function isToOrg(row: ResourceTransfer) {
           <el-button link type="primary" @click="toggleAllCheckItems(true)">全选</el-button>
           <el-button link type="info" @click="toggleAllCheckItems(false)">全不选</el-button>
         </div>
-        <el-table :data="checkItems" size="small" max-height="320" empty-text="选择仓库后自动带出物资">
+        <el-table :data="checkItems" size="small" empty-text="选择仓库后自动带出物资">
           <el-table-column
             v-if="!editingCheckId && checkForm.checkMethod === 'SAMPLE'"
             label="抽盘"
@@ -1962,7 +1965,7 @@ function isToOrg(row: ResourceTransfer) {
           <el-descriptions-item label="实盘合计">{{ reportData.realTotal }}</el-descriptions-item>
           <el-descriptions-item label="差异项">{{ reportData.diffCount }}</el-descriptions-item>
         </el-descriptions>
-        <el-table :data="reportData.items" size="small" max-height="340" class="check-table">
+        <el-table :data="reportData.items" size="small" class="check-table">
           <el-table-column prop="materialName" label="物资" min-width="170" />
           <el-table-column prop="bookQty" label="账面" width="90" align="right" />
           <el-table-column prop="realQty" label="实盘" width="90" align="right" />
@@ -1981,9 +1984,52 @@ function isToOrg(row: ResourceTransfer) {
 
 <style scoped>
 .resource-page {
+  gap: var(--space-3);
+}
+
+/* 锁高工作区：外层零滚动，页签内容区内部滚动，表头吸顶 */
+.page-card {
   display: flex;
+  min-height: 0;
+  flex: 1;
   flex-direction: column;
-  gap: 12px;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.page-card :deep(.el-tabs) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.page-card :deep(.el-tabs__header) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.page-card :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+
+.page-card :deep(.el-tabs__content) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 10px 16px;
+}
+
+.page-card :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
 }
 .header-actions,
 .toolbar,
@@ -2038,5 +2084,15 @@ function isToOrg(row: ResourceTransfer) {
 .field-hint b {
   color: var(--el-color-primary);
   font-weight: 600;
+}
+
+/* 分页吸底：滚动时固定在页签内容区底部 */
+.page-card :deep(.app-pagination) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--panel);
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
 }
 </style>

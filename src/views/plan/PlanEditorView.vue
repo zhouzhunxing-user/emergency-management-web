@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -637,17 +638,16 @@ const summaryRows = computed(() => [
 </script>
 
 <template>
-  <section v-loading="loading" class="plan-page">
-    <header class="page-header">
-      <div>
-        <h2>预案编制</h2>
-        <p>按向导逐项录入，或基于已发布模板生成初稿、按路段方向批量生成；保存后回到预案库审核发布。</p>
-      </div>
-      <div class="header-actions">
+  <section v-loading="loading" class="plan-page app-page--scroll">
+    <AppPageHeader
+      title="预案编制"
+      description="按向导录入或基于模板生成初稿，保存后回预案库审核发布"
+    >
+      <template #actions>
         <el-button :icon="Refresh" @click="reloadTemplates">刷新模板</el-button>
         <el-button :icon="Right" @click="router.push('/plan/library')">去预案库</el-button>
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <el-result
       v-if="noPermission"
@@ -1276,10 +1276,10 @@ const summaryRows = computed(() => [
 }
 .page-card {
   padding: 16px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .mode-switch {
   margin-bottom: 16px;

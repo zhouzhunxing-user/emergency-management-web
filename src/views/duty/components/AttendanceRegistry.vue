@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppPagination from '@/components/common/AppPagination.vue'
 /* global File, Event, HTMLInputElement */
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -436,12 +437,13 @@ async function save() {
         ></el-table-column
       >
     </el-table>
-    <el-pagination
-      v-model:current-page="page"
+    <AppPagination
+      v-model:page="page"
       :page-size="size"
       :total="total"
       layout="total, prev, pager, next"
       class="registry-pagination"
+      @change="load"
     />
   </el-drawer>
 

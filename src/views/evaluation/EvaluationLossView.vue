@@ -33,6 +33,7 @@ import {
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
@@ -850,7 +851,7 @@ async function submitCreateEventTask() {
 </script>
 
 <template>
-  <section class="eval-page">
+  <section class="eval-page app-page--scroll">
     <AppPageHeader
       title="灾害损失评估"
       description="处置成本按事件关联的出入库与调拨自动带入；成本、损失核定后作为评估与报告依据。"
@@ -916,7 +917,7 @@ async function submitCreateEventTask() {
           />
         </el-select>
         <span v-if="detail" class="event-bar__meta">
-          {{ detail.event?.eventNo || '—' }} · 结束时间 {{ detail.event?.closedAt || detail.task.eventClosedAt || '—' }}
+          {{ detail.event?.eventNo || '—' }} · 结束时间 {{ formatDateTime(detail.event?.closedAt || detail.task.eventClosedAt) }}
         </span>
       </div>
 
@@ -1234,7 +1235,7 @@ async function submitCreateEventTask() {
                   </div>
                   <div class="reward-card__meta">
                     {{ REWARD_TARGET_LABELS[item.targetType] || item.targetType }}
-                    <span v-if="item.reviewedAt">· {{ item.reviewedAt }}</span>
+                    <span v-if="item.reviewedAt">· {{ formatDateTime(item.reviewedAt) }}</span>
                   </div>
                   <p class="reward-card__deed">{{ item.deed }}</p>
                   <div v-if="item.measure" class="reward-card__line">建议措施：{{ item.measure }}</div>
@@ -1409,7 +1410,9 @@ async function submitCreateEventTask() {
 
     <el-dialog v-model="lossLogVisible" :title="lossLogTitle" width="680px">
       <el-table :data="lossLogs" size="small" empty-text="暂无操作记录">
-        <el-table-column prop="logTime" label="时间" width="160" />
+        <el-table-column label="时间" width="160">
+          <template #default="{ row }">{{ formatDateTime(row.logTime) }}</template>
+        </el-table-column>
         <el-table-column label="动作" width="100">
           <template #default="{ row }">{{ LOSS_LOG_ACTION_LABELS[row.action] || row.action }}</template>
         </el-table-column>
@@ -1429,7 +1432,9 @@ async function submitCreateEventTask() {
 
     <el-dialog v-model="logVisible" :title="`变更历史 · ${logTitle}`" width="620px">
       <el-table :data="rewardLogs" size="small" empty-text="暂无变更记录">
-        <el-table-column prop="logTime" label="时间" width="160" />
+        <el-table-column label="时间" width="160">
+          <template #default="{ row }">{{ formatDateTime(row.logTime) }}</template>
+        </el-table-column>
         <el-table-column label="动作" width="100">
           <template #default="{ row }">{{ REWARD_LOG_ACTION_LABELS[row.action] || row.action }}</template>
         </el-table-column>
@@ -1491,14 +1496,6 @@ async function submitCreateEventTask() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
 }
 
 .event-bar {

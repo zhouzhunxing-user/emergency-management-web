@@ -23,7 +23,9 @@ import {
   planEventToTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import { formatDateTime } from '@/utils/format'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import {
@@ -526,16 +528,15 @@ function templateName(id?: number) {
 </script>
 
 <template>
-  <section class="plan-page">
-    <header class="page-header">
-      <div>
-        <h2>回溯与比对</h2>
-        <p>事件处置过程全要素留痕，预案与历史案例逐节点比对，支撑复盘与版本迭代。</p>
-      </div>
-      <div class="header-actions">
+  <section class="plan-page app-page--fixed">
+    <AppPageHeader
+      title="回溯与比对"
+      description="事件处置过程全要素留痕，预案与历史案例逐节点比对，支撑复盘与版本迭代"
+    >
+      <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <ReadOnlyAlert v-if="readOnly" />
 
@@ -602,7 +603,7 @@ function templateName(id?: number) {
                   }}</el-tag>
                   <span class="muted">{{ item.category }} · {{ text(item.level) }}</span>
                 </div>
-                <div class="muted">{{ text(item.eventNo) }} · {{ text(item.occurredAt) }}</div>
+                <div class="muted">{{ text(item.eventNo) }} · {{ formatDateTime(item.occurredAt) }}</div>
               </div>
               <el-empty
                 v-if="!visibleEvents.length && !eventsLoading"
@@ -803,7 +804,9 @@ function templateName(id?: number) {
                     <el-table-column prop="planName" label="预案节点" min-width="170" />
                     <el-table-column prop="planOwner" label="责任岗位" width="150" />
                     <el-table-column prop="caseName" label="案例步骤" min-width="170" />
-                    <el-table-column prop="caseTime" label="实际时间" width="130" />
+                    <el-table-column label="实际时间" width="130">
+                      <template #default="{ row }">{{ formatDateTime(row.caseTime) }}</template>
+                    </el-table-column>
                     <el-table-column label="实际措施" min-width="220" show-overflow-tooltip>
                       <template #default="{ row }">{{ text(row.caseAction) }}</template>
                     </el-table-column>
@@ -866,7 +869,9 @@ function templateName(id?: number) {
                       min-width="260"
                       show-overflow-tooltip
                     />
-                    <el-table-column prop="createTime" label="时间" width="170" />
+                    <el-table-column label="时间" width="170">
+                    <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+                  </el-table-column>
                   </el-table>
                 </el-tab-pane>
               </el-tabs>
@@ -1107,25 +1112,32 @@ function templateName(id?: number) {
 
 <style scoped>
 .plan-page {
+  gap: var(--space-3);
+}
+
+.main-tabs {
   display: flex;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
-  gap: 16px;
 }
-.page-header {
+
+.main-tabs :deep(.el-tabs__header) {
+  flex: 0 0 auto;
+  margin: 0 0 10px;
+}
+
+.main-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.main-tabs :deep(.el-tab-pane) {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-.page-header h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
-  font-weight: 600;
-}
-.page-header p {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
 }
 .header-actions,
 .toolbar,
@@ -1138,41 +1150,57 @@ function templateName(id?: number) {
   flex-wrap: wrap;
 }
 .toolbar {
-  margin-bottom: 12px;
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+}
+
+.main-tabs :deep(.el-tab-pane > .page-card) {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
 }
 .toolbar-right {
   margin-left: auto;
 }
 .trace-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: 320px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  gap: var(--space-3);
 }
 .page-card {
-  padding: 14px 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  background: var(--el-bg-color);
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .event-list {
-  position: sticky;
-  top: 0;
+  min-height: 0;
 }
 .filter-stack {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--line-2);
 }
 .event-items {
   display: flex;
+  min-height: 0;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
-  max-height: 640px;
   overflow: auto;
-  padding-top: 10px;
+  padding: 10px 12px 12px;
 }
 .event-item {
   padding: 8px 10px;
@@ -1200,7 +1228,9 @@ function templateName(id?: number) {
   margin-bottom: 2px;
 }
 .event-detail {
-  min-height: 320px;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
 }
 .detail-head {
   display: flex;
@@ -1237,9 +1267,7 @@ function templateName(id?: number) {
 @media (max-width: 1100px) {
   .trace-layout {
     grid-template-columns: 1fr;
-  }
-  .event-list {
-    position: static;
+    grid-template-rows: auto;
   }
 }
 @media (max-width: 900px) {

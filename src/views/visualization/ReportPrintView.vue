@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getReportPrint } from '@/api/visualization'
@@ -95,13 +96,13 @@ function printNow() {
             <th>编制人</th>
             <td>{{ report.authorName || '—' }}</td>
             <th>打印时间</th>
-            <td>{{ report.printedAt || '—' }}</td>
+            <td>{{ formatDateTime(report.printedAt) }}</td>
           </tr>
           <tr v-if="report.confirmedAt || report.archivedAt">
             <th>确认时间</th>
-            <td>{{ report.confirmedAt || '—' }}</td>
+            <td>{{ formatDateTime(report.confirmedAt) }}</td>
             <th>归档时间</th>
-            <td>{{ report.archivedAt || '—' }}</td>
+            <td>{{ formatDateTime(report.archivedAt) }}</td>
           </tr>
         </tbody>
       </table>

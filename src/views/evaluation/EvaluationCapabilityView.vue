@@ -406,7 +406,7 @@ function handleMore(command: string) {
 </script>
 
 <template>
-  <section class="eval-page">
+  <section class="eval-page app-page--fixed">
     <AppPageHeader
       title="能力评估"
       description="按队伍、资源、装备与技术四个维度评估应急能力，支持与上期对比。"
@@ -669,13 +669,15 @@ function handleMore(command: string) {
 
 <style scoped>
 .eval-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .card-body {
-  padding: 12px 20px 16px;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 10px 16px 14px;
 }
 
 .task-detail {

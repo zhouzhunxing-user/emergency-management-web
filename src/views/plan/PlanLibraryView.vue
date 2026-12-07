@@ -2,7 +2,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
@@ -757,59 +760,38 @@ function text(value?: string | number | null) {
 </script>
 
 <template>
-  <section class="plan-page">
-    <header class="page-header">
-      <div>
-        <h2>预案库</h2>
-        <p>预案编制、审核发布、版本与复审管理，并归集编制依据文件与演练培训记录。</p>
-      </div>
-      <div class="header-actions">
+  <section class="plan-page app-page--fixed">
+    <AppPageHeader
+      title="预案库"
+      description="预案编制、审核发布、版本与复审管理，并归集编制依据与演练培训记录"
+    >
+      <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canMatch" :icon="Search" @click="openMatch">预案匹配</el-button>
         <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
         <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
           >新增预案</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <span>预案总数</span>
-        <b>{{ summary.plan.total }}<small>个</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>已发布</span>
-        <b>{{ summary.plan.published }}<small>个</small></b>
-      </div>
-      <div class="kpi-card warn">
-        <span>待审核待发布</span>
-        <b>{{ summary.plan.pending }}<small>个</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>草稿</span>
-        <b>{{ summary.plan.drafts }}<small>个</small></b>
-      </div>
-      <div class="kpi-card warn">
-        <span>待复审</span>
-        <b>{{ summary.plan.reviewDue }}<small>个</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>模板已发布</span>
-        <b>{{ summary.templatePublished }}<small>个</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>事件待生成</span>
-        <b>{{ summary.event.pending }}<small>起</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>演练待办</span>
-        <b>{{ summary.drillPlanned }}<small>项</small></b>
-      </div>
-    </div>
+    <AppKpiStrip
+      compact
+      :items="[
+        { label: '预案总数', value: `${summary.plan.total} 个` },
+        { label: '已发布', value: `${summary.plan.published} 个` },
+        { label: '待审核待发布', value: `${summary.plan.pending} 个`, tone: 'warning' },
+        { label: '草稿', value: `${summary.plan.drafts} 个` },
+        { label: '待复审', value: `${summary.plan.reviewDue} 个`, tone: 'warning' },
+        { label: '模板已发布', value: `${summary.templatePublished} 个` },
+        { label: '事件待生成', value: `${summary.event.pending} 起` },
+        { label: '演练待办', value: `${summary.drillPlanned} 项` },
+      ]"
+    />
 
+    <div class="app-page__body">
     <div class="page-card">
       <el-tabs v-model="tab">
         <!-- 预案库 -->
@@ -896,7 +878,7 @@ function text(value?: string | number | null) {
             <el-table-column label="更新人 / 时间" width="170">
               <template #default="{ row }">
                 <div>{{ text(row.ownerName) }}</div>
-                <span class="muted">{{ text(row.updateTime) }}</span>
+                <span class="muted">{{ formatDateTime(row.updateTime) }}</span>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="180" fixed="right">
@@ -1000,7 +982,7 @@ function text(value?: string | number | null) {
               <template #default="{ row }">{{ text(row.docVersion) }}</template>
             </el-table-column>
             <el-table-column label="发布日期" width="110" align="center">
-              <template #default="{ row }">{{ text(row.issuedAt) }}</template>
+              <template #default="{ row }">{{ formatDateTime(row.issuedAt) }}</template>
             </el-table-column>
             <el-table-column label="状态" width="85" align="center">
               <template #default="{ row }">
@@ -1131,6 +1113,7 @@ function text(value?: string | number | null) {
         </el-tab-pane>
       </el-tabs>
     </div>
+    </div>
 
     <!-- 预案详情 -->
     <el-drawer v-model="detailVisible" title="预案详情" size="min(920px, 96vw)">
@@ -1172,7 +1155,7 @@ function text(value?: string | number | null) {
               {{ text(detailDoc.approver) }}｜{{ text(detailDoc.approveRemark) }}
             </el-descriptions-item>
             <el-descriptions-item label="发布人 / 时间">
-              {{ text(detailDoc.publishBy) }}｜{{ text(detailDoc.publishTime) }}
+              {{ text(detailDoc.publishBy) }}｜{{ formatDateTime(detailDoc.publishTime) }}
             </el-descriptions-item>
             <el-descriptions-item label="废止原因">{{
               text(detailDoc.abolishReason)
@@ -1235,7 +1218,9 @@ function text(value?: string | number | null) {
             </el-table-column>
             <el-table-column prop="operator" label="操作人" width="110" />
             <el-table-column prop="changeNote" label="变更说明" min-width="220" show-overflow-tooltip />
-            <el-table-column prop="createTime" label="时间" width="170" />
+            <el-table-column label="时间" width="170">
+              <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+            </el-table-column>
           </el-table>
         </template>
         <el-empty v-else-if="!detailLoading" description="暂无预案详情" />
@@ -1523,25 +1508,7 @@ function text(value?: string | number | null) {
 
 <style scoped>
 .plan-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-.page-header h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
-  font-weight: 600;
-}
-.page-header p {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
+  gap: var(--space-3);
 }
 .header-actions,
 .toolbar,
@@ -1553,7 +1520,7 @@ function text(value?: string | number | null) {
   flex-wrap: wrap;
 }
 .toolbar {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .toolbar-right {
   margin-left: auto;
@@ -1562,10 +1529,47 @@ function text(value?: string | number | null) {
   gap: 4px;
 }
 .page-card {
-  padding: 14px 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  background: var(--el-bg-color);
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.page-card :deep(.el-tabs) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.page-card :deep(.el-tabs__header) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.page-card :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+
+.page-card :deep(.el-tabs__content) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 10px 16px;
+}
+
+.page-card :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
 }
 .kpi-grid {
   display: grid;
@@ -1639,5 +1643,15 @@ function text(value?: string | number | null) {
   .match-form {
     grid-template-columns: 1fr;
   }
+}
+
+/* 分页吸底：滚动时固定在页签内容区底部 */
+.page-card :deep(.app-pagination) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--panel);
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppPagination from '@/components/common/AppPagination.vue'
 import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
@@ -194,13 +195,13 @@ function periodLabel(period: string) {
       <span aria-live="polite">{{
         loading ? '查询中…' : failed ? '统计未更新' : `共 ${total} 个统计分组`
       }}</span>
-      <el-pagination
+      <AppPagination
         v-if="total > pageSize"
-        v-model:current-page="page"
+        v-model:page="page"
         :page-size="pageSize"
         :total="total"
         layout="prev, pager, next"
-        @current-change="load"
+        @change="load"
       />
     </div>
   </el-drawer>

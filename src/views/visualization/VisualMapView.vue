@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 /* global Blob */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -316,7 +317,7 @@ function escapeHtml(value: string) {
 </script>
 
 <template>
-  <section class="visual-page">
+  <section class="visual-page app-page--fixed">
     <AppPageHeader
       title="一张图"
       description="在地图上查看事件分布与区域风险，点击区域气泡或排行查看区域明细。"
@@ -330,7 +331,7 @@ function escapeHtml(value: string) {
 
     <ReadOnlyAlert v-if="authStore.readOnly" />
 
-    <div class="page-card">
+    <div class="page-card filter-card">
       <StatFilterBar v-model="filter" :loading="loading" @search="load" @reset="resetView" />
     </div>
 
@@ -348,7 +349,7 @@ function escapeHtml(value: string) {
           ref="mapRef"
           theme="light"
           :markers="markers"
-          height="600px"
+          height="100%"
           fit-on-render
           @select="onMarkerSelect"
         />
@@ -454,8 +455,8 @@ function escapeHtml(value: string) {
         <el-descriptions-item label="类别">{{ selectedEvent.category }}</el-descriptions-item>
         <el-descriptions-item label="级别">{{ selectedEvent.level || '待确认' }}</el-descriptions-item>
         <el-descriptions-item label="区域">{{ selectedEvent.region || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="发生时间">{{ selectedEvent.occurredAt }}</el-descriptions-item>
-        <el-descriptions-item label="结束时间">{{ selectedEvent.closedAt || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="发生时间">{{ formatDateTime(selectedEvent.occurredAt) }}</el-descriptions-item>
+        <el-descriptions-item label="结束时间">{{ formatDateTime(selectedEvent.closedAt) }}</el-descriptions-item>
         <el-descriptions-item label="直接损失">{{ formatMoney(selectedEvent.directLoss) }}</el-descriptions-item>
       </el-descriptions>
       <template #footer>
@@ -468,7 +469,7 @@ function escapeHtml(value: string) {
         <span class="muted">全省通用坐标只读；本机构可新增、修改和删除自己的坐标。</span>
         <el-button type="primary" size="small" @click="openRegionForm()">新增区域坐标</el-button>
       </div>
-      <el-table :data="coords" size="small" max-height="420">
+      <el-table :data="coords" size="small">
         <el-table-column prop="regionName" label="区域名称" width="120" />
         <el-table-column prop="cityName" label="城市" width="110" />
         <el-table-column prop="road" label="路段" min-width="120" />
@@ -523,32 +524,47 @@ function escapeHtml(value: string) {
 
 <style scoped>
 .visual-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
+}
+
+.filter-card {
+  flex: 0 0 auto;
+  padding: 6px 12px;
 }
 
 .page-card {
-  padding: 16px 20px;
-  border: 1px solid var(--border-light);
+  padding: 12px 16px;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .map-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 12px;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  gap: var(--space-3);
 }
 
 .map-main {
+  display: flex;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border-light);
+  min-height: 0;
+  flex-direction: column;
+  padding: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.map-main :deep(.base-map) {
+  min-height: 0;
+  flex: 1;
 }
 
 .map-toolbar {
@@ -597,14 +613,15 @@ function escapeHtml(value: string) {
 
 .map-side {
   display: flex;
+  min-height: 0;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
+  overflow: auto;
 }
 
 .side-card {
-  max-height: 430px;
-  overflow: auto;
-  padding: 14px 16px;
+  flex: 0 0 auto;
+  padding: 12px 14px;
 }
 
 .section-head {
@@ -678,10 +695,7 @@ function escapeHtml(value: string) {
 @media (max-width: 1200px) {
   .map-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .side-card {
-    max-height: none;
+    grid-template-rows: auto;
   }
 }
 </style>
