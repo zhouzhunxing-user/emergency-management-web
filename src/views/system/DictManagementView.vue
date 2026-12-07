@@ -12,6 +12,7 @@ import {
   getDictData,
   getDictTypes,
 } from '@/api/system'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import type { DictData, DictDataSaveData, DictType, DictTypeSaveData } from '@/types/system'
@@ -50,6 +51,11 @@ const typeFormRef = ref<FormInstance>()
 const dataFormRef = ref<FormInstance>()
 const typeForm = reactive<DictTypeFormData>(createDefaultTypeForm())
 const dataForm = reactive<DictDataFormData>(createDefaultDataForm())
+function resetDataQuery() {
+  Object.assign(query, { dictLabel: '', dictValue: '' })
+  void loadData()
+}
+
 const query = reactive({ dictLabel: '', dictValue: '' })
 
 const typeRules: FormRules<DictTypeFormData> = {
@@ -352,7 +358,7 @@ async function deleteData(item: DictData) {
 </script>
 
 <template>
-  <section class="system-page">
+  <section class="system-page app-page--fixed">
     <SystemPageHeader
       title="字典管理"
       description="维护业务分类的字典类型、数据标签、键值和启用状态。"
@@ -371,6 +377,7 @@ async function deleteData(item: DictData) {
       </template>
     </SystemPageHeader>
 
+    <div class="app-page__body">
     <div v-if="typesError || dataError" class="page-error">
       <el-alert
         type="error"
@@ -449,44 +456,43 @@ async function deleteData(item: DictData) {
           </el-descriptions>
         </section>
 
-        <section class="page-panel table-panel">
-          <div class="panel-heading">
-            <div>
+        <AppWorkspaceCard :padded="false">
+          <template #toolbar>
+            <div class="toolbar-title">
               <h2>字典数据</h2>
               <span class="panel-caption">共 {{ filteredData.length }} 条</span>
             </div>
+            <el-input
+              v-model="query.dictLabel"
+              class="filter-input"
+              clearable
+              placeholder="数据标签"
+              @keyup.enter="loadData"
+            />
+            <el-input
+              v-model="query.dictValue"
+              class="filter-input"
+              clearable
+              placeholder="数据键值"
+              @keyup.enter="loadData"
+            />
+            <el-button type="primary" plain :icon="Search" @click="loadData">查询</el-button>
+            <el-button @click="resetDataQuery">重置</el-button>
             <el-button
               v-permission="'sys:dict:create'"
               type="primary"
               :icon="Plus"
               :disabled="!selectedType"
+              class="toolbar-action"
               @click="openCreateData"
               >新增字典数据</el-button
             >
-          </div>
-          <el-form
-            :model="query"
-            class="data-search"
-            label-position="top"
-            @submit.prevent="loadData"
-          >
-            <el-form-item label="数据标签"
-              ><el-input v-model="query.dictLabel" clearable placeholder="请输入数据标签"
-            /></el-form-item>
-            <el-form-item label="数据键值"
-              ><el-input v-model="query.dictValue" clearable placeholder="请输入数据键值"
-            /></el-form-item>
-            <div class="search-actions">
-              <el-button type="primary" :icon="Search" @click="loadData">查询</el-button
-              ><el-button @click="Object.assign(query, { dictLabel: '', dictValue: '' })"
-                >重置</el-button
-              >
-            </div>
-          </el-form>
+          </template>
           <el-table
             v-loading="dataLoading"
             :data="filteredData"
             row-key="dictDataId"
+            height="100%"
             empty-text="当前字典类型暂无数据"
           >
             <el-table-column
@@ -539,8 +545,9 @@ async function deleteData(item: DictData) {
               </template>
             </el-table-column>
           </el-table>
-        </section>
+        </AppWorkspaceCard>
       </div>
+    </div>
     </div>
 
     <el-drawer
@@ -656,47 +663,53 @@ async function deleteData(item: DictData) {
 
 <style scoped>
 .system-page {
-  max-width: 1800px;
-  margin: 0 auto;
+  gap: var(--space-3);
 }
 .page-error {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
 }
 .dict-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
+  flex: 1;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 0;
+  gap: var(--space-3);
 }
 .dict-content {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-3);
 }
 .page-panel {
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .detail-panel {
-  padding: 18px;
+  flex: 0 0 auto;
+  padding: 16px 18px;
 }
-.table-panel {
-  padding: 16px 18px 0;
-}
-.panel-heading {
+.toolbar-title {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin-bottom: 16px;
+  align-items: baseline;
+  gap: 8px;
+}
+.toolbar-title h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.filter-input {
+  width: 150px;
+}
+.toolbar-action {
+  margin-left: auto;
 }
 .panel-heading > div:first-child {
   display: flex;
@@ -715,18 +728,6 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.data-search {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 16px;
-  margin-bottom: 8px;
-}
-.search-actions {
-  display: flex;
-  gap: 8px;
-  padding-top: 25px;
 }
 .drawer-form {
   padding: 4px 2px;

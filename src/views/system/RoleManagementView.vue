@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Edit, Plus, Refresh, Search, SwitchButton, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
   addRole,
@@ -48,6 +49,11 @@ const savingPermissions = ref(false)
 const operatingId = ref<number>()
 const formRef = ref<FormInstance>()
 const formData = reactive<RoleFormData>(createDefaultForm())
+function resetQuery() {
+  Object.assign(query, { orgId: undefined, roleCode: '', roleName: '', status: undefined })
+  void loadRoles()
+}
+
 const query = reactive({
   orgId: undefined as number | undefined,
   roleCode: '',
@@ -294,7 +300,7 @@ function viewUsers(role: Role) {
 </script>
 
 <template>
-  <section class="system-page">
+  <section class="system-page app-page--fixed">
     <SystemPageHeader title="角色管理" description="维护角色数据范围、启用状态和菜单按钮权限。">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadRoles" />
@@ -304,10 +310,10 @@ function viewUsers(role: Role) {
       </template>
     </SystemPageHeader>
 
-    <div class="page-panel search-panel">
-      <el-form :model="query" label-position="top" @submit.prevent="loadRoles">
-        <div class="search-grid">
-          <el-form-item label="所属机构">
+    <div class="app-page__body">
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <el-form :model="query" class="filter-bar" @submit.prevent="loadRoles">
             <el-select v-model="query.orgId" clearable filterable placeholder="全部机构">
               <el-option
                 v-for="item in orgOptions"
@@ -316,37 +322,18 @@ function viewUsers(role: Role) {
                 :value="item.orgId"
               />
             </el-select>
-          </el-form-item>
-          <el-form-item label="角色编码"
-            ><el-input v-model="query.roleCode" clearable placeholder="请输入角色编码"
-          /></el-form-item>
-          <el-form-item label="角色名称"
-            ><el-input v-model="query.roleName" clearable placeholder="请输入角色名称"
-          /></el-form-item>
-          <el-form-item label="状态">
-            <el-select v-model="query.status" clearable placeholder="全部状态"
-              ><el-option label="启用" :value="1" /><el-option label="停用" :value="0"
-            /></el-select>
-          </el-form-item>
-        </div>
-        <div class="search-actions">
-          <el-button type="primary" :icon="Search" @click="loadRoles">查询</el-button>
-          <el-button
-            @click="
-              Object.assign(query, {
-                orgId: undefined,
-                roleCode: '',
-                roleName: '',
-                status: undefined,
-              })
-            "
-            >重置</el-button
-          >
-        </div>
-      </el-form>
-    </div>
+            <el-input v-model="query.roleCode" clearable placeholder="角色编码" />
+            <el-input v-model="query.roleName" clearable placeholder="角色名称" />
+            <el-select v-model="query.status" clearable placeholder="全部状态">
+              <el-option label="启用" :value="1" />
+              <el-option label="停用" :value="0" />
+            </el-select>
+            <el-button type="primary" :icon="Search" @click="loadRoles">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+          </el-form>
+        </template>
 
-    <div class="page-panel table-panel">
+      <div class="table-panel">
       <div v-if="loadError" class="table-error">
         <el-alert
           type="error"
@@ -356,10 +343,12 @@ function viewUsers(role: Role) {
         />
         <el-button size="small" @click="loadRoles">重新加载</el-button>
       </div>
+      <div class="table-wrap">
       <el-table
         v-loading="loading"
         :data="pagedRoles"
         row-key="roleId"
+        height="100%"
         empty-text="暂无符合条件的角色"
       >
         <el-table-column prop="orgName" label="所属机构" min-width="150" show-overflow-tooltip />
@@ -425,11 +414,17 @@ function viewUsers(role: Role) {
           </template>
         </el-table-column>
       </el-table>
-      <AppPagination
-        v-model:page="rolePage"
-        v-model:page-size="rolePageSize"
-        :total="filteredRoles.length"
-      />
+      </div>
+      </div>
+        <template #footer>
+          <span class="table-footer">共 {{ filteredRoles.length }} 个角色</span>
+          <AppPagination
+            v-model:page="rolePage"
+            v-model:page-size="rolePageSize"
+            :total="filteredRoles.length"
+          />
+        </template>
+      </AppWorkspaceCard>
     </div>
 
     <el-drawer
@@ -552,38 +547,42 @@ function viewUsers(role: Role) {
 
 <style scoped>
 .system-page {
-  max-width: 1800px;
-  margin: 0 auto;
+  gap: var(--space-3);
 }
-.page-panel {
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
-}
-.search-panel {
-  margin-bottom: 16px;
-  padding: 18px 20px 2px;
-}
-.search-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0 16px;
-}
-.search-actions {
+.filter-bar {
   display: flex;
-  gap: 10px;
-  padding-bottom: 16px;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.filter-bar :deep(.el-form-item) {
+  margin: 0;
+}
+.filter-bar .el-input {
+  width: 140px;
+}
+.filter-bar .el-select {
+  width: 150px;
+}
+.table-wrap {
+  min-height: 0;
+  flex: 1;
+  padding: 0 16px;
 }
 .table-panel {
-  padding: 16px 18px 0;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
 }
 .table-error {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin: 8px 16px 0;
 }
 .role-name {
   display: flex;
@@ -597,21 +596,9 @@ function viewUsers(role: Role) {
   color: var(--text-secondary);
   font-size: 12px;
 }
-@media (max-width: 1100px) {
-  .search-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 700px) {
-  .search-grid {
-    grid-template-columns: 1fr;
-  }
-}
 .table-footer {
-  padding: 18px 0;
   color: var(--text-secondary);
-  font-size: 13px;
-  text-align: right;
+  font-size: 12px;
 }
 .drawer-form {
   padding: 4px 2px;
@@ -621,10 +608,5 @@ function viewUsers(role: Role) {
 }
 .permission-role-tip {
   margin-bottom: 16px;
-}
-@media (max-width: 700px) {
-  .search-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

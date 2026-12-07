@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Edit, Refresh, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { deleteOrg, editOrg, getOrgTree } from '@/api/system'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import type { Org, OrgSaveData } from '@/types/system'
@@ -191,7 +192,7 @@ async function handleDelete(org: Org) {
 </script>
 
 <template>
-  <section class="system-page">
+  <section class="system-page app-page--fixed">
     <SystemPageHeader
       title="机构管理"
       description="机构由系统统一维护，这里只做查看、编辑与启停，不支持手工新增。"
@@ -201,6 +202,7 @@ async function handleDelete(org: Org) {
       </template>
     </SystemPageHeader>
 
+    <div class="app-page__body">
     <div v-if="loadError" class="page-error">
       <el-alert
         type="error"
@@ -284,14 +286,19 @@ async function handleDelete(org: Org) {
             </div>
           </section>
 
-          <section class="page-panel table-panel">
-            <div class="panel-heading">
+          <AppWorkspaceCard :padded="false">
+            <template #toolbar>
               <div>
                 <h2>下级机构</h2>
                 <span class="panel-caption">共 {{ currentOrg.children.length }} 个</span>
               </div>
-            </div>
-            <el-table :data="currentOrg.children" row-key="orgId" empty-text="暂无下级机构">
+            </template>
+            <el-table
+              :data="currentOrg.children"
+              row-key="orgId"
+              height="100%"
+              empty-text="暂无下级机构"
+            >
               <el-table-column
                 prop="orgName"
                 label="机构名称"
@@ -343,10 +350,11 @@ async function handleDelete(org: Org) {
                 </template>
               </el-table-column>
             </el-table>
-          </section>
+          </AppWorkspaceCard>
         </template>
         <el-empty v-else-if="!loading" description="请选择机构查看明细" :image-size="100" />
       </div>
+    </div>
     </div>
 
     <el-drawer
@@ -424,38 +432,37 @@ async function handleDelete(org: Org) {
 
 <style scoped>
 .system-page {
-  max-width: 1800px;
-  margin: 0 auto;
+  gap: var(--space-3);
 }
 .page-error {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 16px;
-  margin-bottom: 16px;
 }
 .org-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: 280px minmax(0, 1fr);
-  align-items: stretch;
-  gap: 16px;
+  min-height: 0;
+  gap: var(--space-3);
 }
 .org-content {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-3);
 }
 .page-panel {
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 4%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .detail-panel {
-  padding: 24px;
-}
-.table-panel {
-  padding: 0 20px;
+  flex: 0 0 auto;
+  padding: 18px 20px;
 }
 .org-hero {
   display: flex;
@@ -558,10 +565,6 @@ async function handleDelete(org: Org) {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-}
-.table-panel :deep(.el-table) {
-  --el-table-border-color: #eef2f6;
-  --el-table-row-hover-bg-color: #f7fbfc;
 }
 .drawer-form {
   padding: 4px 2px;

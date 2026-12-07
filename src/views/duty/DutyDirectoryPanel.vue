@@ -552,10 +552,14 @@ async function exportContacts() {
 
 <style scoped>
 .directory-panel {
-  padding: 16px 20px;
-  display: grid;
-  gap: 16px;
   min-width: 0;
+  min-height: 0;
+  flex: 1;
+  padding: 12px 16px;
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  align-content: start;
 }
 .directory-heading,
 .directory-footer,

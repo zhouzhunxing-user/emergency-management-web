@@ -2747,10 +2747,10 @@ function groupMemberCount(groupId: number) {
 .issue-head {
   display: flex;
   flex: 0 0 auto;
-  height: 40px;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border-color);
   background: var(--panel);
 }

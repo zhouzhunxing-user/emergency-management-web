@@ -39,7 +39,10 @@ import {
   uploadDutyHandoverAttachment,
   withdrawDutyHandover,
 } from '@/api/duty'
-import { formatDateTime, getSourceLabel, getStatusLabel } from '@/config/duty'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import { getSourceLabel, getStatusLabel } from '@/config/duty'
+import { formatDateTime } from '@/utils/format'
 
 type HandoverItemLike = Pick<
   DutyHandoverItem,
@@ -986,24 +989,25 @@ function formatFileSize(size: number) {
 </script>
 
 <template>
-  <section v-loading="loading" class="handover-page">
-    <header class="page-header">
-      <div>
-        <h2>交接班</h2>
-        <p v-if="reviewRequired">
-          汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理。
-        </p>
-        <p v-else>汇总未闭环事项，按「交班提交 → 接班核对签字 → 指派跟进」办理。</p>
-      </div>
-      <div class="header-actions">
+  <section v-loading="loading" class="handover-page app-page--fixed">
+    <AppPageHeader
+      title="交接班"
+      :description="
+        reviewRequired
+          ? '汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理'
+          : '汇总未闭环事项，按「交班提交 → 接班核对签字 → 指派跟进」办理'
+      "
+    >
+      <template #actions>
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
         <el-button :icon="Refresh" circle title="刷新" @click="loadAll" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
           >发起交接</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
+    <div class="app-page__body">
     <el-tabs v-model="tab" class="handover-tabs" @tab-change="switchTab">
       <el-tab-pane label="交接办理" name="desk">
     <el-alert
@@ -1469,14 +1473,14 @@ function formatFileSize(size: number) {
               </template>
             </el-table-column>
           </el-table>
-          <el-pagination
+          <AppPagination
             v-if="trackTotal > trackSize"
-            v-model:current-page="trackPage"
-            class="history-pagination"
+            v-model:page="trackPage"
             :page-size="trackSize"
             :total="trackTotal"
             layout="total, prev, pager, next"
-            @current-change="loadTracking"
+            class="history-pagination"
+            @change="loadTracking"
           />
         </div>
       </el-tab-pane>
@@ -1545,18 +1549,19 @@ function formatFileSize(size: number) {
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination
+      <AppPagination
         v-if="historyTotal > historySize"
-        v-model:current-page="historyPage"
-        class="history-pagination"
+        v-model:page="historyPage"
         :page-size="historySize"
         :total="historyTotal"
         layout="total, prev, pager, next"
-        @current-change="loadHistory"
+        class="history-pagination"
+        @change="loadHistory"
       />
     </div>
       </el-tab-pane>
     </el-tabs>
+    </div>
 
     <el-dialog v-model="manualVisible" title="手工补充交接事项" width="520px">
       <el-form label-position="top">
@@ -1953,43 +1958,14 @@ function formatFileSize(size: number) {
   justify-content: flex-end;
 }
 .handover-page {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-width: 1600px;
-  margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.page-header h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.page-header p {
-  margin: 0;
-  color: var(--ink-4);
-  font-size: 13px;
-}
-
-.header-actions {
-  display: flex;
-  gap: 8px;
+  gap: var(--space-3);
 }
 
 .page-card {
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .active-card {
@@ -2355,8 +2331,23 @@ function formatFileSize(size: number) {
   font-size: 14px;
 }
 
+.handover-tabs {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
 .handover-tabs :deep(.el-tabs__header) {
-  margin-bottom: 12px;
+  flex: 0 0 auto;
+  margin: 0 0 10px;
+}
+
+.handover-tabs :deep(.el-tabs__content) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding-bottom: var(--space-2);
 }
 
 .track-toolbar {

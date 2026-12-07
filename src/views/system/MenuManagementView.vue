@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Edit, Plus, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { addMenu, deleteMenu, editMenu, getMenu, getMenuOptions, getMenuTree } from '@/api/system'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import type { MenuNode, MenuOptions, MenuSaveData } from '@/types/system'
@@ -318,7 +319,7 @@ async function handleDelete(menu: MenuNode) {
 </script>
 
 <template>
-  <section class="system-page">
+  <section class="system-page app-page--fixed">
     <SystemPageHeader
       title="菜单管理"
       description="维护目录、页面和按钮权限；其他业务模块保持原有停用状态。"
@@ -335,6 +336,7 @@ async function handleDelete(menu: MenuNode) {
       </template>
     </SystemPageHeader>
 
+    <div class="app-page__body">
     <div v-if="loadError || optionsError" class="page-error">
       <el-alert
         type="error"
@@ -359,8 +361,9 @@ async function handleDelete(menu: MenuNode) {
         @select="(id) => (selectedId = id)"
       />
 
-      <section class="page-panel table-panel">
-        <div class="panel-heading">
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <div class="panel-heading">
           <div>
             <h2>{{ selectedMenu ? `${selectedMenu.menuName} - 下级菜单` : '全部菜单' }}</h2>
             <span class="panel-caption">共 {{ displayedMenus.length }} 条</span>
@@ -384,8 +387,15 @@ async function handleDelete(menu: MenuNode) {
               >在页面下新增按钮</el-button
             >
           </div>
-        </div>
-        <el-table v-loading="loading" :data="displayedMenus" row-key="menuId" empty-text="暂无菜单">
+          </div>
+        </template>
+        <el-table
+          v-loading="loading"
+          :data="displayedMenus"
+          row-key="menuId"
+          height="100%"
+          empty-text="暂无菜单"
+        >
           <el-table-column prop="menuName" label="菜单名称" min-width="180" show-overflow-tooltip />
           <el-table-column label="类型" width="90"
             ><template #default="{ row }"
@@ -453,7 +463,8 @@ async function handleDelete(menu: MenuNode) {
             </template>
           </el-table-column>
         </el-table>
-      </section>
+      </AppWorkspaceCard>
+    </div>
     </div>
 
     <el-drawer
@@ -609,39 +620,29 @@ async function handleDelete(menu: MenuNode) {
 
 <style scoped>
 .system-page {
-  max-width: 1800px;
-  margin: 0 auto;
+  gap: var(--space-3);
 }
 .page-error {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
 }
 .menu-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
-}
-.page-panel {
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
-}
-.table-panel {
-  min-width: 0;
-  padding: 16px 18px 0;
+  flex: 1;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 0;
+  gap: var(--space-3);
 }
 .panel-heading {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px;
-  margin-bottom: 16px;
+  gap: 12px;
 }
 .panel-heading > div:first-child {
   display: flex;

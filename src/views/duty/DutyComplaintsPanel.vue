@@ -15,7 +15,7 @@ import {
   type ComplaintCandidate,
   type ComplaintDetail,
 } from '@/api/dutyComplaint'
-import { formatDateTime } from '@/config/duty'
+import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ focus?: string }>()

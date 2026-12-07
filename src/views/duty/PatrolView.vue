@@ -18,7 +18,9 @@ import {
   reportDutyPatrolException,
   uploadDutyPatrolAttachment,
 } from '@/api/duty'
-import { formatDateTime } from '@/config/duty'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import type {
@@ -689,13 +691,18 @@ async function openStats() {
 </script>
 
 <template>
-  <section class="patrol-page">
-    <header class="page-header">
-      <div>
-        <h2>日常巡查</h2>
-        <p>在这里执行一次性和周期巡查。正常结果留在巡查记录；异常自动生成信息台账并跟踪整改。</p>
-      </div>
-      <div class="header-actions">
+  <section class="patrol-page app-page--fixed">
+    <AppPageHeader
+      title="日常巡查"
+      description="执行一次性与周期巡查，异常自动生成信息台账并跟踪整改"
+    >
+      <template #tabs>
+        <el-radio-group v-model="sourceView" aria-label="日常巡查工作区">
+          <el-radio-button value="tasks">巡查任务</el-radio-button>
+          <el-radio-button value="cameras">视频点位</el-radio-button>
+        </el-radio-group>
+      </template>
+      <template #actions>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate()"
           >新建任务</el-button
         >
@@ -709,20 +716,17 @@ async function openStats() {
         />
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">巡查统计</el-button>
         <el-button :icon="Refresh" circle title="刷新" @click="refresh" />
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
-    <el-radio-group v-model="sourceView" aria-label="日常巡查工作区" class="patrol-tabs">
-      <el-radio-button value="tasks">巡查任务</el-radio-button>
-      <el-radio-button value="cameras">视频点位</el-radio-button>
-    </el-radio-group>
+    <div class="app-page__body">
 
-    <div v-if="sourceView === 'cameras'" class="page-card camera-card">
-      <div class="card-head">
-        <span class="card-title">视频点位目录</span
-        ><small class="muted">演示视频源，外部视频监控服务尚未接入</small>
-      </div>
-      <el-table :data="cameras" row-key="cameraId" empty-text="当前范围尚无视频点位" stripe>
+    <AppWorkspaceCard v-if="sourceView === 'cameras'" :padded="false">
+      <template #toolbar>
+        <span class="card-title">视频点位目录</span>
+        <small class="muted">演示视频源，外部视频监控服务尚未接入</small>
+      </template>
+      <el-table :data="cameras" row-key="cameraId" height="100%" empty-text="当前范围尚无视频点位" stripe>
         <el-table-column v-if="authStore.includeChildren" label="机构" width="130"
           ><template #default="{ row }">{{ orgName(row.orgId) }}</template></el-table-column
         >
@@ -748,7 +752,7 @@ async function openStats() {
           </template>
         </el-table-column>
       </el-table>
-    </div>
+    </AppWorkspaceCard>
 
     <div v-if="sourceView === 'tasks'" class="summary-strip">
       <div class="summary-item">
@@ -774,8 +778,8 @@ async function openStats() {
       </div>
     </div>
 
-    <div v-if="sourceView === 'tasks'" class="page-card">
-      <div class="card-head">
+    <AppWorkspaceCard v-if="sourceView === 'tasks'" :padded="false">
+      <template #toolbar>
         <span class="card-title">巡查任务</span>
         <el-button
           v-if="canAssign"
@@ -810,7 +814,7 @@ async function openStats() {
             :value="code"
           />
         </el-select>
-      </div>
+      </template>
       <div class="table-body">
         <el-table
           ref="patrolTableRef"
@@ -919,7 +923,7 @@ async function openStats() {
           </el-table-column>
         </el-table>
       </div>
-      <div class="card-footer">
+      <template #footer>
         <AppPagination
           v-model:page="patrolPage"
           v-model:page-size="patrolPageSize"
@@ -927,7 +931,8 @@ async function openStats() {
         >
           共 {{ visibleTasks.length }} 个任务，异常处理在信息记录中办结
         </AppPagination>
-      </div>
+      </template>
+    </AppWorkspaceCard>
     </div>
 
     <el-dialog
@@ -1451,70 +1456,51 @@ async function openStats() {
   color: var(--ink-3);
   margin-top: 4px;
 }
-.summary-strip {
-  flex-wrap: wrap;
-}
 .patrol-page {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.page-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.page-header h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.page-header p {
-  margin: 0;
-  color: var(--ink-4);
-  font-size: 13px;
-}
-
-.header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-3);
 }
 
 .date-filter {
   width: 150px;
 }
 
+/* 单行 44px 紧凑指标条 */
 .summary-strip {
   display: flex;
   flex: 0 0 auto;
+  height: 44px;
   align-items: center;
-  gap: 26px;
-  padding: 13px 18px;
-  border: 1px solid var(--line);
+  gap: 0;
+  padding: 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .summary-item {
-  display: flex;
+  display: inline-flex;
+  height: 26px;
+  flex: 0 0 auto;
   align-items: baseline;
-  gap: 8px;
-  color: var(--ink-4);
-  font-size: 13px;
+  gap: 6px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+
+.summary-item span {
+  color: var(--ink-3);
+  font-size: 12px;
 }
 
 .summary-item strong {
   color: var(--ink);
-  font-size: 21px;
+  font-family: var(--num-font);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-item strong.warning {
@@ -1525,17 +1511,6 @@ async function openStats() {
   margin-left: auto;
   color: var(--ink-4);
   font-size: 12px;
-}
-
-.page-card {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
 
 .card-head {

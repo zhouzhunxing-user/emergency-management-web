@@ -12,6 +12,7 @@ import {
   getUserOptions,
   getUsers,
 } from '@/api/system'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -315,9 +316,24 @@ async function handleDelete(dept: Dept) {
 </script>
 
 <template>
-  <section class="system-page">
+  <section class="system-page app-page--fixed">
     <SystemPageHeader title="部门管理" description="维护机构内部部门、负责人及部门人员归属。">
       <template #default>
+        <el-select
+          v-model="selectedOrgId"
+          filterable
+          clearable
+          placeholder="请选择机构"
+          class="org-filter"
+          :loading="referenceLoading"
+        >
+          <el-option
+            v-for="item in orgOptions"
+            :key="item.orgId"
+            :label="item.orgName"
+            :value="item.orgId"
+          />
+        </el-select>
         <el-button :icon="Refresh" :loading="loading || usersLoading" @click="refreshAll"
           >刷新</el-button
         >
@@ -332,27 +348,7 @@ async function handleDelete(dept: Dept) {
       </template>
     </SystemPageHeader>
 
-    <section class="page-panel org-filter-panel">
-      <div class="org-filter-copy">
-        <strong>所属机构</strong><span>切换机构后将加载对应部门树和负责人选项</span>
-      </div>
-      <el-select
-        v-model="selectedOrgId"
-        filterable
-        clearable
-        placeholder="请选择机构"
-        class="org-filter"
-        :loading="referenceLoading"
-      >
-        <el-option
-          v-for="item in orgOptions"
-          :key="item.orgId"
-          :label="item.orgName"
-          :value="item.orgId"
-        />
-      </el-select>
-    </section>
-
+    <div class="app-page__body">
     <div v-if="loadError" class="page-error">
       <el-alert
         type="error"
@@ -447,8 +443,8 @@ async function handleDelete(dept: Dept) {
         </section>
         <el-empty v-else-if="!loading" description="请选择部门查看人员" :image-size="90" />
 
-        <section class="page-panel table-panel">
-          <div class="panel-heading">
+        <AppWorkspaceCard :padded="false">
+          <template #toolbar>
             <div>
               <h2>部门人员</h2>
               <span class="panel-caption">共 {{ departmentUsers.length }} 人</span>
@@ -456,7 +452,7 @@ async function handleDelete(dept: Dept) {
             <el-button :icon="Refresh" :loading="usersLoading" @click="loadUsers"
               >刷新人员</el-button
             >
-          </div>
+          </template>
           <div v-if="userLoadError" class="table-error">
             <el-alert
               type="error"
@@ -466,7 +462,12 @@ async function handleDelete(dept: Dept) {
             />
             <el-button size="small" @click="loadUsers">重新加载</el-button>
           </div>
-          <el-table :data="departmentUsers" row-key="userId" empty-text="当前部门暂无人员">
+          <el-table
+            :data="departmentUsers"
+            row-key="userId"
+            height="100%"
+            empty-text="当前部门暂无人员"
+          >
             <el-table-column prop="nickName" label="姓名" min-width="120" show-overflow-tooltip />
             <el-table-column prop="username" label="账号" min-width="130" show-overflow-tooltip />
             <el-table-column prop="phone" label="手机号" width="135"
@@ -485,8 +486,9 @@ async function handleDelete(dept: Dept) {
               ></el-table-column
             >
           </el-table>
-        </section>
+        </AppWorkspaceCard>
       </div>
+    </div>
     </div>
 
     <el-drawer
@@ -591,55 +593,34 @@ async function handleDelete(dept: Dept) {
 
 <style scoped>
 .system-page {
-  max-width: 1800px;
-  margin: 0 auto;
+  gap: var(--space-3);
 }
 .page-panel {
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
-}
-.org-filter-panel {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  margin-bottom: 16px;
-  padding: 14px 18px;
-}
-.org-filter-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.org-filter-copy strong {
-  font-size: 14px;
-}
-.org-filter-copy span {
-  color: var(--text-secondary);
-  font-size: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .org-filter {
-  width: 280px;
+  width: 220px;
 }
 .dept-layout {
   display: grid;
+  flex: 1;
   grid-template-columns: 280px minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
+  min-height: 0;
+  gap: var(--space-3);
 }
 .dept-content {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-3);
 }
 .detail-panel {
-  padding: 18px;
-}
-.table-panel {
-  padding: 16px 18px 0;
+  flex: 0 0 auto;
+  padding: 16px 18px;
 }
 .panel-heading {
   display: flex;

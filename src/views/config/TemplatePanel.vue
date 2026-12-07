@@ -156,7 +156,8 @@ defineExpose({ load })
     <p class="muted">
       {{ variableHint }}
     </p>
-    <el-table :data="templates" size="small" row-key="templateId" empty-text="暂无模板">
+    <div class="template-table">
+    <el-table :data="templates" size="small" row-key="templateId" height="100%" empty-text="暂无模板">
       <el-table-column label="类型" width="130">
         <template #default="{ row }">{{ typeLabel(row.templateType) }}</template>
       </el-table-column>
@@ -182,6 +183,7 @@ defineExpose({ load })
         </template>
       </el-table-column>
     </el-table>
+    </div>
 
     <el-dialog
       v-model="dialog"
@@ -239,10 +241,19 @@ defineExpose({ load })
 </template>
 
 <style scoped>
+.template-table {
+  min-height: 0;
+  flex: 1;
+}
+
 .template-panel {
   display: flex;
+  min-height: 0;
+  flex: 1;
   flex-direction: column;
   gap: 10px;
+  overflow: hidden;
+  padding: 10px 14px;
 }
 .toolbar {
   display: flex;

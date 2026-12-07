@@ -2,7 +2,10 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import { formatDateTime } from '@/utils/format'
 import { Clock, Collection, Download, Refresh, Tickets, TrendCharts } from '@element-plus/icons-vue'
 import {
   getAttendanceAssessment,
@@ -217,7 +220,7 @@ function goImport() {
   void router.push('/config?tab=integration')
 }
 
-const dateTime = (value: string | null) => value?.replace('T', ' ').slice(0, 16) || '—'
+const dateTime = (value: string | null) => formatDateTime(value)
 const clock = (value: string | null) => value?.slice(11, 16) || '—'
 const rowKey = (row: DutyAttendance) =>
   row.attendanceId == null ? `plan:${row.plannedKey}` : `source:${row.attendanceId}`
@@ -419,13 +422,12 @@ function exportCurrent() {
 </script>
 
 <template>
-  <section class="attendance-page">
-    <header class="page-header">
-      <div>
-        <h2>考勤管理</h2>
+  <section class="attendance-page app-page--fixed">
+    <AppPageHeader title="考勤管理">
+      <template #meta>
         <span v-if="auth.includeChildren" class="scope">含下级（只读）</span>
-      </div>
-      <div class="tools">
+      </template>
+      <template #actions>
         <el-button
           v-if="auth.hasPermission('emg:duty:attendance:registry:list')"
           :icon="Collection"
@@ -448,79 +450,80 @@ function exportCurrent() {
           @click="applications?.open()"
           >申请中心</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
-    <div class="source-bar">
-      <div class="source-main">
-        <span class="source-label">考勤数据来源</span>
-        <b>{{ sourceStatus?.provider || '物联中台' }}</b>
-        <span v-if="sourceStatus?.lastSyncTime">
-          最近同步 {{ sourceStatus.lastSyncTime }} · {{ sourceResultText }}
+    <!-- 单行紧凑工作条：数据来源 + 考勤汇总 + 导入入口 -->
+    <div class="attendance-workbar">
+      <span class="source-label">考勤数据来源</span>
+      <b>{{ sourceStatus?.provider || '物联中台' }}</b>
+      <span v-if="sourceStatus?.lastSyncTime" class="source-sync">
+        最近同步 {{ formatDateTime(sourceStatus.lastSyncTime) }} · {{ sourceResultText }}
+      </span>
+      <span v-else class="source-empty">尚未收到同步数据，请等待物联中台推送或导入打卡数据</span>
+      <div class="workbar-metrics" aria-label="考勤汇总">
+        <span
+          v-for="stat in summary"
+          :key="stat.label"
+          class="summary-stat"
+          :class="{ 'summary-stat--attention': ['迟到', '早退', '缺勤'].includes(stat.label) && Number(stat.value) > 0 }"
+        >
+          <span>{{ stat.label }}</span><strong>{{ loading || failed ? '—' : stat.value }}</strong>
         </span>
-        <span v-else class="source-empty">尚未收到同步数据，请等待物联中台推送或导入打卡数据</span>
       </div>
-      <el-button v-if="canImportAttendance" size="small" @click="goImport">导入打卡数据</el-button>
+      <el-button v-if="canImportAttendance" size="small" class="workbar-import" @click="goImport">
+        导入打卡数据
+      </el-button>
     </div>
 
-    <div class="summary" aria-label="考勤汇总">
-      <div
-        v-for="stat in summary"
-        :key="stat.label"
-        class="summary-stat"
-        :class="{ 'summary-stat--attention': ['迟到', '早退', '缺勤'].includes(stat.label) && Number(stat.value) > 0 }"
-      >
-        <span>{{ stat.label }}</span><strong>{{ loading || failed ? '—' : stat.value }}</strong>
-      </div>
-    </div>
-
-    <main class="attendance-sheet">
-      <div class="sheet-toolbar">
-        <el-segmented
-          v-model="mode"
-          :options="[
-            { label: '日明细', value: 'daily' },
-            { label: '月度矩阵', value: 'month' },
-          ]"
-          aria-label="考勤视图"
-        />
-        <el-date-picker
-          v-if="mode === 'daily'"
-          v-model="date"
-          type="date"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-          aria-label="考勤日期"
-        />
-        <el-date-picker
-          v-else
-          v-model="month"
-          type="month"
-          format="YYYY 年 MM 月"
-          value-format="YYYY-MM"
-          :clearable="false"
-          aria-label="考勤月份"
-        />
-        <el-select v-model="filter" class="status-filter" aria-label="考勤状态">
-          <el-option label="全部状态" value="" />
-          <el-option label="仅看异常" value="EXCEPTION" />
-          <el-option
-            v-for="(label, value) in attendanceLabels"
-            :key="value"
-            :label="label"
-            :value="value"
+    <div class="app-page__body">
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <el-segmented
+            v-model="mode"
+            :options="[
+              { label: '日明细', value: 'daily' },
+              { label: '月度矩阵', value: 'month' },
+            ]"
+            aria-label="考勤视图"
           />
-        </el-select>
-        <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-      </div>
+          <el-date-picker
+            v-if="mode === 'daily'"
+            v-model="date"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+            aria-label="考勤日期"
+          />
+          <el-date-picker
+            v-else
+            v-model="month"
+            type="month"
+            format="YYYY 年 MM 月"
+            value-format="YYYY-MM"
+            :clearable="false"
+            aria-label="考勤月份"
+          />
+          <el-select v-model="filter" class="status-filter" aria-label="考勤状态">
+            <el-option label="全部状态" value="" />
+            <el-option label="仅看异常" value="EXCEPTION" />
+            <el-option
+              v-for="(label, value) in attendanceLabels"
+              :key="value"
+              :label="label"
+              :value="value"
+            />
+          </el-select>
+          <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
+          <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+        </template>
 
       <el-table
         v-if="mode === 'daily'"
         v-loading="loading"
         :data="pagedFiltered"
         :row-key="rowKey"
-        max-height="620"
+        height="100%"
         :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
       >
         <el-table-column prop="nickName" label="人员" min-width="100" />
@@ -592,7 +595,7 @@ function exportCurrent() {
         v-loading="loading"
         :data="matrix"
         row-key="key"
-        max-height="620"
+        height="100%"
         :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
       >
         <el-table-column fixed label="人员 / 机构" width="176"
@@ -633,20 +636,21 @@ function exportCurrent() {
           </template>
         </el-table-column>
       </el-table>
-      <footer class="sheet-footer">
-        <AppPagination
-          v-if="mode === 'daily'"
-          v-model:page="attendancePage"
-          v-model:page-size="attendancePageSize"
-          :total="filtered.length"
-        >
-          共 {{ filtered.length }} 条明细，出勤率按已同步的非请假班次计算
-        </AppPagination>
-        <template v-else>
-          <span>{{ matrix.length }} 人</span><span>出勤率按已同步的非请假班次计算</span>
+        <template #footer>
+          <AppPagination
+            v-if="mode === 'daily'"
+            v-model:page="attendancePage"
+            v-model:page-size="attendancePageSize"
+            :total="filtered.length"
+          >
+            共 {{ filtered.length }} 条明细，出勤率按已同步的非请假班次计算
+          </AppPagination>
+          <template v-else>
+            <span>{{ matrix.length }} 人</span><span>出勤率按已同步的非请假班次计算</span>
+          </template>
         </template>
-      </footer>
-    </main>
+      </AppWorkspaceCard>
+    </div>
 
     <el-dialog
       :model-value="!!cell"
@@ -796,32 +800,55 @@ function exportCurrent() {
 
 <style scoped>
 .attendance-page {
-  display: grid;
-  gap: 16px;
+  gap: var(--space-3);
 }
-.source-bar {
+/* 单行紧凑工作条：数据来源 + 汇总指标 + 导入 */
+.attendance-workbar {
   display: flex;
+  flex: 0 0 auto;
+  height: 44px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 0 12px;
+  overflow: hidden;
   border: 1px solid var(--line-2);
   border-radius: var(--r-card);
   background: var(--panel);
+  box-shadow: var(--shadow);
   color: var(--ink-3);
   font-size: 12.5px;
 }
-.source-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.attendance-workbar > b {
+  color: var(--ink-2);
+  font-weight: 600;
 }
 .source-label {
+  flex: 0 0 auto;
   color: var(--ink-4);
 }
+.source-sync {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .source-empty {
+  flex: 0 1 auto;
+  overflow: hidden;
   color: var(--warning, #d97706);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workbar-metrics {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.workbar-import {
+  flex: 0 0 auto;
 }
 .assessment-tools {
   display: flex;
@@ -829,79 +856,40 @@ function exportCurrent() {
   gap: 10px;
   margin-bottom: 12px;
 }
-.page-header,
-.tools,
-.sheet-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.page-header {
-  justify-content: space-between;
-}
-.page-header h2 {
-  margin: 0 0 4px;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 26px;
-}
 .scope,
-.sheet-footer,
 .matrix-org {
   color: var(--ink-4);
   font-size: 12px;
 }
-.tools :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-.summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
-  background: #fff;
-  border: 1px solid var(--border-color, #dce3e7);
-  border-radius: var(--r-card);
-}
 .summary-stat {
-  display: grid;
+  display: inline-flex;
+  height: 26px;
+  flex: 0 0 auto;
+  align-items: baseline;
   gap: 6px;
-  padding: 12px 16px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line-2);
+  white-space: nowrap;
 }
 .summary-stat span {
-  color: #526370;
-  font-size: 13px;
+  color: var(--ink-3);
+  font-size: 12px;
 }
 .summary-stat strong {
-  font-size: 22px;
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 17px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .summary-stat--attention strong {
-  color: var(--el-color-danger, #d94b4b);
+  color: var(--danger);
 }
-.attendance-sheet {
-  min-width: 0;
-  background: #fff;
-  border: 1px solid var(--border-color, #dce3e7);
-  border-radius: var(--r-card);
-  overflow: hidden;
-}
-.sheet-toolbar {
-  padding: 12px 14px;
-  border-bottom: 1px solid #edf0f2;
-}
-.sheet-toolbar :deep(.el-date-editor) {
+:deep(.app-workspace-card__toolbar .el-date-editor) {
   width: 158px;
 }
 .status-filter {
   width: 123px;
-}
-.sheet-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px 16px;
-  padding: 11px 14px;
 }
 .matrix-org {
   display: block;

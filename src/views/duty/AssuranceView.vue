@@ -2,6 +2,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import { formatDateTime } from '@/utils/format'
 import { Download, Plus, Refresh, Search, Upload, User } from '@element-plus/icons-vue'
 import {
   actDutyAssurance,
@@ -402,30 +406,31 @@ function overdue(row: DutyAssuranceTask) {
 }
 
 function formatTime(value?: string | null) {
-  return value ? value.replace('T', ' ').slice(0, 16) : '—'
+  return formatDateTime(value)
 }
 </script>
 
 <template>
-  <section class="assurance-page">
-    <header class="page-header">
-      <div class="page-title">
-        <h2>保障任务</h2>
+  <section class="assurance-page app-page--fixed">
+    <AppPageHeader title="保障任务">
+      <template #meta>
         <el-tag type="info" effect="plain" size="small">待办 {{ summary.todo }}</el-tag>
         <el-tag type="warning" effect="plain" size="small">待验收 {{ summary.accept }}</el-tag>
         <el-tag type="success" effect="plain" size="small">已完成 {{ summary.completed }}</el-tag>
-      </div>
-      <div class="header-actions">
+      </template>
+      <template #actions>
         <el-button v-if="canAssign" :icon="User" :disabled="!selectedRows.length" @click="openAssign()"
           >批量分配{{ selectedRows.length ? `（${selectedRows.length}）` : '' }}</el-button
         >
         <el-button v-if="canExport" :icon="Download" @click="exportRows">导出</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="resetCreate">新建保障任务</el-button>
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
-    <div class="page-card">
-      <div class="toolbar">
+    <div class="app-page__body">
+    <AppWorkspaceCard :padded="false">
+      <template #toolbar>
+        <div class="toolbar">
         <el-input
           v-model="keywordInput"
           clearable
@@ -443,13 +448,15 @@ function formatTime(value?: string | null) {
         <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
         <el-button :icon="Refresh" circle title="刷新" @click="load" />
-      </div>
+        </div>
+      </template>
 
       <el-table
         ref="tableRef"
         v-loading="loading"
         :data="rows"
         row-key="taskId"
+        height="100%"
         stripe
         empty-text="暂无保障任务"
         @selection-change="handleSelection"
@@ -499,15 +506,17 @@ function formatTime(value?: string | null) {
         </el-table-column>
       </el-table>
 
-      <el-pagination
-        v-if="total > size"
-        v-model:current-page="page"
-        :page-size="size"
-        :total="total"
-        layout="total, prev, pager, next"
-        class="pager"
-        @current-change="load"
-      />
+      <template #footer>
+        <AppPagination
+          v-if="total > size"
+          v-model:page="page"
+          :page-size="size"
+          :total="total"
+          layout="total, prev, pager, next"
+          @change="load"
+        />
+      </template>
+    </AppWorkspaceCard>
     </div>
 
     <el-dialog v-model="createVisible" title="新建保障任务" width="620px" destroy-on-close>
@@ -653,14 +662,10 @@ function formatTime(value?: string | null) {
 </template>
 
 <style scoped>
-.assurance-page { display: flex; flex-direction: column; gap: 14px; }
-.page-title { display: flex; align-items: center; gap: 8px; }
-.page-title h2 { margin: 0; }
-.header-actions { display: flex; gap: 8px; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line, #e8eef2); }
+.assurance-page { gap: var(--space-3); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .keyword { width: 280px; }
 .status { width: 140px; }
-.pager { margin-top: 12px; justify-content: flex-end; }
 .task-title { display: flex; align-items: center; gap: 8px; }
 .subtext { margin-top: 4px; color: #82909a; font-size: 12px; }
 .overdue { color: #c45656; }

@@ -11,6 +11,7 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
   addUser,
@@ -73,6 +74,18 @@ const operatingId = ref<number>()
 const formRef = ref<FormInstance>()
 const passwordRef = ref<FormInstance>()
 let departmentRequestVersion = 0
+
+function resetQuery() {
+  Object.assign(query, {
+    username: '',
+    nickName: '',
+    orgId: undefined,
+    deptId: null,
+    roleId: undefined,
+    status: undefined,
+  })
+  void loadUsers()
+}
 
 const query = reactive({
   username: '',
@@ -452,7 +465,7 @@ function roleNames(ids: number[]) {
 </script>
 
 <template>
-  <section class="system-page user-page">
+  <section class="system-page user-page app-page--fixed">
     <SystemPageHeader
       title="用户管理"
       description="维护系统用户、所属机构与部门，并分配角色和登录状态。"
@@ -465,16 +478,17 @@ function roleNames(ids: number[]) {
       </template>
     </SystemPageHeader>
 
-    <div class="page-panel search-panel">
-      <el-form :model="query" label-position="top" @submit.prevent="loadUsers">
-        <div class="search-grid">
-          <el-form-item label="账号">
+    <div class="app-page__body">
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <el-form :model="query" class="filter-bar" @submit.prevent="loadUsers">
+          <el-form-item>
             <el-input v-model="query.username" clearable placeholder="请输入账号" />
           </el-form-item>
-          <el-form-item label="姓名">
+          <el-form-item>
             <el-input v-model="query.nickName" clearable placeholder="请输入姓名" />
           </el-form-item>
-          <el-form-item label="机构">
+          <el-form-item>
             <el-select
               v-model="query.orgId"
               clearable
@@ -490,7 +504,7 @@ function roleNames(ids: number[]) {
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="部门">
+          <el-form-item>
             <el-select
               v-model="query.deptId"
               clearable
@@ -507,7 +521,7 @@ function roleNames(ids: number[]) {
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="角色">
+          <el-form-item>
             <el-select
               v-model="query.roleId"
               clearable
@@ -523,31 +537,16 @@ function roleNames(ids: number[]) {
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="状态">
+          <el-form-item>
             <el-select v-model="query.status" clearable placeholder="全部状态">
               <el-option label="启用" :value="1" />
               <el-option label="停用" :value="0" />
             </el-select>
           </el-form-item>
-        </div>
-        <div class="search-actions">
           <el-button type="primary" :icon="Search" @click="loadUsers">查询</el-button>
-          <el-button
-            @click="
-              Object.assign(query, {
-                username: '',
-                nickName: '',
-                orgId: undefined,
-                deptId: null,
-                roleId: undefined,
-                status: undefined,
-              })
-            "
-            >重置</el-button
-          >
-        </div>
-      </el-form>
-    </div>
+          <el-button @click="resetQuery">重置</el-button>
+          </el-form>
+        </template>
 
     <div v-if="referenceError" class="inline-error">
       <el-alert
@@ -562,7 +561,7 @@ function roleNames(ids: number[]) {
       <el-alert type="error" :closable="false" show-icon title="部门选项加载失败，请重试。" />
     </div>
 
-    <div class="page-panel table-panel">
+      <div class="table-panel">
       <div v-if="loadError" class="table-error">
         <el-alert
           type="error"
@@ -580,10 +579,12 @@ function roleNames(ids: number[]) {
         class="current-user-tip"
         title="当前登录账号仅可查看；其余账号按所属机构和数据权限操作。"
       />
+      <div class="table-wrap">
       <el-table
         v-loading="loading"
         :data="pagedUsers"
         row-key="userId"
+        height="100%"
         empty-text="暂无符合条件的用户"
       >
         <el-table-column prop="username" label="账号" min-width="130" show-overflow-tooltip />
@@ -689,11 +690,17 @@ function roleNames(ids: number[]) {
           </template>
         </el-table-column>
       </el-table>
-      <AppPagination
-        v-model:page="userPage"
-        v-model:page-size="userPageSize"
-        :total="filteredUsers.length"
-      />
+      </div>
+      </div>
+        <template #footer>
+          <span class="table-footer">共 {{ filteredUsers.length }} 位用户</span>
+          <AppPagination
+            v-model:page="userPage"
+            v-model:page-size="userPageSize"
+            :total="filteredUsers.length"
+          />
+        </template>
+      </AppWorkspaceCard>
     </div>
 
     <el-drawer
@@ -907,52 +914,55 @@ function roleNames(ids: number[]) {
 
 <style scoped>
 .system-page {
-  max-width: 1800px;
-  margin: 0 auto;
+  gap: var(--space-3);
 }
-.page-panel {
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
-}
-.search-panel {
-  margin-bottom: 16px;
-  padding: 18px 20px 2px;
-}
-.search-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0 16px;
-}
-.search-actions {
+/* 单行筛选工具条：控件统一 32px，不换行 */
+.filter-bar {
   display: flex;
-  gap: 10px;
-  padding-bottom: 16px;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.filter-bar :deep(.el-form-item) {
+  margin: 0;
+}
+.filter-bar .el-input {
+  width: 130px;
+}
+.filter-bar .el-select {
+  width: 140px;
+}
+.table-wrap {
+  min-height: 0;
+  flex: 1;
+  padding: 0 16px;
+}
+.table-footer {
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 .inline-error,
 .table-error {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin: 8px 16px 0;
 }
 .inline-error .el-alert,
 .table-error .el-alert {
   flex: 1;
 }
 .table-panel {
-  padding: 16px 18px 0;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
 }
 .current-user-tip {
-  margin-bottom: 14px;
-}
-.table-footer {
-  padding: 18px 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  text-align: right;
+  margin: 8px 16px 0;
 }
 .drawer-body {
   min-height: 280px;
@@ -969,24 +979,11 @@ function roleNames(ids: number[]) {
 .full-width {
   width: 100%;
 }
-@media (max-width: 1200px) {
-  .search-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 @media (max-width: 700px) {
-  .search-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .inline-error,
   .table-error {
     align-items: flex-start;
     flex-direction: column;
-  }
-}
-@media (max-width: 480px) {
-  .search-grid {
-    grid-template-columns: 1fr;
   }
 }
 </style>

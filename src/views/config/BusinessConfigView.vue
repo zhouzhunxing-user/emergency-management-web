@@ -756,7 +756,7 @@ function dateTypeLabel(type: string) {
 </script>
 
 <template>
-  <section class="module-page config-page">
+  <section class="module-page config-page app-page--fixed">
     <AppPageHeader
       title="业务配置"
       description="统一维护各业务模块的规则、模板和阈值；业务台账与办理记录仍在各业务模块。"
@@ -1408,7 +1408,7 @@ function dateTypeLabel(type: string) {
 
 <style scoped>
 .readonly-alert {
-  margin: 0 0 12px;
+  flex: 0 0 auto;
 }
 
 .readonly-body {
@@ -1458,21 +1458,21 @@ function dateTypeLabel(type: string) {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(31 42 50 / 3.5%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .card-toolbar {
   display: flex;
   flex: 0 0 auto;
-  min-height: 57px;
+  min-height: 40px;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border-color);
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line-2);
   background: var(--panel);
 }
 

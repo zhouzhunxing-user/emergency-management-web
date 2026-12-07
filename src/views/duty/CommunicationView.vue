@@ -13,7 +13,10 @@ import {
   recordManualDutyCall,
   registerDutyCall,
 } from '@/api/duty'
-import { formatDateTime } from '@/config/duty'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import {
@@ -299,16 +302,16 @@ function formatDuration(seconds: number) {
 </script>
 
 <template>
-  <section class="comm-page">
-    <header class="page-header">
-      <div>
-        <h2>通信受理</h2>
-        <p v-if="tab === 'DIRECTORY'">按机构范围查找企业人员，在个人通讯录中保存常用联络方式。</p>
-        <p v-else>
-          统一查询来电与客服转办，登记后自动同步信息台账。语音网关、录音回放和客服系统尚未接入，可先手工补录。
-        </p>
-      </div>
-      <div class="header-actions">
+  <section class="comm-page app-page--fixed">
+    <AppPageHeader
+      title="通信受理"
+      :description="
+        tab === 'DIRECTORY'
+          ? '按机构范围查找企业人员，在个人通讯录中保存常用联络方式'
+          : '统一查询来电与客服转办，登记后自动同步信息台账'
+      "
+    >
+      <template #actions>
         <el-button
           v-if="canRegister && isCallTab"
           type="primary"
@@ -324,20 +327,21 @@ function formatDuration(seconds: number) {
             <el-button :icon="Microphone" disabled>录音回放</el-button>
           </span>
         </el-tooltip>
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
-    <div class="page-card">
-      <div class="card-head">
+    <div class="app-page__body">
+    <AppWorkspaceCard :padded="false">
+      <template #tabs>
         <el-tabs v-model="tab" class="channel-tabs" @tab-change="changeTab">
           <el-tab-pane label="语音记录" name="VOICE" />
-          <el-tab-pane label="客服受理" name="CUSTOMER" /><el-tab-pane
-            label="投诉工单"
-            name="COMPLAINTS"
-          />
+          <el-tab-pane label="客服受理" name="CUSTOMER" />
+          <el-tab-pane label="投诉工单" name="COMPLAINTS" />
           <el-tab-pane v-if="canViewDirectory" label="通讯录" name="DIRECTORY" />
         </el-tabs>
-        <div v-if="isCallTab" class="call-filters">
+      </template>
+      <template v-if="isCallTab" #toolbar>
+        <div class="call-filters">
           <el-date-picker
             v-model="range"
             class="date-filter"
@@ -381,7 +385,7 @@ function formatDuration(seconds: number) {
             }}
           </el-tag>
         </div>
-      </div>
+      </template>
 
       <DutyComplaintsPanel v-if="tab === 'COMPLAINTS'" :focus="complaintFocus" />
       <DutyDirectoryPanel v-else-if="tab === 'DIRECTORY' && canViewDirectory" />
@@ -488,21 +492,21 @@ function formatDuration(seconds: number) {
           </el-table>
         </div>
 
-        <div class="card-footer">
-          <span>投诉在「投诉工单」办理，其他来电可通过信息记录追溯</span>
-          <div class="footer-right">
-            <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
-            <el-pagination
-              v-model:current-page="page"
-              :page-size="pageSize"
-              :total="total"
-              background
-              layout="total, prev, pager, next"
-              @current-change="loadCalls"
-            />
-          </div>
-        </div></template
-      >
+        </template>
+      <template v-if="isCallTab" #footer>
+        <span>投诉在「投诉工单」办理，其他来电可通过信息记录追溯</span>
+        <div class="footer-right">
+          <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
+          <AppPagination
+            v-model:page="page"
+            :page-size="pageSize"
+            :total="total"
+            layout="total, prev, pager, next"
+            @change="loadCalls"
+          />
+        </div>
+      </template>
+    </AppWorkspaceCard>
     </div>
 
     <DutyVoiceStatsDrawer
@@ -613,45 +617,9 @@ function formatDuration(seconds: number) {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 12px 10px;
-}
-.card-head {
-  flex-wrap: wrap;
 }
 .comm-page {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.page-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.page-header h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 26px;
-}
-
-.page-header p {
-  margin: 0;
-  color: var(--ink-4);
-  font-size: 13px;
-}
-
-.header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-3);
 }
 
 .date-filter {
@@ -692,7 +660,7 @@ function formatDuration(seconds: number) {
   font-size: 12px;
 }
 
-.page-card {
+.page-card-legacy {
   display: flex;
   flex: 1;
   min-height: 0;

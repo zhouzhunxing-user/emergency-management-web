@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
@@ -153,7 +154,7 @@ async function cancelTask(task: DutyTransferTask) {
   try { await ElMessageBox.confirm(`确认取消“${task.title}”吗？取消后不再进入办理。`, '取消转办任务', { type: 'warning' }); await actDutyTransfer(task.taskId, { action: 'CANCEL', version: task.version, remark: '发起人取消任务' }); ElMessage.success('任务已撤回'); await load() } catch { /* user cancelled */ }
 }
 function statusText(value: string) { return statusLabels[value as DutyTransferStatus] || value }
-function formatTime(value?: string | null) { return value ? value.replace('T', ' ').slice(0, 16) : '—' }
+function formatTime(value?: string | null) { return formatDateTime(value) }
 function taskActionable(task: DutyTransferTask) { return availableActions(task).length > 0 }
 // 抽屉已打开时再次从工作台跳转（同一路由仅 query 变化）也要同步筛选条件
 watch(

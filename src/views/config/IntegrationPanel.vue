@@ -10,6 +10,7 @@ import {
   importIntegrationData,
 } from '@/api/integration'
 import { generateAttendanceSamples } from '@/api/dutyAttendance'
+import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import type {
   IntegrationCapability,
@@ -297,7 +298,7 @@ defineExpose({ load })
           </template>
         </el-table-column>
         <el-table-column label="最近同步时间" width="160" align="center">
-          <template #default="{ row }">{{ row.lastSyncTime || '—' }}</template>
+          <template #default="{ row }">{{ formatDateTime(row.lastSyncTime) }}</template>
         </el-table-column>
         <el-table-column label="最近一次结果" min-width="170">
           <template #default="{ row }">
@@ -382,7 +383,9 @@ defineExpose({ load })
         <el-table-column prop="errorMsg" label="失败明细" min-width="220" show-overflow-tooltip>
           <template #default="{ row }">{{ row.errorMsg || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="receivedAt" label="接收时间" width="160" align="center" />
+        <el-table-column label="接收时间" width="160" align="center">
+          <template #default="{ row }">{{ formatDateTime(row.receivedAt) }}</template>
+        </el-table-column>
       </el-table>
     </el-drawer>
 
@@ -396,7 +399,9 @@ defineExpose({ load })
         height="100%"
         empty-text="暂无调用记录"
       >
-        <el-table-column prop="createdAt" label="调用时间" width="160" align="center" />
+        <el-table-column label="调用时间" width="160" align="center">
+          <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+        </el-table-column>
         <el-table-column prop="bizType" label="业务类型" width="110" align="center">
           <template #default="{ row }">{{ row.bizType || '—' }}</template>
         </el-table-column>

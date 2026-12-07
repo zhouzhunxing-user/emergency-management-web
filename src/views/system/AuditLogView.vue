@@ -2,6 +2,10 @@
 import { onMounted, reactive, ref } from 'vue'
 import { Download, FolderOpened, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import {
   archiveOperationLogs,
@@ -107,17 +111,6 @@ function handleReset() {
   void loadLogs()
 }
 
-function handlePageChange(page: number) {
-  query.pageNum = page
-  void loadLogs()
-}
-
-function handleSizeChange(size: number) {
-  query.pageSize = size
-  query.pageNum = 1
-  void loadLogs()
-}
-
 function openDetail(row: OperationLog) {
   detail.value = row
   detailVisible.value = true
@@ -198,13 +191,12 @@ async function confirmArchive() {
 </script>
 
 <template>
-  <section class="audit-page">
-    <header class="page-header">
-      <div class="page-title">
-        <h2>审计日志</h2>
+  <section class="audit-page app-page--fixed">
+    <AppPageHeader title="审计日志">
+      <template #meta>
         <el-tag type="info" effect="plain" size="small">只读留痕</el-tag>
-      </div>
-      <div class="header-actions">
+      </template>
+      <template #actions>
         <el-button :icon="Refresh" circle title="刷新" @click="loadLogs" />
         <el-button v-permission="'sys:audit:export'" :icon="Download" @click="handleExport"
           >导出</el-button
@@ -216,10 +208,12 @@ async function confirmArchive() {
           @click="openArchive"
           >归档</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
-    <div class="page-card">
+    <div class="app-page__body">
+    <AppWorkspaceCard :padded="false">
+      <template #toolbar>
       <div class="filter-bar">
         <el-date-picker
           v-model="query.dateRange"
@@ -262,10 +256,13 @@ async function confirmArchive() {
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </div>
+      </template>
 
       <div class="table-body">
         <el-table v-loading="loading" :data="logs" row-key="logId" height="100%" stripe>
-          <el-table-column prop="createTime" label="操作时间" width="152" />
+          <el-table-column label="操作时间" width="152">
+            <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+          </el-table-column>
           <el-table-column label="操作人" width="150">
             <template #default="{ row }">
               <div class="person-cell">
@@ -309,26 +306,25 @@ async function confirmArchive() {
         </el-table>
       </div>
 
-      <div class="card-footer">
-        <span>共 {{ total }} 条 · 只读留痕，不可修改或删除</span>
-        <el-pagination
-          :current-page="query.pageNum"
-          :page-size="query.pageSize"
-          :page-sizes="[20, 50, 100]"
-          :total="total"
-          layout="sizes, prev, pager, next, jumper"
-          background
-          @current-change="handlePageChange"
-          @size-change="handleSizeChange"
-        />
-      </div>
+        <template #footer>
+          <span>共 {{ total }} 条 · 只读留痕，不可修改或删除</span>
+          <AppPagination
+            v-model:page="query.pageNum"
+            v-model:page-size="query.pageSize"
+            :page-sizes="[20, 50, 100]"
+            :total="total"
+            layout="sizes, prev, pager, next, jumper"
+            @change="loadLogs"
+          />
+        </template>
+    </AppWorkspaceCard>
     </div>
 
     <el-drawer v-model="detailVisible" title="操作详情" size="620px">
       <div v-if="detail" class="detail-panel">
         <div class="detail-head">
           <div>
-            <span class="detail-code">{{ detail.createTime }}</span>
+            <span class="detail-code">{{ formatDateTime(detail.createTime) }}</span>
             <h3>{{ detail.summary || `${detail.action}${detail.objectType || ''}` }}</h3>
             <div class="detail-tags">
               <el-tag type="info" effect="plain">{{ detail.module }}</el-tag>
@@ -364,7 +360,7 @@ async function confirmArchive() {
             {{ detail.durationMs != null ? `${detail.durationMs} ms` : '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="归档时间">
-            {{ detail.archivedAt || '—' }}
+            {{ formatDateTime(detail.archivedAt) }}
             <span v-if="detail.archiveMode"
               >（{{ detail.archiveMode === 'AUTO' ? '自动' : '手动' }}）</span
             >
@@ -422,52 +418,15 @@ async function confirmArchive() {
 
 <style scoped>
 .audit-page {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.page-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.page-title h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 18px;
-}
-
-.page-card {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+  gap: var(--space-3);
 }
 
 .filter-bar {
   display: flex;
-  flex: 0 0 auto;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line-2);
 }
 
 .range-filter {

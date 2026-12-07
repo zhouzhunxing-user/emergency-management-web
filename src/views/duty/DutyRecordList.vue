@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import {
   ArrowDown,
   Plus,
@@ -947,7 +949,7 @@ function formatFileSize(size: number) {
 </script>
 
 <template>
-  <section class="record-page">
+  <section class="record-page app-page--fixed">
     <DutyDocumentsPanel ref="documentsPanel" />
 
     <el-drawer v-model="transferVisible" title="转接咨诉" size="86%">
@@ -957,12 +959,11 @@ function formatFileSize(size: number) {
         :initial-mine="transferMine"
       />
     </el-drawer>
-    <header class="page-header">
-      <div class="page-title">
-        <h2>信息记录</h2>
+    <AppPageHeader title="信息记录">
+      <template #meta>
         <el-tag type="info" effect="plain" size="small">八类记录统一台账</el-tag>
-      </div>
-      <div class="header-actions">
+      </template>
+      <template #actions>
         <el-dropdown trigger="click">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
@@ -994,9 +995,10 @@ function formatFileSize(size: number) {
           @click="openCreate(query.recordType || 'VISITOR')"
           >登记</el-button
         >
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
 
+    <div class="app-page__body">
     <div class="desk">
       <aside class="desk-rail">
         <div class="rail-cap"><b>登记类型</b><span>选类型 → 点「登记」</span></div>
@@ -1193,18 +1195,23 @@ function formatFileSize(size: number) {
             description="当前筛选下暂无记录，点击「登记」开始"
             :image-size="70"
           />
-          <div v-if="total > query.pageSize" class="desk-pager">
-            <el-pagination
-              :current-page="query.pageNum"
-              :page-size="query.pageSize"
-              :total="total"
-              layout="total, prev, pager, next"
-              background
-              @current-change="handlePageChange"
-            />
-          </div>
+        </div>
+
+        <div class="desk-footer">
+          <AppPagination
+            v-if="total > query.pageSize"
+            v-model:page="query.pageNum"
+            :page-size="query.pageSize"
+            :total="total"
+            layout="total, prev, pager, next"
+            @change="handlePageChange(query.pageNum)"
+          >
+            共 {{ total }} 条
+          </AppPagination>
+          <span v-else class="desk-count">共 {{ total }} 条</span>
         </div>
       </div>
+    </div>
     </div>
 
     <el-drawer v-model="formVisible" :title="formMode === 'create' ? '登记值班事项' : '编辑值班事项'" size="680px">
@@ -1703,38 +1710,22 @@ function formatFileSize(size: number) {
 
 <style scoped>
 .record-page {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
-.page-header {
+.desk-footer {
   display: flex;
   flex: 0 0 auto;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  padding: 0 2px;
+  border-top: 1px solid var(--line-2);
 }
 
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.page-title h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.desk-footer .desk-count {
+  margin-left: auto;
 }
 
 .summary-strip {
@@ -2430,11 +2421,7 @@ function formatFileSize(size: number) {
   color: #b23a3a;
 }
 
-.desk-pager {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 0;
-}
+
 
 @media (max-width: 1180px) {
   .summary-strip {

@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/utils/format'
 export interface SystemTreeNode {
   id: number
   label: string
@@ -44,7 +45,8 @@ export function findTree<T>(nodes: T[], id: number, idKey: keyof T = 'id' as key
 }
 
 export function formatSystemDateTime(value?: string | null): string {
-  return value || '-'
+  // 统一走 formatDateTime：去掉 ISO 的 T、按分钟截取，空值返回破折号
+  return formatDateTime(value)
 }
 
 export function statusTagType(status: number): 'success' | 'info' {
