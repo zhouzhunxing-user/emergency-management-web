@@ -32,21 +32,30 @@ const dimensionOptions = [
   { label: '事件等级', value: 'LEVEL' },
 ]
 
+/** 指标值统一格式化：无样本（null/undefined）一律「—」，杜绝 null 分钟 / 0.0 分钟 */
+function metricValue(value: number | null | undefined, unit: string): string {
+  if (value === null || value === undefined) return '—'
+  if (unit === '万元') return formatMoney(value)
+  if (unit === '分钟') return `${Number(value).toFixed(1)} 分钟`
+  return `${value} ${unit}`
+}
+
+/** 差值格式化：空值保持「—」，正数补 + 号 */
+function diffValue(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  return `${value > 0 ? '+' : ''}${value}`
+}
+
 const kpiItems = computed(() => {
   const metrics = result.value?.metrics || []
   return metrics.map((item: MetricCompare) => ({
     label: item.label,
-    value:
-      item.unit === '万元'
-        ? formatMoney(item.currentValue)
-        : item.unit === '分钟'
-          ? `${Number(item.currentValue).toFixed(1)} 分钟`
-          : `${item.currentValue} ${item.unit}`,
+    value: metricValue(item.currentValue, item.unit),
     tone:
       item.key === 'majorCount' || item.key === 'directLoss' || item.key === 'casualtyCount'
         ? ('danger' as const)
         : ('default' as const),
-    hint: `基准期 ${item.baselineValue} ${item.unit}，变化 ${changeText(item)}`,
+    hint: `基准期 ${metricValue(item.baselineValue, item.unit)}，变化 ${changeText(item)}`,
   }))
 })
 
@@ -262,9 +271,13 @@ function reset() {
         <span>趋势与预测</span>
         <span class="muted">{{ result?.forecastMethod || '一次指数平滑（α=0.3）' }}</span>
       </div>
-      <ChartPanel v-if="result && result.trend.length" :option="trendOption" height="280px" />
+      <ChartPanel
+        v-if="result?.trend?.some((item) => item.actual !== null)"
+        :option="trendOption"
+        height="280px"
+      />
       <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
-      <p v-if="result && result.trend.length" class="chart-note">
+      <p v-if="result?.trend?.some((item) => item.actual !== null)" class="chart-note">
         实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值；预测值不等于实际结果，仅供研判参考。
       </p>
     </div>
@@ -337,19 +350,13 @@ function reset() {
       <el-table :data="result.metrics" size="small">
         <el-table-column prop="label" label="指标" min-width="140" />
         <el-table-column label="本期" width="130" align="right">
-          <template #default="{ row }">
-            {{ row.unit === '万元' ? formatMoney(row.currentValue) : `${row.currentValue} ${row.unit}` }}
-          </template>
+          <template #default="{ row }">{{ metricValue(row.currentValue, row.unit) }}</template>
         </el-table-column>
         <el-table-column label="基准期" width="130" align="right">
-          <template #default="{ row }">
-            {{ row.unit === '万元' ? formatMoney(row.baselineValue) : `${row.baselineValue} ${row.unit}` }}
-          </template>
+          <template #default="{ row }">{{ metricValue(row.baselineValue, row.unit) }}</template>
         </el-table-column>
         <el-table-column label="差值" width="110" align="right">
-          <template #default="{ row }">
-            {{ Number(row.diff) > 0 ? '+' : '' }}{{ row.diff }}
-          </template>
+          <template #default="{ row }">{{ diffValue(row.diff) }}</template>
         </el-table-column>
         <el-table-column label="变化率" width="110" align="right">
           <template #default="{ row }">

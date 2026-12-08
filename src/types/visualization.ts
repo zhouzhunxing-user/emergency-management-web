@@ -126,9 +126,10 @@ export interface MetricCompare {
   key: string
   label: string
   unit: string
-  currentValue: number
-  baselineValue: number
-  diff: number
+  /** 可空：无样本时后端返回 null，前端必须显示「—」而非 0 */
+  currentValue: number | null
+  baselineValue: number | null
+  diff: number | null
   changeRate: number | null
   newAdded: boolean | null
 }

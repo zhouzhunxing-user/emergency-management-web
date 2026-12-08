@@ -214,7 +214,8 @@ function openRow(row: StatGroupRow) {
     query.level = row.group === '未定级' ? '__UNGRADED__' : row.group
   } else if (dimension.value === 'TIME_TYPE') {
     narrowPeriod(query, periodRange(row.group, 'MONTH'))
-    query.category = row.subGroup ? (row.subGroup === '未填写' ? '__EMPTY__' : row.subGroup) : undefined
+    // TIME_TYPE 下 subGroup 恒为事件类别，null/'' 专指未填写类别，必须走哨兵而不是查全量
+    query.category = row.subGroup && row.subGroup !== '未填写' ? row.subGroup : '__EMPTY__'
   } else if (dimension.value === 'REGION_LEVEL') {
     query.region = row.group === '未填写' ? '__EMPTY__' : row.group === '其他' ? '__OTHER__' : row.group
     query.level = row.subGroup
