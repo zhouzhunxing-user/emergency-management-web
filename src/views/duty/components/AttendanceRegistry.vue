@@ -443,7 +443,6 @@ async function save() {
       :total="total"
       layout="total, prev, pager, next"
       class="registry-pagination"
-      @change="load"
     />
   </el-drawer>
 

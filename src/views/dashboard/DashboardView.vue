@@ -815,7 +815,7 @@ async function readAllNotices() {
   height: 30px;
   place-items: center;
   border-radius: var(--r-card);
-  background: var(--panel)3e0;
+  background: var(--warning-bg);
   color: var(--warning);
   font-size: 13px;
   font-weight: 700;

@@ -1013,7 +1013,7 @@ function isToOrg(row: ResourceTransfer) {
     <div class="page-card">
       <el-tabs v-model="tab">
         <!-- 物资台账 -->
-        <el-tab-pane label="物资台账" name="material">
+        <el-tab-pane class="pane-flex" label="物资台账" name="material">
           <div class="toolbar">
             <el-input
               v-model="materialKeyword"
@@ -1062,13 +1062,15 @@ function isToOrg(row: ResourceTransfer) {
               >
             </div>
           </div>
-          <el-table
-            v-loading="loading"
-            :data="pagedMaterials"
-            size="small"
-            row-key="materialId"
-            empty-text="暂无物资"
-          >
+          <div class="pane-table">
+            <el-table
+              v-loading="loading"
+              :data="pagedMaterials"
+              size="small"
+              row-key="materialId"
+              empty-text="暂无物资"
+              height="100%"
+            >
             <el-table-column prop="materialName" label="物资" min-width="180">
               <template #default="{ row }">
                 <div>{{ row.materialName }}</div>
@@ -1145,6 +1147,7 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
           <AppPagination
             v-model:page="materialPage"
             v-model:page-size="materialPageSize"
@@ -1153,7 +1156,7 @@ function isToOrg(row: ResourceTransfer) {
         </el-tab-pane>
 
         <!-- 出入库 -->
-        <el-tab-pane label="出入库" name="move">
+        <el-tab-pane class="pane-flex" label="出入库" name="move">
           <div class="toolbar">
             <el-select v-model="moveType" placeholder="类型" clearable style="width: 120px">
               <el-option label="入库" value="IN" />
@@ -1174,7 +1177,14 @@ function isToOrg(row: ResourceTransfer) {
             />
             <el-button :icon="Search" @click="loadMoves">查询</el-button>
           </div>
-          <el-table :data="moves" size="small" row-key="moveId" empty-text="暂无出入库单">
+          <div class="pane-table">
+            <el-table
+              :data="moves"
+              size="small"
+              row-key="moveId"
+              empty-text="暂无出入库单"
+              height="100%"
+            >
             <el-table-column prop="moveNo" label="单号" width="150" />
             <el-table-column label="类型" width="85" align="center">
               <template #default="{ row }">
@@ -1224,10 +1234,11 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
         </el-tab-pane>
 
         <!-- 调拨 -->
-        <el-tab-pane label="调拨" name="transfer">
+        <el-tab-pane class="pane-flex" label="调拨" name="transfer">
           <div class="toolbar">
             <el-select v-model="transferStatus" placeholder="状态" clearable style="width: 130px">
               <el-option label="待审批" value="PENDING" />
@@ -1255,7 +1266,14 @@ function isToOrg(row: ResourceTransfer) {
               >
             </div>
           </div>
-          <el-table :data="transfers" size="small" row-key="transferId" empty-text="暂无调拨单">
+          <div class="pane-table">
+            <el-table
+              :data="transfers"
+              size="small"
+              row-key="transferId"
+              empty-text="暂无调拨单"
+              height="100%"
+            >
             <el-table-column prop="transferNo" label="调拨单" width="150" />
             <el-table-column label="物资 / 数量" min-width="160">
               <template #default="{ row }"
@@ -1337,10 +1355,11 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
         </el-tab-pane>
 
         <!-- 盘点 -->
-        <el-tab-pane label="盘点" name="check">
+        <el-tab-pane class="pane-flex" label="盘点" name="check">
           <div class="toolbar">
             <el-select v-model="checkStatus" placeholder="状态" clearable style="width: 140px" @change="loadChecks">
               <el-option label="草稿" value="DRAFT" />
@@ -1355,7 +1374,14 @@ function isToOrg(row: ResourceTransfer) {
               >
             </div>
           </div>
-          <el-table :data="checks" size="small" row-key="checkId" empty-text="暂无盘点单">
+          <div class="pane-table">
+            <el-table
+              :data="checks"
+              size="small"
+              row-key="checkId"
+              empty-text="暂无盘点单"
+              height="100%"
+            >
             <el-table-column prop="checkNo" label="盘点单" width="150" />
             <el-table-column prop="warehouseName" label="仓库" min-width="180" />
             <el-table-column prop="checkDate" label="盘点日期" width="120" />
@@ -1398,6 +1424,7 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
         </el-tab-pane>
 
         <!-- 仓库与分类 -->
@@ -2026,11 +2053,6 @@ function isToOrg(row: ResourceTransfer) {
   padding: 10px 16px;
 }
 
-.page-card :deep(.el-table__header-wrapper) {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-}
 .header-actions,
 .toolbar,
 .toolbar-right {
@@ -2086,13 +2108,28 @@ function isToOrg(row: ResourceTransfer) {
   font-weight: 600;
 }
 
-/* 分页吸底：滚动时固定在页签内容区底部 */
+/* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶与分页吸底 */
+.page-card :deep(.el-tab-pane.pane-flex) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page-card :deep(.el-tab-pane.pane-flex) > .toolbar {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+}
+
+.pane-table {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
 .page-card :deep(.app-pagination) {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--panel);
-  padding-top: 8px;
-  border-top: 1px solid var(--line-2);
+  flex: 0 0 auto;
 }
 </style>

@@ -795,7 +795,7 @@ function text(value?: string | number | null) {
     <div class="page-card">
       <el-tabs v-model="tab">
         <!-- 预案库 -->
-        <el-tab-pane label="预案库" name="docs">
+        <el-tab-pane class="pane-flex" label="预案库" name="docs">
           <div class="toolbar">
             <el-input
               v-model="docKeyword"
@@ -831,14 +831,16 @@ function text(value?: string | number | null) {
             <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
             <el-button @click="resetDocs">重置</el-button>
           </div>
-          <el-table
-            v-loading="docsLoading"
-            :data="pagedDocs"
-            size="small"
-            row-key="planId"
-            empty-text="暂无预案"
-            @row-click="openDetail"
-          >
+          <div class="pane-table">
+            <el-table
+              v-loading="docsLoading"
+              :data="pagedDocs"
+              size="small"
+              row-key="planId"
+              empty-text="暂无预案"
+              height="100%"
+              @row-click="openDetail"
+            >
             <el-table-column label="预案名称" min-width="260">
               <template #default="{ row }">
                 <el-button link type="primary" @click.stop="openDetail(row)">{{
@@ -939,6 +941,7 @@ function text(value?: string | number | null) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
           <AppPagination
             v-model:page="planPage"
             v-model:page-size="planPageSize"
@@ -947,7 +950,7 @@ function text(value?: string | number | null) {
         </el-tab-pane>
 
         <!-- 参考文件 -->
-        <el-tab-pane label="参考文件" name="ref">
+        <el-tab-pane class="pane-flex" label="参考文件" name="ref">
           <div class="toolbar">
             <el-input
               v-model="refKeyword"
@@ -967,13 +970,15 @@ function text(value?: string | number | null) {
               >
             </div>
           </div>
-          <el-table
-            v-loading="refLoading"
-            :data="refDocs"
-            size="small"
-            row-key="docId"
-            empty-text="暂无参考文件"
-          >
+          <div class="pane-table">
+            <el-table
+              v-loading="refLoading"
+              :data="refDocs"
+              size="small"
+              row-key="docId"
+              empty-text="暂无参考文件"
+              height="100%"
+            >
             <el-table-column prop="title" label="文件名称" min-width="260" show-overflow-tooltip />
             <el-table-column prop="category" label="类型" width="130" />
             <el-table-column prop="issuer" label="发文单位" min-width="170" />
@@ -1014,10 +1019,11 @@ function text(value?: string | number | null) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
         </el-tab-pane>
 
         <!-- 演练与培训 -->
-        <el-tab-pane label="演练与培训" name="drill">
+        <el-tab-pane class="pane-flex" label="演练与培训" name="drill">
           <div class="toolbar">
             <el-select
               v-model="drillStatus"
@@ -1037,13 +1043,15 @@ function text(value?: string | number | null) {
               >
             </div>
           </div>
-          <el-table
-            v-loading="drillLoading"
-            :data="drills"
-            size="small"
-            row-key="drillId"
-            empty-text="暂无演练与培训计划"
-          >
+          <div class="pane-table">
+            <el-table
+              v-loading="drillLoading"
+              :data="drills"
+              size="small"
+              row-key="drillId"
+              empty-text="暂无演练与培训计划"
+              height="100%"
+            >
             <el-table-column prop="drillName" label="名称" min-width="220" show-overflow-tooltip />
             <el-table-column label="类型" width="80" align="center">
               <template #default="{ row }">
@@ -1110,6 +1118,7 @@ function text(value?: string | number | null) {
               </template>
             </el-table-column>
           </el-table>
+          </div>
         </el-tab-pane>
       </el-tabs>
     </div>
@@ -1566,11 +1575,6 @@ function text(value?: string | number | null) {
   padding: 10px 16px;
 }
 
-.page-card :deep(.el-table__header-wrapper) {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-}
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -1645,13 +1649,28 @@ function text(value?: string | number | null) {
   }
 }
 
-/* 分页吸底：滚动时固定在页签内容区底部 */
+/* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶与分页吸底 */
+.page-card :deep(.el-tab-pane.pane-flex) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page-card :deep(.el-tab-pane.pane-flex) > .toolbar {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+}
+
+.pane-table {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
 .page-card :deep(.app-pagination) {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--panel);
-  padding-top: 8px;
-  border-top: 1px solid var(--line-2);
+  flex: 0 0 auto;
 }
 </style>

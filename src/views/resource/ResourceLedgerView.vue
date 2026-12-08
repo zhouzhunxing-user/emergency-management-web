@@ -2384,17 +2384,55 @@ function vehicleStatusLabel(status: string) {
   margin-top: 2px;
 }
 
-/* lock */
-.resource-page { gap: var(--space-3); }
-.page-card {
-  display: flex; min-height: 0; flex: 1; flex-direction: column;
-  overflow: hidden; padding: 0; border: 1px solid var(--line-2);
-  border-radius: var(--r-card); background: var(--panel); box-shadow: var(--shadow);
+/* 锁高工作区：外层零滚动，页签内容区内部滚动 */
+.resource-page {
+  gap: var(--space-3);
 }
-.page-card :deep(.el-tabs) { display: flex; height: 100%; min-height: 0; flex-direction: column; }
-.page-card :deep(.el-tabs__header) { flex: 0 0 auto; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--line-2); }
-.page-card :deep(.el-tabs__nav-wrap::after) { display: none; }
-.page-card :deep(.el-tabs__content) { min-height: 0; flex: 1; overflow: auto; padding: 10px 16px; }
-.page-card :deep(.el-table__header-wrapper) { position: sticky; top: 0; z-index: 3; }
-.page-card :deep(.app-pagination) { position: sticky; bottom: 0; z-index: 2; background: var(--panel); padding-top: 8px; border-top: 1px solid var(--line-2); }
+
+.page-card {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.page-card :deep(.el-tabs) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.page-card :deep(.el-tabs__header) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.page-card :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+
+.page-card :deep(.el-tabs__content) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 10px 16px;
+}
+
+.page-card :deep(.app-pagination) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--panel);
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+}
 </style>

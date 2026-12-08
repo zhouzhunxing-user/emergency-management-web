@@ -469,7 +469,7 @@ function escapeHtml(value: string) {
         <span class="muted">全省通用坐标只读；本机构可新增、修改和删除自己的坐标。</span>
         <el-button type="primary" size="small" @click="openRegionForm()">新增区域坐标</el-button>
       </div>
-      <el-table :data="coords" size="small">
+      <el-table :data="coords" size="small" max-height="420">
         <el-table-column prop="regionName" label="区域名称" width="120" />
         <el-table-column prop="cityName" label="城市" width="110" />
         <el-table-column prop="road" label="路段" min-width="120" />
@@ -569,6 +569,7 @@ function escapeHtml(value: string) {
 
 .map-toolbar {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -578,6 +579,7 @@ function escapeHtml(value: string) {
 
 .map-legend {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
@@ -696,6 +698,11 @@ function escapeHtml(value: string) {
   .map-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
+    overflow: auto;
+  }
+
+  .map-side {
+    overflow: visible;
   }
 }
 </style>

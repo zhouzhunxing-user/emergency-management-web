@@ -25,6 +25,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
@@ -671,7 +672,7 @@ function templateName(id?: number) {
                   text(eventDetail.event.location)
                 }}</el-descriptions-item>
                 <el-descriptions-item label="发生时间">{{
-                  text(eventDetail.event.occurredAt)
+                  formatDateTime(eventDetail.event.occurredAt)
                 }}</el-descriptions-item>
                 <el-descriptions-item label="状态">{{
                   eventStatusLabel(eventDetail.event.status)
@@ -683,10 +684,10 @@ function templateName(id?: number) {
                   templateName(eventDetail.event.linkedTemplateId)
                 }}</el-descriptions-item>
                 <el-descriptions-item label="方案生成时间">{{
-                  text(eventDetail.event.generatedAt)
+                  formatDateTime(eventDetail.event.generatedAt)
                 }}</el-descriptions-item>
                 <el-descriptions-item label="推送时间">{{
-                  text(eventDetail.event.pushedAt)
+                  formatDateTime(eventDetail.event.pushedAt)
                 }}</el-descriptions-item>
                 <el-descriptions-item label="推送回执" :span="2">{{
                   text(eventDetail.event.receipt)
@@ -713,7 +714,7 @@ function templateName(id?: number) {
                     <el-timeline-item
                       v-for="log in timelineRows"
                       :key="log.logId"
-                      :timestamp="text(log.logTime)"
+                      :timestamp="formatDateTime(log.logTime)"
                     >
                       <b>{{ log.title }}</b>
                       <span class="muted"> · {{ log.action }} · {{ text(log.operator) }}</span>
@@ -883,8 +884,9 @@ function templateName(id?: number) {
 
       <!-- 案例库 -->
       <el-tab-pane label="案例库" name="case">
-        <div class="page-card">
-          <div class="toolbar">
+        <AppWorkspaceCard :padded="false">
+          <template #toolbar>
+          <div class="toolbar case-toolbar">
             <el-input
               v-model="caseKeyword"
               placeholder="案例标题 / 摘要 / 关键字"
@@ -914,11 +916,13 @@ function templateName(id?: number) {
               >
             </div>
           </div>
+          </template>
           <el-table
             v-loading="casesLoading"
             :data="pagedCases"
             size="small"
             row-key="caseId"
+            height="100%"
             empty-text="暂无案例"
           >
             <el-table-column prop="title" label="案例标题" min-width="240" show-overflow-tooltip />
@@ -958,12 +962,16 @@ function templateName(id?: number) {
               </template>
             </el-table-column>
           </el-table>
-          <AppPagination
-            v-model:page="casePage"
-            v-model:page-size="casePageSize"
-            :total="cases.length"
-          />
-        </div>
+          <template #footer>
+            <AppPagination
+              v-model:page="casePage"
+              v-model:page-size="casePageSize"
+              :total="cases.length"
+            >
+              共 {{ cases.length }} 个案例
+            </AppPagination>
+          </template>
+        </AppWorkspaceCard>
       </el-tab-pane>
     </el-tabs>
 
@@ -1122,18 +1130,19 @@ function templateName(id?: number) {
   flex-direction: column;
 }
 
-.main-tabs :deep(.el-tabs__header) {
+/* 仅约束主级页签，避免穿透事件详情内层 4 页签 */
+.main-tabs > :deep(.el-tabs__header) {
   flex: 0 0 auto;
   margin: 0 0 10px;
 }
 
-.main-tabs :deep(.el-tabs__content) {
+.main-tabs > :deep(.el-tabs__content) {
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 
-.main-tabs :deep(.el-tab-pane) {
+.main-tabs > :deep(.el-tabs__content) > .el-tab-pane {
   display: flex;
   height: 100%;
   min-height: 0;
@@ -1154,11 +1163,9 @@ function templateName(id?: number) {
   margin-bottom: 10px;
 }
 
-.main-tabs :deep(.el-tab-pane > .page-card) {
+.case-toolbar {
   flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 16px;
+  margin-bottom: 0;
 }
 .toolbar-right {
   margin-left: auto;
@@ -1267,7 +1274,8 @@ function templateName(id?: number) {
 @media (max-width: 1100px) {
   .trace-layout {
     grid-template-columns: 1fr;
-    grid-template-rows: auto;
+    grid-template-rows: 280px minmax(0, 1fr);
+    overflow: auto;
   }
 }
 @media (max-width: 900px) {

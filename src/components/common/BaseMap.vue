@@ -352,8 +352,12 @@ defineExpose({ fit, flyTo })
 }
 
 .base-map__canvas {
-  min-height: 360px;
-  flex: 1;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: transparent;
 }
 
 .base-map.is-light {
@@ -381,13 +385,6 @@ defineExpose({ fit, flyTo })
   background-size: 42px 42px;
   content: '';
   pointer-events: none;
-}
-
-.base-map__canvas {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  background: transparent;
 }
 
 .base-map__loading {

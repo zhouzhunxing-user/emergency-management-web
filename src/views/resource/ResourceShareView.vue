@@ -278,8 +278,15 @@ function shareModeLabel(mode: string) {
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane label="共享记录" name="records">
-          <el-table :data="records" size="small" row-key="recordId" empty-text="暂无共享记录">
+        <el-tab-pane class="pane-flex" label="共享记录" name="records">
+          <div class="pane-table">
+            <el-table
+              :data="records"
+              size="small"
+              row-key="recordId"
+              empty-text="暂无共享记录"
+              height="100%"
+            >
             <el-table-column prop="target" label="接收方" min-width="170" />
             <el-table-column prop="channel" label="渠道" width="130" />
             <el-table-column label="方式" width="100">
@@ -308,9 +315,10 @@ function shareModeLabel(mode: string) {
               <template #default="{ row }">{{ formatDateTime(row.shareTime) }}</template>
             </el-table-column>
           </el-table>
+          </div>
         </el-tab-pane>
 
-        <el-tab-pane label="共享规则" name="rules">
+        <el-tab-pane class="pane-flex" label="共享规则" name="rules">
           <div class="toolbar">
             <span class="muted">规则统一在业务配置维护；本期仅做配置与记录，实际推送通道未接入。</span>
             <div class="toolbar-right">
@@ -322,7 +330,14 @@ function shareModeLabel(mode: string) {
               >
             </div>
           </div>
-          <el-table :data="rules" size="small" row-key="ruleId" empty-text="暂无共享规则">
+          <div class="pane-table">
+            <el-table
+              :data="rules"
+              size="small"
+              row-key="ruleId"
+              empty-text="暂无共享规则"
+              height="100%"
+            >
             <el-table-column prop="ruleName" label="规则" min-width="200" />
             <el-table-column prop="target" label="共享对象" min-width="180" />
             <el-table-column prop="categories" label="分类" width="160" />
@@ -333,7 +348,8 @@ function shareModeLabel(mode: string) {
               <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
             </el-table-column>
             <el-table-column prop="note" label="说明" min-width="220" show-overflow-tooltip />
-          </el-table>
+            </el-table>
+          </div>
         </el-tab-pane>
       </el-tabs>
     </div>
@@ -355,17 +371,6 @@ function shareModeLabel(mode: string) {
   gap: 12px;
 }
 .page-card {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}.page-card {
   display: flex;
   min-height: 0;
   flex: 1;
@@ -403,16 +408,27 @@ function shareModeLabel(mode: string) {
   padding: 10px 16px;
 }
 
-.page-card :deep(.el-table__header-wrapper) {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+/* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶 */
+.page-card :deep(.el-tab-pane.pane-flex) {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
 }
-.page-card :deep(.el-table__header-wrapper) {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+
+.page-card :deep(.el-tab-pane.pane-flex) > .toolbar {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
 }
+
+.pane-table {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
 .toolbar,
 .toolbar-right {
   display: flex;
@@ -444,15 +460,5 @@ function shareModeLabel(mode: string) {
 }
 .channel-hint {
   margin: 0 0 8px;
-}
-
-/* 分页吸底：滚动时固定在页签内容区底部 */
-.page-card :deep(.app-pagination) {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--panel);
-  padding-top: 8px;
-  border-top: 1px solid var(--line-2);
 }
 </style>
