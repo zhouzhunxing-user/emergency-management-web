@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import {
   actOnComplaint,
@@ -11,11 +11,24 @@ import {
   getComplaint,
   getComplaintCandidates,
   listComplaints,
+  registerDirectComplaint,
+  simulateComplaintPush,
   type Complaint,
   type ComplaintAction,
   type ComplaintCandidate,
   type ComplaintDetail,
+  type ComplaintDirectInput,
 } from '@/api/dutyComplaint'
+import { getVoiceIntegrationMode, type VoiceIntegrationMode } from '@/api/dutyVoice'
+import {
+  callbackLabel,
+  callbackTagType,
+  hasCallback,
+  revisitReady,
+  satisfactionText,
+  showRevisit as revisitVisible,
+  sourceLabel,
+} from './complaintUi'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 
@@ -42,9 +55,40 @@ const note = ref('')
 const candidates = ref<ComplaintCandidate[]>([])
 const saving = ref(false)
 const lookupCode = ref('')
+const mode = ref<VoiceIntegrationMode>()
+const simulateBusy = ref(false)
+
+/* ------------------------------------------------------------- 直接登记 */
+const directVisible = ref(false)
+const directSaving = ref(false)
+const directCandidates = ref<ComplaintCandidate[]>([])
+const directForm = reactive<ComplaintDirectInput & { focusFlag: boolean }>({
+  callerName: '',
+  contactNumber: '',
+  title: '',
+  content: '',
+  sourceOrderNo: '',
+  assigneeId: undefined,
+  focusFlag: false,
+})
+
+/* ------------------------------------------------------------- 满意度回访 */
+const revisitScore = ref(0)
+const revisitNote = ref('')
+const revisitSaving = ref(false)
+
 const canDispatch = computed(
   () => !auth.readOnly && auth.hasPermission('emg:duty:complaint:dispatch'),
 )
+const canRegister = computed(
+  () =>
+    !auth.readOnly &&
+    (auth.hasPermission('emg:duty:comm:register') ||
+      auth.hasPermission('emg:duty:complaint:dispatch')),
+)
+const canImport = computed(() => auth.hasPermission('emg:config:integration:import'))
+const isMock = computed(() => mode.value?.complaintMode !== 'LIVE')
+const canSimulate = computed(() => canDispatch.value && isMock.value)
 const canWork = computed(
   () =>
     !auth.readOnly &&
@@ -67,6 +111,10 @@ const availableActions = computed<ComplaintAction[]>(() => {
     actions.push('CANCEL')
   return actions
 })
+const showRevisit = computed(() =>
+  revisitVisible(detail.value?.ticket.status, canDispatch.value),
+)
+const showCallback = computed(() => hasCallback(detail.value?.ticket ?? {}))
 const noteLabel = computed(() => {
   const state = detail.value?.ticket.status
   if (action.value === 'ASSIGN') return state === 'ACCEPTED' ? '分派说明（选填）' : '改派原因'
@@ -113,12 +161,25 @@ function resetFilters() {
   page.value = 1
   void load()
 }
+
+async function loadMode() {
+  try {
+    mode.value = await getVoiceIntegrationMode()
+  } catch {
+    mode.value = undefined
+  }
+}
+
 async function loadDetail(id: number) {
   const token = ++detailRequest
   detailLoading.value = true
   try {
     const data = await getComplaint(id)
-    if (token === detailRequest && drawer.value) detail.value = data
+    if (token === detailRequest && drawer.value) {
+      detail.value = data
+      revisitScore.value = data.ticket.satisfactionScore ?? 0
+      revisitNote.value = data.ticket.satisfactionNote ?? ''
+    }
   } catch {
     if (token === detailRequest) detail.value = undefined
   } finally {
@@ -135,6 +196,8 @@ function open(row: Complaint) {
   lookupCode.value = ''
   detail.value = undefined
   resetAction()
+  revisitScore.value = 0
+  revisitNote.value = ''
   drawer.value = true
   void loadDetail(row.complaintId)
 }
@@ -201,6 +264,124 @@ async function submit(next = action.value) {
     saving.value = false
   }
 }
+
+/** 满意度回访：仅已反馈工单可填，1~5 星与回访意见必填 */
+async function submitRevisit() {
+  const ticket = detail.value?.ticket
+  if (!ticket || revisitSaving.value || !showRevisit.value) return
+  if (!revisitReady(revisitScore.value, revisitNote.value)) {
+    return ElMessage.warning(
+      revisitScore.value >= 1 && revisitScore.value <= 5
+        ? '请填写回访意见'
+        : '请选择 1~5 星满意度',
+    )
+  }
+  const scope = auth.scopeVersion
+  revisitSaving.value = true
+  try {
+    await actOnComplaint(ticket.complaintId, 'REVISIT', ticket.version, {
+      satisfactionScore: revisitScore.value,
+      satisfactionNote: revisitNote.value.trim(),
+    })
+    if (scope !== auth.scopeVersion || !drawer.value) return
+    ElMessage.success('回访结果已记录')
+    await Promise.all([loadDetail(ticket.complaintId), load()])
+  } catch {
+    /* API 提示 */
+  } finally {
+    revisitSaving.value = false
+  }
+}
+
+/** 重试回写外部客服系统：结果如实落库，模拟模式标注为已模拟回写 */
+async function resyncCallback() {
+  const ticket = detail.value?.ticket
+  if (!ticket || saving.value) return
+  const scope = auth.scopeVersion
+  saving.value = true
+  try {
+    await actOnComplaint(ticket.complaintId, 'RESYNC_CALLBACK', ticket.version, {})
+    if (scope !== auth.scopeVersion || !drawer.value) return
+    ElMessage.success('已重新发起回写')
+    await Promise.all([loadDetail(ticket.complaintId), load()])
+  } catch {
+    /* API 提示 */
+  } finally {
+    saving.value = false
+  }
+}
+
+/* ------------------------------------------------------- 登记投诉工单 */
+async function openDirect() {
+  if (!canRegister.value) return
+  Object.assign(directForm, {
+    callerName: '',
+    contactNumber: '',
+    title: '',
+    content: '',
+    sourceOrderNo: '',
+    assigneeId: undefined,
+    focusFlag: false,
+  })
+  directVisible.value = true
+  directCandidates.value = []
+  if (!canDispatch.value) return
+  try {
+    directCandidates.value = await getComplaintCandidates()
+  } catch {
+    directCandidates.value = []
+  }
+}
+
+async function saveDirect() {
+  if (!canRegister.value || directSaving.value) return
+  if (!directForm.callerName.trim()) return ElMessage.warning('请填写投诉人')
+  if (!directForm.title.trim()) return ElMessage.warning('请填写投诉事项')
+  if (!directForm.content.trim()) return ElMessage.warning('请填写详情说明')
+  const scope = auth.scopeVersion
+  directSaving.value = true
+  try {
+    const detailResult = await registerDirectComplaint({
+      callerName: directForm.callerName.trim(),
+      contactNumber: directForm.contactNumber?.trim() || undefined,
+      title: directForm.title.trim(),
+      content: directForm.content.trim(),
+      sourceOrderNo: directForm.sourceOrderNo?.trim() || undefined,
+      assigneeId: canDispatch.value ? directForm.assigneeId : undefined,
+      focusFlag: directForm.focusFlag,
+    })
+    if (scope !== auth.scopeVersion) return
+    ElMessage.success('投诉工单已登记，并同步生成信息记录')
+    directVisible.value = false
+    await load()
+    if (detailResult?.ticket) open(detailResult.ticket)
+  } catch {
+    /* API 提示 */
+  } finally {
+    directSaving.value = false
+  }
+}
+
+/** 模拟接收 96122 工单：仅模拟模式可用，落库来源如实标注为模拟 */
+async function simulatePush() {
+  if (!canSimulate.value || simulateBusy.value) return
+  simulateBusy.value = true
+  try {
+    const result = await simulateComplaintPush()
+    ElMessage.success('已模拟接收 96122 工单，未真正对接客服系统')
+    await load()
+    if (result?.ticket) open(result.ticket)
+  } catch {
+    /* API 提示 */
+  } finally {
+    simulateBusy.value = false
+  }
+}
+
+function openIntegrationImport() {
+  void router.push('/config?tab=integration')
+}
+
 function openRecord(id: number) {
   void router.push({ path: '/duty/records', query: { recordId: String(id) } })
 }
@@ -215,21 +396,29 @@ watch(
     drawer.value = false
     detail.value = undefined
     lookupCode.value = ''
+    directVisible.value = false
     ++detailRequest
     resetAction()
     rows.value = []
     total.value = 0
     search()
+    void loadMode()
   },
 )
-onMounted(syncFocus)
+onMounted(() => {
+  syncFocus()
+  void loadMode()
+})
 </script>
 
 <template>
   <section class="complaints-panel">
     <div class="complaint-intro">
-      <div>
+      <div class="intro-main">
         <strong>投诉工单</strong>
+        <span class="mode-pill" :class="isMock ? 'is-mock' : 'is-live'">
+          客服投诉工单 · {{ isMock ? '模拟演练' : '已接入' }}
+        </span>
         <p>来电登记选择「投诉」即生成工单。处理进展在这里记录，原始受理内容可追溯至信息台账。</p>
       </div>
       <RouterLink to="/complaints/progress" target="_blank" rel="noopener"
@@ -237,6 +426,20 @@ onMounted(syncFocus)
       >
     </div>
     <div class="filters">
+      <el-button v-if="canRegister" type="primary" :icon="Plus" @click="openDirect"
+        >登记投诉工单</el-button
+      >
+      <el-button
+        v-if="canSimulate"
+        type="warning"
+        plain
+        :loading="simulateBusy"
+        @click="simulatePush"
+        >模拟接收 96122 工单</el-button
+      >
+      <el-button v-if="canImport" link type="primary" :icon="Upload" @click="openIntegrationImport"
+        >外部接入批量导入 ↗</el-button
+      >
       <el-select
         v-model="status"
         aria-label="工单状态"
@@ -258,12 +461,13 @@ onMounted(syncFocus)
         placeholder="工单号 / 原工单号 / 事项"
         clearable
         maxlength="100"
-        style="width: 245px"
+        style="width: 215px"
         @keyup.enter="search"
         @clear="search"
       />
       <el-checkbox v-model="mine" @change="search">仅看我承办</el-checkbox>
-      <el-button type="primary" plain :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
+      <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+      <el-button @click="resetFilters">重置</el-button>
       <el-button :icon="Refresh" circle title="刷新" @click="load" />
     </div>
     <div class="complaint-table">
@@ -275,7 +479,7 @@ onMounted(syncFocus)
         stripe
         empty-text="没有符合条件的投诉工单"
       >
-        <el-table-column label="投诉事项" min-width="220" show-overflow-tooltip>
+        <el-table-column label="投诉事项" min-width="200" show-overflow-tooltip>
           <template #default="{ row }"
             ><strong>{{ row.title }}</strong>
             <div class="subtle">{{ row.complaintNo }}</div></template
@@ -286,12 +490,17 @@ onMounted(syncFocus)
             auth.userInfo?.orgOptions.find((org) => org.orgId === row.orgId)?.orgName ?? '—'
           }}</template>
         </el-table-column>
-        <el-table-column label="受理时间" width="155"
+        <el-table-column label="受理时间" width="148"
           ><template #default="{ row }">{{
             formatDateTime(row.complaintTime)
           }}</template></el-table-column
         >
-        <el-table-column label="当前进度" width="106">
+        <el-table-column label="来源" width="112">
+          <template #default="{ row }">
+            <span>{{ sourceLabel(row) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="当前进度" width="100">
           <template #default="{ row }"
             ><el-tag
               :type="
@@ -305,7 +514,25 @@ onMounted(syncFocus)
             ></template
           >
         </el-table-column>
-        <el-table-column label="承办人" width="110"
+        <el-table-column label="客服回写" width="118">
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.callbackStatus && row.callbackStatus !== 'NONE'"
+              size="small"
+              effect="plain"
+              :type="callbackTagType(row)"
+              >{{ callbackLabel(row) }}</el-tag
+            >
+            <span v-else class="subtle">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="满意度" width="96">
+          <template #default="{ row }">
+            <span v-if="row.satisfactionScore" class="satisfaction">{{ satisfactionText(row) }}</span>
+            <span v-else class="subtle">{{ satisfactionText(row) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="承办人" width="104"
           ><template #default="{ row }">{{ row.assigneeName || '—' }}</template></el-table-column
         >
         <el-table-column label="操作" width="100" fixed="right">
@@ -325,6 +552,71 @@ onMounted(syncFocus)
       />
     </div>
 
+    <el-dialog
+      v-model="directVisible"
+      title="登记投诉工单"
+      width="min(600px, 94vw)"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <el-form label-position="top">
+        <div class="form-grid">
+          <el-form-item label="投诉人" required>
+            <el-input v-model="directForm.callerName" maxlength="50" />
+          </el-form-item>
+          <el-form-item label="联系电话">
+            <el-input v-model="directForm.contactNumber" maxlength="50" />
+          </el-form-item>
+        </div>
+        <el-form-item label="投诉事项" required>
+          <el-input v-model="directForm.title" maxlength="120" show-word-limit />
+        </el-form-item>
+        <el-form-item label="详情说明" required>
+          <el-input
+            v-model="directForm.content"
+            type="textarea"
+            :rows="4"
+            maxlength="1000"
+            show-word-limit
+            placeholder="记录投诉人反映的完整情况，保存后展示在工单详情与信息台账中"
+          />
+        </el-form-item>
+        <div class="form-grid">
+          <el-form-item label="原客服工单号">
+            <el-input v-model="directForm.sourceOrderNo" maxlength="100" placeholder="选填" />
+          </el-form-item>
+          <el-form-item v-if="canDispatch" label="直接分派承办人">
+            <el-select
+              v-model="directForm.assigneeId"
+              clearable
+              filterable
+              placeholder="选填，登记后可直接分派"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="user in directCandidates"
+                :key="user.userId"
+                :label="user.nickName"
+                :value="user.userId"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+        <el-form-item label="重点关注">
+          <el-switch v-model="directForm.focusFlag" />
+        </el-form-item>
+      </el-form>
+      <p class="subtle">
+        保存后同时生成来电、信息记录与投诉工单；未填原客服工单号时来源记为「手工登记」。
+      </p>
+      <template #footer>
+        <el-button @click="directVisible = false">取消</el-button>
+        <el-button type="primary" :loading="directSaving" @click="saveDirect"
+          >登记并生成工单</el-button
+        >
+      </template>
+    </el-dialog>
+
     <el-drawer
       v-model="drawer"
       title="投诉工单详情"
@@ -332,7 +624,7 @@ onMounted(syncFocus)
       :close-on-click-modal="false"
       :before-close="
         (done: () => void) => {
-          if (!saving) done()
+          if (!saving && !revisitSaving) done()
         }
       "
       destroy-on-close
@@ -351,6 +643,7 @@ onMounted(syncFocus)
             <el-descriptions-item label="投诉时间">{{
               formatDateTime(detail.ticket.complaintTime)
             }}</el-descriptions-item>
+            <el-descriptions-item label="来源">{{ sourceLabel(detail.ticket) }}</el-descriptions-item>
             <el-descriptions-item label="投诉人 / 联系方式"
               >{{ detail.callerName || '—' }} /
               {{ detail.contactNumber || '—' }}</el-descriptions-item
@@ -374,6 +667,33 @@ onMounted(syncFocus)
               }}</span></el-descriptions-item
             >
           </el-descriptions>
+
+          <div v-if="showCallback" class="callback-box">
+            <div class="callback-head">
+              <strong>外部客服回写</strong>
+              <el-tag
+                size="small"
+                effect="plain"
+                :type="callbackTagType(detail.ticket)"
+                >{{ callbackLabel(detail.ticket) }}</el-tag
+              >
+              <span class="subtle">{{ formatDateTime(detail.ticket.callbackTime, 'second') }}</span>
+              <el-button
+                v-if="canDispatch"
+                class="callback-retry"
+                link
+                type="primary"
+                :disabled="saving"
+                @click="resyncCallback"
+                >重试回写</el-button
+              >
+            </div>
+            <p v-if="detail.ticket.callbackRemark" class="subtle long-text">
+              {{ detail.ticket.callbackRemark }}
+            </p>
+            <p v-else class="subtle">暂无回写说明。</p>
+          </div>
+
           <div class="ticket-actions">
             <el-button
               v-for="(item, index) in availableActions"
@@ -440,6 +760,38 @@ onMounted(syncFocus)
               ><el-button :disabled="saving" @click="resetAction">取消</el-button>
             </div>
           </el-form>
+
+          <div v-if="showRevisit" class="revisit-box">
+            <div class="revisit-head">
+              <strong>满意度回访</strong>
+              <span v-if="detail.ticket.revisitTime" class="subtle">
+                {{ detail.ticket.revisitByName || '—' }} 于
+                {{ formatDateTime(detail.ticket.revisitTime) }} 回访
+              </span>
+            </div>
+            <div class="revisit-row">
+              <span>满意度</span>
+              <el-rate v-model="revisitScore" :max="5" show-score score-template="{value} 星" />
+            </div>
+            <el-input
+              v-model="revisitNote"
+              type="textarea"
+              :rows="2"
+              maxlength="500"
+              show-word-limit
+              placeholder="回访意见（必填），如对处置结果的评价与后续诉求"
+            />
+            <div class="ticket-actions">
+              <el-button
+                type="primary"
+                :loading="revisitSaving"
+                :disabled="revisitSaving"
+                @click="submitRevisit"
+                >保存回访结果</el-button
+              >
+            </div>
+          </div>
+
           <h4>处理流水</h4>
           <el-timeline>
             <el-timeline-item
@@ -469,7 +821,7 @@ onMounted(syncFocus)
 .complaint-intro,
 .filters,
 .pagination {
-  padding: 12px 16px;
+  padding: 10px 16px;
 }
 .complaint-intro {
   display: flex;
@@ -480,9 +832,32 @@ onMounted(syncFocus)
 }
 .complaint-intro p,
 .subtle {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   color: #64748b;
-  font-size: 13px;
+  font-size: 12.5px;
+}
+.intro-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mode-pill {
+  padding: 0 8px;
+  height: 22px;
+  line-height: 22px;
+  border-radius: 11px;
+  font-size: 12px;
+}
+.mode-pill.is-mock {
+  color: var(--warning);
+  border: 1px solid #fcd34d;
+  background: var(--warning-bg);
+}
+.mode-pill.is-live {
+  color: var(--success);
+  border: 1px solid #86efac;
+  background: var(--success-bg);
 }
 .complaint-intro a {
   color: var(--el-color-primary);
@@ -507,6 +882,10 @@ onMounted(syncFocus)
 .pagination {
   border-top: 1px solid var(--line-2);
 }
+.satisfaction {
+  color: var(--warning);
+  font-weight: 500;
+}
 .detail {
   min-height: 180px;
   color: var(--ink);
@@ -529,21 +908,52 @@ onMounted(syncFocus)
   margin: 16px 0;
 }
 .work-form,
-.lookup-box {
+.lookup-box,
+.callback-box,
+.revisit-box {
   padding: 14px;
   border: 1px solid #e2e8f0;
   border-radius: var(--r-card);
   background: #f8fafc;
+}
+.callback-box,
+.revisit-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.callback-head,
+.revisit-head,
+.revisit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.callback-retry {
+  margin-left: auto;
+}
+.revisit-row span {
+  color: var(--ink-3);
+  font-size: 13px;
 }
 .lookup-box {
   display: grid;
   gap: 8px;
   margin-bottom: 12px;
 }
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
 @media (max-width: 900px) {
   .complaint-table {
     height: 410px;
     flex: auto;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -174,7 +174,7 @@ export type DutyCallCategory = keyof typeof dutyCallCategories
 
 export interface DutyCall {
   orgId: number
-  intakeMode: 'MANUAL' | 'LEGACY' | 'DEMO'
+  intakeMode: 'MANUAL' | 'LEGACY' | 'DEMO' | 'EXTERNAL' | 'SIMULATED' | 'IMPORT'
   eventCategory: DutyCallCategory | null
   callId: number
   channel: DutyCallChannel
@@ -190,6 +190,12 @@ export interface DutyCall {
   recordId: number | null
   recordNo: string | null
   recordStatus: DutyRecordStatus | null
+  /** 融合语音调度新增字段，存量记录可能为空 */
+  callDirection?: 'INBOUND' | 'OUTBOUND' | 'CONFERENCE' | 'GROUP_CALL' | null
+  voiceState?: 'RINGING' | 'ACTIVE' | 'ENDED' | null
+  recordingRef?: string | null
+  aiSummary?: string | null
+  participantCount?: number
 }
 
 export type DutyVoiceGranularity = 'DAY' | 'MONTH' | 'YEAR'

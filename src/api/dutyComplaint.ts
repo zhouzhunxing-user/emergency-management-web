@@ -19,8 +19,29 @@ export const complaintActions = {
   RETURN: '退回重查',
   CANCEL: '作废工单',
   ISSUE_LOOKUP: '签发查询码',
+  RESYNC_CALLBACK: '重试回写',
+  REVISIT: '满意度回访',
 } as const
 export type ComplaintAction = Exclude<keyof typeof complaintActions, 'ACCEPT'>
+
+/** 工单来源：客服系统推送 / 语音转投诉 / 手工登记 / 表格导入 */
+export const complaintSources = {
+  CUSTOMER_PUSH: '客服系统推送',
+  VOICE_CALL: '语音转投诉',
+  MANUAL: '手工登记',
+  IMPORT: '表格导入',
+} as const
+export type ComplaintSource = keyof typeof complaintSources
+
+/** 外部客服回写状态 */
+export const callbackStatuses = {
+  NONE: '—',
+  SIMULATED: '已模拟回写',
+  SYNCED: '已同步',
+  FAILED: '失败',
+} as const
+export type CallbackStatus = keyof typeof callbackStatuses
+
 export interface Complaint {
   complaintId: number
   complaintNo: string
@@ -36,6 +57,15 @@ export interface Complaint {
   resolution: string | null
   publicFeedback: string | null
   version: number
+  /** 来源渠道，存量数据可能为空 */
+  sourceChannel: ComplaintSource | null
+  callbackStatus: CallbackStatus | null
+  callbackTime: string | null
+  callbackRemark: string | null
+  satisfactionScore: number | null
+  satisfactionNote: string | null
+  revisitTime: string | null
+  revisitByName: string | null
 }
 export interface ComplaintDetail {
   ticket: Complaint
@@ -62,6 +92,16 @@ export interface ComplaintProgress {
   complaintNo: string
   status: ComplaintStatus
   publicFeedback: string | null
+}
+/** 直接登记投诉工单入参 */
+export interface ComplaintDirectInput {
+  callerName: string
+  contactNumber?: string
+  title: string
+  content: string
+  sourceOrderNo?: string
+  assigneeId?: number
+  focusFlag?: boolean
 }
 
 export function listComplaints(
@@ -97,6 +137,8 @@ export function actOnComplaint(
     assigneeId?: number
     note?: string
     publicFeedback?: string
+    satisfactionScore?: number
+    satisfactionNote?: string
   },
 ) {
   return request.post<{ lookupCode: string | null }>(`/emgDutyComplaint/${id}/actions`, {
@@ -104,6 +146,16 @@ export function actOnComplaint(
     version,
     ...values,
   })
+}
+
+/** 直接登记投诉工单：一步生成来电 + 信息记录 + 投诉工单 */
+export function registerDirectComplaint(data: ComplaintDirectInput) {
+  return request.post<ComplaintDetail>('/emgDutyComplaint/direct', data)
+}
+
+/** 模拟接收 96122 客服工单（仅模拟模式可用，落库如实标记 SIMULATED） */
+export function simulateComplaintPush() {
+  return request.post<ComplaintDetail>('/emgDutyComplaint/simulate-push', {})
 }
 
 export function lookupComplaint(code: string) {

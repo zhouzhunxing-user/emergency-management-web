@@ -2,7 +2,7 @@
 /* global HTMLInputElement, Event, Blob */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Download, PhoneFilled, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import {
   directory,
@@ -12,11 +12,33 @@ import {
 } from '@/api/dutyDirectory'
 import { useAuthStore } from '@/stores/auth'
 import { DIRECTORY_IMPORT_HEADER, parseDutyContacts } from '@/utils/dutyContactCsv'
+import type { VoiceParticipant } from '@/api/dutyVoice'
+import { bulkCallReady } from './components/voiceUi'
+
+const emit = defineEmits<{
+  call: [payload: { name: string; phone: string }]
+  bulk: [payload: { kind: 'conference' | 'group'; participants: VoiceParticipant[] }]
+}>()
 
 const auth = useAuthStore()
 const personal = ref(false)
 const canEdit = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:directory:edit'))
 const canExport = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:directory:export'))
+const canCall = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:comm:call'))
+const canMonitor = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:comm:monitor'))
+const selected = ref<EmployeeContact[]>([])
+const selectedParticipants = computed<VoiceParticipant[]>(() =>
+  selected.value
+    .filter((item) => !!item.phone)
+    .map((item) => ({
+      name: item.displayName,
+      phone: item.phone as string,
+      dept: item.department || item.orgName,
+    })),
+)
+const bulkReady = computed(() =>
+  bulkCallReady(selectedParticipants.value.length, canMonitor.value, auth.readOnly),
+)
 const employees = ref<EmployeeContact[]>([])
 const contacts = ref<PersonalContact[]>([])
 const categories = ref<string[]>([])
@@ -80,10 +102,32 @@ function resetDirectory() {
   employees.value = []
   contacts.value = []
   categories.value = []
+  selected.value = []
   total.value = 0
   Object.assign(filter, { keyword: '', department: '', category: '' })
   search()
   if (personal.value && !auth.readOnly) void loadCategories()
+}
+
+/** 行内「语音呼叫」：交给父级切回语音台并走融合通信外呼 */
+function callPerson(name: string, phone?: string | null) {
+  if (!canCall.value || !phone) return
+  emit('call', { name, phone })
+}
+
+/** 企业通讯录多选后一键开会/群呼，少于 2 人按钮保持禁用 */
+function bulkCall(kind: 'conference' | 'group') {
+  if (!bulkReady.value) return
+  emit('bulk', { kind, participants: selectedParticipants.value })
+}
+
+function onSelectionChange(rows: EmployeeContact[]) {
+  selected.value = rows
+}
+
+/** 无号码人员不能勾选参会 */
+function selectableRow(row: EmployeeContact) {
+  return !!row.phone
 }
 
 function search() {
@@ -102,6 +146,7 @@ async function load() {
   if (isPersonal && auth.readOnly) return
   loading.value = true
   loadFailed.value = false
+  selected.value = []
   const paging = { keyword: applied.keyword, page: page.value, size }
   try {
     if (isPersonal) {
@@ -319,6 +364,18 @@ async function exportContacts() {
         >
         <input ref="upload" type="file" accept=".csv,text/csv" hidden @change="previewImport" />
       </div>
+      <div v-else-if="canMonitor" class="directory-actions">
+        <el-button
+          type="primary"
+          plain
+          :disabled="!bulkReady"
+          @click="bulkCall('conference')"
+          >发起多人会议（已选 {{ selectedParticipants.length }} 人）</el-button
+        >
+        <el-button :disabled="!bulkReady" @click="bulkCall('group')"
+          >一键群呼（已选 {{ selectedParticipants.length }} 人）</el-button
+        >
+      </div>
     </div>
 
     <el-alert
@@ -393,7 +450,14 @@ async function exportContacts() {
       row-key="userId"
       stripe
       :empty-text="loadFailed ? '未加载' : '未找到符合条件的人员'"
+      @selection-change="onSelectionChange"
     >
+      <el-table-column
+        v-if="canMonitor"
+        type="selection"
+        width="42"
+        :selectable="selectableRow"
+      />
       <el-table-column prop="displayName" label="姓名" min-width="120" />
       <el-table-column prop="orgName" label="机构" min-width="165" show-overflow-tooltip />
       <el-table-column label="部门" min-width="120" show-overflow-tooltip
@@ -412,18 +476,25 @@ async function exportContacts() {
           ><span v-else>{{ row.phone || '—' }}</span></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="112"
-        ><template #default="{ row }"
-          ><el-button
-            v-if="row.phone"
+      <el-table-column v-if="canCall || canEdit" label="操作" width="168"
+        ><template #default="{ row }">
+          <el-button
+            v-if="canCall && row.phone"
+            type="primary"
+            link
+            @click="callPerson(row.displayName, row.phone)"
+            >语音呼叫</el-button
+          >
+          <el-button
+            v-if="canEdit && row.phone"
             type="primary"
             link
             :disabled="busy"
             @click="openEditor(undefined, row)"
             >存为个人</el-button
-          ></template
-        ></el-table-column
-      >
+          >
+        </template>
+      </el-table-column>
     </el-table>
     <el-table
       v-else
@@ -446,14 +517,25 @@ async function exportContacts() {
       <el-table-column label="备注" min-width="210" show-overflow-tooltip
         ><template #default="{ row }">{{ row.remark || '—' }}</template></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="115"
-        ><template #default="{ row }"
-          ><el-button type="primary" link :disabled="busy" @click="openEditor(row)">编辑</el-button
-          ><el-button type="danger" link :disabled="busy" @click="remove(row)"
-            >删除</el-button
-          ></template
-        ></el-table-column
-      >
+      <el-table-column v-if="canEdit || canCall" label="操作" width="150"
+        ><template #default="{ row }">
+          <el-button
+            v-if="canCall && row.phone"
+            type="primary"
+            link
+            :icon="PhoneFilled"
+            @click="callPerson(row.displayName, row.phone)"
+            >语音呼叫</el-button
+          >
+          <template v-if="canEdit">
+            <el-button type="primary" link :disabled="busy" @click="openEditor(row)"
+              >编辑</el-button
+            ><el-button type="danger" link :disabled="busy" @click="remove(row)"
+              >删除</el-button
+            >
+          </template>
+        </template>
+      </el-table-column>
     </el-table>
     <div class="directory-footer">
       <AppPagination
@@ -463,7 +545,7 @@ async function exportContacts() {
         layout="total, prev, pager, next"
         @change="load"
       >
-        点击号码交给本机拨号，不经过语音网关。
+        点击号码交给本机拨号；「语音呼叫」走融合通信网关并在通话记录留痕。
       </AppPagination>
     </div>
 

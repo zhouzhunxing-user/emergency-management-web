@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DutyComplaintsPanel from './DutyComplaintsPanel.vue'
 import DutyDirectoryPanel from './DutyDirectoryPanel.vue'
 import DutyVoiceStatsDrawer from './DutyVoiceStatsDrawer.vue'
+import DutyCommBar from './components/DutyCommBar.vue'
+import DutyActiveCalls from './components/DutyActiveCalls.vue'
+import DutyIncomingPopup from './components/DutyIncomingPopup.vue'
+import DutyVoiceDetailDrawer from './components/DutyVoiceDetailDrawer.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { DataAnalysis, Microphone, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
+import { DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
   getDutyAssigneeOptions,
   ignoreDutyCall,
@@ -13,6 +17,25 @@ import {
   recordManualDutyCall,
   registerDutyCall,
 } from '@/api/duty'
+import {
+  answerVoiceCall,
+  controlVoiceCall,
+  createVoiceConference,
+  createVoiceGroupCall,
+  dialVoiceCall,
+  getVoiceIntegrationMode,
+  hangupVoiceCall,
+  listActiveVoiceCalls,
+  simulateInboundCall,
+  transcribeVoiceCall,
+  voiceDirections,
+  type VoiceCall,
+  type VoiceControlAction,
+  type VoiceDetail,
+  type VoiceIntegrationMode,
+  type VoiceParticipant,
+} from '@/api/dutyVoice'
+import type { DutyCallCategory } from '@/types/duty'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -23,7 +46,6 @@ import {
   dutyCallCategories,
   type DutyCall,
   type DutyCallChannel,
-  type DutyCallCategory,
   type DutyVoiceDrilldown,
 } from '@/types/duty'
 import type { UserOption } from '@/types/system'
@@ -36,7 +58,7 @@ const loading = ref(false)
 const tab = ref<DutyCallChannel | 'COMPLAINTS' | 'DIRECTORY'>('VOICE')
 const activeChannel = ref<DutyCallChannel>('VOICE')
 const complaintFocus = ref<string>()
-const range = ref<[string, string]>([today(), today()])
+const range = ref<[string, string]>([daysAgo(29), today()])
 const keywordInput = ref('')
 const keyword = ref('')
 const statsVisible = ref(false)
@@ -64,9 +86,28 @@ const form = reactive({
 const canRegister = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:register'),
 )
+const canCall = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:call'),
+)
+const canMonitor = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:monitor'),
+)
 
 const canViewDirectory = computed(() => authStore.hasPermission('emg:duty:directory:list'))
 const isCallTab = computed(() => tab.value === 'VOICE' || tab.value === 'CUSTOMER')
+
+/* ------------------------------------------------------- 融合语音调度状态 */
+const voiceMode = ref<VoiceIntegrationMode>()
+const activeCalls = ref<VoiceCall[]>([])
+const popupCall = ref<VoiceCall | null>(null)
+const popupDetail = ref<VoiceDetail | null>(null)
+const transcribing = ref(false)
+const detailVisible = ref(false)
+const detailCallId = ref<number | null>(null)
+const now = ref(Date.now())
+let pollTimer: number | undefined
+let clockTimer: number | undefined
+let simulateBusy = false
 
 watch(canViewDirectory, (allowed) => {
   if (!allowed && tab.value === 'DIRECTORY') {
@@ -85,7 +126,17 @@ onMounted(() => {
     changeTab()
   }
   void loadCalls()
+  void loadVoiceMode()
+  void loadActive()
+  startRealtime()
+  document.addEventListener('visibilitychange', onVisibilityChange)
 })
+
+onBeforeUnmount(() => {
+  stopRealtime()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
+
 watch(
   () => authStore.scopeVersion,
   () => {
@@ -95,12 +146,25 @@ watch(
     calls.value = []
     users.value = []
     total.value = 0
+    activeCalls.value = []
+    popupCall.value = null
+    popupDetail.value = null
+    detailVisible.value = false
+    detailCallId.value = null
+    void loadVoiceMode()
+    void loadActive()
     resetPage()
   },
 )
 
 function today() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+/** 近 N 天起始日期，默认筛选区间用近 30 天，避免首屏空表 */
+function daysAgo(days: number) {
+  const base = new Date(`${today()}T00:00:00+08:00`).getTime() - days * 86400000
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date(base))
 }
 
 function nowString() {
@@ -111,6 +175,236 @@ function nowString() {
   }).format(new Date())
 }
 
+/* --------------------------------------------------------------- 实时监控 */
+function startRealtime() {
+  stopRealtime()
+  pollTimer = window.setInterval(() => {
+    if (document.hidden || tab.value !== 'VOICE') return
+    void loadActive()
+  }, 5000)
+  clockTimer = window.setInterval(() => {
+    now.value = Date.now()
+  }, 1000)
+}
+
+function stopRealtime() {
+  if (pollTimer) window.clearInterval(pollTimer)
+  if (clockTimer) window.clearInterval(clockTimer)
+  pollTimer = undefined
+  clockTimer = undefined
+}
+
+function onVisibilityChange() {
+  if (!document.hidden && tab.value === 'VOICE') void loadActive()
+}
+
+async function loadVoiceMode() {
+  try {
+    voiceMode.value = await getVoiceIntegrationMode()
+  } catch {
+    voiceMode.value = undefined
+  }
+}
+
+async function loadActive() {
+  if (!canMonitor.value && !canCall.value) {
+    activeCalls.value = []
+    return
+  }
+  try {
+    activeCalls.value = await listActiveVoiceCalls()
+    syncPopup(activeCalls.value)
+  } catch {
+    activeCalls.value = []
+  }
+}
+
+/** 弹屏跟随在线通话状态：被他人接听/挂断后同步状态，结束后关闭 */
+function syncPopup(list: VoiceCall[]) {
+  const current = popupCall.value
+  if (!current) return
+  const latest = list.find((item) => item.callId === current.callId)
+  if (!latest) {
+    popupCall.value = null
+    popupDetail.value = null
+    return
+  }
+  popupCall.value = latest
+}
+
+async function refreshAfterAction() {
+  await Promise.all([loadActive(), loadCalls()])
+}
+
+/* ------------------------------------------------------------------ 外呼 */
+async function handleDial(payload: { targetName: string; contactNumber: string; note?: string }) {
+  try {
+    await dialVoiceCall(payload)
+    ElMessage.success(
+      voiceMode.value?.fusionCommMode === 'LIVE'
+        ? '外呼已发起'
+        : '模拟外呼已创建，未真实拨号',
+    )
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+async function handleConference(payload: { topic: string; participants: VoiceParticipant[] }) {
+  try {
+    await createVoiceConference(payload)
+    ElMessage.success('多人会议已发起，可在在线通话中查看')
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+async function handleGroupCall(payload: {
+  topic: string
+  announcement?: string
+  participants: VoiceParticipant[]
+}) {
+  try {
+    await createVoiceGroupCall(payload)
+    ElMessage.success('电话群呼已发起，可在在线通话中查看')
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+async function handleSimulate() {
+  if (!canCall.value || simulateBusy) return
+  simulateBusy = true
+  try {
+    const call = await simulateInboundCall({ reason: '通信受理模拟演练：司乘咨询通行政策' })
+    popupCall.value = call
+    popupDetail.value = null
+    ElMessage.success('模拟来电已创建，未接入真实语音网关')
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  } finally {
+    simulateBusy = false
+  }
+}
+
+async function handleAnswer(callId: number) {
+  try {
+    const call = await answerVoiceCall(callId)
+    if (popupCall.value?.callId === callId) popupCall.value = call
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+async function handleHangup(callId: number) {
+  try {
+    await hangupVoiceCall(callId)
+    if (popupCall.value?.callId === callId) closePopup()
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+async function handleControl(payload: {
+  callId: number
+  action: VoiceControlAction
+  remark?: string
+}) {
+  try {
+    await controlVoiceCall(payload.callId, { action: payload.action, remark: payload.remark })
+    ElMessage.success(
+      payload.action === 'MONITOR'
+        ? '已建立监听，原通话保持'
+        : payload.action === 'BARGE_IN'
+          ? '已强插通话'
+          : '已强制拆除通话',
+    )
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+async function handleTranscribe(callId: number) {
+  if (transcribing.value) return
+  transcribing.value = true
+  try {
+    popupDetail.value = await transcribeVoiceCall(callId)
+    ElMessage.success('已完成 AI 转写归纳，摘要已带入登记区')
+  } catch {
+    /* 请求层统一提示 */
+  } finally {
+    transcribing.value = false
+  }
+}
+
+async function handlePopupRegister(payload: {
+  callId: number
+  category: DutyCallCategory
+  content: string
+}) {
+  const scope = authStore.scopeVersion
+  try {
+    const record = await registerDutyCall(payload.callId, {
+      callSummary: payload.content,
+      eventCategory: payload.category,
+    })
+    if (scope !== authStore.scopeVersion) return
+    ElMessage.success(
+      payload.category === 'COMPLAINT'
+        ? '已生成投诉工单并同步信息台账'
+        : `已登记并同步至信息记录（${record.recordNo}）`,
+    )
+    closePopup()
+    await refreshAfterAction()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+function closePopup() {
+  popupCall.value = null
+  popupDetail.value = null
+}
+
+function openVoiceDetail(callId?: number | null) {
+  if (!callId) return
+  detailCallId.value = callId
+  detailVisible.value = true
+}
+
+/* ----------------------------------------------------------- 通讯录联动 */
+async function handleDirectoryCall(payload: { name: string; phone: string }) {
+  switchToVoice()
+  await handleDial({ targetName: payload.name, contactNumber: payload.phone })
+}
+
+async function handleDirectoryBulk(payload: {
+  kind: 'conference' | 'group'
+  participants: VoiceParticipant[]
+}) {
+  switchToVoice()
+  const topic = `通讯录快捷${payload.kind === 'conference' ? '会议' : '群呼'}（${payload.participants.length} 人）`
+  if (payload.kind === 'conference') {
+    await handleConference({ topic, participants: payload.participants })
+  } else {
+    await handleGroupCall({ topic, participants: payload.participants })
+  }
+}
+
+function switchToVoice() {
+  tab.value = 'VOICE'
+  activeChannel.value = 'VOICE'
+  changeTab()
+}
+
+/* ------------------------------------------------------------------ 列表 */
 function search() {
   numberDrilldown.value = undefined
   keyword.value = keywordInput.value.trim()
@@ -118,7 +412,7 @@ function search() {
 }
 
 function resetFilters() {
-  range.value = [today(), today()]
+  range.value = [daysAgo(29), today()]
   callStatus.value = undefined
   keywordInput.value = ''
   numberDrilldown.value = undefined
@@ -136,6 +430,7 @@ function changeTab() {
   complaintFocus.value = undefined
   activeChannel.value = tab.value
   resetPage()
+  if (tab.value === 'VOICE') void loadActive()
 }
 
 function resetPage() {
@@ -255,6 +550,7 @@ async function saveRegister() {
       complaintFocus.value = call?.workOrderNo || manualForm.workOrderNo.trim() || undefined
       tab.value = 'COMPLAINTS'
     } else resetPage()
+    void loadActive()
   } catch {
     /* request 层统一提示 */
   } finally {
@@ -299,6 +595,25 @@ async function ignoreCall(call: DutyCall) {
 function formatDuration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
+
+function directionLabel(row: DutyCall) {
+  const label = voiceDirections[row.callDirection || 'INBOUND'] || '呼入'
+  return row.participantCount && row.participantCount > 1
+    ? `${label} · ${row.participantCount} 人`
+    : label
+}
+
+function directionTagType(row: DutyCall) {
+  switch (row.callDirection) {
+    case 'CONFERENCE':
+    case 'GROUP_CALL':
+      return 'warning'
+    case 'OUTBOUND':
+      return 'info'
+    default:
+      return undefined
+  }
+}
 </script>
 
 <template>
@@ -322,197 +637,269 @@ function formatDuration(seconds: number) {
         <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
           语音统计
         </el-button>
-        <el-tooltip v-if="tab === 'VOICE'" content="依赖融合通信服务，尚未接入" placement="bottom">
-          <span>
-            <el-button :icon="Microphone" disabled>录音回放</el-button>
-          </span>
-        </el-tooltip>
       </template>
     </AppPageHeader>
 
-    <div class="app-page__body">
-    <AppWorkspaceCard :padded="false">
-      <template #tabs>
-        <el-tabs v-model="tab" class="channel-tabs" @tab-change="changeTab">
-          <el-tab-pane label="语音记录" name="VOICE" />
-          <el-tab-pane label="客服受理" name="CUSTOMER" />
-          <el-tab-pane label="投诉工单" name="COMPLAINTS" />
-          <el-tab-pane v-if="canViewDirectory" label="通讯录" name="DIRECTORY" />
-        </el-tabs>
-      </template>
-      <template v-if="isCallTab" #toolbar>
-        <div class="call-filters">
-          <el-date-picker
-            v-model="range"
-            class="date-filter"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            :clearable="false"
-            @change="resetPage"
-          />
-          <el-select
-            v-model="callStatus"
-            clearable
-            placeholder="全部登记状态"
-            aria-label="登记状态"
-            style="width: 140px"
-            @change="resetPage"
-          >
-            <el-option label="待登记" value="WAITING" /><el-option
-              label="已登记"
-              value="REGISTERED"
-            /><el-option label="已忽略" value="IGNORED" />
-          </el-select>
-          <el-input
-            v-model="keywordInput"
-            clearable
-            maxlength="100"
-            placeholder="号码 / 工单 / 来电方"
-            aria-label="通信检索关键词"
-            style="width: 205px"
-            @clear="search"
-            @keyup.enter="search"
-          />
-          <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
-          <el-button @click="resetFilters">重置</el-button>
-          <el-tag v-if="numberDrilldown" closable @close="search">
-            {{
-              numberDrilldown.missingNumber
-                ? '未提供号码'
-                : `精确号码：${numberDrilldown.contactNumber}`
-            }}
-          </el-tag>
-        </div>
-      </template>
+    <div class="app-page__body comm-body">
+      <DutyCommBar
+        v-if="tab === 'VOICE'"
+        :mode="voiceMode"
+        :active-count="activeCalls.length"
+        :can-call="canCall"
+        :can-monitor="canMonitor"
+        :read-only="authStore.readOnly"
+        @dial="handleDial"
+        @conference="handleConference"
+        @group-call="handleGroupCall"
+        @simulate="handleSimulate"
+      />
+      <DutyActiveCalls
+        v-if="tab === 'VOICE' && activeCalls.length"
+        :calls="activeCalls"
+        :can-call="canCall"
+        :can-monitor="canMonitor"
+        :read-only="authStore.readOnly"
+        :now="now"
+        @answer="handleAnswer"
+        @hangup="handleHangup"
+        @control="handleControl"
+      />
 
-      <DutyComplaintsPanel v-if="tab === 'COMPLAINTS'" :focus="complaintFocus" />
-      <DutyDirectoryPanel v-else-if="tab === 'DIRECTORY' && canViewDirectory" />
-      <template v-else-if="isCallTab"
-        ><div class="table-body">
-          <el-table v-loading="loading" :data="calls" row-key="callId" height="100%" stripe>
-            <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
-              <template #default="{ row }">{{
-                authStore.userInfo?.orgOptions.find((org) => org.orgId === row.orgId)?.orgName ??
-                '—'
-              }}</template>
-            </el-table-column>
-            <el-table-column v-if="!compact" label="呼入时间" width="145">
-              <template #default="{ row }">{{ formatDateTime(row.callTime) }}</template>
-            </el-table-column>
-            <el-table-column label="来电方 / 号码" min-width="190">
-              <template #default="{ row }">
-                <div class="call-party">
-                  <strong>{{ row.callerName || '-' }}</strong>
-                  <span>{{ row.workOrderNo || row.contactNumber || '—' }} </span><span
-                    v-if="row.workOrderNo && row.contactNumber"
-                    >{{ row.contactNumber }}</span
+      <AppWorkspaceCard :padded="false">
+        <template #tabs>
+          <el-tabs v-model="tab" class="channel-tabs" @tab-change="changeTab">
+            <el-tab-pane label="语音记录" name="VOICE" />
+            <el-tab-pane label="客服受理" name="CUSTOMER" />
+            <el-tab-pane label="投诉工单" name="COMPLAINTS" />
+            <el-tab-pane v-if="canViewDirectory" label="通讯录" name="DIRECTORY" />
+          </el-tabs>
+        </template>
+        <template v-if="isCallTab" #toolbar>
+          <div class="call-filters">
+            <el-date-picker
+              v-model="range"
+              class="date-filter"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              :clearable="false"
+              @change="resetPage"
+            />
+            <el-select
+              v-model="callStatus"
+              clearable
+              placeholder="全部登记状态"
+              aria-label="登记状态"
+              style="width: 140px"
+              @change="resetPage"
+            >
+              <el-option label="待登记" value="WAITING" /><el-option
+                label="已登记"
+                value="REGISTERED"
+              /><el-option label="已忽略" value="IGNORED" />
+            </el-select>
+            <el-input
+              v-model="keywordInput"
+              clearable
+              maxlength="100"
+              placeholder="号码 / 工单 / 来电方"
+              aria-label="通信检索关键词"
+              style="width: 205px"
+              @clear="search"
+              @keyup.enter="search"
+            />
+            <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+            <el-button @click="resetFilters">重置</el-button>
+            <el-tag v-if="numberDrilldown" closable @close="search">
+              {{
+                numberDrilldown.missingNumber
+                  ? '未提供号码'
+                  : `精确号码：${numberDrilldown.contactNumber}`
+              }}
+            </el-tag>
+          </div>
+        </template>
+
+        <DutyComplaintsPanel v-if="tab === 'COMPLAINTS'" :focus="complaintFocus" />
+        <DutyDirectoryPanel
+          v-else-if="tab === 'DIRECTORY' && canViewDirectory"
+          @call="handleDirectoryCall"
+          @bulk="handleDirectoryBulk"
+        />
+        <template v-else-if="isCallTab"
+          ><div class="table-body">
+            <el-table v-loading="loading" :data="calls" row-key="callId" height="100%" stripe>
+              <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
+                <template #default="{ row }">{{
+                  authStore.userInfo?.orgOptions.find((org) => org.orgId === row.orgId)?.orgName ??
+                  '—'
+                }}</template>
+              </el-table-column>
+              <el-table-column v-if="!compact" label="呼入时间" width="145">
+                <template #default="{ row }">{{ formatDateTime(row.callTime) }}</template>
+              </el-table-column>
+              <el-table-column label="来电方 / 号码" min-width="190">
+                <template #default="{ row }">
+                  <div class="call-party">
+                    <strong>{{ row.callerName || '-' }}</strong>
+                    <span>{{ row.workOrderNo || row.contactNumber || '—' }} </span><span
+                      v-if="row.workOrderNo && row.contactNumber"
+                      >{{ row.contactNumber }}</span
+                    >
+                    <span v-if="compact">{{ formatDateTime(row.callTime) }}</span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="方向 / 类型" width="112">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="plain" :type="directionTagType(row)">{{
+                    directionLabel(row)
+                  }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="分类 / 来源" width="118">
+                <template #default="{ row }">
+                  <div>
+                    {{
+                      row.eventCategory
+                        ? dutyCallCategories[row.eventCategory as DutyCallCategory]
+                        : '未分类'
+                    }}
+                  </div>
+                  <small>{{
+                    row.intakeMode === 'MANUAL'
+                      ? '手工补录'
+                      : row.intakeMode === 'DEMO'
+                        ? '初始化数据'
+                        : row.intakeMode === 'SIMULATED'
+                          ? '模拟演练'
+                          : row.intakeMode === 'EXTERNAL' || row.intakeMode === 'IMPORT'
+                            ? '外部接入'
+                            : '既有记录'
+                  }}</small>
+                </template>
+              </el-table-column>
+              <el-table-column label="摘要" min-width="190" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div>{{ row.callSummary || '-' }}</div>
+                  <small v-if="row.channel === 'VOICE'" class="media-flags">
+                    <span v-if="row.recordingRef" class="flag">录音</span>
+                    <span v-if="row.aiSummary" class="flag">已转写</span>
+                  </small>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="!compact" label="受理人" width="85">
+                <template #default="{ row }">{{ row.receiverName || '-' }}</template>
+              </el-table-column>
+              <el-table-column v-if="!compact" label="时长" width="80" align="center">
+                <template #default="{ row }">{{
+                  row.durationSeconds ? formatDuration(row.durationSeconds) : '—'
+                }}</template>
+              </el-table-column>
+              <el-table-column label="状态" width="92">
+                <template #default="{ row }">
+                  <el-tag
+                    :type="
+                      row.callStatus === 'WAITING'
+                        ? 'danger'
+                        : row.callStatus === 'IGNORED'
+                          ? 'info'
+                          : 'success'
+                    "
+                    effect="light"
                   >
-                  <span v-if="compact">{{ formatDateTime(row.callTime) }}</span>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="分类 / 来源" width="118">
-              <template #default="{ row }">
-                <div>
-                  {{
-                    row.eventCategory
-                      ? dutyCallCategories[row.eventCategory as DutyCallCategory]
-                      : '未分类'
-                  }}
-                </div>
-                <small>{{
-                  row.intakeMode === 'MANUAL'
-                    ? '手工补录'
-                    : row.intakeMode === 'DEMO'
-                      ? '初始化数据'
-                      : '既有记录'
-                }}</small>
-              </template>
-            </el-table-column>
-            <el-table-column label="摘要" min-width="190" show-overflow-tooltip>
-              <template #default="{ row }">{{ row.callSummary || '-' }}</template>
-            </el-table-column>
-            <el-table-column v-if="!compact" label="受理人" width="85">
-              <template #default="{ row }">{{ row.receiverName || '-' }}</template>
-            </el-table-column>
-            <el-table-column v-if="!compact" label="时长" width="80" align="center">
-              <template #default="{ row }">{{
-                row.durationSeconds ? formatDuration(row.durationSeconds) : '—'
-              }}</template>
-            </el-table-column>
-            <el-table-column label="状态" width="92">
-              <template #default="{ row }">
-                <el-tag
-                  :type="
-                    row.callStatus === 'WAITING'
-                      ? 'danger'
-                      : row.callStatus === 'IGNORED'
-                        ? 'info'
-                        : 'success'
-                  "
-                  effect="light"
-                >
-                  {{
-                    row.callStatus === 'WAITING'
-                      ? '待登记'
-                      : row.callStatus === 'IGNORED'
-                        ? '已忽略'
-                        : '已登记'
-                  }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="180" fixed="right" align="center">
-              <template #default="{ row }">
-                <template v-if="row.callStatus === 'WAITING' && canRegister">
+                    {{
+                      row.callStatus === 'WAITING'
+                        ? '待登记'
+                        : row.callStatus === 'IGNORED'
+                          ? '已忽略'
+                          : '已登记'
+                    }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="210" fixed="right" align="center">
+                <template #default="{ row }">
+                  <template v-if="row.callStatus === 'WAITING' && canRegister">
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      :icon="Phone"
+                      @click="openRegister(row)"
+                      >登记</el-button
+                    >
+                    <el-button link type="info" size="small" @click="ignoreCall(row)"
+                      >忽略</el-button
+                    >
+                  </template>
                   <el-button
+                    v-else-if="row.recordId && authStore.hasPermission('emg:duty:record:list')"
                     link
                     type="primary"
                     size="small"
-                    :icon="Phone"
-                    @click="openRegister(row)"
-                    >登记</el-button
+                    :icon="View"
+                    @click="viewRecord(row.recordId)"
+                    >查看记录</el-button
                   >
-                  <el-button link type="info" size="small" @click="ignoreCall(row)">忽略</el-button>
+                  <span v-else-if="row.callStatus === 'IGNORED'" class="muted">已忽略</span>
+                  <el-button
+                    v-if="row.channel === 'VOICE'"
+                    link
+                    type="primary"
+                    size="small"
+                    @click="openVoiceDetail(row.callId)"
+                    >详情 / 录音</el-button
+                  >
                 </template>
-                <el-button
-                  v-else-if="row.recordId && authStore.hasPermission('emg:duty:record:list')"
-                  link
-                  type="primary"
-                  size="small"
-                  :icon="View"
-                  @click="viewRecord(row.recordId)"
-                  >查看记录</el-button
-                >
-                <span v-else-if="row.callStatus === 'IGNORED'" class="muted">已忽略</span>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-
+              </el-table-column>
+            </el-table>
+          </div>
         </template>
-      <template v-if="isCallTab" #footer>
-        <span>投诉在「投诉工单」办理，其他来电可通过信息记录追溯</span>
-        <div class="footer-right">
-          <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
-          <AppPagination
-            v-model:page="page"
-            :page-size="pageSize"
-            :total="total"
-            layout="total, prev, pager, next"
-            @change="loadCalls"
-          />
-        </div>
-      </template>
-    </AppWorkspaceCard>
+        <template v-if="isCallTab" #footer>
+          <span>投诉在「投诉工单」办理，其他来电可通过信息记录追溯</span>
+          <div class="footer-right">
+            <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
+            <AppPagination
+              v-model:page="page"
+              :page-size="pageSize"
+              :total="total"
+              layout="total, prev, pager, next"
+              @change="loadCalls"
+            />
+          </div>
+        </template>
+      </AppWorkspaceCard>
     </div>
 
     <DutyVoiceStatsDrawer
       v-model="statsVisible"
       :detail-range="range"
       @details="openVoiceDetails"
+    />
+
+    <DutyIncomingPopup
+      :call="popupCall"
+      :detail="popupDetail"
+      :transcribing="transcribing"
+      :can-call="canCall"
+      :can-register="canRegister"
+      :read-only="authStore.readOnly"
+      :now="now"
+      @answer="handleAnswer"
+      @hangup="handleHangup"
+      @transcribe="handleTranscribe"
+      @register="handlePopupRegister"
+      @close="closePopup"
+    />
+
+    <DutyVoiceDetailDrawer
+      v-model="detailVisible"
+      :call-id="detailCallId"
+      :can-transcribe="canCall"
+      :read-only="authStore.readOnly"
+      @transcribed="loadCalls"
     />
 
     <el-dialog
@@ -612,6 +999,10 @@ function formatDuration(seconds: number) {
 </template>
 
 <style scoped>
+.comm-body {
+  gap: var(--space-2);
+}
+
 .call-filters {
   display: flex;
   align-items: center;
@@ -624,57 +1015,6 @@ function formatDuration(seconds: number) {
 
 .date-filter {
   width: 250px;
-}
-
-.summary-strip {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 26px;
-  padding: 13px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: #fff;
-}
-
-.summary-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--ink-4);
-  font-size: 13px;
-}
-
-.summary-item strong {
-  color: var(--ink);
-  font-size: 21px;
-}
-
-.summary-item strong.warning {
-  color: var(--warning);
-}
-
-.summary-note {
-  margin-left: auto;
-  color: var(--ink-4);
-  font-size: 12px;
-}
-
-.page-card-legacy {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
-}
-
-.card-head {
-  flex: 0 0 auto;
-  padding: 4px 16px 0;
-  border-bottom: 1px solid var(--line-2);
 }
 
 .channel-tabs :deep(.el-tabs__header) {
@@ -714,16 +1054,18 @@ function formatDuration(seconds: number) {
   font-size: 12px;
 }
 
-.card-footer {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--line-3);
-  color: var(--ink-4);
-  font-size: 12px;
+.media-flags {
+  display: inline-flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.media-flags .flag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--brand-soft, #eef6ff);
+  color: var(--brand);
+  font-size: 11px;
 }
 
 .footer-right {
@@ -777,20 +1119,6 @@ function formatDuration(seconds: number) {
   .comm-page {
     height: auto;
     min-height: 100%;
-  }
-
-  .page-header,
-  .summary-strip {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .summary-strip {
-    gap: 10px;
-  }
-
-  .summary-note {
-    margin-left: 0;
   }
 
   .form-grid {
