@@ -40,10 +40,14 @@ function elapsed(call: VoiceCall) {
   return formatCallTimer(callElapsedSeconds(call, props.now))
 }
 
-/** 仅通话中 + 有调度权限才出现监听/强插/强拆 */
+/** 仅通话中 + 有调度权限 + 非只读才出现监听/强插/强拆 */
 function showMonitor(call: VoiceCall) {
-  return availableCallActions(call.voiceState, props.canCall, props.canMonitor).length > 0
+  if (props.readOnly) return false
+  return availableCallActions(call.voiceState, false, props.canMonitor).length > 0
 }
+
+/** 只读视图仍可查看在线通话，但不显示接听/挂断 */
+const canOperate = computed(() => props.canCall && !props.readOnly)
 
 function counterpart(call: VoiceCall) {
   if (call.callDirection === 'CONFERENCE' || call.callDirection === 'GROUP_CALL') {
@@ -101,21 +105,19 @@ function confirmForce() {
         <span class="receiver">受理：{{ call.receiverName || '—' }}</span>
         <div class="row-actions">
           <el-button
-            v-if="call.voiceState === 'RINGING'"
+            v-if="call.voiceState === 'RINGING' && canOperate"
             type="primary"
             size="small"
             link
             :icon="PhoneFilled"
-            :disabled="!canCall || readOnly"
             @click="emit('answer', call.callId)"
             >接听</el-button
           >
           <el-button
-            v-if="call.voiceState === 'RINGING' || call.voiceState === 'ACTIVE'"
+            v-if="(call.voiceState === 'RINGING' || call.voiceState === 'ACTIVE') && canOperate"
             size="small"
             link
             type="danger"
-            :disabled="!canCall || readOnly"
             @click="emit('hangup', call.callId)"
             >挂断</el-button
           >
@@ -123,14 +125,12 @@ function confirmForce() {
             <el-button
               size="small"
               link
-              :disabled="readOnly"
               @click="emit('control', { callId: call.callId, action: 'MONITOR' })"
               >监听</el-button
             >
             <el-button
               size="small"
               link
-              :disabled="readOnly"
               @click="emit('control', { callId: call.callId, action: 'BARGE_IN' })"
               >强插</el-button
             >
@@ -139,7 +139,6 @@ function confirmForce() {
               link
               type="danger"
               :icon="VideoPause"
-              :disabled="readOnly"
               @click="openForce(call)"
               >强拆</el-button
             >
@@ -162,9 +161,9 @@ function confirmForce() {
         v-model="forceRemark"
         type="textarea"
         :rows="3"
-        maxlength="500"
+        maxlength="200"
         show-word-limit
-        placeholder="请填写强拆原因（必填）"
+        placeholder="请填写强拆原因（必填，200 字以内）"
         aria-label="强拆原因"
       />
       <template #footer>
@@ -221,6 +220,9 @@ function confirmForce() {
   display: grid;
   gap: 1px;
   background: var(--line-3);
+  /* 多通并发时只让监控条内部滚动，不撑爆下方记录表 */
+  max-height: 180px;
+  overflow-y: auto;
 }
 
 .active-row {

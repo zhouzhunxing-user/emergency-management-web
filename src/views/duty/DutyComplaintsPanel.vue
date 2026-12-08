@@ -21,9 +21,14 @@ import {
 } from '@/api/dutyComplaint'
 import { getVoiceIntegrationMode, type VoiceIntegrationMode } from '@/api/dutyVoice'
 import {
+  canOpenIntegrationImport,
+  canResync,
+  canSimulateComplaint,
   callbackLabel,
   callbackTagType,
+  complaintIntegrationBadge,
   hasCallback,
+  hasRevisit,
   revisitReady,
   satisfactionText,
   showRevisit as revisitVisible,
@@ -86,9 +91,12 @@ const canRegister = computed(
     (auth.hasPermission('emg:duty:comm:register') ||
       auth.hasPermission('emg:duty:complaint:dispatch')),
 )
-const canImport = computed(() => auth.hasPermission('emg:config:integration:import'))
-const isMock = computed(() => mode.value?.complaintMode !== 'LIVE')
-const canSimulate = computed(() => canDispatch.value && isMock.value)
+// /config 需要 config:view，页签与状态接口需要 integration:view，导入需要 integration:import
+const canImport = computed(() => canOpenIntegrationImport(auth.readOnly, auth.hasPermission))
+const badge = computed(() => complaintIntegrationBadge(mode.value))
+const canSimulate = computed(() =>
+  canSimulateComplaint(mode.value, canDispatch.value, auth.readOnly),
+)
 const canWork = computed(
   () =>
     !auth.readOnly &&
@@ -114,7 +122,15 @@ const availableActions = computed<ComplaintAction[]>(() => {
 const showRevisit = computed(() =>
   revisitVisible(detail.value?.ticket.status, canDispatch.value),
 )
-const showCallback = computed(() => hasCallback(detail.value?.ticket ?? {}))
+const showCallback = computed(() => {
+  const ticket = detail.value?.ticket
+  if (!ticket) return false
+  // 历史已闭环但从未回写的工单也要能发起首次回写
+  return hasCallback(ticket) || (canDispatch.value && ticket.status === 'CLOSED')
+})
+const canResyncNow = computed(() =>
+  detail.value ? canResync(detail.value.ticket, canDispatch.value) : false,
+)
 const noteLabel = computed(() => {
   const state = detail.value?.ticket.status
   if (action.value === 'ASSIGN') return state === 'ACCEPTED' ? '分派说明（选填）' : '改派原因'
@@ -268,7 +284,7 @@ async function submit(next = action.value) {
 /** 满意度回访：仅已反馈工单可填，1~5 星与回访意见必填 */
 async function submitRevisit() {
   const ticket = detail.value?.ticket
-  if (!ticket || revisitSaving.value || !showRevisit.value) return
+  if (!ticket || revisitSaving.value || saving.value || !showRevisit.value) return
   if (!revisitReady(revisitScore.value, revisitNote.value)) {
     return ElMessage.warning(
       revisitScore.value >= 1 && revisitScore.value <= 5
@@ -296,7 +312,9 @@ async function submitRevisit() {
 /** 重试回写外部客服系统：结果如实落库，模拟模式标注为已模拟回写 */
 async function resyncCallback() {
   const ticket = detail.value?.ticket
-  if (!ticket || saving.value) return
+  // 与回访共享忙碌态：同一 version 并发提交会触发乐观锁冲突
+  if (!ticket || saving.value || revisitSaving.value) return
+  if (!canResync(ticket, canDispatch.value)) return
   const scope = auth.scopeVersion
   saving.value = true
   try {
@@ -409,6 +427,9 @@ onMounted(() => {
   syncFocus()
   void loadMode()
 })
+
+// 供外部（含单测）按工单打开详情抽屉
+defineExpose({ open })
 </script>
 
 <template>
@@ -416,9 +437,7 @@ onMounted(() => {
     <div class="complaint-intro">
       <div class="intro-main">
         <strong>投诉工单</strong>
-        <span class="mode-pill" :class="isMock ? 'is-mock' : 'is-live'">
-          客服投诉工单 · {{ isMock ? '模拟演练' : '已接入' }}
-        </span>
+        <span class="mode-pill" :class="`tone-${badge.tone}`">{{ badge.label }}</span>
         <p>来电登记选择「投诉」即生成工单。处理进展在这里记录，原始受理内容可追溯至信息台账。</p>
       </div>
       <RouterLink to="/complaints/progress" target="_blank" rel="noopener"
@@ -607,7 +626,7 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <p class="subtle">
-        保存后同时生成来电、信息记录与投诉工单；未填原客服工单号时来源记为「手工登记」。
+        保存后同时生成来电、信息记录与投诉工单；直接登记的来源统一记为「手工登记」，原客服工单号仅用于关联查询。
       </p>
       <template #footer>
         <el-button @click="directVisible = false">取消</el-button>
@@ -679,11 +698,11 @@ onMounted(() => {
               >
               <span class="subtle">{{ formatDateTime(detail.ticket.callbackTime, 'second') }}</span>
               <el-button
-                v-if="canDispatch"
+                v-if="canResyncNow"
                 class="callback-retry"
                 link
                 type="primary"
-                :disabled="saving"
+                :loading="saving"
                 @click="resyncCallback"
                 >重试回写</el-button
               >
@@ -691,7 +710,13 @@ onMounted(() => {
             <p v-if="detail.ticket.callbackRemark" class="subtle long-text">
               {{ detail.ticket.callbackRemark }}
             </p>
-            <p v-else class="subtle">暂无回写说明。</p>
+            <p v-else class="subtle">
+              {{
+                detail.ticket.status === 'CLOSED'
+                  ? '该工单尚未回写客服系统，可点击「重试回写」发起首次回写。'
+                  : '暂无回写说明。'
+              }}
+            </p>
           </div>
 
           <div class="ticket-actions">
@@ -761,7 +786,7 @@ onMounted(() => {
             </div>
           </el-form>
 
-          <div v-if="showRevisit" class="revisit-box">
+          <div v-if="hasRevisit(detail.ticket) || showRevisit" class="revisit-box">
             <div class="revisit-head">
               <strong>满意度回访</strong>
               <span v-if="detail.ticket.revisitTime" class="subtle">
@@ -769,27 +794,46 @@ onMounted(() => {
                 {{ formatDateTime(detail.ticket.revisitTime) }} 回访
               </span>
             </div>
-            <div class="revisit-row">
-              <span>满意度</span>
-              <el-rate v-model="revisitScore" :max="5" show-score score-template="{value} 星" />
-            </div>
-            <el-input
-              v-model="revisitNote"
-              type="textarea"
-              :rows="2"
-              maxlength="500"
-              show-word-limit
-              placeholder="回访意见（必填），如对处置结果的评价与后续诉求"
-            />
-            <div class="ticket-actions">
-              <el-button
-                type="primary"
-                :loading="revisitSaving"
-                :disabled="revisitSaving"
-                @click="submitRevisit"
-                >保存回访结果</el-button
-              >
-            </div>
+            <!-- 只读展示：承办人与含下级只读视图都能看到已填结果 -->
+            <template v-if="hasRevisit(detail.ticket)">
+              <div class="revisit-row">
+                <span>满意度</span>
+                <span class="satisfaction"
+                  >{{ '★'.repeat(detail.ticket.satisfactionScore || 0) }}（{{
+                    detail.ticket.satisfactionScore
+                  }}
+                  分）</span
+                >
+              </div>
+              <p class="subtle long-text">
+                {{ detail.ticket.satisfactionNote || '未填写回访意见' }}
+              </p>
+            </template>
+            <!-- 编辑：仅已反馈 + 分派权限 -->
+            <template v-if="showRevisit">
+              <p v-if="hasRevisit(detail.ticket)" class="subtle">如需更新，重新打分并保存即可覆盖。</p>
+              <div class="revisit-row">
+                <span>{{ hasRevisit(detail.ticket) ? '更新满意度' : '满意度' }}</span>
+                <el-rate v-model="revisitScore" :max="5" show-score score-template="{value} 星" />
+              </div>
+              <el-input
+                v-model="revisitNote"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                show-word-limit
+                placeholder="回访意见（必填），如对处置结果的评价与后续诉求"
+              />
+              <div class="ticket-actions">
+                <el-button
+                  type="primary"
+                  :loading="revisitSaving"
+                  :disabled="revisitSaving || saving"
+                  @click="submitRevisit"
+                  >{{ hasRevisit(detail.ticket) ? '更新回访结果' : '保存回访结果' }}</el-button
+                >
+              </div>
+            </template>
           </div>
 
           <h4>处理流水</h4>
@@ -849,15 +893,25 @@ onMounted(() => {
   border-radius: 11px;
   font-size: 12px;
 }
-.mode-pill.is-mock {
+.mode-pill.tone-success {
+  color: var(--success);
+  border: 1px solid #86efac;
+  background: var(--success-bg);
+}
+.mode-pill.tone-primary {
+  color: var(--brand);
+  border: 1px solid #bfdbfe;
+  background: var(--primary-soft, #eef5ff);
+}
+.mode-pill.tone-warning {
   color: var(--warning);
   border: 1px solid #fcd34d;
   background: var(--warning-bg);
 }
-.mode-pill.is-live {
-  color: var(--success);
-  border: 1px solid #86efac;
-  background: var(--success-bg);
+.mode-pill.tone-info {
+  color: var(--ink-3);
+  border: 1px solid var(--line-2);
+  background: #f8fafc;
 }
 .complaint-intro a {
   color: var(--el-color-primary);

@@ -8,6 +8,13 @@ import DutyCommBar from './components/DutyCommBar.vue'
 import DutyActiveCalls from './components/DutyActiveCalls.vue'
 import DutyIncomingPopup from './components/DutyIncomingPopup.vue'
 import DutyVoiceDetailDrawer from './components/DutyVoiceDetailDrawer.vue'
+import DutyComplaintStatusBar from './components/DutyComplaintStatusBar.vue'
+import { clampPersonName } from './components/voiceUi'
+import {
+  canSimulateComplaint,
+  canOpenIntegrationImport,
+  complaintIntegrationBadge,
+} from './complaintUi'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
@@ -36,6 +43,7 @@ import {
   type VoiceParticipant,
 } from '@/api/dutyVoice'
 import type { DutyCallCategory } from '@/types/duty'
+import { simulateComplaintPush } from '@/api/dutyComplaint'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -94,6 +102,10 @@ const canMonitor = computed(
 )
 
 const canViewDirectory = computed(() => authStore.hasPermission('emg:duty:directory:list'))
+const canViewCalls = computed(() => authStore.hasPermission('emg:duty:comm:list'))
+const canDispatchComplaint = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:complaint:dispatch'),
+)
 const isCallTab = computed(() => tab.value === 'VOICE' || tab.value === 'CUSTOMER')
 
 /* ------------------------------------------------------- 融合语音调度状态 */
@@ -102,12 +114,24 @@ const activeCalls = ref<VoiceCall[]>([])
 const popupCall = ref<VoiceCall | null>(null)
 const popupDetail = ref<VoiceDetail | null>(null)
 const transcribing = ref(false)
+const popupRegistering = ref(false)
 const detailVisible = ref(false)
 const detailCallId = ref<number | null>(null)
 const now = ref(Date.now())
 let pollTimer: number | undefined
 let clockTimer: number | undefined
 let simulateBusy = false
+/** 正在等待接口返回的通话ID，防连点重复接听/挂断/强拆 */
+const pendingCalls = new Set<number>()
+let dialBusy = false
+
+const complaintBadge = computed(() => complaintIntegrationBadge(voiceMode.value))
+const canSimulateComplaintPush = computed(() =>
+  canSimulateComplaint(voiceMode.value, canDispatchComplaint.value, authStore.readOnly),
+)
+const canImportIntegration = computed(() =>
+  canOpenIntegrationImport(authStore.readOnly, authStore.hasPermission),
+)
 
 watch(canViewDirectory, (allowed) => {
   if (!allowed && tab.value === 'DIRECTORY') {
@@ -213,29 +237,61 @@ async function loadVoiceMode() {
 }
 
 async function loadActive() {
-  if (!canMonitor.value && !canCall.value) {
+  // 只读视图（含下级监管）也能看在线通话，只要有查看权限即可拉取
+  if (!canViewCalls.value || tab.value !== 'VOICE') {
     activeCalls.value = []
     return
   }
+  const scope = authStore.scopeVersion
   try {
-    activeCalls.value = await listActiveVoiceCalls()
-    syncPopup(activeCalls.value)
+    const list = await listActiveVoiceCalls()
+    if (scope !== authStore.scopeVersion) return
+    activeCalls.value = list
+    syncPopup(list)
   } catch {
-    activeCalls.value = []
+    if (scope === authStore.scopeVersion) activeCalls.value = []
   }
 }
 
-/** 弹屏跟随在线通话状态：被他人接听/挂断后同步状态，结束后关闭 */
+/**
+ * 弹屏跟随在线通话状态：
+ * - 通话仍在 /active：同步最新状态；
+ * - 已离开 /active 但尚未登记：保留弹屏并转入「已挂断 · 待登记」，允许继续补录；
+ * - 响铃中消失（被他人接走/拒接）或已登记：关闭弹屏。
+ */
 function syncPopup(list: VoiceCall[]) {
   const current = popupCall.value
   if (!current) return
   const latest = list.find((item) => item.callId === current.callId)
-  if (!latest) {
+  if (latest) {
+    popupCall.value = latest
+    return
+  }
+  // 响铃中消失说明已被拒接或在别处接走，直接关闭
+  if (current.voiceState === 'RINGING') {
     popupCall.value = null
     popupDetail.value = null
     return
   }
-  popupCall.value = latest
+  // 已接听（含已挂断）但还没登记：停表保留弹屏，等值班员补录完成
+  if (current.callStatus === 'WAITING') {
+    const endedAt = new Date(now.value).toISOString()
+    const duration = current.answeredAt
+      ? Math.max(
+          1,
+          Math.floor((now.value - new Date(current.answeredAt.replace(' ', 'T')).getTime()) / 1000),
+        )
+      : current.durationSeconds
+    popupCall.value = {
+      ...current,
+      voiceState: 'ENDED',
+      endedAt: current.endedAt ?? endedAt,
+      durationSeconds: current.durationSeconds || duration,
+    }
+    return
+  }
+  popupCall.value = null
+  popupDetail.value = null
 }
 
 async function refreshAfterAction() {
@@ -244,26 +300,44 @@ async function refreshAfterAction() {
 
 /* ------------------------------------------------------------------ 外呼 */
 async function handleDial(payload: { targetName: string; contactNumber: string; note?: string }) {
+  if (dialBusy || !canCall.value) return false
+  dialBusy = true
   try {
-    await dialVoiceCall(payload)
+    await dialVoiceCall({
+      ...payload,
+      targetName: clampPersonName(payload.targetName),
+    })
     ElMessage.success(
       voiceMode.value?.fusionCommMode === 'LIVE'
         ? '外呼已发起'
         : '模拟外呼已创建，未真实拨号',
     )
     await refreshAfterAction()
+    return true
   } catch {
     /* 请求层统一提示 */
+    return false
+  } finally {
+    dialBusy = false
   }
 }
 
 async function handleConference(payload: { topic: string; participants: VoiceParticipant[] }) {
+  if (!canMonitor.value) return false
   try {
-    await createVoiceConference(payload)
+    await createVoiceConference({
+      topic: payload.topic,
+      participants: payload.participants.map((item) => ({
+        ...item,
+        name: clampPersonName(item.name),
+      })),
+    })
     ElMessage.success('多人会议已发起，可在在线通话中查看')
     await refreshAfterAction()
+    return true
   } catch {
     /* 请求层统一提示 */
+    return false
   }
 }
 
@@ -272,12 +346,21 @@ async function handleGroupCall(payload: {
   announcement?: string
   participants: VoiceParticipant[]
 }) {
+  if (!canMonitor.value) return false
   try {
-    await createVoiceGroupCall(payload)
+    await createVoiceGroupCall({
+      ...payload,
+      participants: payload.participants.map((item) => ({
+        ...item,
+        name: clampPersonName(item.name),
+      })),
+    })
     ElMessage.success('电话群呼已发起，可在在线通话中查看')
     await refreshAfterAction()
+    return true
   } catch {
     /* 请求层统一提示 */
+    return false
   }
 }
 
@@ -285,11 +368,13 @@ async function handleSimulate() {
   if (!canCall.value || simulateBusy) return
   simulateBusy = true
   try {
-    const call = await simulateInboundCall({ reason: '通信受理模拟演练：司乘咨询通行政策' })
+    // 传空对象让后端 5 套高速业务场景自然轮换，避免每条模拟来电都是同一句事由
+    const call = await simulateInboundCall({})
+    // 先刷新在线列表再打开弹屏：避免刚打开的响铃弹屏被一次稍旧的 /active 结果立即关掉
+    await refreshAfterAction()
     popupCall.value = call
     popupDetail.value = null
     ElMessage.success('模拟来电已创建，未接入真实语音网关')
-    await refreshAfterAction()
   } catch {
     /* 请求层统一提示 */
   } finally {
@@ -298,22 +383,40 @@ async function handleSimulate() {
 }
 
 async function handleAnswer(callId: number) {
+  if (pendingCalls.has(callId) || !canCall.value) return
+  pendingCalls.add(callId)
   try {
     const call = await answerVoiceCall(callId)
     if (popupCall.value?.callId === callId) popupCall.value = call
     await refreshAfterAction()
   } catch {
     /* 请求层统一提示 */
+  } finally {
+    pendingCalls.delete(callId)
   }
 }
 
 async function handleHangup(callId: number) {
+  if (pendingCalls.has(callId) || !canCall.value) return
+  pendingCalls.add(callId)
   try {
-    await hangupVoiceCall(callId)
-    if (popupCall.value?.callId === callId) closePopup()
+    // 先记下挂断前的状态：只有「接听后挂断」才保留弹屏，响铃态拒接仍直接关闭
+    const previous = popupCall.value?.callId === callId ? popupCall.value : undefined
+    const wasAnswered = previous?.voiceState === 'ACTIVE'
+    const call = await hangupVoiceCall(callId)
+    if (previous) {
+      // 已接听且尚未登记：保留弹屏转「已挂断 · 待登记」，允许挂断后继续补录
+      if (wasAnswered && call.callStatus === 'WAITING') {
+        popupCall.value = { ...call, voiceState: 'ENDED' }
+      } else {
+        closePopup()
+      }
+    }
     await refreshAfterAction()
   } catch {
     /* 请求层统一提示 */
+  } finally {
+    pendingCalls.delete(callId)
   }
 }
 
@@ -322,6 +425,8 @@ async function handleControl(payload: {
   action: VoiceControlAction
   remark?: string
 }) {
+  if (pendingCalls.has(payload.callId) || !canMonitor.value) return
+  pendingCalls.add(payload.callId)
   try {
     await controlVoiceCall(payload.callId, { action: payload.action, remark: payload.remark })
     ElMessage.success(
@@ -334,6 +439,8 @@ async function handleControl(payload: {
     await refreshAfterAction()
   } catch {
     /* 请求层统一提示 */
+  } finally {
+    pendingCalls.delete(payload.callId)
   }
 }
 
@@ -355,7 +462,9 @@ async function handlePopupRegister(payload: {
   category: DutyCallCategory
   content: string
 }) {
+  if (popupRegistering.value) return
   const scope = authStore.scopeVersion
+  popupRegistering.value = true
   try {
     const record = await registerDutyCall(payload.callId, {
       callSummary: payload.content,
@@ -367,10 +476,13 @@ async function handlePopupRegister(payload: {
         ? '已生成投诉工单并同步信息台账'
         : `已登记并同步至信息记录（${record.recordNo}）`,
     )
+    // 只有接口成功才关闭弹屏；失败时保留内容允许直接重试
     closePopup()
     await refreshAfterAction()
   } catch {
-    /* 请求层统一提示 */
+    /* 请求层统一提示；弹屏保持打开，registered 不再由子组件本地锁死 */
+  } finally {
+    popupRegistering.value = false
   }
 }
 
@@ -385,23 +497,72 @@ function openVoiceDetail(callId?: number | null) {
   detailVisible.value = true
 }
 
+/* ------------------------------------------------ 客服受理顶部状态条动作 */
+const complaintPushLoading = ref(false)
+
+async function handleComplaintPush() {
+  if (!canSimulateComplaintPush.value || complaintPushLoading.value) return
+  complaintPushLoading.value = true
+  try {
+    await simulateComplaintPush()
+    ElMessage.success('已模拟接收 96122 工单，可在「投诉工单」页签办理')
+    if (isCallTab.value) await loadCalls()
+  } catch {
+    /* 请求层统一提示 */
+  } finally {
+    complaintPushLoading.value = false
+  }
+}
+
+function openIntegrationImport() {
+  if (!canImportIntegration.value) return
+  void router.push('/config?tab=integration')
+}
+
+/** 录音抽屉「带入登记」：直接打开登记弹窗并回填 AI 摘要 */
+function handleBringToRegister(payload: { callId: number; summary: string }) {
+  if (!canRegister.value) return
+  const known = calls.value.find((item) => item.callId === payload.callId)
+  activeCall.value = (known ?? {
+    callId: payload.callId,
+    channel: 'VOICE',
+    callTime: '',
+    callStatus: 'WAITING',
+    callSummary: payload.summary,
+  }) as DutyCall
+  manual.value = false
+  form.summary = payload.summary
+  form.category = (known?.eventCategory ?? 'OTHER') as DutyCallCategory
+  form.assigneeId = undefined
+  form.focusFlag = false
+  registerVisible.value = true
+  void loadUsers()
+}
+
 /* ----------------------------------------------------------- 通讯录联动 */
+// 先等接口成功再切页签：失败时停在通讯录，已勾选人员不丢
 async function handleDirectoryCall(payload: { name: string; phone: string }) {
-  switchToVoice()
-  await handleDial({ targetName: payload.name, contactNumber: payload.phone })
+  const ok = await handleDial({
+    targetName: clampPersonName(payload.name),
+    contactNumber: payload.phone,
+  })
+  if (ok) switchToVoice()
 }
 
 async function handleDirectoryBulk(payload: {
   kind: 'conference' | 'group'
   participants: VoiceParticipant[]
 }) {
-  switchToVoice()
-  const topic = `通讯录快捷${payload.kind === 'conference' ? '会议' : '群呼'}（${payload.participants.length} 人）`
-  if (payload.kind === 'conference') {
-    await handleConference({ topic, participants: payload.participants })
-  } else {
-    await handleGroupCall({ topic, participants: payload.participants })
-  }
+  const participants = payload.participants.map((item) => ({
+    ...item,
+    name: clampPersonName(item.name),
+  }))
+  const topic = `通讯录快捷${payload.kind === 'conference' ? '会议' : '群呼'}（${participants.length} 人）`
+  const ok =
+    payload.kind === 'conference'
+      ? await handleConference({ topic, participants })
+      : await handleGroupCall({ topic, participants })
+  if (ok) switchToVoice()
 }
 
 function switchToVoice() {
@@ -670,6 +831,16 @@ function directionTagType(row: DutyCall) {
         @hangup="handleHangup"
         @control="handleControl"
       />
+      <DutyComplaintStatusBar
+        v-if="tab === 'CUSTOMER'"
+        :badge="complaintBadge"
+        :can-simulate="canSimulateComplaintPush"
+        :can-import="canImportIntegration"
+        :loading="complaintPushLoading"
+        :read-only="authStore.readOnly"
+        @simulate="handleComplaintPush"
+        @import="openIntegrationImport"
+      />
 
       <AppWorkspaceCard :padded="false">
         <template #tabs>
@@ -889,6 +1060,7 @@ function directionTagType(row: DutyCall) {
       :call="popupCall"
       :detail="popupDetail"
       :transcribing="transcribing"
+      :registering="popupRegistering"
       :can-call="canCall"
       :can-register="canRegister"
       :read-only="authStore.readOnly"
@@ -904,8 +1076,10 @@ function directionTagType(row: DutyCall) {
       v-model="detailVisible"
       :call-id="detailCallId"
       :can-transcribe="canCall"
+      :can-register="canRegister"
       :read-only="authStore.readOnly"
       @transcribed="loadCalls"
+      @bring-to-register="handleBringToRegister"
     />
 
     <el-dialog

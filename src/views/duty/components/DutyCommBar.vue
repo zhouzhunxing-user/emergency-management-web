@@ -173,14 +173,13 @@ function reset() {
       在线通话 {{ activeCount }}
     </span>
 
-    <div class="quick-dial">
+    <div v-if="canCall && !readOnly" class="quick-dial">
       <el-input
         v-model="quickName"
         class="quick-name"
         maxlength="50"
         placeholder="被叫人"
         aria-label="被叫人"
-        :disabled="!canCall || readOnly"
         @keyup.enter="submitDial"
       />
       <el-input
@@ -189,16 +188,9 @@ function reset() {
         maxlength="50"
         placeholder="输入号码直接外呼"
         aria-label="被叫号码"
-        :disabled="!canCall || readOnly"
         @keyup.enter="submitDial"
       />
-      <el-button
-        type="primary"
-        :icon="PhoneFilled"
-        :disabled="!canCall || readOnly"
-        @click="submitDial"
-        >语音呼叫</el-button
-      >
+      <el-button type="primary" :icon="PhoneFilled" @click="submitDial">语音呼叫</el-button>
     </div>
 
     <div class="comm-actions">

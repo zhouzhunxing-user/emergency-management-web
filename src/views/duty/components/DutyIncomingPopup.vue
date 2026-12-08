@@ -4,12 +4,15 @@ import { ElMessage } from 'element-plus'
 import { Close, Microphone, PhoneFilled, Promotion } from '@element-plus/icons-vue'
 import { dutyCallCategories, type DutyCallCategory } from '@/types/duty'
 import type { VoiceCall, VoiceDetail } from '@/api/dutyVoice'
+import { formatDateTime } from '@/utils/format'
 import { callElapsedSeconds, formatCallTimer } from './voiceUi'
 
 const props = defineProps<{
   call?: VoiceCall | null
   detail?: VoiceDetail | null
   transcribing: boolean
+  /** 父级登记请求进行中：失败后可重试，不用本地乐观锁 */
+  registering: boolean
   canCall: boolean
   canRegister: boolean
   readOnly: boolean
@@ -27,18 +30,37 @@ const emit = defineEmits<{
 
 const category = ref<DutyCallCategory>('CONSULTATION')
 const content = ref('')
-const registered = ref(false)
 
-const title = computed(() =>
-  props.call?.voiceState === 'ACTIVE' ? '通话中 · 快捷登记' : '来电弹屏',
-)
+const writable = computed(() => !props.readOnly)
 const isMock = computed(() => props.call?.intakeMode === 'SIMULATED')
+/** 已挂断但尚未登记：停表、保留弹屏，允许继续补录 */
+const isHangupPending = computed(
+  () => props.call?.voiceState === 'ENDED' && props.call?.callStatus === 'WAITING',
+)
+const canRegisterNow = computed(
+  () => (props.call?.voiceState === 'ACTIVE' || isHangupPending.value) && props.canRegister,
+)
+
+const title = computed(() => {
+  if (isHangupPending.value) return '已挂断 · 待登记'
+  return props.call?.voiceState === 'ACTIVE' ? '通话中 · 快捷登记' : '来电弹屏'
+})
 
 const elapsed = computed(() => {
   const call = props.call
   if (!call) return '00:00'
   return formatCallTimer(callElapsedSeconds(call, props.now))
 })
+
+// 换一通来电（或置空）必须清空上一通残留：
+// 父组件登记成功后会直接 closePopup()，不会再走 close() 重置
+watch(
+  () => props.call?.callId,
+  () => {
+    category.value = 'CONSULTATION'
+    content.value = ''
+  },
+)
 
 // AI 转写完成后自动带入登记内容，值班员可继续修改
 watch(
@@ -52,13 +74,12 @@ watch(
 
 function submitRegister() {
   const call = props.call
-  if (!call || registered.value) return
-  if (!props.canRegister || props.readOnly) return
+  if (!call || props.registering) return
+  if (!canRegisterNow.value || !writable.value) return
   if (!content.value.trim()) {
     ElMessage.warning('请填写受理内容')
     return
   }
-  registered.value = true
   emit('register', {
     callId: call.callId,
     category: category.value,
@@ -67,7 +88,7 @@ function submitRegister() {
 }
 
 function close() {
-  registered.value = false
+  category.value = 'CONSULTATION'
   content.value = ''
   emit('close')
 }
@@ -79,6 +100,7 @@ function close() {
       <span class="ring" :class="{ 'is-ringing': call.voiceState === 'RINGING' }" aria-hidden="true" />
       <strong>{{ title }}</strong>
       <el-tag v-if="isMock" size="small" type="warning" effect="light">模拟演练</el-tag>
+      <el-tag v-else-if="isHangupPending" size="small" type="info" effect="light">已挂断</el-tag>
       <el-button class="close" link :icon="Close" aria-label="关闭来电弹屏" @click="close" />
     </header>
 
@@ -90,44 +112,54 @@ function close() {
       <div class="timer">{{ elapsed }}</div>
     </div>
     <p class="meta">
-      {{ call.callTime?.replace('T', ' ').slice(0, 16) }} ·
-      {{ call.voiceState === 'RINGING' ? '响铃中' : '通话中' }}
+      {{ formatDateTime(call.callTime, 'second') }} ·
+      {{
+        call.voiceState === 'RINGING'
+          ? '响铃中'
+          : call.voiceState === 'ACTIVE'
+            ? '通话中'
+            : '已挂断'
+      }}
     </p>
 
     <div class="popup-actions">
       <template v-if="call.voiceState === 'RINGING'">
         <el-button
+          v-if="canCall && writable"
           type="primary"
           :icon="PhoneFilled"
-          :disabled="!canCall || readOnly"
           @click="emit('answer', call.callId)"
           >接听</el-button
         >
-        <el-button :disabled="!canCall || readOnly" @click="emit('hangup', call.callId)"
+        <el-button v-if="canCall && writable" @click="emit('hangup', call.callId)"
           >拒接 / 挂断</el-button
         >
       </template>
       <template v-else>
         <el-button
+          v-if="writable"
           :icon="Microphone"
           :loading="transcribing"
-          :disabled="!canCall || readOnly"
+          :disabled="!canCall"
           @click="emit('transcribe', call.callId)"
           >AI 语音转写归纳</el-button
         >
-        <el-button :disabled="!canCall || readOnly" @click="emit('hangup', call.callId)"
+        <el-button
+          v-if="call.voiceState === 'ACTIVE' && canCall && writable"
+          @click="emit('hangup', call.callId)"
           >挂断</el-button
         >
       </template>
     </div>
 
-    <div v-if="call.voiceState === 'ACTIVE'" class="quick-register">
+    <div v-if="canRegisterNow" class="quick-register">
       <div class="quick-head">
         <span>快捷登记</span>
         <small v-if="detail?.aiSummary">已带入 AI 摘要，可继续修改</small>
+        <small v-else-if="isHangupPending">通话已结束，仍可补录本次受理内容</small>
       </div>
       <div class="quick-row">
-        <el-select v-model="category" aria-label="受理分类" :disabled="registered">
+        <el-select v-model="category" aria-label="受理分类" :disabled="registering">
           <el-option
             v-for="(label, value) in dutyCallCategories"
             :key="value"
@@ -138,7 +170,8 @@ function close() {
         <el-button
           type="primary"
           :icon="Promotion"
-          :disabled="!canRegister || readOnly || registered"
+          :loading="registering"
+          :disabled="!canRegister || !writable"
           @click="submitRegister"
           >{{ category === 'COMPLAINT' ? '生成投诉工单' : '登记并同步信息记录' }}</el-button
         >
@@ -149,7 +182,7 @@ function close() {
         :rows="3"
         maxlength="500"
         show-word-limit
-        :disabled="registered"
+        :disabled="registering"
         placeholder="边聊边记，登记后同步信息台账"
       />
     </div>

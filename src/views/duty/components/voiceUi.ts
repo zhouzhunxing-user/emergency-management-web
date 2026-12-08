@@ -5,18 +5,21 @@ import type { VoiceControlAction, VoiceIntegrationMode, VoiceRecordingMode } fro
  * 统一放在这里，组件与单测共用同一份判断，避免各页面各写一套导致「模拟被显示成已接入」。
  */
 
-/** 模拟模式：只有后端明确返回 LIVE 才算真实接入，其余一律按模拟演练展示 */
+/** 展示用模式：只有后端明确 LIVE 才算真实接入，其余（含尚未取到）一律按模拟演练展示 */
 export function isMockMode(mode?: VoiceIntegrationMode | null) {
   return mode?.fusionCommMode !== 'LIVE'
 }
 
-/** 模拟来电弹屏入口：仅模拟模式 + 有呼叫权限 + 非只读 */
+/**
+ * 模拟来电弹屏入口：必须明确处于 MOCK。
+ * 接口返回前 mode 为空时也不显示，避免 LIVE 环境首屏闪现「模拟来电」。
+ */
 export function canShowSimulateEntry(
   mode: VoiceIntegrationMode | null | undefined,
   canCall: boolean,
   readOnly: boolean,
 ) {
-  return isMockMode(mode) && canCall && !readOnly
+  return mode?.fusionCommMode === 'MOCK' && canCall && !readOnly
 }
 
 /** 监听 / 强插 / 强拆 / 会议 / 群呼：需要值班长调度权限且非只读 */
@@ -48,16 +51,20 @@ export function recordingView(
   return { kind: 'NONE' }
 }
 
-/** 当前状态下可用的调度动作，ENDED 一律不显示任何调度按钮 */
+/** 通话中可执行的动作：挂断看呼叫权，监听/强插/强拆独立看调度权 */
+export type CallAction = 'HANGUP' | VoiceControlAction
+
 export function availableCallActions(
   voiceState: string | null | undefined,
   canCall: boolean,
   canMonitor: boolean,
-): VoiceControlAction[] {
-  if (!canCall) return []
-  if (voiceState === 'RINGING') return []
+): CallAction[] {
   if (voiceState !== 'ACTIVE') return []
-  return canMonitor ? ['MONITOR', 'BARGE_IN', 'FORCE_DISCONNECT'] : []
+  const actions: CallAction[] = []
+  if (canCall) actions.push('HANGUP')
+  // 调度权与呼叫权互不依赖：只授予 monitor 的角色也应能监听/强插/强拆
+  if (canMonitor) actions.push('MONITOR', 'BARGE_IN', 'FORCE_DISCONNECT')
+  return actions
 }
 
 /** 通话秒表：响铃从 callTime 起算，通话中从 answeredAt 起算 */
@@ -80,4 +87,10 @@ export function formatCallTimer(seconds: number) {
 /** 通讯录多选后能否一键开会/群呼：至少 2 人且有调度权限 */
 export function bulkCallReady(selectedCount: number, canMonitor: boolean, readOnly = false) {
   return canMonitor && !readOnly && selectedCount >= 2
+}
+
+/** 后端被叫人姓名 / 参会人姓名均为 50 字上限，超出直接截断避免 400 */
+export function clampPersonName(name?: string | null, max = 50) {
+  const text = (name ?? '').trim()
+  return text.length <= max ? text : text.slice(0, max)
 }

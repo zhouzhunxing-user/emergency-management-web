@@ -13,7 +13,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { DIRECTORY_IMPORT_HEADER, parseDutyContacts } from '@/utils/dutyContactCsv'
 import type { VoiceParticipant } from '@/api/dutyVoice'
-import { bulkCallReady } from './components/voiceUi'
+import { bulkCallReady, clampPersonName } from './components/voiceUi'
 
 const emit = defineEmits<{
   call: [payload: { name: string; phone: string }]
@@ -31,7 +31,7 @@ const selectedParticipants = computed<VoiceParticipant[]>(() =>
   selected.value
     .filter((item) => !!item.phone)
     .map((item) => ({
-      name: item.displayName,
+      name: clampPersonName(item.displayName),
       phone: item.phone as string,
       dept: item.department || item.orgName,
     })),
@@ -112,7 +112,8 @@ function resetDirectory() {
 /** 行内「语音呼叫」：交给父级切回语音台并走融合通信外呼 */
 function callPerson(name: string, phone?: string | null) {
   if (!canCall.value || !phone) return
-  emit('call', { name, phone })
+  // 后端 targetName 限制 50 字，超长姓名先截断再提交
+  emit('call', { name: clampPersonName(name), phone })
 }
 
 /** 企业通讯录多选后一键开会/群呼，少于 2 人按钮保持禁用 */
@@ -482,6 +483,7 @@ async function exportContacts() {
             v-if="canCall && row.phone"
             type="primary"
             link
+            :icon="PhoneFilled"
             @click="callPerson(row.displayName, row.phone)"
             >语音呼叫</el-button
           >
@@ -517,7 +519,7 @@ async function exportContacts() {
       <el-table-column label="备注" min-width="210" show-overflow-tooltip
         ><template #default="{ row }">{{ row.remark || '—' }}</template></el-table-column
       >
-      <el-table-column v-if="canEdit || canCall" label="操作" width="150"
+      <el-table-column v-if="canEdit || canCall" label="操作" width="190"
         ><template #default="{ row }">
           <el-button
             v-if="canCall && row.phone"

@@ -2,7 +2,7 @@
 /* global AudioContext, OscillatorNode, navigator */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { CopyDocument, Microphone, VideoPlay, VideoPause } from '@element-plus/icons-vue'
+import { CopyDocument, Microphone, Promotion, VideoPlay, VideoPause } from '@element-plus/icons-vue'
 import {
   getVoiceDetail,
   transcribeVoiceCall,
@@ -17,12 +17,15 @@ const props = defineProps<{
   modelValue: boolean
   callId?: number | null
   canTranscribe: boolean
+  /** 有来电登记权限时，可把摘要带入登记弹窗 */
+  canRegister: boolean
   readOnly: boolean
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   transcribed: []
+  bringToRegister: [payload: { callId: number; summary: string }]
 }>()
 
 const visible = computed({
@@ -34,6 +37,8 @@ const loading = ref(false)
 const detail = ref<VoiceDetail>()
 const transcribing = ref(false)
 let request = 0
+/** 转写请求序号：切单后旧响应一律丢弃，防止把 A 通话的转写写进 B 通话 */
+let transcribeToken = 0
 
 const recordingMode = computed(() => detail.value?.recordingMode ?? 'NONE')
 const recording = computed(() => recordingView(detail.value?.recordingMode, detail.value?.recordingUrl))
@@ -45,6 +50,14 @@ const isGroup = computed(() => {
   const direction = detail.value?.call.callDirection
   return direction === 'CONFERENCE' || direction === 'GROUP_CALL'
 })
+/** 未登记的通话才需要「带入登记」，已登记的到信息记录处理 */
+const canBringToRegister = computed(
+  () =>
+    hasTranscript.value &&
+    detail.value?.call.callStatus === 'WAITING' &&
+    props.canRegister &&
+    !props.readOnly,
+)
 
 /* ------------------------------------------------------- 录音播放（演练音轨） */
 // 必须在 load/watch 之前声明：immediate 的 watch 会立刻调用 stopPlay()
@@ -57,8 +70,12 @@ let oscillator: OscillatorNode | undefined
 
 async function load(id: number) {
   const token = ++request
+  // 切单必须复位播放进度，避免沿用上一通录音的进度条
+  transcribeToken++
+  transcribing.value = false
   loading.value = true
   stopPlay()
+  progress.value = 0
   try {
     const data = await getVoiceDetail(id)
     if (token === request) detail.value = data
@@ -75,8 +92,10 @@ watch(
     if (open && id) void load(id)
     if (!open) {
       ++request
+      transcribeToken++
       detail.value = undefined
       stopPlay()
+      progress.value = 0
     }
   },
   { immediate: true },
@@ -119,6 +138,8 @@ function togglePlay() {
     stopPlay()
     return
   }
+  // 重播从一开始，避免进度条停在 100% 不动
+  if (progress.value >= 100) progress.value = 0
   playing.value = true
   startTone()
   ticker = window.setInterval(() => {
@@ -146,16 +167,29 @@ onBeforeUnmount(() => {
 async function transcribe() {
   const call = detail.value?.call
   if (!call || transcribing.value || !props.canTranscribe || props.readOnly) return
+  const token = ++transcribeToken
   transcribing.value = true
   try {
-    detail.value = await transcribeVoiceCall(call.callId)
+    const data = await transcribeVoiceCall(call.callId)
+    // 切单或关闭抽屉后旧响应直接丢弃
+    if (token !== transcribeToken || props.callId !== call.callId) return
+    detail.value = data
     ElMessage.success('已完成 AI 转写归纳')
     emit('transcribed')
   } catch {
     /* 请求层统一提示 */
   } finally {
-    transcribing.value = false
+    if (token === transcribeToken) transcribing.value = false
   }
+}
+
+/** 把 AI 摘要带入登记弹窗（仅未登记通话，需 comm:register） */
+function bringToRegister() {
+  const call = detail.value?.call
+  const summary = detail.value?.aiSummary || detail.value?.transcriptText
+  if (!call || !summary || !canBringToRegister.value) return
+  emit('bringToRegister', { callId: call.callId, summary })
+  visible.value = false
 }
 
 async function copySummary() {
@@ -169,7 +203,7 @@ async function copySummary() {
   }
 }
 
-defineExpose({ transcribe, togglePlay })
+defineExpose({ transcribe, togglePlay, progress })
 </script>
 
 <template>
@@ -240,23 +274,29 @@ defineExpose({ transcribe, togglePlay })
             <h4>AI 语音转写与摘要</h4>
             <div class="block-actions">
               <el-button
-                v-if="!hasTranscript"
+                v-if="!hasTranscript && canTranscribe && !readOnly"
                 type="primary"
                 plain
                 size="small"
                 :icon="Microphone"
                 :loading="transcribing"
-                :disabled="!canTranscribe || readOnly"
                 @click="transcribe"
                 >触发 AI 转写归纳</el-button
               >
-              <el-button
-                v-else
-                size="small"
-                :icon="CopyDocument"
-                @click="copySummary"
-                >复制摘要</el-button
-              >
+              <template v-else-if="hasTranscript">
+                <el-button size="small" :icon="CopyDocument" @click="copySummary"
+                  >复制摘要</el-button
+                >
+                <el-button
+                  v-if="canBringToRegister"
+                  size="small"
+                  type="primary"
+                  plain
+                  :icon="Promotion"
+                  @click="bringToRegister"
+                  >带入登记</el-button
+                >
+              </template>
             </div>
           </div>
           <template v-if="hasTranscript">
