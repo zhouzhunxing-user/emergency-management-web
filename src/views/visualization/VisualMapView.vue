@@ -48,6 +48,8 @@ const layer = ref<LayerKey>('ALL')
 const loading = ref(false)
 const regions = ref<StatRegionRisk[]>([])
 const eventRows = ref<EventStatRow[]>([])
+/** 事件总数：列表只取前 200 条，顶栏需说明“仅展示最近 200 起” */
+const eventTotal = ref(0)
 const coords = ref<VisualRegion[]>([])
 const selectedRegion = ref('')
 const regionSummary = ref<StatSummary | null>(null)
@@ -57,6 +59,7 @@ const eventDrawerVisible = ref(false)
 const drawerQuery = ref<EventStatQuery>({})
 const selectedEvent = ref<EventStatRow | null>(null)
 const mapRef = ref<InstanceType<typeof BaseMap>>()
+const filterBarRef = ref<InstanceType<typeof StatFilterBar>>()
 
 const regionDialogVisible = ref(false)
 const regionFormVisible = ref(false)
@@ -71,6 +74,7 @@ const regionForm = ref({
 })
 
 const canEditRegion = computed(() => authStore.hasPermission('visual:region:edit') && !authStore.readOnly)
+const canExport = computed(() => authStore.hasPermission('visual:export'))
 const query = computed(() => toStatQuery(filter.value))
 const coordMap = computed(() => {
   const map = new Map<string, VisualRegion>()
@@ -169,20 +173,43 @@ async function load() {
     regions.value = riskRows
     coords.value = points
     eventRows.value = eventPage.records
-    selectRegion(riskRows[0]?.region || '', false)
+    eventTotal.value = eventPage.total
+    if (riskRows.length) {
+      selectRegion(riskRows[0]?.region || '', false)
+    } else {
+      // 空结果时清空右侧旧明细，避免残留上一次筛选的区域数据
+      clearRegionDetail()
+    }
   } catch {
     regions.value = []
     coords.value = []
     eventRows.value = []
+    eventTotal.value = 0
+    clearRegionDetail()
   } finally {
     loading.value = false
   }
+}
+
+/** 清空右侧区域明细与选中态 */
+function clearRegionDetail() {
+  selectedRegion.value = ''
+  regionSummary.value = null
+  regionEvents.value = []
 }
 
 function regionColor(level: string): string {
   if (level === '高风险') return '#dc2626'
   if (level === '中风险') return '#d97706'
   return '#16a34a'
+}
+
+/** 区域特殊分组转服务端哨兵，“其他”/“未填写”不能置 undefined（否则会查全量） */
+function sentinelRegion(region: string | null | undefined): string | undefined {
+  if (!region) return undefined
+  if (region === '其他') return '__OTHER__'
+  if (region === '未填写') return '__EMPTY__'
+  return region
 }
 
 async function selectRegion(region: string, fly = true) {
@@ -194,7 +221,7 @@ async function selectRegion(region: string, fly = true) {
   }
   detailLoading.value = true
   try {
-    const regionQuery = { ...query.value, region: region === '其他' ? undefined : region }
+    const regionQuery = { ...query.value, region: sentinelRegion(region) }
     const [summary, page] = await Promise.all([
       getStatSummary(regionQuery),
       pageStatEvents(regionQuery, 1, 10),
@@ -287,6 +314,7 @@ async function saveRegion() {
     }
     regionFormVisible.value = false
     coords.value = await listVisualRegions()
+    filterBarRef.value?.refreshOptions()
     await load()
   } catch {
     // 错误提示由请求层统一处理
@@ -301,6 +329,7 @@ async function removeRegion(row: VisualRegion) {
     await deleteVisualRegion(row.regionId)
     ElMessage.success('区域坐标已删除')
     coords.value = await listVisualRegions()
+    filterBarRef.value?.refreshOptions()
     await load()
   } catch {
     // 取消或请求失败
@@ -324,7 +353,7 @@ function escapeHtml(value: string) {
     >
       <template #actions>
         <el-button @click="resetView">重置视图</el-button>
-        <el-button @click="exportPoints">导出点位数据</el-button>
+        <el-button v-if="canExport" @click="exportPoints">导出点位数据</el-button>
         <el-button v-if="canEditRegion" type="primary" @click="openRegionDialog">维护区域坐标</el-button>
       </template>
     </AppPageHeader>
@@ -332,7 +361,13 @@ function escapeHtml(value: string) {
     <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <div class="page-card filter-card">
-      <StatFilterBar v-model="filter" :loading="loading" @search="load" @reset="resetView" />
+      <StatFilterBar
+        ref="filterBarRef"
+        v-model="filter"
+        :loading="loading"
+        @search="load"
+        @reset="resetView"
+      />
     </div>
 
     <div class="map-layout">
@@ -343,7 +378,13 @@ function escapeHtml(value: string) {
             <el-radio-button value="HEAT">风险热力</el-radio-button>
             <el-radio-button value="EVENTS">事件点位</el-radio-button>
           </el-radio-group>
-          <span class="muted">共 {{ regions.length }} 个区域、{{ eventRows.length }} 起事件参与展示</span>
+          <span class="muted">
+            共 {{ regions.length }} 个区域、{{ eventRows.length }} 起事件参与展示<template
+              v-if="eventTotal > eventRows.length"
+            >
+              （仅展示最近 200 起，共 {{ eventTotal }} 起）</template
+            >
+          </span>
         </div>
         <BaseMap
           ref="mapRef"
@@ -433,7 +474,7 @@ function escapeHtml(value: string) {
                 link
                 type="primary"
                 @click="
-                  drawerQuery = { ...query, region: selectedRegion === '其他' ? undefined : selectedRegion };
+                  drawerQuery = { ...query, region: sentinelRegion(selectedRegion) };
                   eventDrawerVisible = true
                 "
               >

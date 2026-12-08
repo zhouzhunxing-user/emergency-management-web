@@ -25,9 +25,14 @@ const ROLE_LABELS: Record<string, string> = {
   DUTY_LEADER: '值班长',
   DUTY_OPERATOR: '值班员',
 }
-const roleText = computed(() =>
-  (authStore.userInfo?.roles || []).map((role) => ROLE_LABELS[role] || role).join('、'),
-)
+const roleText = computed(() => {
+  // 后端已返回真实角色名称时直接展示，避免自定义角色只显示编码
+  const names = authStore.userInfo?.roleNames || []
+  if (names.length) {
+    return names.join('、')
+  }
+  return (authStore.userInfo?.roles || []).map((role) => ROLE_LABELS[role] || role).join('、')
+})
 const isSystemRoute = computed(() => route.path.startsWith('/system'))
 const isConfigRoute = computed(() => route.path.startsWith('/config'))
 const isPreviewRoute = computed(() => route.path.startsWith('/preview'))

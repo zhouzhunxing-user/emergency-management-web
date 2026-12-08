@@ -6,6 +6,7 @@ import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
+import { ElMessage } from 'element-plus'
 import { analyzeVisual } from '@/api/visualization'
 import {
   changeText,
@@ -88,8 +89,32 @@ const compareOption = computed<EChartsOption>(() => {
 
 const trendOption = computed<EChartsOption>(() => {
   const rows = result.value?.trend || []
+  // 找到最后一个实际值下标，把预测序列在衔接点填成同一个值，使实线与虚线相连
+  let lastActualIdx = -1
+  rows.forEach((row, index) => {
+    if (row.actual !== null && row.actual !== undefined) lastActualIdx = index
+  })
+  const forecastData = rows.map((row, index) =>
+    index === lastActualIdx ? row.actual : (row.forecast ?? null),
+  )
+  const bridgePeriod = lastActualIdx >= 0 ? rows[lastActualIdx].period : ''
   return {
-    tooltip: { trigger: 'axis' },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [params]
+        const first = list[0] as { axisValue?: string } | undefined
+        const periodText = first?.axisValue || ''
+        const lines = (list as { marker?: string; seriesName?: string; data?: unknown }[])
+          .filter((item) => {
+            // 衔接点只显示“实际值”，避免同一月份重复出现一条预测
+            if (periodText === bridgePeriod && item.seriesName === '预测值') return false
+            return item.data !== null && item.data !== undefined
+          })
+          .map((item) => `${item.marker || ''}${item.seriesName}：${item.data}`)
+        return [periodText, ...lines].join('<br/>')
+      },
+    },
     legend: { data: ['实际值', '预测值'], right: 0, top: 0, textStyle: { fontSize: 12 } },
     grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
     xAxis: {
@@ -119,7 +144,7 @@ const trendOption = computed<EChartsOption>(() => {
         type: 'line',
         smooth: true,
         symbolSize: 6,
-        data: rows.map((row) => row.forecast),
+        data: forecastData,
         itemStyle: { color: '#d97706' },
         lineStyle: { type: 'dashed', width: 2 },
         connectNulls: true,
@@ -130,7 +155,12 @@ const trendOption = computed<EChartsOption>(() => {
 
 onMounted(() => void load())
 
-function request(): AnalysisRequest {
+function request(): AnalysisRequest | null {
+  if (!period.value || period.value.length !== 2) {
+    // 清空日期时直接阻断，避免 undefined 拼接出 Invalid Date 导致请求 400
+    ElMessage.warning('请选择分析期间')
+    return null
+  }
   const [fromText, toText] = period.value
   const currentFrom = `${fromText} 00:00:00`
   const currentTo = `${toText} 23:59:59`
@@ -162,9 +192,13 @@ function request(): AnalysisRequest {
 }
 
 async function load() {
+  const payload = request()
+  if (!payload) {
+    return
+  }
   loading.value = true
   try {
-    result.value = await analyzeVisual(request())
+    result.value = await analyzeVisual(payload)
   } catch {
     result.value = null
   } finally {
@@ -193,15 +227,16 @@ function reset() {
           v-model="period"
           type="daterange"
           value-format="YYYY-MM-DD"
+          :clearable="false"
           start-placeholder="当期开始"
           end-placeholder="当期结束"
           style="width: 260px"
         />
-        <el-select v-model="baselineMode" style="width: 190px">
+        <el-select v-model="baselineMode" style="width: 190px" @change="load">
           <el-option label="上一个同长度期间" value="PREVIOUS" />
           <el-option label="上一年度同期" value="YEAR_AGO" />
         </el-select>
-        <el-select v-model="dimension" style="width: 140px">
+        <el-select v-model="dimension" style="width: 140px" @change="load">
           <el-option v-for="item in dimensionOptions" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
         <template #actions>
@@ -218,8 +253,8 @@ function reset() {
         <span>对比图</span>
         <span class="muted">按{{ dimensionOptions.find((item) => item.value === dimension)?.label }}分组，最多显示六组</span>
       </div>
-      <ChartPanel v-if="result" :option="compareOption" height="280px" />
-      <el-empty v-else description="请选择分析周期后查询" :image-size="60" />
+      <ChartPanel v-if="result && result.groupCompare.length" :option="compareOption" height="280px" />
+      <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
     </div>
 
     <div class="page-card">
@@ -227,8 +262,9 @@ function reset() {
         <span>趋势与预测</span>
         <span class="muted">{{ result?.forecastMethod || '一次指数平滑（α=0.3）' }}</span>
       </div>
-      <ChartPanel v-if="result" :option="trendOption" height="280px" />
-      <p v-if="result" class="chart-note">
+      <ChartPanel v-if="result && result.trend.length" :option="trendOption" height="280px" />
+      <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
+      <p v-if="result && result.trend.length" class="chart-note">
         实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值；预测值不等于实际结果，仅供研判参考。
       </p>
     </div>

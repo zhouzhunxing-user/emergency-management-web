@@ -156,6 +156,12 @@ body {
   line-height: 22px;
 }
 
+/* 操作列「更多」下拉：与并列文字链垂直居中对齐 */
+.el-table .cell .el-dropdown {
+  margin-left: 12px;
+  vertical-align: middle;
+}
+
 /* size="small" 不再产生第二套行高 */
 .el-table--small td.el-table__cell {
   padding: 7px 0;

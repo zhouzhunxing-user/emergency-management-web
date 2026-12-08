@@ -203,6 +203,8 @@ export interface UserInfo {
   includeChildren: boolean
   readOnly: boolean
   roles: string[]
+  /** 后端返回的真实角色名称，优先用于顶部展示 */
+  roleNames?: string[]
   menus: MenuNode[]
   permissions: string[]
 }

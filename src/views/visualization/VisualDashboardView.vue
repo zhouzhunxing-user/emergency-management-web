@@ -18,6 +18,7 @@ import {
   pageStatEvents,
 } from '@/api/visualization'
 import { useAuthStore } from '@/stores/auth'
+import { flattenMenus } from '@/utils/menu'
 import {
   defaultStatFilter,
   formatDate,
@@ -54,6 +55,14 @@ const drawerVisible = ref(false)
 const drillQuery = ref<EventStatQuery>({})
 
 const canExport = computed(() => authStore.hasPermission('visual:export'))
+/** 历史事件导入依赖业务配置页与其集成菜单，缺任一条件直接隐藏入 */
+const canImportHistory = computed(
+  () =>
+    !authStore.readOnly &&
+    flattenMenus(authStore.userInfo?.menus || []).some(({ node }) => node.route === '/config') &&
+    authStore.hasPermission('emg:config:integration:view') &&
+    authStore.hasPermission('emg:config:integration:import'),
+)
 const isEmpty = computed(() => !loading.value && (summary.value?.eventCount ?? 0) === 0)
 
 const kpiItems = computed(() => {
@@ -223,7 +232,13 @@ const levelOption = computed<EChartsOption>(() => {
 })
 
 const efficiencyOption = computed<EChartsOption>(() => ({
-  tooltip: { trigger: 'axis', valueFormatter: (value) => `${value} 分钟` },
+  tooltip: {
+    trigger: 'axis',
+    valueFormatter: (value) =>
+      value === null || value === undefined || value === '' || value === '-'
+        ? '—'
+        : `${Number(value).toFixed(1)} 分钟`,
+  },
   legend: { data: ['平均上报时长', '平均处置时长'], right: 0, top: 0, textStyle: { fontSize: 12 } },
   grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
   xAxis: {
@@ -270,7 +285,7 @@ async function load() {
       getStatGroup({ ...query, groupBy: 'TYPE' }),
       getStatGroup({ ...query, groupBy: 'LEVEL' }),
       getRegionRisk(query),
-      pageStatEvents(query, 1, 50),
+      pageStatEvents({ ...query, majorOnly: true }, 1, 5),
     ])
     summary.value = summaryData
     trend.value = trendData
@@ -278,8 +293,6 @@ async function load() {
     levelGroups.value = levelData
     regions.value = regionData
     recentMajor.value = recentPage.records
-      .filter((row) => ['Ⅰ级', 'Ⅱ级', 'Ⅲ级'].includes(row.level || ''))
-      .slice(0, 5)
   } catch {
     summary.value = null
     trend.value = []
@@ -309,7 +322,7 @@ function openMajorDrawer(row: EventStatRow) {
 function openRegionDrawer(row: StatRegionRisk) {
   drillQuery.value = {
     ...toStatQuery(filter.value),
-    region: row.region === '其他' ? undefined : row.region,
+    region: row.region === '其他' ? '__OTHER__' : row.region === '未填写' ? '__EMPTY__' : row.region,
   }
   drawerVisible.value = true
 }
@@ -350,7 +363,7 @@ function goImport() {
       <el-empty description="当前筛选条件下没有事件数据">
         <div class="empty-actions">
           <el-button @click="reset">清除筛选</el-button>
-          <el-button type="primary" @click="goImport">导入历史事件</el-button>
+          <el-button v-if="canImportHistory" type="primary" @click="goImport">导入历史事件</el-button>
         </div>
         <p class="empty-hint">可能的原因：统计期间内没有事件，或所选类别、等级、区域没有匹配记录。</p>
       </el-empty>

@@ -36,6 +36,8 @@ export interface EventStatQuery {
   includeHistory?: boolean
   granularity?: string
   groupBy?: string
+  /** 仅统计较大及以上（Ⅰ/Ⅱ/Ⅲ级）事件 */
+  majorOnly?: boolean
 }
 
 export interface StatSummary {

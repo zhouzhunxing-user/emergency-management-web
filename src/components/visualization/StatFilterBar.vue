@@ -25,13 +25,18 @@ const yearOptions = [currentYear, currentYear - 1, currentYear - 2, currentYear 
 
 const showYear = computed(() => props.modelValue.range === 'YEAR')
 
-onMounted(async () => {
+async function loadOptions() {
   try {
     options.value = await getVisualStatOptions()
   } catch {
     options.value = { categories: [], levels: [], regions: [] }
   }
-})
+}
+
+onMounted(() => void loadOptions())
+
+// 区域坐标增删改后由父页面调用，立即刷新区域下拉
+defineExpose({ refreshOptions: loadOptions })
 
 function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })

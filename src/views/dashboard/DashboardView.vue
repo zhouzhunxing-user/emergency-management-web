@@ -19,6 +19,7 @@ import {
 import { getWorkbench } from '@/api/dashboard'
 import { markAllNoticesRead, markNoticeRead } from '@/api/notice'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { Workbench, WorkbenchNotice, WorkbenchRecord } from '@/types/dashboard'
 
@@ -28,6 +29,8 @@ const loading = ref(false)
 const loadError = ref(false)
 const data = ref<Workbench>()
 const itemTab = ref<'mine' | 'unclosed'>('mine')
+/** 仅首次加载按角色设默认页签，后续刷新/切机构保留用户选择 */
+const tabInitialized = ref(false)
 const noticeTab = ref<'all' | 'unread'>('all')
 const noticeLoading = ref(false)
 
@@ -46,9 +49,19 @@ const canViewHandover = computed(() => authStore.hasPermission('emg:duty:handove
 const items = computed(() =>
   itemTab.value === 'mine' ? data.value?.myItems || [] : data.value?.unclosedItems || [],
 )
-const todoTotal = computed(() =>
-  (data.value?.todos || []).reduce((sum, item) => sum + item.count, 0),
-)
+// 前端双保险：即使后端漏配菜单权，也按目标路径再过滤一遍，避免点进 /403
+const todoVisible = (path: string) => {
+  if (path.startsWith('/duty/handovers')) return canViewHandover.value
+  if (path.startsWith('/duty/attendance')) return canViewAttendance.value
+  if (path.startsWith('/duty/patrols')) return canViewPatrol.value
+  if (path.startsWith('/duty/communications')) return canViewComm.value
+  if (path.startsWith('/duty/assurance')) {
+    return authStore.hasPermission('emg:duty:assurance:list')
+  }
+  return true
+}
+const visibleTodos = computed(() => (data.value?.todos || []).filter((item) => todoVisible(item.path)))
+const todoTotal = computed(() => visibleTodos.value.reduce((sum, item) => sum + item.count, 0))
 const noticeList = computed(() =>
   (data.value?.notices || []).filter((notice) => {
     if (noticeTab.value === 'all') {
@@ -86,8 +99,9 @@ async function load() {
   loadError.value = false
   try {
     data.value = await getWorkbench()
-    if (data.value.roleLabel !== '值班员') {
-      itemTab.value = 'unclosed'
+    if (!tabInitialized.value) {
+      itemTab.value = data.value.roleLabel === '值班员' ? 'mine' : 'unclosed'
+      tabInitialized.value = true
     }
   } catch {
     loadError.value = true
@@ -149,6 +163,8 @@ async function readAllNotices() {
 
 <template>
   <section v-loading="loading" class="workbench app-page--scroll">
+    <ReadOnlyAlert v-if="authStore.readOnly" />
+
     <AppPageHeader title="值守工作台">
       <template #meta>
         <span class="eyebrow">{{ data?.date || '' }} {{ data?.weekday || '' }}</span>
@@ -284,7 +300,7 @@ async function readAllNotices() {
           </header>
           <div class="todo-list">
             <button
-              v-for="todo in data?.todos || []"
+              v-for="todo in visibleTodos"
               :key="todo.key"
               type="button"
               class="todo-row"
@@ -297,7 +313,7 @@ async function readAllNotices() {
               </span>
               <el-icon><ArrowRight /></el-icon>
             </button>
-            <el-empty v-if="!data?.todos?.length" description="当前没有待办" :image-size="52" />
+            <el-empty v-if="!visibleTodos.length" description="当前没有待办" :image-size="52" />
           </div>
         </section>
 

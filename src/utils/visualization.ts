@@ -61,6 +61,7 @@ export const REPORT_STATUS_TONES: Record<string, 'primary' | 'success' | 'info'>
 }
 
 export const EVENT_STATUS_LABELS: Record<string, string> = {
+  DRAFT: '草稿',
   PENDING: '待确认',
   GENERATED: '已生成方案',
   PUSHED: '已推送',
@@ -243,12 +244,23 @@ export function reportTypeLabel(type: string): string {
   return REPORT_TYPE_LABELS[type] || type
 }
 
+/** 下钻哨兵转真实中文，避免筛选说明直接暴露 __EMPTY__ 这类内部编码 */
+export function sentinelText(value?: string): string {
+  if (!value) return value || ''
+  if (value === '__EMPTY__') return '未填写'
+  if (value === '__UNGRADED__') return '未定级'
+  if (value === '__OTHER__') return '其他'
+  return value
+}
+
 export function queryText(query: EventStatQuery): string {
   const parts = [`${query.from || '不限'} 至 ${query.to || '不限'}`]
-  if (query.category) parts.push(`类别：${query.category}`)
-  if (query.level) parts.push(`级别：${query.level}`)
-  if (query.region) parts.push(`区域：${query.region}`)
+  if (query.category) parts.push(`类别：${sentinelText(query.category)}`)
+  if (query.level) parts.push(`级别：${sentinelText(query.level)}`)
+  if (query.region) parts.push(`区域：${sentinelText(query.region)}`)
   if (query.lossBand) parts.push(`损失：${query.lossBand}`)
+  if (query.road) parts.push(`路段：${query.road}`)
+  if (query.majorOnly) parts.push('仅较大及以上')
   return parts.join('；')
 }
 

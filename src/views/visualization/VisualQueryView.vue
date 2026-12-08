@@ -193,33 +193,37 @@ function reset() {
   void load()
 }
 
+/** 时间桶下钻与用户已选期间取交集，避免跨出筛选范围 */
+function narrowPeriod(query: EventStatQuery, range: { from: string; to: string } | null) {
+  if (!range) return
+  query.from = query.from && query.from > range.from ? query.from : range.from
+  query.to = query.to && query.to < range.to ? query.to : range.to
+}
+
 function openRow(row: StatGroupRow) {
   const dimension = selected.value
   const query = toStatQuery(filter.value)
   if (dimension.value === 'TYPE') {
-    query.category = row.group
+    // 特殊分组走服务端哨兵，不能置 undefined，否则会变成查全量
+    query.category = row.group === '未填写' ? '__EMPTY__' : row.group
   } else if (dimension.value === 'TIME') {
-    const range = periodRange(row.group, dimension.granularity || 'MONTH')
-    if (range) {
-      query.from = range.from
-      query.to = range.to
-    }
+    narrowPeriod(query, periodRange(row.group, dimension.granularity || 'MONTH'))
   } else if (dimension.value === 'REGION') {
-    query.region = row.group === '未填写' ? undefined : row.group
+    query.region = row.group === '未填写' ? '__EMPTY__' : row.group === '其他' ? '__OTHER__' : row.group
   } else if (dimension.value === 'LEVEL') {
-    query.level = row.group === '未定级' ? undefined : row.group
+    query.level = row.group === '未定级' ? '__UNGRADED__' : row.group
   } else if (dimension.value === 'TIME_TYPE') {
-    const range = periodRange(row.group, 'MONTH')
-    if (range) {
-      query.from = range.from
-      query.to = range.to
-    }
-    query.category = row.subGroup || undefined
+    narrowPeriod(query, periodRange(row.group, 'MONTH'))
+    query.category = row.subGroup ? (row.subGroup === '未填写' ? '__EMPTY__' : row.subGroup) : undefined
   } else if (dimension.value === 'REGION_LEVEL') {
-    query.region = row.group === '未填写' ? undefined : row.group
-    query.level = row.subGroup && row.subGroup !== '未定级' ? row.subGroup : undefined
+    query.region = row.group === '未填写' ? '__EMPTY__' : row.group === '其他' ? '__OTHER__' : row.group
+    query.level = row.subGroup
+      ? row.subGroup === '未定级'
+        ? '__UNGRADED__'
+        : row.subGroup
+      : undefined
   } else {
-    query.category = row.group
+    query.category = row.group === '未填写' ? '__EMPTY__' : row.group
     query.lossBand = row.subGroup || undefined
   }
   drillQuery.value = query
@@ -251,7 +255,7 @@ async function handleExport() {
     <div class="page-card">
       <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset">
         <template #extra>
-          <el-select v-model="dimensionIndex" style="width: 160px" placeholder="统计维度">
+          <el-select v-model="dimensionIndex" style="width: 160px" placeholder="统计维度" @change="load">
             <el-option
               v-for="(item, index) in GROUP_BY_OPTIONS"
               :key="`${item.value}-${item.granularity || ''}`"

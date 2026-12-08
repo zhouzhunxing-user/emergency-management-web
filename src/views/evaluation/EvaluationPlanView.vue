@@ -464,13 +464,13 @@ async function recalculate() {
               v-for="year in [new Date().getFullYear()]"
               :key="`${year}下半年`"
               :label="`${year}年下半年`"
-              :value="`${year}下半年`"
+              :value="`${year}年下半年`"
             />
             <el-option
               v-for="quarter in ['第一季度', '第二季度', '第三季度', '第四季度']"
               :key="`${new Date().getFullYear()}${quarter}`"
               :label="`${new Date().getFullYear()}年${quarter}`"
-              :value="`${new Date().getFullYear()}${quarter}`"
+              :value="`${new Date().getFullYear()}年${quarter}`"
             />
           </el-select>
         </el-form-item>
