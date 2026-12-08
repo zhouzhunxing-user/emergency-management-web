@@ -195,7 +195,13 @@ function stopRealtime() {
 }
 
 function onVisibilityChange() {
-  if (!document.hidden && tab.value === 'VOICE') void loadActive()
+  // 页面隐藏时彻底停掉轮询与秒表，回到前台再恢复，避免后台空跑请求
+  if (document.hidden) {
+    stopRealtime()
+    return
+  }
+  startRealtime()
+  if (tab.value === 'VOICE') void loadActive()
 }
 
 async function loadVoiceMode() {
