@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
 import MainLayout from '@/layouts/MainLayout.vue'
 import { useAuthStore } from '@/stores/auth'
 import { flattenMenus } from '@/utils/menu'
@@ -6,6 +7,42 @@ import { resolveView } from '@/utils/view'
 
 // P-10：预案编制页可由「编制/新建/编辑/批量生成」任一权限进入，避免自定义角色被单一权限锁死
 export const PLAN_EDITOR_PERMISSIONS = ['plan:doc:compose', 'plan:doc:create', 'plan:doc:edit', 'plan:doc:batch']
+
+/**
+ * 设计预览路由：仅研发调试使用，生产环境不注册。
+ * 单独导出便于单测断言，避免预览页在生产环境被手动输入 URL 访问。
+ */
+export const previewRoutes: RouteRecordRaw[] = [
+  {
+    path: 'preview/duty-schedule',
+    name: 'DutySchedulePreview',
+    component: () => import('@/views/preview/DutySchedulePreview.vue'),
+    meta: { title: '值班安排预览', module: '设计预览' },
+  },
+  {
+    path: 'preview/duty-records',
+    name: 'DutyRecordPreview',
+    component: () => import('@/views/preview/DutyRecordPreview.vue'),
+    meta: { title: '信息记录预览', module: '设计预览' },
+  },
+  {
+    path: 'preview/duty-communications',
+    name: 'DutyCommunicationPreview',
+    component: () => import('@/views/preview/DutyCommunicationPreview.vue'),
+    meta: { title: '通信受理预览', module: '设计预览' },
+  },
+  {
+    path: 'preview/duty-patrols',
+    name: 'DutyPatrolPreview',
+    component: () => import('@/views/preview/DutyPatrolPreview.vue'),
+    meta: { title: '日常巡查预览', module: '设计预览' },
+  },
+]
+
+/** 预览路由按环境装配：生产构建（DEV=false）返回空数组，预览地址落入 GlobalNotFound。 */
+export function selectPreviewRoutes(dev: boolean): RouteRecordRaw[] {
+  return dev ? previewRoutes : []
+}
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,30 +53,8 @@ const router = createRouter({
       component: MainLayout,
       redirect: '/dashboard',
       children: [
-        {
-          path: 'preview/duty-schedule',
-          name: 'DutySchedulePreview',
-          component: () => import('@/views/preview/DutySchedulePreview.vue'),
-          meta: { title: '值班安排预览', module: '设计预览' },
-        },
-        {
-          path: 'preview/duty-records',
-          name: 'DutyRecordPreview',
-          component: () => import('@/views/preview/DutyRecordPreview.vue'),
-          meta: { title: '信息记录预览', module: '设计预览' },
-        },
-        {
-          path: 'preview/duty-communications',
-          name: 'DutyCommunicationPreview',
-          component: () => import('@/views/preview/DutyCommunicationPreview.vue'),
-          meta: { title: '通信受理预览', module: '设计预览' },
-        },
-        {
-          path: 'preview/duty-patrols',
-          name: 'DutyPatrolPreview',
-          component: () => import('@/views/preview/DutyPatrolPreview.vue'),
-          meta: { title: '日常巡查预览', module: '设计预览' },
-        },
+        // 预览页只在开发环境注册，生产环境手输 /preview/... 直接落到 404
+        ...selectPreviewRoutes(import.meta.env.DEV),
         {
           path: 'plan/editor',
           name: 'PlanEditorHidden',

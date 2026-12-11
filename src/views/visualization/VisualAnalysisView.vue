@@ -107,6 +107,41 @@ const trendOption = computed<EChartsOption>(() => {
     index === lastActualIdx ? row.actual : (row.forecast ?? null),
   )
   const bridgePeriod = lastActualIdx >= 0 ? rows[lastActualIdx].period : ''
+  // 样本不足时后端不下发 regression，此时不画回归线也不改图例
+  const hasRegression = rows.some((row) => row.regression !== null && row.regression !== undefined)
+  const series: NonNullable<EChartsOption['series']> = [
+    {
+      name: '实际值',
+      type: 'line',
+      smooth: true,
+      symbolSize: 5,
+      data: rows.map((row) => row.actual),
+      itemStyle: { color: '#1677ff' },
+      areaStyle: { color: 'rgba(22,119,255,0.08)' },
+    },
+    {
+      name: '预测值',
+      type: 'line',
+      smooth: true,
+      symbolSize: 6,
+      data: forecastData,
+      itemStyle: { color: '#d97706' },
+      lineStyle: { type: 'dashed', width: 2 },
+      connectNulls: true,
+    },
+  ]
+  if (hasRegression) {
+    series.push({
+      name: '线性回归趋势',
+      type: 'line',
+      smooth: false,
+      symbol: 'none',
+      data: rows.map((row) => row.regression ?? null),
+      itemStyle: { color: '#10b981' },
+      lineStyle: { type: 'dotted', width: 2 },
+      connectNulls: true,
+    })
+  }
   return {
     tooltip: {
       trigger: 'axis',
@@ -124,7 +159,12 @@ const trendOption = computed<EChartsOption>(() => {
         return [periodText, ...lines].join('<br/>')
       },
     },
-    legend: { data: ['实际值', '预测值'], right: 0, top: 0, textStyle: { fontSize: 12 } },
+    legend: {
+      data: hasRegression ? ['实际值', '预测值', '线性回归趋势'] : ['实际值', '预测值'],
+      right: 0,
+      top: 0,
+      textStyle: { fontSize: 12 },
+    },
     grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
@@ -138,27 +178,7 @@ const trendOption = computed<EChartsOption>(() => {
       splitLine: { lineStyle: { color: '#eef1f6' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
-    series: [
-      {
-        name: '实际值',
-        type: 'line',
-        smooth: true,
-        symbolSize: 5,
-        data: rows.map((row) => row.actual),
-        itemStyle: { color: '#1677ff' },
-        areaStyle: { color: 'rgba(22,119,255,0.08)' },
-      },
-      {
-        name: '预测值',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: forecastData,
-        itemStyle: { color: '#d97706' },
-        lineStyle: { type: 'dashed', width: 2 },
-        connectNulls: true,
-      },
-    ],
+    series,
   }
 })
 
@@ -278,7 +298,15 @@ function reset() {
       />
       <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
       <p v-if="result?.trend?.some((item) => item.actual !== null)" class="chart-note">
-        实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值；预测值不等于实际结果，仅供研判参考。
+        实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值，绿色点划线为线性回归趋势线；预测值不等于实际结果，仅供研判参考。
+      </p>
+      <p
+        v-if="result?.trend?.some((item) => item.actual !== null) && result?.regression"
+        class="chart-note regression-note"
+      >
+        线性回归研判：{{ result.regression.direction }}（月均变化
+        {{ result.regression.slope > 0 ? '+' : '' }}{{ result.regression.slope }} 起/月，拟合度 R² =
+        {{ result.regression.r2 }}，样本 {{ result.regression.sampleMonths }} 个月）
       </p>
     </div>
 
@@ -401,6 +429,10 @@ function reset() {
   margin: 8px 0 0;
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.regression-note {
+  color: #0f766e;
 }
 
 .conclusion-card {

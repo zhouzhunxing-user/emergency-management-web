@@ -155,6 +155,17 @@ export interface TrendForecastPoint {
   period: string
   actual: number | null
   forecast: number | null
+  /** 线性回归趋势拟合值（含未来 3 个月外推），样本不足时后端返回 null */
+  regression?: number | null
+}
+
+/** 最小二乘线性回归趋势摘要，有效样本不足 2 个月时后端返回 null */
+export interface RegressionSummary {
+  slope: number
+  intercept: number
+  r2: number
+  direction: string
+  sampleMonths: number
 }
 
 export interface StructureChange {
@@ -180,6 +191,8 @@ export interface AnalysisResult {
   regionTrend: RegionTrend[]
   conclusions: string[]
   forecastMethod: string
+  /** 线性回归趋势摘要，样本不足时为 null */
+  regression?: RegressionSummary | null
 }
 
 export interface BaseMapMarker {
