@@ -182,6 +182,13 @@ const trendOption = computed<EChartsOption>(() => {
   }
 })
 
+/** 趋势图图注：没有回归数据时不提「绿色点划线」，避免图文不符 */
+const trendNote = computed(() =>
+  result.value?.regression
+    ? '实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值，绿色点划线为线性回归趋势线；预测值不等于实际结果，仅供研判参考。'
+    : '实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值；预测值不等于实际结果，仅供研判参考。',
+)
+
 onMounted(() => void load())
 
 function request(): AnalysisRequest | null {
@@ -298,7 +305,7 @@ function reset() {
       />
       <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
       <p v-if="result?.trend?.some((item) => item.actual !== null)" class="chart-note">
-        实线为最近二十四个月的实际事件数，虚线为未来三个月的预测值，绿色点划线为线性回归趋势线；预测值不等于实际结果，仅供研判参考。
+        {{ trendNote }}
       </p>
       <p
         v-if="result?.trend?.some((item) => item.actual !== null) && result?.regression"

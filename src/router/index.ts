@@ -9,39 +9,53 @@ import { resolveView } from '@/utils/view'
 export const PLAN_EDITOR_PERMISSIONS = ['plan:doc:compose', 'plan:doc:create', 'plan:doc:edit', 'plan:doc:batch']
 
 /**
- * 设计预览路由：仅研发调试使用，生产环境不注册。
- * 单独导出便于单测断言，避免预览页在生产环境被手动输入 URL 访问。
+ * 设计预览路由：仅研发调试使用。
+ * <p>
+ * 生产构建时 `import.meta.env.DEV` 被静态替换为 false，三元表达式整段被摇掉，
+ * 因此 `views/preview/*.vue` 不会产生独立 chunk，也不会被菜单误配访问。
+ * 单独导出便于单测断言。
  */
-export const previewRoutes: RouteRecordRaw[] = [
-  {
-    path: 'preview/duty-schedule',
-    name: 'DutySchedulePreview',
-    component: () => import('@/views/preview/DutySchedulePreview.vue'),
-    meta: { title: '值班安排预览', module: '设计预览' },
-  },
-  {
-    path: 'preview/duty-records',
-    name: 'DutyRecordPreview',
-    component: () => import('@/views/preview/DutyRecordPreview.vue'),
-    meta: { title: '信息记录预览', module: '设计预览' },
-  },
-  {
-    path: 'preview/duty-communications',
-    name: 'DutyCommunicationPreview',
-    component: () => import('@/views/preview/DutyCommunicationPreview.vue'),
-    meta: { title: '通信受理预览', module: '设计预览' },
-  },
-  {
-    path: 'preview/duty-patrols',
-    name: 'DutyPatrolPreview',
-    component: () => import('@/views/preview/DutyPatrolPreview.vue'),
-    meta: { title: '日常巡查预览', module: '设计预览' },
-  },
-]
+export const previewRoutes: RouteRecordRaw[] = import.meta.env.DEV
+  ? [
+      {
+        path: 'preview/duty-schedule',
+        name: 'DutySchedulePreview',
+        component: () => import('@/views/preview/DutySchedulePreview.vue'),
+        meta: { title: '值班安排预览', module: '设计预览' },
+      },
+      {
+        path: 'preview/duty-records',
+        name: 'DutyRecordPreview',
+        component: () => import('@/views/preview/DutyRecordPreview.vue'),
+        meta: { title: '信息记录预览', module: '设计预览' },
+      },
+      {
+        path: 'preview/duty-communications',
+        name: 'DutyCommunicationPreview',
+        component: () => import('@/views/preview/DutyCommunicationPreview.vue'),
+        meta: { title: '通信受理预览', module: '设计预览' },
+      },
+      {
+        path: 'preview/duty-patrols',
+        name: 'DutyPatrolPreview',
+        component: () => import('@/views/preview/DutyPatrolPreview.vue'),
+        meta: { title: '日常巡查预览', module: '设计预览' },
+      },
+    ]
+  : []
 
-/** 预览路由按环境装配：生产构建（DEV=false）返回空数组，预览地址落入 GlobalNotFound。 */
-export function selectPreviewRoutes(dev: boolean): RouteRecordRaw[] {
-  return dev ? previewRoutes : []
+/**
+ * 预览路由按环境装配：生产构建（DEV=false）返回空数组，预览地址落入 GlobalNotFound。
+ *
+ * @param dev    是否开发环境
+ * @param routes 预览路由清单，默认取 {@link previewRoutes}，单测可传入样例数据
+ * @return 实际注册的预览路由
+ */
+export function selectPreviewRoutes(
+  dev: boolean,
+  routes: RouteRecordRaw[] = previewRoutes,
+): RouteRecordRaw[] {
+  return dev ? routes : []
 }
 
 const router = createRouter({

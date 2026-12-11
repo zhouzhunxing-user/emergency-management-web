@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 
-const viewModules = import.meta.glob('../views/**/*.vue') as Record<
+// 排除 views/preview：设计预览页只给研发调试用，后台菜单不应误配，也不该被打进生产包
+const viewModules = import.meta.glob(['../views/**/*.vue', '!../views/preview/**']) as Record<
   string,
   () => Promise<Component>
 >
