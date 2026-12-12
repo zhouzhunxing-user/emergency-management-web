@@ -126,7 +126,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
         </span>
         <span v-if="isMobile || !appStore.collapsed" class="brand-text">
           <b>应急管理平台</b>
-          <span>EMERGENCY DUTY</span>
+          <span>应急值守 · 智能调度</span>
         </span>
       </div>
 

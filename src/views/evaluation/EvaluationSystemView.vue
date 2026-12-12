@@ -50,6 +50,8 @@ const route = useRoute()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const activeTab = ref<'system' | 'replay' | 'strategy'>('system')
+/** 「应急流程再现」「策略效果评估」两个页签按验收要求隐藏 */
+const showAdvancedTabs = false
 
 const filter = reactive({ period: '', status: '', keyword: '' })
 const tasks = ref<EvalTask[]>([])
@@ -489,8 +491,9 @@ function switchTab(name: string | number) {
       <template #tabs>
         <el-tabs :model-value="activeTab" @update:model-value="switchTab">
           <el-tab-pane label="组织体系评估" name="system" />
-          <el-tab-pane label="应急流程再现" name="replay" />
-          <el-tab-pane label="策略效果评估" name="strategy" />
+          <!-- 验收要求：暂时隐藏「应急流程再现」「策略效果评估」，页面实现与接口保留，需要时把开关置 true 即恢复 -->
+          <el-tab-pane v-if="showAdvancedTabs" label="应急流程再现" name="replay" />
+          <el-tab-pane v-if="showAdvancedTabs" label="策略效果评估" name="strategy" />
         </el-tabs>
       </template>
 

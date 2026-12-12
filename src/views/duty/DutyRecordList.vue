@@ -1286,7 +1286,7 @@ function formatFileSize(size: number) {
               </el-select>
             </el-form-item>
             <el-form-item label="要求完成时间" required>
-              <el-input v-model="form.extraFields.taskDeadline" placeholder="YYYY-MM-DD HH:mm" />
+              <el-input v-model="form.extraFields.taskDeadline" placeholder="选择日期时间" />
             </el-form-item>
           </div>
           <el-form-item label="验收标准" required>

@@ -1987,7 +1987,7 @@ function vehicleStatusLabel(status: string) {
           ></el-col>
           <el-col :span="7"
             ><el-form-item label="出生年月"
-              ><el-input v-model="staffForm.birthMonth" placeholder="yyyy-MM"
+              ><el-input v-model="staffForm.birthMonth" placeholder="选择年月，如 2026-12"
             /></el-form-item>
           </el-col>
           <el-col :span="12"
