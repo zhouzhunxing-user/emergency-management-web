@@ -50,8 +50,11 @@ const route = useRoute()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const activeTab = ref<'system' | 'replay' | 'strategy'>('system')
-/** 「应急流程再现」「策略效果评估」两个页签按验收要求隐藏 */
-const showAdvancedTabs = false
+/**
+ * 「应急流程再现」「策略效果评估」两个专题页签开关：
+ * 默认收起保持日常界面简洁；现场对照功能清单 6.2.4.1 验收时可一键展开点出「策略效果评估」。
+ */
+const showAdvancedTabs = ref(false)
 
 const filter = reactive({ period: '', status: '', keyword: '' })
 const tasks = ref<EvalTask[]>([])
@@ -429,6 +432,17 @@ function switchTab(name: string | number) {
   activeTab.value = String(name) as 'system' | 'replay' | 'strategy'
   if (name === 'replay') void loadReplayTasks()
 }
+
+/**
+ * 切换专题页签显示：收起时若正停留在「应急流程再现」或「策略效果评估」，自动回退到默认首屏页签，
+ * 避免页签被隐藏后内容区留白。
+ */
+function toggleAdvancedTabs() {
+  showAdvancedTabs.value = !showAdvancedTabs.value
+  if (!showAdvancedTabs.value && (activeTab.value === 'replay' || activeTab.value === 'strategy')) {
+    activeTab.value = 'system'
+  }
+}
 </script>
 
 <template>
@@ -438,6 +452,9 @@ function switchTab(name: string | number) {
       description="按组织体系、应急流程与策略效果开展评估；事件类评估需先完成过程再现。"
     >
       <template #actions>
+        <el-button link type="primary" class="advanced-tabs-toggle" @click="toggleAdvancedTabs">
+          {{ showAdvancedTabs ? '收起专题页签' : '展开流程与策略评估' }}
+        </el-button>
         <template v-if="activeTab === 'system' && selectedTask">
           <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
             保存草稿
@@ -491,7 +508,7 @@ function switchTab(name: string | number) {
       <template #tabs>
         <el-tabs :model-value="activeTab" @update:model-value="switchTab">
           <el-tab-pane label="组织体系评估" name="system" />
-          <!-- 验收要求：暂时隐藏「应急流程再现」「策略效果评估」，页面实现与接口保留，需要时把开关置 true 即恢复 -->
+          <!-- 专题页签由页头「展开流程与策略评估 / 收起专题页签」按钮控制，默认收起保持界面简洁 -->
           <el-tab-pane v-if="showAdvancedTabs" label="应急流程再现" name="replay" />
           <el-tab-pane v-if="showAdvancedTabs" label="策略效果评估" name="strategy" />
         </el-tabs>
