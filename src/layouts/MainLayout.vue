@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowDown, Expand, Fold, Management } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MenuTree from '@/components/layout/MenuTree.vue'
+import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
@@ -51,14 +52,14 @@ const isPlainRoute = computed(
     isPatrolRoute.value,
 )
 const pageKey = computed(() => `${route.fullPath}-${authStore.scopeVersion}`)
-const breadcrumb = computed(() => {
-  const items: string[] = []
-  if (route.meta.module && route.meta.module !== route.meta.title) {
-    items.push(String(route.meta.module))
-  }
-  items.push(String(route.meta.title || '页面'))
-  return items
-})
+const { breadcrumbItems, dynamicMenuTitle } = useMenuTitle()
+watch(
+  () => dynamicMenuTitle.value || String(route.meta.title || ''),
+  (currentTitle) => {
+    document.title = currentTitle ? `${currentTitle} - 应急管理平台` : '应急管理平台'
+  },
+  { immediate: true },
+)
 
 function handleResize() {
   isMobile.value = window.innerWidth <= 900
@@ -143,7 +144,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
       </button>
 
       <el-breadcrumb separator="/" class="crumb">
-        <el-breadcrumb-item v-for="(item, index) in breadcrumb" :key="index">
+        <el-breadcrumb-item v-for="(item, index) in breadcrumbItems" :key="index">
           {{ item }}
         </el-breadcrumb-item>
       </el-breadcrumb>

@@ -586,7 +586,7 @@ async function saveReport() {
       deadline: form.deadline,
       focusFlag: form.focusFlag,
     })
-    ElMessage.success(`异常已上报并同步至信息记录（${record.recordNo}）`)
+    ElMessage.success(`异常已上报并同步至值守记录（${record.recordNo}）`)
     closeReport()
     await loadTasks()
   } catch {
@@ -607,6 +607,22 @@ const canStats = computed(
 
 function handleSelection(rows: DutyPatrolTask[]) {
   selectedTasks.value = rows
+}
+
+/** 仅可分配（待巡查且未提交/未退回审批）或可审批的行允许勾选，避免按钮计数虚高 */
+function canSelectPatrolRow(row: DutyPatrolTask) {
+  const assignable =
+    canAssign.value &&
+    row.taskStatus === 'TODO' &&
+    !['PENDING', 'RETURNED'].includes(row.planReviewStatus || '')
+  const reviewable = canReview.value && row.reviewable
+  return assignable || reviewable
+}
+
+/** 检查标准全选 */
+function checkAllItems() {
+  if (!detailTask.value) return
+  checkedItems.value = detailTask.value.checklist.map((_, index) => index)
 }
 
 function openBatchAssign() {
@@ -826,7 +842,12 @@ async function openStats() {
           stripe
           @selection-change="handleSelection"
         >
-          <el-table-column v-if="canAssign || canReview" type="selection" width="42" />
+          <el-table-column
+            v-if="canAssign || canReview"
+            type="selection"
+            width="42"
+            :selectable="canSelectPatrolRow"
+          />
           <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
             <template #default="{ row }">{{ orgName(row.orgId) }}</template>
           </el-table-column>
@@ -930,7 +951,7 @@ async function openStats() {
           v-model:page-size="patrolPageSize"
           :total="visibleTasks.length"
         >
-          共 {{ visibleTasks.length }} 个任务，异常处理在信息记录中办结
+          共 {{ visibleTasks.length }} 个任务，异常处理在值守记录中办结
         </AppPagination>
       </template>
     </AppWorkspaceCard>
@@ -956,194 +977,253 @@ async function openStats() {
     <el-dialog
       v-model="resultVisible"
       :title="detailTask?.executable && canReport ? '执行巡查' : '巡查任务详情'"
-      width="min(680px, 94vw)"
+      width="min(1040px, 94vw)"
+      align-center
+      class="patrol-result-dialog"
       destroy-on-close
     >
       <template v-if="detailTask">
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="巡查点位">{{ detailTask.pointName }}</el-descriptions-item>
-          <el-descriptions-item v-if="detailTask.planName" label="周期计划">{{
-            detailTask.planName
-          }}</el-descriptions-item>
-          <el-descriptions-item v-if="detailTask.patrolItem" label="巡查内容">{{
-            detailTask.patrolItem
-          }}</el-descriptions-item>
-          <el-descriptions-item label="当前状态">{{
+        <!-- 顶部单行摘要条：点位、状态、周期/内容与提交信息 -->
+        <div class="result-summary">
+          <strong>{{ detailTask.pointName }}</strong>
+          <el-tag :type="displayStatus(detailTask).type" effect="light" size="small">{{
             displayStatus(detailTask).label
-          }}</el-descriptions-item>
-          <el-descriptions-item v-if="detailTask.executedAt" label="提交信息"
-            >{{ detailTask.executorName || '—' }} ·
-            {{ formatDateTime(detailTask.executedAt) }}</el-descriptions-item
+          }}</el-tag>
+          <span v-if="detailTask.planName" class="summary-chip"
+            >周期计划：{{ detailTask.planName }}</span
           >
-          <el-descriptions-item v-if="detailTask.executionNote" label="巡查备注">{{
-            detailTask.executionNote
-          }}</el-descriptions-item>
-        </el-descriptions>
-        <section class="video-section">
-          <div class="video-heading">
-            <strong>现场照片</strong>
-            <span class="muted">{{ patrolAttachments.length }}/6</span>
-          </div>
-          <div v-loading="attachmentLoading" class="photo-list">
-            <div v-for="item in patrolAttachments" :key="item.attachmentId" class="photo-item">
-              <div>
-                <div>{{ item.fileName }}</div>
-                <span class="muted"
-                  >{{ fileSizeText(item.fileSize) }} · {{ item.uploaderName || '—' }} ·
-                  {{ formatDateTime(item.createTime) }}</span
-                >
-              </div>
-              <el-button link type="primary" @click="saveAttachment(item)">下载</el-button>
-            </div>
-            <p v-if="!attachmentLoading && !patrolAttachments.length" class="muted">
-              暂无现场照片，可在巡查时上传。
-            </p>
-          </div>
-          <el-upload
-            v-if="detailTask.executable && canReport && patrolAttachments.length < 6"
-            :show-file-list="false"
-            accept="image/jpeg,image/png,image/webp"
-            :http-request="uploadAttachment"
+          <span v-if="detailTask.patrolItem" class="summary-chip"
+            >巡查内容：{{ detailTask.patrolItem }}</span
           >
-            <el-button size="small" :icon="Upload" :loading="attachmentUploading"
-              >上传照片</el-button
-            >
-          </el-upload>
-        </section>
-        <section v-if="detailTask.cameraCode" class="video-section">
-          <div class="video-heading">
-            <strong>{{ detailTask.cameraName }}</strong><el-tag
-              v-if="detailTask.videoSource === 'DEMO'"
-              type="info"
-              >演练 · 非实时画面</el-tag
-            >
-          </div>
-          <video
-            v-if="detailTask.playbackPath"
-            class="patrol-video"
-            :src="detailTask.playbackPath"
-            controls
-            playsinline
-            preload="metadata"
-          />
-          <el-alert v-else title="当前没有可播放画面" type="warning" :closable="false" />
-          <el-form v-if="detailTask.executable && canReport" label-position="top">
-            <el-form-item label="视频画质" required>
-              <el-select v-model="videoQuality" placeholder="选择画质">
-                <el-option
-                  v-for="(label, value) in qualityLabels"
-                  :key="value"
-                  :label="label"
-                  :value="value"
-                />
-              </el-select>
-            </el-form-item>
-          </el-form>
-          <p v-else-if="detailTask.videoQuality" class="muted">
-            画质：{{ qualityLabels[detailTask.videoQuality] }}
-          </p>
-        </section>
-        <section
-          v-if="detailTask.planReviewStatus"
-          v-loading="historyLoading"
-          class="video-section"
-        >
-          <div class="video-heading">
-            <strong>审批记录</strong
-            ><span class="muted">{{ planStatus[detailTask.planReviewStatus] }}</span>
-          </div>
-          <el-timeline v-if="history.length">
-            <el-timeline-item
-              v-for="entry in history"
-              :key="entry.logId"
-              :timestamp="formatDateTime(entry.createTime)"
-            >
-              {{ entry.actorName }} · {{ reviewLabels[entry.action] }}
-              <div v-if="entry.remark" class="review-note">{{ entry.remark }}</div>
-            </el-timeline-item>
-          </el-timeline>
-          <p
-            v-if="
-              detailTask.planReviewStatus === 'PENDING' &&
-              !detailTask.reviewable &&
-              !authStore.readOnly
-            "
-            class="muted"
+          <span v-if="detailTask.executedAt" class="summary-submitter"
+            >提交人 {{ detailTask.executorName || '—' }} ·
+            {{ formatDateTime(detailTask.executedAt) }}</span
           >
-            请由其他有审批权限的同事审核。
-          </p>
-          <el-input
-            v-if="detailTask.reviewable && canReview"
-            v-model="reviewRemark"
-            type="textarea"
-            :rows="2"
-            maxlength="500"
-            aria-label="审批意见"
-            placeholder="审批意见（退回时必填）"
-          />
-        </section>
-        <div v-if="detailTask.checklist.length" class="checklist">
-          <strong>检查标准</strong>
-          <el-checkbox-group
-            v-if="detailTask.executable && canReport"
-            v-model="checkedItems"
-            class="checklist"
-          >
-            <el-checkbox
-              v-for="(item, index) in detailTask.checklist"
-              :key="index"
-              :value="index"
-              >{{ item }}</el-checkbox
-            >
-          </el-checkbox-group>
-          <ol v-else>
-            <li v-for="item in detailTask.checklist" :key="item">{{ item }}</li>
-          </ol>
         </div>
-        <el-form v-if="detailTask.executable && canReport" label-position="top" class="checklist">
-          <el-form-item v-if="streamUnavailable" label="人工核验">
-            <el-checkbox v-model="manualVerified"
-              >已通过监控大屏/现场人工核验，确认正常</el-checkbox
+
+        <div class="result-grid">
+          <!-- 左栏：监控画面与现场照片 -->
+          <div class="result-col">
+            <section class="result-card">
+              <div class="card-head">
+                <div class="card-head-left">
+                  <strong>{{ detailTask.cameraCode ? detailTask.cameraName : '现场巡查' }}</strong>
+                  <el-tag
+                    v-if="detailTask.cameraCode && detailTask.videoSource === 'DEMO'"
+                    type="info"
+                    size="small"
+                    >演练 · 非实时画面</el-tag
+                  >
+                </div>
+                <div v-if="detailTask.cameraCode" class="quality-control">
+                  <template v-if="detailTask.executable && canReport">
+                    <span class="quality-label">视频画质<i class="required-mark">*</i></span>
+                    <el-select
+                      v-model="videoQuality"
+                      size="small"
+                      placeholder="选择画质"
+                      class="quality-select"
+                    >
+                      <el-option
+                        v-for="(label, value) in qualityLabels"
+                        :key="value"
+                        :label="label"
+                        :value="value"
+                      />
+                    </el-select>
+                  </template>
+                  <el-tag v-else-if="detailTask.videoQuality" size="small" effect="plain"
+                    >画质：{{ qualityLabels[detailTask.videoQuality] }}</el-tag
+                  >
+                </div>
+              </div>
+              <template v-if="detailTask.cameraCode">
+                <video
+                  v-if="detailTask.playbackPath"
+                  class="patrol-video"
+                  :src="detailTask.playbackPath"
+                  controls
+                  playsinline
+                  preload="metadata"
+                />
+                <el-alert v-else title="当前没有可播放画面" type="warning" :closable="false" />
+              </template>
+              <p v-else class="muted">现场巡查任务，无关联监控画面。</p>
+            </section>
+
+            <section class="result-card">
+              <div class="card-head">
+                <div class="card-head-left">
+                  <strong>现场照片</strong>
+                  <span class="muted">{{ patrolAttachments.length }}/6</span>
+                </div>
+              </div>
+              <div v-loading="attachmentLoading" class="photo-grid">
+                <div
+                  v-for="item in patrolAttachments"
+                  :key="item.attachmentId"
+                  class="photo-card"
+                  :title="item.fileName"
+                >
+                  <div class="photo-name">{{ item.fileName }}</div>
+                  <div class="photo-meta">{{ fileSizeText(item.fileSize) }}</div>
+                  <el-button link type="primary" size="small" @click="saveAttachment(item)"
+                    >下载</el-button
+                  >
+                </div>
+                <el-upload
+                  v-if="detailTask.executable && canReport && patrolAttachments.length < 6"
+                  :show-file-list="false"
+                  accept="image/jpeg,image/png,image/webp"
+                  :http-request="uploadAttachment"
+                >
+                  <button type="button" class="photo-upload-card" :disabled="attachmentUploading">
+                    <el-icon><Upload /></el-icon>
+                    <span>{{ attachmentUploading ? '上传中…' : '上传照片' }}</span>
+                  </button>
+                </el-upload>
+              </div>
+              <p
+                v-if="
+                  !attachmentLoading &&
+                  !patrolAttachments.length &&
+                  !(detailTask.executable && canReport)
+                "
+                class="muted"
+              >
+                暂无现场照片
+              </p>
+            </section>
+          </div>
+
+          <!-- 右栏：检查判定与记录 -->
+          <div class="result-col">
+            <section v-if="detailTask.checklist.length" class="result-card">
+              <div class="card-head">
+                <div class="card-head-left">
+                  <strong>检查标准</strong>
+                  <span class="muted"
+                    >{{ checkedItems.length }}/{{ detailTask.checklist.length }}</span
+                  >
+                </div>
+                <div v-if="detailTask.executable && canReport" class="check-actions">
+                  <el-button link type="primary" size="small" @click="checkAllItems"
+                    >全选</el-button
+                  >
+                  <el-button link size="small" @click="checkedItems = []">清空</el-button>
+                </div>
+              </div>
+              <el-checkbox-group
+                v-if="detailTask.executable && canReport"
+                v-model="checkedItems"
+                class="checklist"
+              >
+                <el-checkbox
+                  v-for="(item, index) in detailTask.checklist"
+                  :key="index"
+                  :value="index"
+                  >{{ item }}</el-checkbox
+                >
+              </el-checkbox-group>
+              <ol v-else class="checklist-static">
+                <li v-for="item in detailTask.checklist" :key="item">{{ item }}</li>
+              </ol>
+            </section>
+
+            <section
+              v-if="detailTask.executable && canReport && streamUnavailable"
+              class="manual-verify"
             >
-            <div class="muted">
-              当前点位离线或无可播放画面，勾选后可凭大屏/现场核验结果按正常办结。
-            </div>
-          </el-form-item>
-          <el-form-item label="正常巡查备注（选填）">
-            <el-input
-              v-model="executionNote"
-              type="textarea"
-              maxlength="1000"
-              :rows="3"
-              placeholder="可记录现场情况，发现问题请走异常上报"
-            />
-          </el-form-item>
-        </el-form>
+              <el-checkbox v-model="manualVerified"
+                >已通过监控大屏/现场人工核验，确认正常</el-checkbox
+              >
+              <p class="muted">当前点位离线或无可播放画面，勾选后可凭大屏/现场核验结果按正常办结。</p>
+            </section>
+
+            <section v-if="detailTask.executable && canReport" class="result-card">
+              <div class="card-head"><strong>正常巡查备注（选填）</strong></div>
+              <el-input
+                v-model="executionNote"
+                type="textarea"
+                :rows="2"
+                maxlength="1000"
+                placeholder="可记录现场情况，发现问题请走异常上报"
+              />
+            </section>
+
+            <section
+              v-if="detailTask.planReviewStatus"
+              v-loading="historyLoading"
+              class="result-card"
+            >
+              <div class="card-head">
+                <div class="card-head-left">
+                  <strong>审批记录</strong>
+                  <span class="muted">{{ planStatus[detailTask.planReviewStatus] }}</span>
+                </div>
+              </div>
+              <div class="review-scroll">
+                <el-timeline v-if="history.length">
+                  <el-timeline-item
+                    v-for="entry in history"
+                    :key="entry.logId"
+                    :timestamp="formatDateTime(entry.createTime)"
+                  >
+                    {{ entry.actorName }} · {{ reviewLabels[entry.action] }}
+                    <div v-if="entry.remark" class="review-note">{{ entry.remark }}</div>
+                  </el-timeline-item>
+                </el-timeline>
+                <p v-else class="muted">暂无审批记录</p>
+              </div>
+              <el-input
+                v-if="detailTask.reviewable && canReview"
+                v-model="reviewRemark"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                aria-label="审批意见"
+                placeholder="审批意见（退回时必填）"
+              />
+            </section>
+
+            <section v-if="detailTask.executionNote" class="result-card">
+              <div class="card-head"><strong>巡查备注</strong></div>
+              <p class="execution-note">{{ detailTask.executionNote }}</p>
+            </section>
+          </div>
+        </div>
       </template>
       <template #footer>
-        <el-button @click="resultVisible = false">关闭</el-button>
-        <template v-if="detailTask?.reviewable && canReview">
-          <el-button type="warning" plain :disabled="submitting" @click="decide('RETURNED')"
-            >退回修改</el-button
+        <div class="result-footer">
+          <span v-if="detailTask?.executable && canReport" class="footer-hint"
+            >发现异常请点击「发现异常」自动生成值守记录</span
           >
-          <el-button type="primary" :loading="submitting" @click="decide('APPROVED')"
-            >审批通过</el-button
-          >
-        </template>
-        <el-button
-          v-if="detailTask?.planReviewStatus === 'RETURNED' && canCreate"
-          type="primary"
-          @click="openRevision(detailTask)"
-          >修改并重提</el-button
-        >
-        <template v-if="detailTask?.executable && canReport">
-          <el-button type="warning" plain :disabled="submitting" @click="reportFromResult"
-            >发现异常</el-button
-          >
-          <el-button type="primary" :loading="submitting" @click="completeNormal"
-            >确认正常</el-button
-          >
-        </template>
+          <div class="footer-actions">
+            <el-button @click="resultVisible = false">关闭</el-button>
+            <template v-if="detailTask?.reviewable && canReview">
+              <el-button type="warning" plain :disabled="submitting" @click="decide('RETURNED')"
+                >退回修改</el-button
+              >
+              <el-button type="primary" :loading="submitting" @click="decide('APPROVED')"
+                >审批通过</el-button
+              >
+            </template>
+            <el-button
+              v-if="detailTask?.planReviewStatus === 'RETURNED' && canCreate"
+              type="primary"
+              @click="openRevision(detailTask)"
+              >修改并重提</el-button
+            >
+            <template v-if="detailTask?.executable && canReport">
+              <el-button type="warning" plain :disabled="submitting" @click="reportFromResult"
+                >发现异常</el-button
+              >
+              <el-button type="primary" :loading="submitting" @click="completeNormal"
+                >确认正常</el-button
+              >
+            </template>
+          </div>
+        </div>
       </template>
     </el-dialog>
 
@@ -1229,7 +1309,7 @@ async function openStats() {
             </el-form-item>
           </div>
         </el-form>
-        <p class="auto-fill">记录人和所属班次由系统自动填写，上报后同步生成信息记录。</p>
+        <p class="auto-fill">记录人和所属班次由系统自动填写，上报后同步生成值守记录。</p>
       </div>
       <template #footer>
         <el-button @click="closeReport">取消</el-button>
@@ -1241,6 +1321,7 @@ async function openStats() {
       v-model="createVisible"
       :title="revisingTask ? '修改巡查任务' : '新建巡查任务'"
       width="560px"
+      align-center
     >
       <el-form label-position="top">
         <el-alert
@@ -1402,14 +1483,21 @@ async function openStats() {
 .stats-grid .danger { color: #c45656; }
 .checklist {
   display: grid;
-  margin-top: 14px;
-  gap: 3px;
+  row-gap: 6px;
 }
 .checklist :deep(.el-checkbox) {
   height: auto;
-  min-height: 28px;
+  min-height: 26px;
   white-space: normal;
   margin-right: 0;
+}
+.checklist-static {
+  display: grid;
+  row-gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  font-size: 13px;
 }
 .patrol-tabs {
   flex: 0 0 auto;
@@ -1420,37 +1508,171 @@ async function openStats() {
 .card-head {
   gap: 16px;
 }
-.video-section {
-  margin-top: 16px;
+/* 执行巡查 / 详情弹窗：摘要条 + 左右双栏工作台 */
+.result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f2f6fa;
 }
-.photo-list {
+.result-summary strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.summary-chip {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.summary-submitter {
+  margin-left: auto;
+  color: var(--ink-4);
+  font-size: 12px;
+}
+.result-grid {
   display: grid;
-  gap: 6px;
-  margin-bottom: 8px;
-  min-height: 24px;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 20px;
+  align-items: start;
 }
-.photo-item {
+.result-col {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.result-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #fff;
+}
+.result-card .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
-}
-.video-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
   gap: 10px;
+  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
+}
+.card-head-left {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.quality-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.quality-label {
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.required-mark {
+  color: #c45656;
+  font-style: normal;
+}
+.quality-select {
+  width: 132px;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.photo-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fafbfd;
+}
+.photo-name {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.photo-meta {
+  color: var(--ink-4);
+  font-size: 11px;
+}
+.photo-upload-card {
+  display: flex;
+  width: 100%;
+  min-height: 58px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px dashed #b8c4d0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.photo-upload-card:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.manual-verify {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid #f0dfae;
+  border-radius: 10px;
+  background: #fdf8e8;
+}
+.manual-verify p {
+  margin: 0;
+}
+.review-scroll {
+  max-height: 180px;
+  margin-bottom: 8px;
+  overflow-y: auto;
+}
+.execution-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.result-footer {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+}
+.footer-hint {
+  color: var(--ink-4);
+  font-size: 12px;
+}
+.footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .patrol-video {
   display: block;
   width: 100%;
-  max-height: 290px;
-  background: #152435;
-  border-radius: var(--r-card);
+  max-height: 240px;
+  background: #0f172a;
+  border-radius: 8px;
+  object-fit: contain;
 }
 .review-note {
   white-space: pre-wrap;
@@ -1622,6 +1844,14 @@ async function openStats() {
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .result-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-submitter {
+    margin-left: 0;
   }
 }
 </style>

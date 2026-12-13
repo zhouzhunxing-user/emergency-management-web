@@ -1161,7 +1161,7 @@ function groupMemberCount(groupId: number) {
 
 <template>
   <section class="schedule-page app-page--fixed">
-    <AppPageHeader :title="canManageList ? '值班安排' : '我的值班'">
+    <AppPageHeader :title="canManageList ? '值班安排' : '我的值班'" :force-title="!canManageList">
       <template #tabs>
         <el-radio-group :model-value="activeTab" @update:model-value="switchTab">
           <el-radio-button v-if="canManageList" value="month">月度排班</el-radio-button>

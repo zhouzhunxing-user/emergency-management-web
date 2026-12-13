@@ -641,6 +641,7 @@ const summaryRows = computed(() => [
   <section v-loading="loading" class="plan-page app-page--scroll">
     <AppPageHeader
       title="预案编制"
+      force-title
       description="按向导录入或基于模板生成初稿，保存后回预案库审核发布"
     >
       <template #actions>

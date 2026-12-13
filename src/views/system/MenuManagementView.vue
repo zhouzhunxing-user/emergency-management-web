@@ -6,6 +6,7 @@ import { addMenu, deleteMenu, editMenu, getMenu, getMenuOptions, getMenuTree } f
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
+import { useAuthStore } from '@/stores/auth'
 import type { MenuNode, MenuOptions, MenuSaveData } from '@/types/system'
 import {
   findTree,
@@ -30,6 +31,7 @@ interface MenuFormData {
 }
 
 const menus = ref<MenuNode[]>([])
+const authStore = useAuthStore()
 const menuOptions = ref<MenuOptions>({ components: [], icons: [] })
 const selectedId = ref<number>()
 const loading = ref(false)
@@ -225,6 +227,15 @@ function handleTypeChange(type: MenuNode['menuType']) {
   void nextTick(() => formRef.value?.clearValidate(['route', 'component', 'perms']))
 }
 
+async function refreshSessionMenus() {
+  // 菜单增删改后立即刷新当前会话菜单，让侧栏、面包屑、页头与浏览器标题无需整页刷新即可同步
+  try {
+    await authStore.fetchUserInfo()
+  } catch {
+    /* 会话刷新失败不阻断保存提示 */
+  }
+}
+
 async function handleSubmit() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
@@ -250,6 +261,7 @@ async function handleSubmit() {
     ElMessage.success(isEdit.value ? '编辑菜单成功' : '新增菜单成功')
     formVisible.value = false
     await loadMenus()
+    await refreshSessionMenus()
   } catch {
     return
   } finally {
@@ -287,6 +299,7 @@ async function toggleStatus(menu: MenuNode) {
     })
     ElMessage.success(`${action}成功`)
     await loadMenus()
+    await refreshSessionMenus()
   } catch {
     return
   } finally {
@@ -310,6 +323,7 @@ async function handleDelete(menu: MenuNode) {
     ElMessage.success('删除成功')
     if (selectedId.value === menu.menuId) selectedId.value = undefined
     await loadMenus()
+    await refreshSessionMenus()
   } catch {
     return
   } finally {

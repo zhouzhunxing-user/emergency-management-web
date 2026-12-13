@@ -267,14 +267,26 @@ body {
 
 .el-dialog {
   --el-dialog-padding-primary: 0;
+  display: flex;
+  flex-direction: column;
   max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 64px);
+  margin-top: 32px !important;
+  margin-bottom: 32px !important;
   border-radius: var(--r-dialog);
   overflow: hidden;
   box-shadow: var(--shadow-pop);
 }
 
+/* 居中弹窗由浏览器自动分配上下留白，仍受 max-height 约束 */
+.el-dialog.is-align-center {
+  margin-top: auto !important;
+  margin-bottom: auto !important;
+}
+
 .el-dialog__header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   margin: 0;
   padding: 16px 24px;
@@ -303,16 +315,20 @@ body {
 }
 
 .el-dialog__body {
-  padding: 22px 24px 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 24px;
+  overflow-y: auto;
   color: var(--ink-2);
 }
 
 .el-dialog__footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 24px 16px;
+  padding: 12px 24px;
   border-top: 1px solid var(--line-2);
   background: #fafbfd;
 }

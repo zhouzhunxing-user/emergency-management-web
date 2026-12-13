@@ -1788,7 +1788,7 @@ function vehicleStatusLabel(status: string) {
     </div>
 
     <!-- 机构表单 -->
-    <el-dialog v-model="orgDialog" :title="orgForm.emergencyOrgId ? '编辑应急机构' : '新增应急机构'" width="640px">
+    <el-dialog v-model="orgDialog" :title="orgForm.emergencyOrgId ? '编辑应急机构' : '新增应急机构'" width="640px" align-center>
       <el-form label-position="top">
         <el-row :gutter="12">
           <el-col :span="12"
@@ -1898,7 +1898,7 @@ function vehicleStatusLabel(status: string) {
     </el-dialog>
 
     <!-- 队伍表单 -->
-    <el-dialog v-model="teamDialog" :title="teamForm.teamId ? '编辑队伍' : '新增队伍'" width="600px">
+    <el-dialog v-model="teamDialog" :title="teamForm.teamId ? '编辑队伍' : '新增队伍'" width="600px" align-center>
       <el-form label-position="top">
         <el-row :gutter="12">
           <el-col :span="16"
@@ -1973,7 +1973,7 @@ function vehicleStatusLabel(status: string) {
     </el-dialog>
 
     <!-- 人员表单 -->
-    <el-dialog v-model="staffDialog" :title="staffForm.staffId ? '编辑人员' : '新增人员'" width="600px">
+    <el-dialog v-model="staffDialog" :title="staffForm.staffId ? '编辑人员' : '新增人员'" width="600px" align-center>
       <el-form label-position="top">
         <el-row :gutter="12">
           <el-col :span="10"
@@ -2223,7 +2223,7 @@ function vehicleStatusLabel(status: string) {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="vehicleDialog" :title="vehicleForm.vehicleId ? '编辑车辆' : '新增车辆'" width="580px">
+    <el-dialog v-model="vehicleDialog" :title="vehicleForm.vehicleId ? '编辑车辆' : '新增车辆'" width="580px" align-center>
       <el-form label-position="top">
         <el-row :gutter="12">
           <el-col :span="10"

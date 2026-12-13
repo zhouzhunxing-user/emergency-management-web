@@ -997,7 +997,7 @@ function isToOrg(row: ResourceTransfer) {
 <template>
   <section class="resource-page app-page--fixed">
     <AppPageHeader
-      title="物资装备"
+      title="物资管理"
       description="物资分类、仓库、库存台账、出入库、跨机构调拨与盘点；库存变动均留痕。"
     >
       <template #actions>
@@ -1485,6 +1485,7 @@ function isToOrg(row: ResourceTransfer) {
       v-model="materialDialog"
       :title="materialForm.materialId ? '编辑物资' : '新增物资'"
       width="640px"
+      align-center
       :close-on-click-modal="false"
       class="emg-form-dialog"
     >
@@ -1610,7 +1611,7 @@ function isToOrg(row: ResourceTransfer) {
     </el-dialog>
 
     <!-- 出入库表单 -->
-    <el-dialog v-model="moveDialog" :title="moveForm.moveType === 'IN' ? '物资入库' : '物资出库'" width="520px">
+    <el-dialog v-model="moveDialog" :title="moveForm.moveType === 'IN' ? '物资入库' : '物资出库'" width="520px" align-center>
       <el-form label-position="top">
         <el-form-item label="物资" required>
           <el-select v-model="moveForm.materialId" filterable style="width: 100%">
@@ -1665,6 +1666,7 @@ function isToOrg(row: ResourceTransfer) {
       v-model="transferDialog"
       title="发起调拨"
       width="620px"
+      align-center
       :close-on-click-modal="false"
       class="emg-form-dialog"
     >

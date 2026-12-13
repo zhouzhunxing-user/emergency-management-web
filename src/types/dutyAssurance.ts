@@ -68,4 +68,13 @@ export interface DutyAssuranceCreateRequest {
   dueAt: string
 }
 
+export interface DutyAssuranceUpdateRequest {
+  category: string
+  title: string
+  description?: string
+  priority: DutyAssurancePriority
+  startAt?: string
+  dueAt: string
+}
+
 export type DutyAssurancePage = PageData<DutyAssuranceTask>

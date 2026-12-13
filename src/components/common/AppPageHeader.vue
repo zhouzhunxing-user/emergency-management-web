@@ -1,14 +1,31 @@
 <script setup lang="ts">
-withDefaults(
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { useMenuTitle } from '@/composables/useMenuTitle'
+
+const props = withDefaults(
   defineProps<{
-    title: string
+    /** 无菜单命中时的兜底标题 */
+    title?: string
     description?: string
     eyebrow?: string
+    /** 强制使用传入 title，不跟随动态菜单名 */
+    forceTitle?: boolean
   }>(),
   {
+    title: '',
     description: '',
     eyebrow: '',
+    forceTitle: false,
   },
+)
+
+const route = useRoute()
+const { dynamicMenuTitle } = useMenuTitle()
+const resolvedTitle = computed(() =>
+  props.forceTitle && props.title
+    ? props.title
+    : dynamicMenuTitle.value || props.title || String(route.meta.title || ''),
 )
 </script>
 
@@ -16,7 +33,7 @@ withDefaults(
   <header class="app-page-header">
     <div class="app-page-header__left">
       <div v-if="eyebrow" class="app-page-header__eyebrow">{{ eyebrow }}</div>
-      <h1 class="app-page-header__title">{{ title }}</h1>
+      <h1 class="app-page-header__title">{{ resolvedTitle }}</h1>
       <p v-if="description" class="app-page-header__desc">{{ description }}</p>
       <div v-if="$slots.meta" class="app-page-header__meta">
         <slot name="meta" />

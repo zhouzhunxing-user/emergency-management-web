@@ -140,7 +140,7 @@ export function registerDynamicRoutes() {
       path: 'duty/schedule',
       name: 'DutyScheduleFallback',
       component: () => import('@/views/duty/ScheduleView.vue'),
-      meta: { title: '我的值班', module: '值班值守' },
+      meta: { title: '我的值班', module: '应急值守' },
     })
   }
   // 收发文/转接咨诉抽屉挂在信息记录页，菜单未注册该路径时同样补兜底，
@@ -150,7 +150,7 @@ export function registerDynamicRoutes() {
       path: 'duty/records',
       name: 'DutyRecordsFallback',
       component: () => import('@/views/duty/DutyRecordList.vue'),
-      meta: { title: '信息记录', module: '值班值守' },
+      meta: { title: '信息记录', module: '应急值守' },
     })
   }
   dynamicRoutesReady = true

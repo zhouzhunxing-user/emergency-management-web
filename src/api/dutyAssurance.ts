@@ -4,6 +4,7 @@ import type {
   DutyAssuranceCreateRequest,
   DutyAssuranceDetail,
   DutyAssurancePage,
+  DutyAssuranceUpdateRequest,
 } from '@/types/dutyAssurance'
 
 export function pageDutyAssurance(params: {
@@ -45,6 +46,10 @@ export function getDutyAssuranceCandidates() {
 
 export function createDutyAssurance(data: DutyAssuranceCreateRequest) {
   return request.post<DutyAssuranceDetail>('/emgDutyAssurance', data)
+}
+
+export function updateDutyAssurance(id: number, data: DutyAssuranceUpdateRequest) {
+  return request.put<DutyAssuranceDetail>(`/emgDutyAssurance/${id}`, data)
 }
 
 export function assignDutyAssurance(id: number, ownerId: number, remark?: string) {

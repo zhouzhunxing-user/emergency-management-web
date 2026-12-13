@@ -449,14 +449,15 @@ async function save() {
   <el-dialog
     v-model="formVisible"
     :title="title"
-    width="min(600px, 94vw)"
+    width="min(640px, 94vw)"
+    align-center
     append-to-body
     destroy-on-close
     :close-on-click-modal="!saving"
     :close-on-press-escape="!saving"
     :show-close="!saving"
   >
-    <el-form v-loading="optionsLoading" label-width="105px" @submit.prevent="save">
+    <el-form v-loading="optionsLoading" label-position="top" @submit.prevent="save">
       <template v-if="editor === 'assignment'">
         <el-form-item label="人员">{{ assignmentName }}</el-form-item>
         <el-form-item label="考勤岗位" required
@@ -470,88 +471,102 @@ async function save() {
         <p class="hint">分类保存在值守业务，不修改系统角色，也不回算原始打卡。</p>
       </template>
       <template v-else-if="editor === 'person'">
-        <el-form-item label="人员类型" required
-          ><el-select v-model="personForm.personType"
-            ><el-option label="临时" value="TEMPORARY" /><el-option
-              label="外协"
-              value="CONTRACTOR" /></el-select
-        ></el-form-item>
-        <el-form-item label="人员编号" required
-          ><el-input v-model="personForm.personnelNo" maxlength="100"
-        /></el-form-item>
-        <el-form-item label="姓名" required
-          ><el-input v-model="personForm.personName" maxlength="64"
-        /></el-form-item>
-        <el-form-item label="所属部门" required
-          ><el-select v-model="personForm.deptId" filterable placeholder="选择本级部门"
-            ><el-option
-              v-for="option in options?.departments"
-              :key="option.id"
-              :label="option.label"
-              :value="option.id" /></el-select
-        ></el-form-item>
-        <el-form-item label="考勤岗位" required
-          ><el-select v-model="personForm.jobType"
-            ><el-option
-              v-for="(label, value) in jobTypes"
-              :key="value"
-              :label="label"
-              :value="value" /></el-select
-        ></el-form-item>
-        <el-form-item label="管理状态"
-          ><el-switch v-model="personForm.enabled" active-text="启用" inactive-text="停用"
-        /></el-form-item>
+        <div class="form-grid">
+          <el-form-item label="人员类型" required
+            ><el-select v-model="personForm.personType"
+              ><el-option label="临时" value="TEMPORARY" /><el-option
+                label="外协"
+                value="CONTRACTOR" /></el-select
+          ></el-form-item>
+          <el-form-item label="人员编号" required
+            ><el-input v-model="personForm.personnelNo" maxlength="100"
+          /></el-form-item>
+        </div>
+        <div class="form-grid">
+          <el-form-item label="姓名" required
+            ><el-input v-model="personForm.personName" maxlength="64"
+          /></el-form-item>
+          <el-form-item label="所属部门" required
+            ><el-select v-model="personForm.deptId" filterable placeholder="选择本级部门"
+              ><el-option
+                v-for="option in options?.departments"
+                :key="option.id"
+                :label="option.label"
+                :value="option.id" /></el-select
+          ></el-form-item>
+        </div>
+        <div class="form-grid">
+          <el-form-item label="考勤岗位" required
+            ><el-select v-model="personForm.jobType"
+              ><el-option
+                v-for="(label, value) in jobTypes"
+                :key="value"
+                :label="label"
+                :value="value" /></el-select
+          ></el-form-item>
+          <el-form-item label="管理状态"
+            ><el-switch v-model="personForm.enabled" active-text="启用" inactive-text="停用"
+          /></el-form-item>
+        </div>
       </template>
       <template v-else-if="editor === 'device'">
-        <el-form-item label="设备编号" required
-          ><el-input v-model="deviceForm.deviceNo" maxlength="64"
-        /></el-form-item>
-        <el-form-item label="设备类型" required
-          ><el-select v-model="deviceForm.deviceType"
-            ><el-option
-              v-for="(label, value) in deviceTypes"
-              :key="value"
-              :label="label"
-              :value="value" /></el-select
-        ></el-form-item>
-        <el-form-item label="安装区域" required
-          ><el-select v-model="deviceForm.locationType"
-            ><el-option
-              v-for="(label, value) in locationTypes"
-              :key="value"
-              :label="label"
-              :value="value" /></el-select
-        ></el-form-item>
-        <el-form-item label="详细位置" required
-          ><el-input v-model="deviceForm.location" maxlength="200"
-        /></el-form-item>
-        <el-form-item label="绑定部门" required
-          ><el-select v-model="deviceForm.deptId" filterable placeholder="选择本级部门"
-            ><el-option
-              v-for="option in options?.departments"
-              :key="option.id"
-              :label="labelWithId(option)"
-              :value="option.id" /></el-select
-        ></el-form-item>
-        <el-form-item label="绑定岗位" required
-          ><el-select v-model="deviceForm.jobType"
-            ><el-option
-              v-for="(label, value) in jobTypes"
-              :key="value"
-              :label="label"
-              :value="value" /></el-select
-        ></el-form-item>
-        <el-form-item label="启用日期" required
-          ><el-date-picker v-model="deviceForm.enabledOn" type="date" value-format="YYYY-MM-DD"
-        /></el-form-item>
-        <el-form-item label="责任人" required
-          ><el-select v-model="deviceForm.ownerId" filterable placeholder="选择本级人员"
-            ><el-option
-              v-for="option in options?.owners"
-              :key="option.id"
-              :label="labelWithId(option)"
-              :value="option.id" /></el-select
-        ></el-form-item>
+        <div class="form-grid">
+          <el-form-item label="设备编号" required
+            ><el-input v-model="deviceForm.deviceNo" maxlength="64"
+          /></el-form-item>
+          <el-form-item label="设备类型" required
+            ><el-select v-model="deviceForm.deviceType"
+              ><el-option
+                v-for="(label, value) in deviceTypes"
+                :key="value"
+                :label="label"
+                :value="value" /></el-select
+          ></el-form-item>
+        </div>
+        <div class="form-grid">
+          <el-form-item label="安装区域" required
+            ><el-select v-model="deviceForm.locationType"
+              ><el-option
+                v-for="(label, value) in locationTypes"
+                :key="value"
+                :label="label"
+                :value="value" /></el-select
+          ></el-form-item>
+          <el-form-item label="详细位置" required
+            ><el-input v-model="deviceForm.location" maxlength="200"
+          /></el-form-item>
+        </div>
+        <div class="form-grid">
+          <el-form-item label="绑定部门" required
+            ><el-select v-model="deviceForm.deptId" filterable placeholder="选择本级部门"
+              ><el-option
+                v-for="option in options?.departments"
+                :key="option.id"
+                :label="labelWithId(option)"
+                :value="option.id" /></el-select
+          ></el-form-item>
+          <el-form-item label="绑定岗位" required
+            ><el-select v-model="deviceForm.jobType"
+              ><el-option
+                v-for="(label, value) in jobTypes"
+                :key="value"
+                :label="label"
+                :value="value" /></el-select
+          ></el-form-item>
+        </div>
+        <div class="form-grid">
+          <el-form-item label="启用日期" required
+            ><el-date-picker v-model="deviceForm.enabledOn" type="date" value-format="YYYY-MM-DD"
+          /></el-form-item>
+          <el-form-item label="责任人" required
+            ><el-select v-model="deviceForm.ownerId" filterable placeholder="选择本级人员"
+              ><el-option
+                v-for="option in options?.owners"
+                :key="option.id"
+                :label="labelWithId(option)"
+                :value="option.id" /></el-select
+          ></el-form-item>
+        </div>
         <el-form-item label="管理状态"
           ><el-switch v-model="deviceForm.enabled" active-text="启用" inactive-text="停用"
         /></el-form-item>
@@ -599,6 +614,11 @@ async function save() {
 </template>
 
 <style scoped>
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
 .registry-header,
 .registry-toolbar,
 .registry-actions {

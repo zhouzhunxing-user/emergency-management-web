@@ -1,15 +1,37 @@
 <script setup lang="ts">
-defineProps<{
-  title: string
-  description?: string
-}>()
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { useMenuTitle } from '@/composables/useMenuTitle'
+
+const props = withDefaults(
+  defineProps<{
+    /** 无菜单命中时的兜底标题 */
+    title?: string
+    description?: string
+    /** 强制使用传入 title，不跟随动态菜单名 */
+    forceTitle?: boolean
+  }>(),
+  {
+    title: '',
+    description: '',
+    forceTitle: false,
+  },
+)
+
+const route = useRoute()
+const { dynamicMenuTitle } = useMenuTitle()
+const resolvedTitle = computed(() =>
+  props.forceTitle && props.title
+    ? props.title
+    : dynamicMenuTitle.value || props.title || String(route.meta.title || ''),
+)
 </script>
 
 <template>
   <!-- 与 AppPageHeader 对齐的紧凑单行页头，兼容现有系统页默认插槽调用 -->
   <header class="system-page-header">
     <div class="header-copy">
-      <h1>{{ title }}</h1>
+      <h1>{{ resolvedTitle }}</h1>
       <p v-if="description">{{ description }}</p>
     </div>
     <div class="header-actions"><slot /></div>

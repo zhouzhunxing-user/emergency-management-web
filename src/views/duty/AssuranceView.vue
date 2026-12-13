@@ -6,7 +6,7 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
-import { Download, Plus, Refresh, Search, Upload, User } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search, Upload, User } from '@element-plus/icons-vue'
 import {
   actDutyAssurance,
   assignDutyAssurance,
@@ -16,6 +16,7 @@ import {
   getDutyAssuranceCandidates,
   getDutyAssuranceSummary,
   pageDutyAssurance,
+  updateDutyAssurance,
   uploadDutyAssuranceAttachment,
 } from '@/api/dutyAssurance'
 import { useAuthStore } from '@/stores/auth'
@@ -46,6 +47,7 @@ const detailVisible = ref(false)
 const detail = ref<DutyAssuranceDetail>()
 const detailLoading = ref(false)
 const createVisible = ref(false)
+const editingTaskId = ref<number>()
 const submitting = ref(false)
 const assignVisible = ref(false)
 const assignTargets = ref<DutyAssuranceTask[]>([])
@@ -55,6 +57,10 @@ const actionType = ref('')
 const actionTask = ref<DutyAssuranceTask>()
 const actionRemark = ref('')
 const actionProgress = ref(0)
+/** 「办结并直接提交验收」开关：进度拉到 100% 时自动勾选 */
+const actionResolve = ref(false)
+/** 统一验收弹窗内的结果选择：通过 / 退回整改 */
+const acceptMode = ref<'PASS' | 'RETURN'>('PASS')
 const selectedRows = ref<DutyAssuranceTask[]>([])
 const tableRef = ref<{ clearSelection: () => void }>()
 
@@ -99,6 +105,7 @@ const priorityTypes: Record<DutyAssurancePriority, 'info' | 'success' | 'warning
 const actionLabels: Record<string, string> = {
   CREATE: '创建任务',
   ASSIGN: '分配任务',
+  EDIT: '编辑任务',
   START: '开始办理',
   PROGRESS: '更新进度',
   RESOLVE: '提交验收',
@@ -115,6 +122,20 @@ const canAccept = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:
 const canExport = computed(() => auth.hasPermission('emg:duty:assurance:export'))
 const myId = computed(() => auth.userInfo?.user.userId)
 const summary = ref({ todo: 0, accept: 0, completed: 0 })
+const activeBadge = computed<'' | 'todo' | 'accept' | 'completed'>(() => {
+  if (query.todo) return 'todo'
+  if (query.status === 'PENDING_ACCEPT') return 'accept'
+  if (query.status === 'COMPLETED') return 'completed'
+  return ''
+})
+const conflictStatuses: DutyAssuranceStatus[] = ['COMPLETED', 'CANCELLED', 'PENDING_ACCEPT']
+
+watch(actionProgress, (value) => {
+  if (value >= 100) actionResolve.value = true
+})
+watch(actionResolve, (value) => {
+  if (!value && actionProgress.value >= 100) actionProgress.value = 99
+})
 
 onMounted(() => {
   const scope = String(route.query.scope || '')
@@ -186,7 +207,47 @@ function resetFilters() {
   search()
 }
 
+/** 顶部统计徽章快捷筛选：再次点击取消 */
+function toggleBadge(badge: 'todo' | 'accept' | 'completed') {
+  if (activeBadge.value === badge) {
+    if (badge === 'todo') query.todo = false
+    else query.status = ''
+  } else if (badge === 'todo') {
+    query.todo = true
+    if (conflictStatuses.includes(query.status as DutyAssuranceStatus)) query.status = ''
+  } else {
+    query.status = badge === 'accept' ? 'PENDING_ACCEPT' : 'COMPLETED'
+    query.todo = false
+  }
+  page.value = 1
+  void load()
+}
+
+/** 状态与「只看待我办理」互斥：选择终态/待验收时自动取消 todo */
+function onStatusChange() {
+  if (conflictStatuses.includes(query.status as DutyAssuranceStatus)) {
+    query.todo = false
+  }
+  page.value = 1
+  void load()
+}
+
+/** 勾选「只看待我办理」时清空与之冲突的状态筛选 */
+function onTodoChange() {
+  if (query.todo && conflictStatuses.includes(query.status as DutyAssuranceStatus)) {
+    query.status = ''
+  }
+  page.value = 1
+  void load()
+}
+
+function onMineChange() {
+  page.value = 1
+  void load()
+}
+
 function resetCreate() {
+  editingTaskId.value = undefined
   Object.assign(createForm, {
     category: '重要活动保障',
     title: '',
@@ -199,25 +260,64 @@ function resetCreate() {
   createVisible.value = true
 }
 
+function openEdit(task: DutyAssuranceTask) {
+  editingTaskId.value = task.taskId
+  Object.assign(createForm, {
+    category: task.category,
+    title: task.title,
+    description: task.description || '',
+    priority: task.priority,
+    ownerId: task.ownerId ?? undefined,
+    startAt: task.startAt || '',
+    dueAt: task.dueAt,
+  })
+  createVisible.value = true
+}
+
 async function submitCreate() {
-  if (!createForm.title.trim() || !createForm.ownerId || !createForm.dueAt) {
-    ElMessage.warning('请填写任务标题、承办人和完成时限')
+  if (!createForm.title.trim() || !createForm.dueAt || (!editingTaskId.value && !createForm.ownerId)) {
+    ElMessage.warning(
+      editingTaskId.value ? '请填写任务标题和完成时限' : '请填写任务标题、承办人和完成时限',
+    )
+    return
+  }
+  if (
+    createForm.startAt &&
+    createForm.dueAt &&
+    new Date(createForm.startAt).getTime() > new Date(createForm.dueAt).getTime()
+  ) {
+    ElMessage.warning('计划开始时间不能晚于完成时限')
     return
   }
   submitting.value = true
+  const editingId = editingTaskId.value
   try {
-    await createDutyAssurance({
-      category: createForm.category,
-      title: createForm.title.trim(),
-      description: createForm.description.trim() || undefined,
-      priority: createForm.priority,
-      ownerId: createForm.ownerId,
-      startAt: createForm.startAt || undefined,
-      dueAt: createForm.dueAt,
-    })
+    if (editingId) {
+      await updateDutyAssurance(editingId, {
+        category: createForm.category,
+        title: createForm.title.trim(),
+        description: createForm.description.trim() || undefined,
+        priority: createForm.priority,
+        startAt: createForm.startAt || undefined,
+        dueAt: createForm.dueAt,
+      })
+      ElMessage.success('保障任务已更新')
+    } else {
+      await createDutyAssurance({
+        category: createForm.category,
+        title: createForm.title.trim(),
+        description: createForm.description.trim() || undefined,
+        priority: createForm.priority,
+        ownerId: createForm.ownerId as number,
+        startAt: createForm.startAt || undefined,
+        dueAt: createForm.dueAt,
+      })
+      ElMessage.success('保障任务已创建并分配')
+    }
     createVisible.value = false
-    ElMessage.success('保障任务已创建并分配')
-    await load()
+    editingTaskId.value = undefined
+    if (detailVisible.value && detail.value?.task.taskId === editingId) await refreshDetail()
+    else await load()
   } catch {
     /* 统一提示 */
   } finally {
@@ -251,12 +351,18 @@ function canStart(task: DutyAssuranceTask) {
   return canWork.value && isOwner(task) && ['ASSIGNED', 'RETURNED'].includes(task.status)
 }
 
-function canProgress(task: DutyAssuranceTask) {
-  return canWork.value && isOwner(task) && task.status === 'IN_PROGRESS'
+/** 办理中或已退回的承办人可更新进度 / 提交验收 */
+function canProgressOrResolve(task: DutyAssuranceTask) {
+  return canWork.value && isOwner(task) && ['IN_PROGRESS', 'RETURNED'].includes(task.status)
 }
 
-function canResolve(task: DutyAssuranceTask) {
-  return canWork.value && isOwner(task) && task.status === 'IN_PROGRESS'
+/** 存量数据进度已到 100% 时不再展示「更新进度」，引导直接提交验收 */
+function canUpdateProgress(task: DutyAssuranceTask) {
+  return canProgressOrResolve(task) && task.progress < 100
+}
+
+function canSubmitResolve(task: DutyAssuranceTask) {
+  return canProgressOrResolve(task)
 }
 
 function canAcceptTask(task: DutyAssuranceTask) {
@@ -267,15 +373,54 @@ function canReassign(task: DutyAssuranceTask) {
   return canAssign.value && ['ASSIGNED', 'IN_PROGRESS', 'RETURNED'].includes(task.status)
 }
 
+function canEdit(task: DutyAssuranceTask) {
+  return (canCreate.value || canAssign.value) && ['ASSIGNED', 'RETURNED'].includes(task.status)
+}
+
 function canCancel(task: DutyAssuranceTask) {
   return canAssign.value && !['COMPLETED', 'CANCELLED'].includes(task.status)
 }
 
-function openAction(type: string, task?: DutyAssuranceTask) {
+/** 行内「更多」菜单是否还有可执行项 */
+function hasRowMoreActions(task: DutyAssuranceTask) {
+  if (['COMPLETED', 'CANCELLED'].includes(task.status)) return false
+  if (task.status === 'ASSIGNED') return canEdit(task) || canCancel(task)
+  if (['IN_PROGRESS', 'RETURNED'].includes(task.status)) {
+    return canReassign(task) || (task.status === 'RETURNED' && canEdit(task)) || canCancel(task)
+  }
+  if (task.status === 'PENDING_ACCEPT') return canCancel(task)
+  return false
+}
+
+function handleMoreCommand(command: string, task: DutyAssuranceTask) {
+  if (command === 'assign') openAssign(task)
+  else if (command === 'edit') openEdit(task)
+  else if (command === 'cancel') void cancelTask(task)
+}
+
+/** 「开始办理」一键直达：不再弹说明输入框 */
+async function startTask(task: DutyAssuranceTask) {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    await actDutyAssurance(task.taskId, { action: 'START' })
+    ElMessage.success('任务已开始办理')
+    if (detailVisible.value && detail.value?.task.taskId === task.taskId) await refreshDetail()
+    else await load()
+  } catch {
+    /* 统一提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openAction(type: string, task?: DutyAssuranceTask, mode: 'PASS' | 'RETURN' = 'PASS') {
   actionType.value = type
   actionTask.value = task ?? detail.value?.task
   actionRemark.value = ''
-  actionProgress.value = actionTask.value?.progress ?? 0
+  actionProgress.value = Math.min(actionTask.value?.progress ?? 0, 99)
+  actionResolve.value = false
+  acceptMode.value = mode
   actionVisible.value = true
 }
 
@@ -283,23 +428,48 @@ function handleSelection(selection: DutyAssuranceTask[]) {
   selectedRows.value = selection
 }
 
+/** 统一办理弹窗最终提交的动作：验收弹窗映射通过/退回，进度联动办结提交验收 */
+const effectiveAction = computed(() => {
+  if (actionType.value === 'ACCEPT') return acceptMode.value === 'RETURN' ? 'RETURN' : 'ACCEPT'
+  if (actionType.value === 'PROGRESS' && actionResolve.value) return 'RESOLVE'
+  return actionType.value
+})
+const actionDialogTitle = computed(() => {
+  if (effectiveAction.value === 'RETURN') return '退回整改'
+  return actionLabels[effectiveAction.value] || '办理'
+})
+const actionRemarkLabel = computed(() => {
+  if (effectiveAction.value === 'RETURN') return '退回原因'
+  if (effectiveAction.value === 'ACCEPT') return '验收意见（选填）'
+  if (effectiveAction.value === 'RESOLVE') return '完成说明（选填）'
+  return '进展说明'
+})
+const actionRemarkRequired = computed(() =>
+  ['PROGRESS', 'RETURN'].includes(effectiveAction.value),
+)
+
 async function submitAction() {
   const task = actionTask.value ?? detail.value?.task
   if (!task) return
-  if (['PROGRESS', 'RETURN'].includes(actionType.value) && !actionRemark.value.trim()) {
-    ElMessage.warning(actionType.value === 'PROGRESS' ? '请填写进展说明' : '请填写退回原因')
+  const action = effectiveAction.value
+  if (['PROGRESS', 'RETURN'].includes(action) && !actionRemark.value.trim()) {
+    ElMessage.warning(action === 'PROGRESS' ? '请填写进展说明' : '请填写退回原因')
     return
   }
   submitting.value = true
   try {
-    detail.value = await actDutyAssurance(task.taskId, {
-      action: actionType.value,
-      progress: actionType.value === 'PROGRESS' ? actionProgress.value : undefined,
+    const result = await actDutyAssurance(task.taskId, {
+      action,
+      progress: action === 'PROGRESS' ? Math.min(actionProgress.value, 99) : undefined,
       remark: actionRemark.value.trim() || undefined,
     })
     actionVisible.value = false
-    ElMessage.success(actionLabels[actionType.value] || '操作成功')
-    await load()  } catch {
+    ElMessage.success(actionLabels[action] || '操作成功')
+    if (detailVisible.value && detail.value?.task.taskId === task.taskId) {
+      detail.value = result
+    }
+    await load()
+  } catch {
     /* 统一提示 */
   } finally {
     submitting.value = false
@@ -347,7 +517,8 @@ async function cancelTask(task: DutyAssuranceTask) {
     return
   }
   try {
-    detail.value = await actDutyAssurance(task.taskId, { action: 'CANCEL', remark: '任务取消' })
+    const result = await actDutyAssurance(task.taskId, { action: 'CANCEL', remark: '任务取消' })
+    if (detailVisible.value && detail.value?.task.taskId === task.taskId) detail.value = result
     ElMessage.success('任务已取消')
     await load()
   } catch {
@@ -414,9 +585,30 @@ function formatTime(value?: string | null) {
   <section class="assurance-page app-page--fixed">
     <AppPageHeader title="保障任务">
       <template #meta>
-        <el-tag type="info" effect="plain" size="small">待办 {{ summary.todo }}</el-tag>
-        <el-tag type="warning" effect="plain" size="small">待验收 {{ summary.accept }}</el-tag>
-        <el-tag type="success" effect="plain" size="small">已完成 {{ summary.completed }}</el-tag>
+        <button
+          type="button"
+          class="summary-badge"
+          :class="{ 'is-active': activeBadge === 'todo' }"
+          @click="toggleBadge('todo')"
+        >
+          待办 {{ summary.todo }}
+        </button>
+        <button
+          type="button"
+          class="summary-badge summary-badge--warning"
+          :class="{ 'is-active': activeBadge === 'accept' }"
+          @click="toggleBadge('accept')"
+        >
+          待验收 {{ summary.accept }}
+        </button>
+        <button
+          type="button"
+          class="summary-badge summary-badge--success"
+          :class="{ 'is-active': activeBadge === 'completed' }"
+          @click="toggleBadge('completed')"
+        >
+          已完成 {{ summary.completed }}
+        </button>
       </template>
       <template #actions>
         <el-button v-if="canAssign" :icon="User" :disabled="!selectedRows.length" @click="openAssign()"
@@ -440,11 +632,11 @@ function formatTime(value?: string | null) {
           class="keyword"
           @keyup.enter="search"
         />
-        <el-select v-model="query.status" clearable placeholder="全部状态" class="status" @change="page = 1; load()">
+        <el-select v-model="query.status" clearable placeholder="全部状态" class="status" @change="onStatusChange">
           <el-option v-for="(label, value) in statusLabels" :key="value" :label="label" :value="value" />
         </el-select>
-        <el-checkbox v-model="query.mine" @change="page = 1; load()">只看我承办</el-checkbox>
-        <el-checkbox v-model="query.todo" @change="page = 1; load()">只看待我办理</el-checkbox>
+        <el-checkbox v-model="query.mine" @change="onMineChange">只看我承办</el-checkbox>
+        <el-checkbox v-model="query.todo" @change="onTodoChange">只看待我办理</el-checkbox>
         <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
         <el-button :icon="Refresh" circle title="刷新" @click="load" />
@@ -461,7 +653,7 @@ function formatTime(value?: string | null) {
         empty-text="暂无保障任务"
         @selection-change="handleSelection"
       >
-        <el-table-column v-if="canAssign" type="selection" width="44" />
+        <el-table-column v-if="canAssign" type="selection" width="44" :selectable="canReassign" />
         <el-table-column label="任务" min-width="240">
           <template #default="{ row }">
             <div class="task-title">
@@ -493,15 +685,69 @@ function formatTime(value?: string | null) {
             <el-tag :type="statusTypes[row.status as DutyAssuranceStatus]" effect="light">{{ statusLabels[row.status as DutyAssuranceStatus] }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
-            <!-- 行内动作只弹办理对话框：若同时 openDetail，抽屉在模板中位置靠后，
-                 同一次渲染里会拿到更高 z-index，把对话框整个盖住（表现为「点开始办理却弹出保障任务详情」） -->
-            <el-button v-if="canStart(row)" link type="primary" @click="openAction('START', row)">开始办理</el-button>
-            <el-button v-if="canProgress(row)" link type="primary" @click="openAction('PROGRESS', row)">更新进度</el-button>
-            <el-button v-if="canAcceptTask(row)" link type="success" @click="openAction('ACCEPT', row)">验收</el-button>
-            <el-button v-if="canReassign(row)" link @click="openAssign(row)">分配</el-button>
+            <template v-if="row.status === 'ASSIGNED'">
+              <el-button
+                v-if="canStart(row)"
+                link
+                type="primary"
+                :disabled="submitting"
+                @click="startTask(row)"
+                >开始办理</el-button
+              >
+              <el-button v-if="canReassign(row)" link @click="openAssign(row)">分配</el-button>
+            </template>
+            <template v-else-if="row.status === 'IN_PROGRESS' || row.status === 'RETURNED'">
+              <el-button
+                v-if="canUpdateProgress(row)"
+                link
+                type="primary"
+                @click="openAction('PROGRESS', row)"
+                >{{ row.status === 'RETURNED' ? '继续整改' : '更新进度' }}</el-button
+              >
+              <el-button
+                v-if="canSubmitResolve(row)"
+                link
+                type="success"
+                @click="openAction('RESOLVE', row)"
+                >提交验收</el-button
+              >
+            </template>
+            <el-button
+              v-else-if="row.status === 'PENDING_ACCEPT' && canAcceptTask(row)"
+              link
+              type="success"
+              @click="openAction('ACCEPT', row)"
+              >验收</el-button
+            >
+            <el-dropdown
+              v-if="hasRowMoreActions(row)"
+              trigger="click"
+              @command="(command: string) => handleMoreCommand(command, row)"
+            >
+              <el-button link type="primary">
+                更多<el-icon><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-if="row.status !== 'ASSIGNED' && canReassign(row)"
+                    command="assign"
+                    >分配</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="row.status === 'RETURNED' && canEdit(row)"
+                    command="edit"
+                    >编辑</el-dropdown-item
+                  >
+                  <el-dropdown-item v-if="canCancel(row)" command="cancel"
+                    >取消任务</el-dropdown-item
+                  >
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
@@ -520,39 +766,51 @@ function formatTime(value?: string | null) {
     </AppWorkspaceCard>
     </div>
 
-    <el-dialog v-model="createVisible" title="新建保障任务" width="620px" destroy-on-close>
-      <el-form label-width="96px">
-        <el-form-item label="任务类别" required>
-          <el-select v-model="createForm.category" class="wide">
-            <el-option v-for="item in categories" :key="item" :label="item" :value="item" />
-          </el-select>
-        </el-form-item>
+    <el-dialog
+      v-model="createVisible"
+      :title="editingTaskId ? '编辑保障任务' : '新建保障任务'"
+      width="680px"
+      align-center
+      destroy-on-close
+    >
+      <el-form label-width="90px">
+        <div class="form-grid">
+          <el-form-item label="任务类别" required>
+            <el-select v-model="createForm.category" class="wide">
+              <el-option v-for="item in categories" :key="item" :label="item" :value="item" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="优先级" required>
+            <el-radio-group v-model="createForm.priority">
+              <el-radio-button v-for="(label, value) in priorityLabels" :key="value" :value="value">{{ label }}</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+        </div>
         <el-form-item label="任务标题" required>
           <el-input v-model="createForm.title" maxlength="200" show-word-limit />
         </el-form-item>
         <el-form-item label="任务描述">
-          <el-input v-model="createForm.description" type="textarea" :rows="4" maxlength="2000" show-word-limit />
+          <el-input v-model="createForm.description" type="textarea" :rows="3" maxlength="2000" show-word-limit />
         </el-form-item>
-        <el-form-item label="优先级" required>
-          <el-radio-group v-model="createForm.priority">
-            <el-radio-button v-for="(label, value) in priorityLabels" :key="value" :value="value">{{ label }}</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="承办人" required>
-          <el-select v-model="createForm.ownerId" filterable placeholder="选择有办理权限的人员" class="wide">
-            <el-option v-for="user in users" :key="user.userId" :label="user.nickName" :value="user.userId" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="计划开始">
-          <el-date-picker v-model="createForm.startAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" class="wide" />
-        </el-form-item>
-        <el-form-item label="完成时限" required>
-          <el-date-picker v-model="createForm.dueAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" class="wide" />
-        </el-form-item>
+        <div class="form-grid">
+          <el-form-item v-if="!editingTaskId" label="承办人" required>
+            <el-select v-model="createForm.ownerId" filterable placeholder="选择有办理权限的人员" class="wide">
+              <el-option v-for="user in users" :key="user.userId" :label="user.nickName" :value="user.userId" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="计划开始">
+            <el-date-picker v-model="createForm.startAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" class="wide" />
+          </el-form-item>
+          <el-form-item label="完成时限" required>
+            <el-date-picker v-model="createForm.dueAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" class="wide" />
+          </el-form-item>
+        </div>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitCreate">创建并分配</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCreate">{{
+          editingTaskId ? '保存修改' : '创建并分配'
+        }}</el-button>
       </template>
     </el-dialog>
 
@@ -572,21 +830,44 @@ function formatTime(value?: string | null) {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="actionVisible" :title="actionLabels[actionType]" width="480px" append-to-body>
+    <el-dialog
+      v-model="actionVisible"
+      :title="actionDialogTitle"
+      width="480px"
+      align-center
+      append-to-body
+    >
       <el-form label-width="96px">
-        <el-form-item v-if="actionType === 'PROGRESS'" label="进度">
-          <el-slider v-model="actionProgress" :min="0" :max="100" show-input />
+        <template v-if="actionType === 'PROGRESS'">
+          <el-form-item label="进度">
+            <el-slider v-model="actionProgress" :min="0" :max="100" show-input />
+          </el-form-item>
+          <el-form-item>
+            <el-checkbox v-model="actionResolve">办结并直接提交验收</el-checkbox>
+            <p v-if="actionProgress >= 100 || actionResolve" class="action-hint">
+              进度达 100% 将提交验收，状态流转为「待验收」
+            </p>
+          </el-form-item>
+        </template>
+        <el-form-item v-if="actionType === 'ACCEPT'" label="验收结果">
+          <el-radio-group v-model="acceptMode">
+            <el-radio-button value="PASS">验收通过</el-radio-button>
+            <el-radio-button value="RETURN">退回整改</el-radio-button>
+          </el-radio-group>
         </el-form-item>
-        <el-form-item
-          :label="actionType === 'RETURN' ? '退回原因' : actionType === 'ACCEPT' ? '验收意见' : '说明'"
-          :required="['PROGRESS', 'RETURN'].includes(actionType)"
-        >
-          <el-input v-model="actionRemark" type="textarea" :rows="3" maxlength="1000" />
+        <el-form-item :label="actionRemarkLabel" :required="actionRemarkRequired">
+          <el-input v-model="actionRemark" type="textarea" :rows="2" maxlength="1000" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="actionVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitAction">确认</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitAction">{{
+          effectiveAction === 'RESOLVE'
+            ? '提交验收'
+            : effectiveAction === 'RETURN'
+              ? '确认退回'
+              : '确认'
+        }}</el-button>
       </template>
     </el-dialog>
 
@@ -621,11 +902,12 @@ function formatTime(value?: string | null) {
         </el-descriptions>
 
         <div class="detail-actions">
-          <el-button v-if="canStart(detail.task)" type="primary" @click="openAction('START', detail.task)">开始办理</el-button>
-          <el-button v-if="canProgress(detail.task)" @click="openAction('PROGRESS', detail.task)">更新进度</el-button>
-          <el-button v-if="canResolve(detail.task)" type="primary" @click="openAction('RESOLVE', detail.task)">提交验收</el-button>
-          <el-button v-if="canAcceptTask(detail.task)" type="success" @click="openAction('ACCEPT', detail.task)">验收通过</el-button>
-          <el-button v-if="canAcceptTask(detail.task)" type="danger" plain @click="openAction('RETURN', detail.task)">退回</el-button>
+          <el-button v-if="canStart(detail.task)" type="primary" :disabled="submitting" @click="startTask(detail.task)">开始办理</el-button>
+          <el-button v-if="canUpdateProgress(detail.task)" @click="openAction('PROGRESS', detail.task)">{{
+            detail.task.status === 'RETURNED' ? '继续整改' : '更新进度'
+          }}</el-button>
+          <el-button v-if="canSubmitResolve(detail.task)" type="primary" @click="openAction('RESOLVE', detail.task)">提交验收</el-button>
+          <el-button v-if="canAcceptTask(detail.task)" type="success" @click="openAction('ACCEPT', detail.task)">验收</el-button>
           <el-button v-if="canReassign(detail.task)" @click="openAssign(detail.task)">重新分配</el-button>
           <el-button v-if="canCancel(detail.task)" type="danger" text @click="cancelTask(detail.task)">取消任务</el-button>
         </div>
@@ -634,7 +916,10 @@ function formatTime(value?: string | null) {
           <div class="section-head">
             <h4>附件</h4>
             <el-upload
-              v-if="canCreate || canAssign || (canWork && isOwner(detail.task))"
+              v-if="
+                !['COMPLETED', 'CANCELLED'].includes(detail.task.status) &&
+                (canCreate || canAssign || (canWork && isOwner(detail.task)))
+              "
               :show-file-list="false"
               :http-request="uploadFile"
             >
@@ -681,4 +966,59 @@ function formatTime(value?: string | null) {
 .section { margin-top: 20px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; }
 .attachment-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eef2f4; }
+
+/* 顶部统计徽章：可点击快捷筛选 */
+.summary-badge {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  background: #f4f7fa;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.summary-badge:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.summary-badge.is-active {
+  border-color: var(--primary);
+  background: #e8f1ff;
+  color: var(--primary);
+  font-weight: 600;
+}
+.summary-badge--warning.is-active {
+  border-color: #d39a35;
+  background: #fdf4e3;
+  color: #a9771f;
+}
+.summary-badge--success.is-active {
+  border-color: #4f9d69;
+  background: #eaf6ee;
+  color: #2f7d4b;
+}
+
+/* 新建/编辑弹窗双列紧凑排版 */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.action-hint {
+  margin: 4px 0 0;
+  color: var(--ink-4);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>
