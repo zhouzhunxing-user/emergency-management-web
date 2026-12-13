@@ -35,6 +35,7 @@ import {
 } from '@/utils/attendanceMatrix'
 import AttendanceApplications from './components/AttendanceApplications.vue'
 import AttendanceRegistry from './components/AttendanceRegistry.vue'
+import { downloadBlob } from '@/utils/download'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -337,14 +338,7 @@ function exportAssessment() {
   const csv = [header, ...lines]
     .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
     .join('\r\n')
-  const url = globalThis.URL.createObjectURL(
-    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
-  )
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `考勤考核-${assessmentMonth.value}.csv`
-  link.click()
-  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+  downloadBlob(new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), `考勤考核-${assessmentMonth.value}.csv`)
 }
 
 async function handle() {
@@ -410,14 +404,7 @@ function exportCurrent() {
         .join(','),
     )
     .join('\r\n')
-  const url = globalThis.URL.createObjectURL(
-    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
-  )
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `考勤明细-${selectedPeriod.value}.csv`
-  link.click()
-  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+  downloadBlob(new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), `考勤明细-${selectedPeriod.value}.csv`)
 }
 </script>
 

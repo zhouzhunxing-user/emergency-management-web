@@ -50,6 +50,7 @@ import type {
   DutySpecialDateSaveData,
 } from '@/types/dutyConfig'
 import { statusLabel, statusTagType } from '@/utils/system'
+import { downloadBlob } from '@/utils/download'
 
 interface ShiftFormData {
   shiftName: string
@@ -600,12 +601,7 @@ async function importShifts(options: UploadRequestOptions) {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 function openDateCreate() {

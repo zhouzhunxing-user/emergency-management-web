@@ -60,6 +60,7 @@ import type {
   DutyRecordType,
   DutySourceType,
 } from '@/types/duty'
+import { downloadBlob } from '@/utils/download'
 
 type ScopeKey = 'all' | 'group' | 'mine' | 'todo' | 'review' | 'focus'
 
@@ -720,12 +721,7 @@ async function handleDelete(record: DutyRecord) {
 
 async function downloadAttachment(attachment: DutyRecordAttachment) {
   const blob = await downloadDutyRecordAttachment(attachment.attachmentId)
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = attachment.fileName
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, attachment.fileName)
 }
 
 async function exportRecords() {
@@ -797,12 +793,7 @@ async function exportShiftSummary() {
     `统计口径：当前筛选结果，共 ${source.length} 条；仅供值班交接与总结参考。`,
   ]
   const blob = new globalThis.Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' })
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `值班工作总结-${today}.txt`
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, `值班工作总结-${today}.txt`)
 }
 
 function printRecord(record: DutyRecord) {

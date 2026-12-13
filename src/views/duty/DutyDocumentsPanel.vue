@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { formatDateTime } from '@/utils/format'
 import { acknowledgeDocument, approveDocument, archiveDocument, cancelDocument, createDocument, distributeDocument, updateDocument, downloadDocumentAttachment, getDocument, getDocumentCandidates, pageDocuments, submitDocument, uploadDocumentAttachment, type DutyDocument } from '@/api/dutyDocument'
+import { downloadBlob, exportCsvFile } from '@/utils/download'
 const authStore=useAuthStore()
 const visible=ref(false), loading=ref(false), rows=ref<DutyDocument[]>([]), selected=ref<DutyDocument|null>(null), candidates=ref<{userId:number;nickName:string}[]>([])
 const filter=reactive({keyword:'',type:'',status:'',ack:false}), formVisible=ref(false), editingId=ref<number|null>(null), distributeVisible=ref(false), selectedRecipients=ref<number[]>([])
@@ -45,8 +46,8 @@ async function confirmDistribute(){if(!selected.value||!selectedRecipients.value
 async function ack(){if(!selected.value)return;await acknowledgeDocument(selected.value.documentId,'已阅');await detail(selected.value.documentId);await load()}
 async function archive(){if(!selected.value)return;await archiveDocument(selected.value.documentId,selected.value.version);ElMessage.success('已归档');await detail(selected.value.documentId);await load()}
 async function uploadDocAttachment(options:UploadRequestOptions){if(!selected.value)return;selected.value=await uploadDocumentAttachment(selected.value.documentId,options.file as globalThis.File);ElMessage.success('附件已上传')}
-async function downloadDocAttachment(id:number,name:string){const blob=await downloadDocumentAttachment(id);const url=globalThis.URL.createObjectURL(blob);const link=globalThis.document.createElement('a');link.href=url;link.download=name;link.click();globalThis.URL.revokeObjectURL(url)}
-function exportDocuments(){const header=['文号','类型','分类','主题','密级','状态','登记人ID','登记时间'];const lines=rows.value.map(row=>[row.documentNo,label[row.documentType],row.category,row.title,label[row.confidentiality]||row.confidentiality,label[row.status]||row.status,String(row.createBy),row.createTime]);const csv=[header,...lines].map(line=>line.map(cell=>`"${String(cell).replaceAll('"','""')}"`).join(',')).join('\r\n');const url=globalThis.URL.createObjectURL(new globalThis.Blob([`\uFEFF${csv}`],{type:'text/csv;charset=utf-8'}));const link=globalThis.document.createElement('a');link.href=url;link.download=`收发文-${new Date().toISOString().slice(0,10)}.csv`;link.click();globalThis.URL.revokeObjectURL(url)}
+async function downloadDocAttachment(id:number,name:string){const blob=await downloadDocumentAttachment(id);downloadBlob(blob,name)}
+function exportDocuments(){const header=['文号','类型','分类','主题','密级','状态','登记人ID','登记时间'];const lines=rows.value.map(row=>[row.documentNo,label[row.documentType],row.category,row.title,label[row.confidentiality]||row.confidentiality,label[row.status]||row.status,String(row.createBy),row.createTime]);exportCsvFile(header,lines,`收发文-${new Date().toISOString().slice(0,10)}.csv`)}
 defineExpose({open})
 </script>
 <template>

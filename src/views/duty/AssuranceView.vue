@@ -27,6 +27,7 @@ import type {
   DutyAssuranceStatus,
   DutyAssuranceTask,
 } from '@/types/dutyAssurance'
+import { downloadBlob } from '@/utils/download'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -539,12 +540,7 @@ async function uploadFile(options: UploadRequestOptions) {
 
 async function downloadAttachment(id: number, name: string) {
   const blob = await downloadDutyAssuranceAttachment(id)
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, name)
 }
 
 function exportRows() {
@@ -564,12 +560,7 @@ function exportRows() {
     .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
     .join('\r\n')
   const blob = new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `保障任务-${new Date().toISOString().slice(0, 10)}.csv`
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, `保障任务-${new Date().toISOString().slice(0, 10)}.csv`)
 }
 
 function overdue(row: DutyAssuranceTask) {

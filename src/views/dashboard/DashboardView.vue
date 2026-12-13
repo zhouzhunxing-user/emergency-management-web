@@ -21,6 +21,7 @@ import { markAllNoticesRead, markNoticeRead } from '@/api/notice'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { useAuthStore } from '@/stores/auth'
+import { findMenuTitleByRoute } from '@/utils/menu'
 import type { Workbench, WorkbenchNotice, WorkbenchRecord } from '@/types/dashboard'
 
 const router = useRouter()
@@ -39,6 +40,10 @@ const canCreate = computed(
 )
 // F-01：普通值班员无排班列表权限，工作台只暴露「我的值班」，避免跳 403
 const canViewScheduleList = computed(() => authStore.hasPermission('emg:duty:schedule:list'))
+/** 记录入口按钮文案跟随菜单管理里的真实菜单名，避免硬编码与菜单改名字后不一致 */
+const recordsMenuLabel = computed(
+  () => findMenuTitleByRoute(authStore.userInfo?.menus || [], '/duty/records') || '值守记录',
+)
 // 快捷入口与顶部按钮按菜单权限显隐，无权则不显示，杜绝点进 /403
 const canViewRecords = computed(() => authStore.hasPermission('emg:duty:record:list'))
 const canViewComm = computed(() => authStore.hasPermission('emg:duty:comm:list'))
@@ -57,6 +62,20 @@ const todoVisible = (path: string) => {
   if (path.startsWith('/duty/communications')) return canViewComm.value
   if (path.startsWith('/duty/assurance')) {
     return authStore.hasPermission('emg:duty:assurance:list')
+  }
+  // 跨模块待办：同样按目标页菜单权过滤，防进 /403
+  if (path.startsWith('/resource/ledger')) {
+    return authStore.hasPermission('resource:ledger:view') || authStore.hasPermission('resource:ledger:list')
+  }
+  if (path.startsWith('/resource/materials')) {
+    return authStore.hasPermission('resource:material:list')
+  }
+  if (path.startsWith('/plan/')) return authStore.hasPermission('plan:doc:list')
+  if (path.startsWith('/visualization/')) {
+    return (
+      authStore.hasPermission('visual:report:list') ||
+      authStore.hasPermission('emg:visual:report:list')
+    )
   }
   return true
 }
@@ -173,7 +192,7 @@ async function readAllNotices() {
       <template #actions>
         <el-button :icon="Refresh" circle title="刷新" @click="load" />
         <el-button v-if="canViewRecords" :icon="Document" @click="go('/duty/records')"
-          >信息记录</el-button
+          >{{ recordsMenuLabel }}</el-button
         >
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate">
           新增记录

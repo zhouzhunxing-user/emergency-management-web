@@ -182,6 +182,32 @@ export function reviewPlanDoc(id: number, remark?: string) {
   return request.post<void>(`/emgPlanDoc/${id}/review`, { remark })
 }
 
+/**
+ * 上级对下级预案下发指导意见（只写意见并站内信通知下级，绝不改下级预案状态）。
+ */
+export function submitPlanGuidance(id: number, comment: string) {
+  return request.post<number>(`/emgPlanDoc/${id}/guidance`, { comment })
+}
+
+/** 查询预案的上级指导意见 */
+export function listPlanGuidances(id: number) {
+  return request.get<PlanGuidance[]>(`/emgPlanDoc/${id}/guidances`)
+}
+
+/** 上级指导意见记录 */
+export interface PlanGuidance {
+  reviewId: number
+  orgId: number
+  planId: number
+  reviewType: string
+  superiorOrgId: number | null
+  superiorOrgName: string | null
+  reviewerName: string | null
+  opinion: string | null
+  reviewDate: string | null
+  createTime: string
+}
+
 export function listPlanVersions(id: number) {
   return request.get<PlanVersion[]>(`/emgPlanDoc/${id}/versions`)
 }

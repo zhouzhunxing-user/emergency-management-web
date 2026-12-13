@@ -21,6 +21,7 @@ import {
   getResultTagType,
 } from '@/config/audit'
 import type { AuditArchivePolicy, OperationLog, OperationLogQueryRequest } from '@/types/audit'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const logs = ref<OperationLog[]>([])
@@ -132,12 +133,7 @@ function objectSubText(row: OperationLog) {
 
 async function handleExport() {
   const blob = await exportOperationLogs(buildParams())
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `审计日志-${formatDate(new Date())}.csv`
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, `审计日志-${formatDate(new Date())}.csv`)
   ElMessage.success('日志已导出')
 }
 

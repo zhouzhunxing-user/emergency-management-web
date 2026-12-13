@@ -37,6 +37,7 @@ import type {
   DutyVideoQuality,
 } from '@/types/duty'
 import type { UserOption } from '@/types/system'
+import { downloadBlob } from '@/utils/download'
 
 const router = useRouter()
 const route = useRoute()
@@ -367,12 +368,7 @@ async function uploadAttachment(options: UploadRequestOptions) {
 async function saveAttachment(item: DutyPatrolAttachment) {
   try {
     const blob = await downloadDutyPatrolAttachment(item.attachmentId)
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = item.fileName
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, item.fileName)
   } catch {
     /* request 层统一提示 */
   }

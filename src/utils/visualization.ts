@@ -1,3 +1,4 @@
+import { downloadBlob } from './download'
 import type {
   EventStatQuery,
   Report,
@@ -265,12 +266,7 @@ export function queryText(query: EventStatQuery): string {
 }
 
 export function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, filename)
 }
 
 export function reportSummary(report: Report): string {

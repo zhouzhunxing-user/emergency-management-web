@@ -33,6 +33,7 @@ import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, REPLAY_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
 import type { EvalObject, EvalOutcome, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
+import { downloadBlob } from '@/utils/download'
 
 const route = useRoute()
 const router = useRouter()
@@ -274,12 +275,7 @@ async function exportTask() {
   if (!selectedId.value) return
   try {
     const blob = await downloadEvalTask(selectedId.value)
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = `${detail.value?.task.taskNo || 'eval-task'}.csv`
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, `${detail.value?.task.taskNo || 'eval-task'}.csv`)
   } catch {
     /* request 层提示 */
   }

@@ -11,6 +11,7 @@ import {
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import type { ResourceAttachment } from '@/types/resource'
+import { downloadBlob } from '@/utils/download'
 
 const props = defineProps<{
   modelValue: boolean
@@ -75,12 +76,7 @@ async function upload(options: UploadRequestOptions) {
 async function download(row: ResourceAttachment) {
   try {
     const blob = await downloadResourceAttachment(row.attachmentId)
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = row.fileName
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, row.fileName)
   } catch {
     /* request 层提示 */
   }

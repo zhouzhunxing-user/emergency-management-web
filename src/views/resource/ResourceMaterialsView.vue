@@ -53,6 +53,7 @@ import type {
   ResourceTransferLog,
   ResourceWarehouse,
 } from '@/types/resource'
+import { downloadBlob } from '@/utils/download'
 
 const route = useRoute()
 const router = useRouter()
@@ -175,14 +176,29 @@ onMounted(() => {
   applyRouteQuery()
   void reload().then(() => {
     if (route.query.create === '1') openMaterial()
+    openTransferFromQuery()
   })
 })
+
+/**
+ * 方案物资缺口「发起调拨」直达：带 materialId 与 qty 时自动打开调拨弹窗并预填，
+ * 值班员不用再手动找物资、填数量。
+ */
+function openTransferFromQuery() {
+  const materialId = Number(route.query.materialId)
+  if (!materialId) return
+  const target = materials.value.find((item) => item.materialId === materialId)
+  if (!target) return
+  openTransfer(target)
+  const qty = Number(route.query.qty)
+  if (qty > 0) transferForm.quantity = qty
+}
 
 watch(
   () => route.query,
   () => {
     applyRouteQuery()
-    void reload()
+    void reload().then(() => openTransferFromQuery())
   },
 )
 
@@ -416,12 +432,7 @@ async function importMaterialFile(options: UploadRequestOptions) {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 // ------------------------------------------------------------------ 出入库

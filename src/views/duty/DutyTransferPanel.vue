@@ -44,7 +44,7 @@ const canWork = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:tr
 const currentUserId = computed(() => auth.userInfo?.user.userId)
 const isAssignee = computed(() => !!detail.value && detail.value.task.assigneeId === currentUserId.value)
 const isRequester = (task: DutyTransferTask) => task.requesterId != null && task.requesterId === currentUserId.value
-const form = reactive({ taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: '', assigneeId: undefined as number | undefined })
+const form = reactive({ taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: '', assigneeId: undefined as number | undefined, callId: undefined as number | undefined })
 const typeLabels: Record<string, string> = { CONSULTATION: '咨询转办', COORDINATION: '工作协调', TRANSFER: '事项转接' }
 const statusLabels: Record<DutyTransferStatus, string> = { PENDING_APPROVAL: '待审批', RETURNED: '已退回', ASSIGNED: '待办理', IN_PROGRESS: '办理中', RESOLVED: '待反馈', CLOSED: '已办结', CANCELLED: '已撤回' }
 const priorityLabels: Record<string, string> = { LOW: '低', NORMAL: '普通', HIGH: '高', URGENT: '紧急' }
@@ -74,17 +74,30 @@ async function load() {
 function search() { keyword.value = keywordInput.value.trim(); page.value = 1; void load() }
 function resetFilters() { status.value = ''; keywordInput.value = ''; mine.value = false; search() }
 function resetCreate() {
-  Object.assign(form, { taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: localDateTime(new Date(Date.now() + 24 * 60 * 60 * 1000)), assigneeId: undefined })
+  Object.assign(form, { taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: localDateTime(new Date(Date.now() + 24 * 60 * 60 * 1000)), assigneeId: undefined, callId: undefined })
 }
 function localDateTime(date: Date) { const pad = (n: number) => String(n).padStart(2, '0'); return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` }
-async function openCreate() {
-  resetCreate(); createVisible.value = true
+/**
+ * 打开新建转接任务弹窗。
+ *
+ * @param prefill 从通信受理一键转接时带入的来电信息与 callId
+ */
+async function openCreate(prefill?: { title?: string; description?: string; callId?: number }) {
+  resetCreate()
+  if (prefill) {
+    Object.assign(form, {
+      title: prefill.title ?? form.title,
+      description: prefill.description ?? form.description,
+      callId: prefill.callId,
+    })
+  }
+  createVisible.value = true
   try { candidates.value = await getDutyTransferCandidates() } catch { candidates.value = [] }
 }
 async function submitCreate() {
   if (!form.assigneeId) return ElMessage.warning('请选择承办人')
   createLoading.value = true
-  try { await createDutyTransfer({ taskType: form.taskType, title: form.title, description: form.description, priority: form.priority, dueAt: form.dueAt, assigneeId: form.assigneeId }); ElMessage.success('转接任务已提交审批'); createVisible.value = false; await load() }
+  try { await createDutyTransfer({ callId: form.callId, taskType: form.taskType, title: form.title, description: form.description, priority: form.priority, dueAt: form.dueAt, assigneeId: form.assigneeId }); ElMessage.success('转接任务已提交审批'); createVisible.value = false; await load() }
   finally { createLoading.value = false }
 }
 async function openDetail(task: DutyTransferTask) {
@@ -173,6 +186,8 @@ watch(
   },
 )
 onMounted(() => { void load() })
+// 供通信受理页签内嵌与一键转接时外部调用
+defineExpose({ openCreate })
 </script>
 
 <template>

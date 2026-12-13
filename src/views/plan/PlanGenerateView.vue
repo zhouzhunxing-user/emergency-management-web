@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Edit, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
@@ -27,6 +27,9 @@ import { createMovesFromEvent } from '@/api/resource'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
+import { listExperts } from '@/api/resource'
+import type { EmergencyExpert } from '@/types/resource'
+import { buildTransferRoute } from '@/utils/share'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
 import {
@@ -42,6 +45,7 @@ import {
 
 const authStore = useAuthStore()
 const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const detailLoading = ref(false)
 const matchesLoading = ref(false)
@@ -152,6 +156,7 @@ const reviewForm = reactive<PlanReview>({
   eventId: 0,
   expertName: '',
   expertField: '',
+  expertUnit: '',
   score: 90,
   opinion: '',
   reviewDate: today(),
@@ -796,6 +801,16 @@ async function submitAdjust() {
 
 // ------------------------------------------------------------------ 出库申请
 
+/** 物资缺口常驻面板：不再只在 3 秒 Toast 一闪而过 */
+const shortfalls = ref<
+  Array<{ materialId: number; materialName: string; unit?: string; need: number; gap: number }>
+>([])
+
+/** 发起调拨：跳转物资页并自动打开调拨弹窗、预填物资与缺口数量 */
+function goTransfer(shortfall: { materialId: number; gap: number }) {
+  void router.push(buildTransferRoute(shortfall))
+}
+
 async function requestStockMoves() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) {
@@ -806,6 +821,13 @@ async function requestStockMoves() {
   try {
     const result = await createMovesFromEvent(eventId)
     const skipped = result.skipped?.length ? `；说明：${result.skipped.join('，')}` : ''
+    shortfalls.value = (result.shortfalls || []).map((item) => ({
+      materialId: item.materialId,
+      materialName: item.materialName,
+      unit: item.unit,
+      need: Number(item.need ?? 0),
+      gap: Number(item.gap ?? 0),
+    }))
     ElMessage.success(`已生成 ${result.count} 条待审批出库申请${skipped}`)
     await loadDetail(eventId)
   } catch {
@@ -941,6 +963,31 @@ async function doClose(confirmOutcomeFirst = false) {
   } finally {
     submitting.value = false
   }
+}
+
+/* ------------------------------------------------------- 专家库（下拉可选可手输） */
+const expertOptions = ref<EmergencyExpert[]>([])
+const expertLoading = ref(false)
+
+async function loadExpertOptions() {
+  if (expertLoading.value) return
+  expertLoading.value = true
+  try {
+    const data = await listExperts({ auditStatus: 'APPROVED', page: 1, pageSize: 200 })
+    expertOptions.value = data.records || []
+  } catch {
+    expertOptions.value = []
+  } finally {
+    expertLoading.value = false
+  }
+}
+
+/** 选中专家后自动带出专业领域与单位，避免重复手填 */
+function onExpertPicked(name: string) {
+  const hit = expertOptions.value.find((item) => item.expertName === name)
+  if (!hit) return
+  reviewForm.expertField = hit.field || hit.specialties || ''
+  if (hit.unit) reviewForm.expertUnit = hit.unit
 }
 
 // ------------------------------------------------------------------ 专家评价
@@ -1437,6 +1484,23 @@ async function sinkTemplate() {
               </el-table-column>
             </el-table>
 
+            <div v-if="shortfalls.length" class="shortfall-panel">
+              <div class="shortfall-head">
+                <span>物资缺口提醒（{{ shortfalls.length }} 项）</span>
+                <small>缺口不会自动补齐，可直接发起调拨或申请补充采购</small>
+              </div>
+              <div v-for="item in shortfalls" :key="item.materialId" class="shortfall-row">
+                <span class="shortfall-name">{{ item.materialName }}</span>
+                <span class="shortfall-meta"
+                  >需求 {{ item.need }}{{ item.unit || '' }} · 缺口
+                  <b>{{ item.gap }}{{ item.unit || '' }}</b></span
+                >
+                <el-button size="small" type="primary" plain @click="goTransfer(item)"
+                  >发起调拨</el-button
+                >
+              </div>
+            </div>
+
             <template v-if="stockMoves.length">
               <div class="sub-head">关联出库申请进度（{{ stockMoves.length }} 条）</div>
               <el-table :data="stockMoves" size="small">
@@ -1664,7 +1728,29 @@ async function sinkTemplate() {
               <el-row :gutter="12">
                 <el-col :span="6">
                   <el-form-item label="专家姓名">
-                    <el-input v-model="reviewForm.expertName" maxlength="40" />
+                    <el-select
+                      v-model="reviewForm.expertName"
+                      filterable
+                      allow-create
+                      default-first-option
+                      clearable
+                      placeholder="选择已审专家，或直接手输外部专家"
+                      style="width: 100%"
+                      @focus="loadExpertOptions"
+                      @change="onExpertPicked"
+                    >
+                      <el-option
+                        v-for="item in expertOptions"
+                        :key="item.expertId"
+                        :label="item.expertName"
+                        :value="item.expertName"
+                      >
+                        <span>{{ item.expertName }}</span>
+                        <small class="expert-option-hint">{{
+                          [item.field, item.unit].filter(Boolean).join(' · ')
+                        }}</small>
+                      </el-option>
+                    </el-select>
                   </el-form-item>
                 </el-col>
                 <el-col :span="6">
@@ -2285,6 +2371,62 @@ async function sinkTemplate() {
 </template>
 
 <style scoped>
+.shortfall-panel {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #f6d7a8;
+  border-radius: var(--r-card);
+  background: #fff8ec;
+}
+
+.shortfall-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #a8610a;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shortfall-head small {
+  color: #b98a44;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.shortfall-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px dashed #f0dcbc;
+}
+
+.shortfall-name {
+  min-width: 160px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.shortfall-meta {
+  flex: 1;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.shortfall-meta b {
+  color: #d97706;
+  font-family: var(--num-font);
+}
+
+.expert-option-hint {
+  float: right;
+  margin-left: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+}
+
 .plan-page {
   display: flex;
   flex-direction: column;

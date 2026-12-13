@@ -20,6 +20,10 @@ export const SOURCE_OPTIONS = [
   { label: '客服工单', value: 'CUSTOMER' },
   { label: '巡查发现', value: 'PATROL' },
   { label: '系统推送', value: 'SYSTEM' },
+  // 交接班自动汇总的跨业务事项来源
+  { label: '保障任务', value: 'ASSURANCE' },
+  { label: '转接咨诉', value: 'TRANSFER' },
+  { label: '收发文', value: 'DOCUMENT' },
 ] as const
 
 export const STATUS_OPTIONS = [

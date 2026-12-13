@@ -11,6 +11,7 @@ import {
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import type { PlanAttachment } from '@/types/plan'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 
@@ -81,12 +82,7 @@ async function upload(options: UploadRequestOptions) {
 async function download(row: PlanAttachment) {
   try {
     const blob = await downloadPlanAttachment(row.attachmentId)
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = row.fileName
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, row.fileName)
   } catch {
     /* request 层提示 */
   }

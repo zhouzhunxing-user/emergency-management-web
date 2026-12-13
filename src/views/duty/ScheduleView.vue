@@ -48,6 +48,7 @@ import type {
   DutyScheduleSuggest,
   DutySpecialDate,
 } from '@/types/dutySchedule'
+import { downloadBlob } from '@/utils/download'
 
 type ViewMode = 'matrix' | 'calendar'
 type ScheduleTab = 'month' | 'ledger' | 'my'
@@ -1094,14 +1095,7 @@ function exportSchedule() {
   const csv = [header, ...lines]
     .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
     .join('\r\n')
-  const url = globalThis.URL.createObjectURL(
-    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
-  )
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `值班排班-${activeMonth.value}.csv`
-  link.click()
-  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+  downloadBlob(new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), `值班排班-${activeMonth.value}.csv`)
 }
 
 function exportLedger() {
@@ -1126,14 +1120,7 @@ function exportLedger() {
   const csv = [header, ...lines]
     .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
     .join('\r\n')
-  const url = globalThis.URL.createObjectURL(
-    new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
-  )
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `排班台账-${ledger.value.year}.csv`
-  link.click()
-  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+  downloadBlob(new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), `排班台账-${ledger.value.year}.csv`)
 }
 
 function shiftLabel(shiftId: number | null) {  return allShiftDefinitions.value.find((shift) => shift.shiftId === shiftId)?.label || '班次'

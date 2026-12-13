@@ -3,18 +3,24 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Download, Refresh, Search } from '@element-plus/icons-vue'
+import { Download, Plus, Refresh, Search, Share } from '@element-plus/icons-vue'
 import {
   exportShareResources,
   generateShareText,
+  getShareTargets,
   listMaterials,
   listShareRecords,
   listShareRules,
+  pushShareResources,
+  saveShareTarget,
+  type ShareTargetDirectory,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { ResourceMaterial, ResourceShareRecord, ResourceShareRule } from '@/types/resource'
+import { downloadBlob, exportTextFile } from '@/utils/download'
+import { groupShareTargets, resolveShareTargets } from '@/utils/share'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -24,6 +30,9 @@ const shareTab = ref<'export' | 'records' | 'rules'>('export')
 const readOnly = computed(() => authStore.readOnly)
 const canShare = computed(
   () => !readOnly.value && authStore.hasPermission('resource:share:export'),
+)
+const canManageTarget = computed(
+  () => !readOnly.value && authStore.hasPermission('resource:share:rule'),
 )
 
 const materials = ref<ResourceMaterial[]>([])
@@ -42,7 +51,10 @@ const shareMaterials = computed(() => {
       item.ownerName?.includes(key),
   )
 })
-const shareTarget = ref('')
+
+/** 接收单位：分组多选，平台内机构与外部协作单位分开呈现 */
+const targetDirectory = ref<ShareTargetDirectory>({ internalOrgs: [], externalTargets: [] })
+const selectedTargets = ref<string[]>([])
 const shareChannel = ref('业务版移动端')
 const shareFormat = ref('CSV')
 const shareTextContent = ref('')
@@ -50,28 +62,60 @@ const shareDialog = ref(false)
 const shareChannels = ['业务版移动端', 'QQ群', '微信群', '邻省推送']
 const tableRef = ref<{ clearSelection: () => void }>()
 const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
+
+/** 分组下拉数据：平台内单位与外部协作单位分开呈现 */
+const targetGroups = computed(() => groupShareTargets(targetDirectory.value))
+const targetOrgMap = computed(
+  () => new Map(targetDirectory.value.internalOrgs.map((org) => [org.targetName, org.orgId])),
+)
+
 const channelHint = computed(() => {
-  if (shareChannel.value === '邻省推送') {
-    return '邻省推送为协议通道：当前先导出清单并生成待推送任务，实际送达以对接情况为准。'
+  if (selectedTargets.value.length === 0) {
+    return '平台内单位直发站内通知；邻省及外部协作单位走标准推送接口（未接入时如实标记为已推送（模拟））。'
   }
-  if (shareChannel.value === '微信群' || shareChannel.value === 'QQ群') {
-    return '群消息渠道：生成文本后请复制到对应群，系统仅记录共享台账。'
+  const hasInternal = selectedTargets.value.some((name) => targetOrgMap.value.has(name))
+  const hasExternal = selectedTargets.value.some((name) => !targetOrgMap.value.has(name))
+  if (hasInternal && hasExternal) {
+    return '将同时向平台内单位发站内通知、向外部协作单位走标准推送接口。'
   }
-  return '业务版移动端渠道：导出文件后可在移动端下发，系统记录共享台账。'
+  return hasInternal
+    ? '平台内单位：共享后目标单位相关人员会收到站内通知，可在资源共享中查看。'
+    : '外部协作单位：走标准推送接口，未接入真实平台时状态标记为「已推送（模拟）」。'
 })
+
+/* -------------------------------------------------- 维护常用外部协作单位 */
+const targetDialog = ref(false)
+const targetSaving = ref(false)
+const targetForm = ref({ targetName: '', contactInfo: '', targetType: 'EXTERNAL_PARTNER' })
+
 const records = ref<ResourceShareRecord[]>([])
 const rules = ref<ResourceShareRule[]>([])
 
 const SHARE_STATUS: Record<string, string> = {
-  SENT: '已推送',
-  PENDING: '待确认',
+  SIMULATED: '已推送（模拟）',
+  SENT: '已送达',
   RECEIVED: '已接收',
-  FAILED: '推送失败',
+  PENDING: '待发送',
+  FAILED: '发送失败',
 }
 const SHARE_MODE: Record<string, string> = {
   MANUAL: '人工导出',
   AUTO: '自动推送',
   AGREEMENT: '协议推送',
+  PUSH: '一键推送',
+}
+
+function shareStatusLabel(status: string) {
+  return SHARE_STATUS[status] || status
+}
+function shareModeLabel(mode: string) {
+  return SHARE_MODE[mode] || mode
+}
+function shareStatusType(status: string): 'success' | 'info' | 'warning' | 'danger' {
+  if (status === 'RECEIVED' || status === 'SENT') return 'success'
+  if (status === 'FAILED') return 'danger'
+  if (status === 'SIMULATED') return 'info'
+  return 'warning'
 }
 
 onMounted(() => {
@@ -85,6 +129,8 @@ watch(
     records.value = []
     rules.value = []
     shareSelection.value = []
+    selectedTargets.value = []
+    targetDirectory.value = { internalOrgs: [], externalTargets: [] }
     tableRef.value?.clearSelection()
     void reload()
   },
@@ -93,7 +139,7 @@ watch(
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([loadMaterials(), loadRecords(), loadRules()])
+    await Promise.all([loadMaterials(), loadRecords(), loadRules(), loadTargets()])
   } finally {
     loading.value = false
   }
@@ -123,34 +169,39 @@ async function loadRules() {
   }
 }
 
+async function loadTargets() {
+  try {
+    targetDirectory.value = await getShareTargets()
+  } catch {
+    targetDirectory.value = { internalOrgs: [], externalTargets: [] }
+  }
+}
+
 function onShareSelection(rows: ResourceMaterial[]) {
   shareSelection.value = rows
 }
 
-async function exportShare() {
+/** 一键发起共享：走完推送/模拟闭环后切到共享记录查看结果 */
+async function pushShare() {
   if (!shareSelection.value.length) {
     ElMessage.warning('请勾选要共享的资源')
     return
   }
-  if (!shareTarget.value.trim()) {
-    ElMessage.warning('请填写接收方')
+  if (!selectedTargets.value.length) {
+    ElMessage.warning('请选择接收单位')
     return
   }
   try {
-    const blob = await exportShareResources({
+    const result = await pushShareResources({
       materialIds: shareSelection.value.map((item) => item.materialId),
-      target: shareTarget.value.trim(),
+      targets: resolveShareTargets(selectedTargets.value, targetDirectory.value),
       channel: shareChannel.value,
-      mode: shareChannel.value === '邻省推送' ? 'AGREEMENT' : 'MANUAL',
-      format: shareFormat.value,
+      remark: '',
     })
-    const ext = shareFormat.value === 'TEXT' ? 'txt' : 'csv'
-    saveBlob(blob, `应急资源共享-${shareTarget.value.trim()}.${ext}`)
-    ElMessage.success(
-      shareChannel.value === '邻省推送'
-        ? '已生成共享清单并记录推送任务，实际送达以对接情况为准'
-        : '已生成共享文件并记录共享台账',
-    )
+    const parts = [`已送达 ${result.sent} 家`]
+    if (result.simulated) parts.push(`模拟推送 ${result.simulated} 家`)
+    if (result.failed) parts.push(`失败 ${result.failed} 家`)
+    ElMessage.success(`共享已发起：${parts.join('，')}`)
     await loadRecords()
     shareTab.value = 'records'
   } catch {
@@ -158,6 +209,32 @@ async function exportShare() {
   }
 }
 
+/** 导出清单：下载 CSV/文本并留痕 */
+async function exportShare() {
+  if (!shareSelection.value.length) {
+    ElMessage.warning('请勾选要共享的资源')
+    return
+  }
+  const target = selectedTargets.value.join('、') || '群消息共享'
+  try {
+    const blob = await exportShareResources({
+      materialIds: shareSelection.value.map((item) => item.materialId),
+      target,
+      channel: shareChannel.value,
+      mode: 'MANUAL',
+      format: shareFormat.value,
+    })
+    const ext = shareFormat.value === 'TEXT' ? 'txt' : 'csv'
+    downloadBlob(blob, `应急资源共享-${target}.${ext}`)
+    ElMessage.success('已导出共享清单并记录共享台账')
+    await loadRecords()
+    shareTab.value = 'records'
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+/** 生成群消息：复制到微信/QQ 群并留痕 */
 async function buildShareText() {
   if (!shareSelection.value.length) {
     ElMessage.warning('请勾选要共享的资源')
@@ -166,7 +243,7 @@ async function buildShareText() {
   try {
     shareTextContent.value = await generateShareText({
       materialIds: shareSelection.value.map((item) => item.materialId),
-      target: shareTarget.value.trim() || undefined,
+      target: selectedTargets.value.join('、') || undefined,
       channel: shareChannel.value || undefined,
     })
     shareDialog.value = true
@@ -185,20 +262,39 @@ async function copyShareText() {
   }
 }
 
-function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+function saveShareTextFile() {
+  exportTextFile(
+    shareTextContent.value,
+    `应急资源共享-群消息-${new Date().toISOString().slice(0, 10)}.txt`,
+  )
 }
 
-function shareStatusLabel(status: string) {
-  return SHARE_STATUS[status] || status
+/* ---------------------------------------------------------- 维护常用单位 */
+function openTargetDialog() {
+  targetForm.value = { targetName: '', contactInfo: '', targetType: 'EXTERNAL_PARTNER' }
+  targetDialog.value = true
 }
-function shareModeLabel(mode: string) {
-  return SHARE_MODE[mode] || mode
+
+async function submitTarget() {
+  if (!targetForm.value.targetName.trim()) {
+    ElMessage.warning('请填写协作单位名称')
+    return
+  }
+  targetSaving.value = true
+  try {
+    await saveShareTarget({
+      targetName: targetForm.value.targetName.trim(),
+      targetType: targetForm.value.targetType,
+      contactInfo: targetForm.value.contactInfo.trim() || undefined,
+    })
+    ElMessage.success('已加入常用协作单位')
+    targetDialog.value = false
+    await loadTargets()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    targetSaving.value = false
+  }
 }
 </script>
 
@@ -214,9 +310,10 @@ function shareModeLabel(mode: string) {
       </template>
       <template #actions>
         <template v-if="shareTab === 'export'">
-          <el-button v-if="canShare" @click="buildShareText">生成群消息</el-button>
-          <el-button v-if="canShare" type="primary" :icon="Download" @click="exportShare"
-            >导出共享</el-button
+          <el-button v-if="canShare" :icon="Share" @click="buildShareText">生成群消息</el-button>
+          <el-button v-if="canShare" :icon="Download" @click="exportShare">导出清单</el-button>
+          <el-button v-if="canShare" type="primary" :icon="Share" @click="pushShare"
+            >一键发起共享</el-button
           >
         </template>
       </template>
@@ -226,74 +323,104 @@ function shareModeLabel(mode: string) {
 
     <div class="page-card">
       <div v-show="shareTab === 'export'" class="tab-pane">
-          <div class="toolbar">
-            <span class="muted">勾选需要共享的物资，填写接收方后导出或生成群消息文本。</span>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-          </div>
-          <el-row :gutter="12" class="share-form">
-            <el-col :span="8">
-              <el-form-item label="接收方">
-                <el-input v-model="shareTarget" placeholder="如交投集团 / 山西省交通运输厅" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="8">
-              <el-form-item label="共享渠道">
-                <el-select v-model="shareChannel" style="width: 100%">
-                  <el-option v-for="item in shareChannels" :key="item" :label="item" :value="item" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :span="8">
-              <el-form-item label="导出格式">
-                <el-select v-model="shareFormat" style="width: 100%">
-                  <el-option label="CSV" value="CSV" />
-                  <el-option label="文本" value="TEXT" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-          </el-row>
-          <p class="muted channel-hint">{{ channelHint }}</p>
-          <div class="share-filter">
-            <el-input
-              v-model="shareKeyword"
-              placeholder="按物资名称、分类、位置、负责人筛选"
-              clearable
-              :prefix-icon="Search"
-            />
-            <span class="muted">已选 {{ shareSelection.length }} 项</span>
-          </div>
-          <el-table
-            ref="tableRef"
-            :data="shareMaterials"
-            size="small"
-            row-key="materialId"
-            empty-text="暂无物资"
-            @selection-change="onShareSelection"
+        <div class="toolbar">
+          <span class="muted"
+            >勾选需要共享的物资，选择接收单位后可直接发起共享，或生成群消息、导出清单留痕。</span
           >
-            <el-table-column type="selection" width="46" :reserve-selection="true" />
-            <el-table-column prop="materialName" label="物资" min-width="180" />
-            <el-table-column prop="categoryName" label="分类" width="110" />
-            <el-table-column label="可供共享" width="120">
-              <template #default="{ row }">{{ row.quantity }} {{ row.unit }}</template>
-            </el-table-column>
-            <el-table-column prop="location" label="存放位置" min-width="180" show-overflow-tooltip />
-            <el-table-column prop="ownerName" label="负责人" width="90" />
-          </el-table>
+          <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
+        </div>
+        <el-row :gutter="12" class="share-form">
+          <el-col :span="11">
+            <el-form-item label="接收单位">
+              <div class="target-row">
+                <el-select
+                  v-model="selectedTargets"
+                  multiple
+                  filterable
+                  allow-create
+                  default-first-option
+                  collapse-tags
+                  collapse-tags-tooltip
+                  placeholder="平台内单位 / 邻省及外部协作单位，可临时手输"
+                  style="flex: 1"
+                >
+                  <el-option-group
+                    v-for="group in targetGroups"
+                    :key="group.key"
+                    :label="group.label"
+                  >
+                    <el-option
+                      v-for="name in group.names"
+                      :key="`${group.key}-${name}`"
+                      :label="name"
+                      :value="name"
+                    />
+                  </el-option-group>
+                </el-select>
+                <el-button v-if="canManageTarget" :icon="Plus" @click="openTargetDialog"
+                  >维护常用单位</el-button
+                >
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col :span="6">
+            <el-form-item label="共享渠道">
+              <el-select v-model="shareChannel" style="width: 100%">
+                <el-option v-for="item in shareChannels" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="7">
+            <el-form-item label="导出格式">
+              <el-select v-model="shareFormat" style="width: 100%">
+                <el-option label="CSV" value="CSV" />
+                <el-option label="文本" value="TEXT" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <p class="muted channel-hint">{{ channelHint }}</p>
+        <div class="share-filter">
+          <el-input
+            v-model="shareKeyword"
+            placeholder="按物资名称、分类、位置、负责人筛选"
+            clearable
+            :prefix-icon="Search"
+          />
+          <span class="muted">已选 {{ shareSelection.length }} 项</span>
+        </div>
+        <el-table
+          ref="tableRef"
+          :data="shareMaterials"
+          size="small"
+          row-key="materialId"
+          empty-text="暂无物资"
+          @selection-change="onShareSelection"
+        >
+          <el-table-column type="selection" width="46" :reserve-selection="true" />
+          <el-table-column prop="materialName" label="物资" min-width="180" />
+          <el-table-column prop="categoryName" label="分类" width="110" />
+          <el-table-column label="可供共享" width="120">
+            <template #default="{ row }">{{ row.quantity }} {{ row.unit }}</template>
+          </el-table-column>
+          <el-table-column prop="location" label="存放位置" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="ownerName" label="负责人" width="90" />
+        </el-table>
       </div>
 
-        <div v-show="shareTab === 'records'" class="tab-pane pane-flex">
-          <div class="toolbar">
-            <span class="muted">共 {{ records.length }} 条共享记录</span>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-          </div>
-          <div class="pane-table">
-            <el-table
-              :data="records"
-              size="small"
-              row-key="recordId"
-              empty-text="暂无共享记录"
-              height="100%"
-            >
+      <div v-show="shareTab === 'records'" class="tab-pane pane-flex">
+        <div class="toolbar">
+          <span class="muted">共 {{ records.length }} 条共享记录</span>
+          <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
+        </div>
+        <div class="pane-table">
+          <el-table
+            :data="records"
+            size="small"
+            row-key="recordId"
+            empty-text="暂无共享记录"
+            height="100%"
+          >
             <el-table-column prop="target" label="接收方" min-width="170" />
             <el-table-column prop="channel" label="渠道" width="130" />
             <el-table-column label="方式" width="100">
@@ -302,18 +429,9 @@ function shareModeLabel(mode: string) {
             <el-table-column prop="scope" label="共享内容" min-width="240" show-overflow-tooltip />
             <el-table-column prop="format" label="格式" width="70" align="center" />
             <el-table-column prop="operator" label="操作人" width="90" />
-            <el-table-column label="状态" width="95" align="center">
+            <el-table-column label="状态" width="120" align="center">
               <template #default="{ row }">
-                <el-tag
-                  :type="
-                    row.recordStatus === 'RECEIVED'
-                      ? 'success'
-                      : row.recordStatus === 'FAILED'
-                        ? 'danger'
-                        : 'warning'
-                  "
-                  size="small"
-                >
+                <el-tag :type="shareStatusType(row.recordStatus)" size="small" effect="light">
                   {{ shareStatusLabel(row.recordStatus) }}
                 </el-tag>
               </template>
@@ -322,29 +440,28 @@ function shareModeLabel(mode: string) {
               <template #default="{ row }">{{ formatDateTime(row.shareTime) }}</template>
             </el-table-column>
           </el-table>
+        </div>
+      </div>
+
+      <div v-show="shareTab === 'rules'" class="tab-pane pane-flex">
+        <div class="toolbar">
+          <span class="muted"
+            >规则统一在业务配置维护；自动/协议共享命中后按规则推送外部协作单位。</span
+          >
+          <div class="toolbar-right">
+            <el-button v-if="canConfig" type="primary" @click="router.push('/config?tab=resource')"
+              >去业务配置维护</el-button
+            >
           </div>
         </div>
-
-        <div v-show="shareTab === 'rules'" class="tab-pane pane-flex">
-          <div class="toolbar">
-            <span class="muted">规则统一在业务配置维护；本期仅做配置与记录，实际推送通道未接入。</span>
-            <div class="toolbar-right">
-              <el-button
-                v-if="canConfig"
-                type="primary"
-                @click="router.push('/config?tab=resource')"
-                >去业务配置维护</el-button
-              >
-            </div>
-          </div>
-          <div class="pane-table">
-            <el-table
-              :data="rules"
-              size="small"
-              row-key="ruleId"
-              empty-text="暂无共享规则"
-              height="100%"
-            >
+        <div class="pane-table">
+          <el-table
+            :data="rules"
+            size="small"
+            row-key="ruleId"
+            empty-text="暂无共享规则"
+            height="100%"
+          >
             <el-table-column prop="ruleName" label="规则" min-width="200" />
             <el-table-column prop="target" label="共享对象" min-width="180" />
             <el-table-column prop="categories" label="分类" width="160" />
@@ -355,16 +472,38 @@ function shareModeLabel(mode: string) {
               <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
             </el-table-column>
             <el-table-column prop="note" label="说明" min-width="220" show-overflow-tooltip />
-            </el-table>
-          </div>
+          </el-table>
         </div>
+      </div>
     </div>
 
     <el-dialog v-model="shareDialog" title="群消息文本" width="560px">
       <el-input v-model="shareTextContent" type="textarea" :rows="10" readonly />
       <template #footer>
         <el-button @click="shareDialog = false">关闭</el-button>
+        <el-button @click="saveShareTextFile">保存为文件</el-button>
         <el-button type="primary" @click="copyShareText">复制文本</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="targetDialog" title="维护常用协作单位" width="480px" destroy-on-close>
+      <el-form label-position="top">
+        <el-form-item label="单位名称" required>
+          <el-input v-model="targetForm.targetName" maxlength="120" show-word-limit />
+        </el-form-item>
+        <el-form-item label="单位类型">
+          <el-radio-group v-model="targetForm.targetType">
+            <el-radio-button value="NEIGHBOR_PROVINCE">邻省交通厅</el-radio-button>
+            <el-radio-button value="EXTERNAL_PARTNER">外部联动单位</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="联系方式（选填）">
+          <el-input v-model="targetForm.contactInfo" maxlength="120" placeholder="值班电话 / 联络人" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="targetDialog = false">取消</el-button>
+        <el-button type="primary" :loading="targetSaving" @click="submitTarget">保存</el-button>
       </template>
     </el-dialog>
   </section>
@@ -430,6 +569,12 @@ function shareModeLabel(mode: string) {
 }
 .share-form {
   margin-bottom: 8px;
+}
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
 .share-filter {
   display: flex;

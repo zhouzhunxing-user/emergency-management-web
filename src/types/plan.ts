@@ -130,6 +130,14 @@ export interface PlanDoc {
   staff?: PlanStaffRule[]
   basisDocs?: PlanBasisDoc[]
   versions?: PlanVersion[]
+  /** 上级对下级预案下发的指导意见（只读展示，不改主数据） */
+  guidances?: Array<{
+    reviewId: number
+    superiorOrgName?: string | null
+    reviewerName?: string | null
+    opinion?: string | null
+    createTime: string
+  }>
   createTime?: string
   updateTime?: string
 }
@@ -250,6 +258,8 @@ export interface PlanReview {
   disposalId?: number
   expertName: string
   expertField?: string
+  /** 专家所属单位：从专家库选中时自动带出，仅用于界面提示 */
+  expertUnit?: string
   score?: number
   opinion: string
   reviewDate?: string

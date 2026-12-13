@@ -37,6 +37,7 @@ import type {
   EvalTask,
   EvalTaskDetail,
 } from '@/types/evaluation'
+import { downloadBlob } from '@/utils/download'
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -358,12 +359,7 @@ async function exportTask() {
   if (!selectedId.value) return
   try {
     const blob = await downloadEvalTask(selectedId.value)
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = `${detail.value?.task.taskNo || 'eval-task'}.csv`
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, `${detail.value?.task.taskNo || 'eval-task'}.csv`)
   } catch {
     /* request 层提示 */
   }

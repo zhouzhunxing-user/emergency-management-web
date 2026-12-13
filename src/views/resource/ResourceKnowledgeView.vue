@@ -21,6 +21,7 @@ import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { CommonAttachment, KnowledgeDoc, KnowledgeVersion } from '@/types/resource'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -289,12 +290,7 @@ function formatSize(size: number) {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 function docStatusLabel(status: string) {

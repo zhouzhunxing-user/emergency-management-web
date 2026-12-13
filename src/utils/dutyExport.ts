@@ -1,3 +1,4 @@
+import { exportCsvFile } from './download'
 import type { DutyRecord } from '@/types/duty'
 import { getSourceLabel, getStatusLabel, getTypeLabel } from '@/config/duty'
 
@@ -38,14 +39,5 @@ export function exportDutyRecordsCsv(records: DutyRecord[]) {
     record.contactName || '',
     record.contactPhone || '',
   ])
-  const csv = [header, ...rows]
-    .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `值班事项台账-${new Date().toISOString().slice(0, 10)}.csv`
-  link.click()
-  URL.revokeObjectURL(url)
+  exportCsvFile(header, rows, `值班事项台账-${new Date().toISOString().slice(0, 10)}.csv`)
 }

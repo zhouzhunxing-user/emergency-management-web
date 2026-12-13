@@ -72,6 +72,7 @@ const directForm = reactive<ComplaintDirectInput & { focusFlag: boolean }>({
   contactNumber: '',
   title: '',
   content: '',
+  callId: undefined,
   sourceOrderNo: '',
   assigneeId: undefined,
   focusFlag: false,
@@ -330,16 +331,23 @@ async function resyncCallback() {
 }
 
 /* ------------------------------------------------------- 登记投诉工单 */
-async function openDirect() {
+/**
+ * 打开投诉登记弹窗。
+ *
+ * @param prefill 从通信受理一键转投诉时带入的来电信息与 callId
+ */
+async function openDirect(prefill?: Partial<ComplaintDirectInput> & { focusFlag?: boolean }) {
   if (!canRegister.value) return
   Object.assign(directForm, {
     callerName: '',
     contactNumber: '',
     title: '',
     content: '',
+    callId: undefined,
     sourceOrderNo: '',
     assigneeId: undefined,
     focusFlag: false,
+    ...(prefill || {}),
   })
   directVisible.value = true
   directCandidates.value = []
@@ -364,6 +372,7 @@ async function saveDirect() {
       contactNumber: directForm.contactNumber?.trim() || undefined,
       title: directForm.title.trim(),
       content: directForm.content.trim(),
+      callId: directForm.callId,
       sourceOrderNo: directForm.sourceOrderNo?.trim() || undefined,
       assigneeId: canDispatch.value ? directForm.assigneeId : undefined,
       focusFlag: directForm.focusFlag,
@@ -428,8 +437,8 @@ onMounted(() => {
   void loadMode()
 })
 
-// 供外部（含单测）按工单打开详情抽屉
-defineExpose({ open })
+// 供外部（含单测）按工单打开详情抽屉、或从通信受理带入来电信息直接转投诉
+defineExpose({ open, openDirect })
 </script>
 
 <template>

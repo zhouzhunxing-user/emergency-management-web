@@ -29,6 +29,9 @@ import {
   listPlanDrills,
   listPlanRefDocs,
   listPlanVersions,
+  listPlanGuidances,
+  submitPlanGuidance,
+  type PlanGuidance,
   publishPlanDoc,
   reviewPlanDoc,
   submitPlanDoc,
@@ -44,6 +47,7 @@ import {
   type PlanSummary,
   type PlanVersion,
 } from '@/types/plan'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -279,12 +283,7 @@ async function exportDocs() {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 function openCreateDoc() {
@@ -314,6 +313,16 @@ async function openDetail(row: PlanDoc) {
     const [doc, versions] = await Promise.all([getPlanDoc(planId), listPlanVersions(planId)])
     detailDoc.value = doc
     detailVersions.value = versions
+    detailGuidances.value = []
+    if (doc.guidances?.length) {
+      detailGuidances.value = doc.guidances as PlanGuidance[]
+    } else {
+      try {
+        detailGuidances.value = await listPlanGuidances(planId)
+      } catch {
+        detailGuidances.value = []
+      }
+    }
   } catch {
     /* request 层提示 */
   } finally {
@@ -489,6 +498,54 @@ async function removeDoc(row: PlanDoc) {
     await loadSummary()
   } catch {
     /* request 层提示 */
+  }
+}
+
+/* ------------------------------------------------------- 上级指导意见（FLOW-04） */
+const guidanceVisible = ref(false)
+const guidanceSaving = ref(false)
+const guidanceComment = ref('')
+const guidanceTarget = ref<PlanDoc>()
+const detailGuidances = ref<PlanGuidance[]>([])
+
+/** 上级视角：含下级视图且预案属于下级机构时，只能下发指导意见，不能审批/发布/编辑 */
+const canGuideDetail = computed(() => {
+  const doc = detailDoc.value
+  if (!doc || !readOnly.value) return false
+  if (doc.orgId === authStore.userInfo?.currentOrgId) return false
+  return authStore.hasPermission('plan:doc:list') || authStore.hasPermission('plan:doc:approve')
+})
+
+function openGuidance() {
+  const doc = detailDoc.value
+  if (!doc?.planId) return
+  guidanceTarget.value = doc
+  guidanceComment.value = ''
+  guidanceVisible.value = true
+}
+
+async function submitGuidance() {
+  const doc = guidanceTarget.value
+  if (!doc?.planId || guidanceSaving.value) return
+  const comment = guidanceComment.value.trim()
+  if (!comment) {
+    ElMessage.warning('请填写指导意见')
+    return
+  }
+  if (comment.length > 1000) {
+    ElMessage.warning('指导意见不能超过 1000 字')
+    return
+  }
+  guidanceSaving.value = true
+  try {
+    await submitPlanGuidance(doc.planId, comment)
+    ElMessage.success('指导意见已下发，下级单位将收到站内通知')
+    guidanceVisible.value = false
+    detailGuidances.value = await listPlanGuidances(doc.planId)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    guidanceSaving.value = false
   }
 }
 
@@ -1243,6 +1300,22 @@ function text(value?: string | number | null) {
             </el-table-column>
           </el-table>
 
+          <template v-if="detailGuidances.length">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">上级指导意见</h4>
+            </div>
+            <div class="guidance-list">
+              <div v-for="item in detailGuidances" :key="item.reviewId" class="guidance-item">
+                <div class="guidance-head">
+                  <span class="guidance-org">{{ item.superiorOrgName || '上级单位' }}</span>
+                  <span class="muted">{{ item.reviewerName || '—' }}</span>
+                  <span class="guidance-time">{{ formatDateTime(item.createTime) }}</span>
+                </div>
+                <p class="guidance-text">{{ item.opinion }}</p>
+              </div>
+            </div>
+          </template>
+
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">版本记录</h4></div>
           <el-table :data="detailVersions" size="small" empty-text="暂无版本记录">
             <el-table-column prop="version" label="版本" width="90" align="center" />
@@ -1260,14 +1333,44 @@ function text(value?: string | number | null) {
       </div>
       <template v-if="detailDoc" #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button v-if="canGuideDetail" type="primary" @click="openGuidance"
+          >下发指导意见</el-button
+        >
         <el-button
-          v-if="detailDoc.status === 'PUBLISHED' && canDocReview"
+          v-if="detailDoc.status === 'PUBLISHED' && canDocReview && !readOnly"
           type="primary"
           @click="openReview(detailDoc)"
           >复审登记</el-button
         >
       </template>
     </el-drawer>
+
+    <el-dialog v-model="guidanceVisible" title="下发指导意见" width="520px" align-center>
+      <p v-if="guidanceTarget" class="muted guidance-target">
+        {{ guidanceTarget.planName }}（{{ guidanceTarget.orgName || '下级单位' }}）
+      </p>
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="指导意见仅通知下级单位，不会修改下级预案状态"
+        class="guidance-alert"
+      />
+      <el-input
+        v-model="guidanceComment"
+        type="textarea"
+        :rows="5"
+        maxlength="1000"
+        show-word-limit
+        placeholder="请填写督导意见或修改要求，下发后下级单位将收到站内通知"
+      />
+      <template #footer>
+        <el-button @click="guidanceVisible = false">取消</el-button>
+        <el-button type="primary" :loading="guidanceSaving" @click="submitGuidance"
+          >确认下发</el-button
+        >
+      </template>
+    </el-dialog>
 
     <!-- 统一审核弹窗：通过 / 驳回同一入口 -->
     <el-dialog v-model="auditVisible" title="预案审核" width="480px" align-center>
@@ -1583,6 +1686,54 @@ function text(value?: string | number | null) {
 </template>
 
 <style scoped>
+.guidance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guidance-item {
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--r-card);
+  background: var(--panel);
+}
+
+.guidance-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.guidance-org {
+  color: var(--ink-1);
+  font-weight: 500;
+}
+
+.guidance-time {
+  margin-left: auto;
+  color: var(--ink-4);
+  font-family: var(--num-font);
+}
+
+.guidance-text {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.guidance-target {
+  margin: 0 0 8px;
+}
+
+.guidance-alert {
+  margin-bottom: 10px;
+}
+
 .plan-page {
   gap: var(--space-3);
 }

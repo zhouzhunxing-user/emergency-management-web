@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
@@ -33,8 +34,10 @@ import {
   type PlanTemplateLog,
   type PlanVariable,
 } from '@/types/plan'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 
@@ -75,6 +78,19 @@ const canDelete = computed(() => writable.value && can('plan:template:delete'))
 const canPublish = computed(() => writable.value && can('plan:template:publish'))
 const canFeedback = computed(() => writable.value && can('plan:template:feedback'))
 const canExport = computed(() => can('plan:template:export'))
+/** 用模板编制预案：需预案创建或编制权限，且当前为可写本级视图 */
+const canCompose = computed(
+  () => writable.value && (can('plan:doc:create') || can('plan:doc:compose')),
+)
+
+/** 行内直通编制：跳到预案编辑器并自动进入模板模式、回填该模板 */
+function composeFromTemplate(row: { templateId?: number }) {
+  if (!row.templateId || !canCompose.value) return
+  void router.push({
+    path: '/plan/editor',
+    query: { mode: 'template', templateId: String(row.templateId) },
+  })
+}
 
 const keyword = ref('')
 const eventType = ref('')
@@ -261,12 +277,7 @@ function logActionLabel(action: string) {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 // ------------------------------------------------------------------ 新建 / 编辑
@@ -691,6 +702,13 @@ async function submitFeedback() {
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openView(row)">查看</el-button>
+            <el-button
+              v-if="canCompose && row.status === 'PUBLISHED'"
+              link
+              type="primary"
+              @click="composeFromTemplate(row)"
+              >用此模板编制</el-button
+            >
             <el-button v-if="canEdit && isLocalRow(row)" link type="primary" @click="openTemplate(row)"
               >编辑</el-button
             >

@@ -84,6 +84,7 @@ import type {
   DutyPendingShift,
   DutyShiftContext,
 } from '@/types/duty'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -834,12 +835,7 @@ async function handleUpload(options: UploadRequestOptions) {
 
 async function downloadAttachment(attachment: DutyHandoverAttachment) {
   const blob = await downloadDutyHandoverAttachment(attachment.attachmentId)
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = attachment.fileName
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, attachment.fileName)
 }
 
 async function openDetail(id: number) {
@@ -867,10 +863,54 @@ function isAssignable(item: DutyHandoverItem) {
   )
 }
 
+/**
+ * 待交接事项一键跳转核查：值守记录/巡查/保障任务/转接咨诉/待办公文各回各家，
+ * 交接时不用再翻菜单找入口。
+ *
+ * @param item 交接事项
+ */
 function openRecord(item: DutyHandoverItem) {
+  if (item.source === 'ASSURANCE') {
+    void router.push({ path: '/duty/assurance', query: { taskId: String(item.sourceRefId ?? '') } })
+    return
+  }
+  if (item.source === 'TRANSFER') {
+    void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
+    return
+  }
+  if (item.source === 'DOCUMENT') {
+    void router.push({ path: '/duty/records', query: { documents: '1' } })
+    return
+  }
+  if (item.source === 'PATROL' && !item.recordId) {
+    void router.push({ path: '/duty/patrols' })
+    return
+  }
   if (item.recordId && item.currentRecordStatus) {
     void router.push({ path: '/duty/records', query: { recordId: String(item.recordId) } })
   }
+}
+
+/** 待交接业务事项分组统计：值守记录 / 未巡查 / 保障任务 / 转接咨诉 / 待办公文 */
+const handoverGroups = computed(() => {
+  const groups = [
+    { key: 'RECORD', label: '值守记录', count: 0, path: '/duty/records' },
+    { key: 'PATROL', label: '未巡查', count: 0, path: '/duty/patrols' },
+    { key: 'ASSURANCE', label: '保障任务', count: 0, path: '/duty/assurance' },
+    { key: 'TRANSFER', label: '转接咨诉', count: 0, path: '/duty/communications?tab=TRANSFER' },
+    { key: 'DOCUMENT', label: '待办公文', count: 0, path: '/duty/records?documents=1' },
+  ]
+  const map = new Map(groups.map((group) => [group.key, group]))
+  for (const item of detailData.value?.items || []) {
+    const key = item.source === 'PATROL' ? 'PATROL' : (item.source || 'RECORD')
+    const group = map.get(key) ?? map.get('RECORD')!
+    group.count += 1
+  }
+  return groups.filter((group) => group.count > 0)
+})
+
+function goHandoverGroup(path: string) {
+  void router.push(path)
 }
 
 function printHandover(handover: DutyHandover) {
@@ -973,12 +1013,7 @@ function exportActive() {
     .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
     .join('\n')
   const blob = new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' })
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `交接班-${active.value.handoverNo}.csv`
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, `交接班-${active.value.handoverNo}.csv`)
 }
 
 function formatFileSize(size: number) {
@@ -1788,6 +1823,24 @@ function formatFileSize(size: number) {
             formatDateTime(detailData.confirmedAt)
           }}</el-descriptions-item>
         </el-descriptions>
+        <section v-if="handoverGroups.length" class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">待交接业务事项</h4>
+            <span class="muted">点击分组直达对应业务核查</span>
+          </div>
+          <div class="handover-groups">
+            <button
+              v-for="group in handoverGroups"
+              :key="group.key"
+              type="button"
+              class="handover-group"
+              @click="goHandoverGroup(group.path)"
+            >
+              <span class="handover-group__label">{{ group.label }}</span>
+              <b class="handover-group__count">{{ group.count }}</b>
+            </button>
+          </div>
+        </section>
         <section class="app-drawer-section">
           <div class="app-drawer-section__head">
             <h4 class="app-drawer-section__title">值班记事</h4>
@@ -1950,6 +2003,39 @@ function formatFileSize(size: number) {
 </template>
 
 <style scoped>
+.handover-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.handover-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.handover-group:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft, #eef6ff);
+}
+
+.handover-group__count {
+  color: var(--brand);
+  font-family: var(--num-font);
+  font-size: 13px;
+}
+
 .workflow-alert {
   margin-bottom: 16px;
 }

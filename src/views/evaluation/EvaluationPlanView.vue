@@ -31,6 +31,7 @@ import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
 import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 import type { PlanDoc } from '@/types/plan'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -345,12 +346,7 @@ async function exportTask() {
   if (!detail.value?.task.taskId) return
   try {
     const blob = await downloadEvalTask(detail.value.task.taskId)
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = `${detail.value.task.taskNo || 'eval-task'}.csv`
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, `${detail.value.task.taskNo || 'eval-task'}.csv`)
   } catch {
     /* request 层提示 */
   }

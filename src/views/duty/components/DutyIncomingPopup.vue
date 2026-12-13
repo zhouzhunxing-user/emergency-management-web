@@ -25,6 +25,10 @@ const emit = defineEmits<{
   hangup: [callId: number]
   transcribe: [callId: number]
   register: [payload: { callId: number; category: DutyCallCategory; content: string }]
+  /** 一键分流：直接转投诉工单（自动带入来电信息与 callId） */
+  toComplaint: [payload: { callId: number; content: string }]
+  /** 一键分流：直接转接咨诉（自动带入来电信息与 callId） */
+  toTransfer: [payload: { callId: number; content: string }]
   close: []
 }>()
 
@@ -173,7 +177,17 @@ function close() {
           :loading="registering"
           :disabled="!canRegister || !writable"
           @click="submitRegister"
-          >{{ category === 'COMPLAINT' ? '生成投诉工单' : '登记并同步信息记录' }}</el-button
+          >登记值守记录</el-button
+        >
+        <el-button
+          :disabled="!canRegister || !writable"
+          @click="emit('toComplaint', { callId: call!.callId, content })"
+          >转投诉工单</el-button
+        >
+        <el-button
+          :disabled="!canRegister || !writable"
+          @click="emit('toTransfer', { callId: call!.callId, content })"
+          >转接咨诉</el-button
         >
       </div>
       <el-input

@@ -99,6 +99,8 @@ export interface ComplaintDirectInput {
   contactNumber?: string
   title: string
   content: string
+  /** 关联来电ID：从通信受理一键转投诉时复用原通话与台账 */
+  callId?: number
   sourceOrderNo?: string
   assigneeId?: number
   focusFlag?: boolean

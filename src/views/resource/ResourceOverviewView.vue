@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { ResourceMapPoint, ResourceSummary } from '@/types/resource'
+import { downloadBlob } from '@/utils/download'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -168,12 +169,7 @@ function openQuickCreate() {
 async function exportCsv() {
   try {
     const blob = await exportResourceOverview()
-    const url = globalThis.URL.createObjectURL(blob)
-    const anchor = globalThis.document.createElement('a')
-    anchor.href = url
-    anchor.download = '应急资源清单.csv'
-    anchor.click()
-    globalThis.URL.revokeObjectURL(url)
+    downloadBlob(blob, '应急资源清单.csv')
   } catch {
     /* request 层统一提示 */
   }

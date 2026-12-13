@@ -22,7 +22,6 @@ import type {
   ResourceTemplate,
   ResourceTransfer,
   ResourceTransferLog,
-  ResourceAttachment,
   ResourceWarehouse,
   StaffCert,
   TransportCompany,
@@ -453,6 +452,16 @@ export function createMovesFromEvent(eventId: number) {
     count: number
     created: { moveId: number; materialName: string; quantity: number; unit: string }[]
     skipped: string[]
+    /** 缺口明细：需求大于可用库存时返回，供方案页常驻展示并发起调拨 */
+    shortfalls?: Array<{
+      materialId: number
+      materialName: string
+      unit?: string
+      need: number
+      alreadyRequested?: number
+      requestedNow?: number
+      gap: number
+    }>
   }>(`/emgResourceMaterial/moves/from-event/${eventId}`)
 }
 
@@ -570,28 +579,17 @@ export function exportTransferPlan() {
   return request.download('/emgResourceMaterial/transfers/export')
 }
 
-export function listResourceAttachments(bizType: string, bizId: number) {
-  return request.get<ResourceAttachment[]>(
-    `/emgResourceAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
-  )
-}
-
-export function uploadResourceAttachment(bizType: string, bizId: number, file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  return request.upload<number>(
-    `/emgResourceAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
-    form,
-  )
-}
-
-export function downloadResourceAttachment(id: number) {
-  return request.download(`/emgResourceAttachment/${id}/download`)
-}
-
-export function deleteResourceAttachment(id: number) {
-  return request.delete<void>(`/emgResourceAttachment/${id}`)
-}
+// 附件 API 已统一迁至 @/api/attachment，此处保留 re-export 兼容历史引用
+export {
+  listResourceAttachments,
+  uploadResourceAttachment,
+  downloadResourceAttachment,
+  deleteResourceAttachment,
+  listCommonAttachments,
+  uploadCommonAttachment,
+  downloadCommonAttachment,
+  deleteCommonAttachment,
+} from './attachment'
 
 // ------------------------------------------------------------------ 知识文献与共享
 
@@ -621,28 +619,7 @@ export function getKnowledgeDoc(id: number) {
 
 // ------------------------------------------------------------------ 统一附件
 
-export function listCommonAttachments(bizType: string, bizId: number) {
-  return request.get<CommonAttachment[]>(
-    `/emgAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
-  )
-}
 
-export function uploadCommonAttachment(bizType: string, bizId: number, file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  return request.upload<number>(
-    `/emgAttachment?bizType=${encodeURIComponent(bizType)}&bizId=${bizId}`,
-    form,
-  )
-}
-
-export function downloadCommonAttachment(id: number) {
-  return request.download(`/emgAttachment/${id}/download`)
-}
-
-export function deleteCommonAttachment(id: number) {
-  return request.delete<void>(`/emgAttachment/${id}`)
-}
 
 export function saveKnowledgeDoc(data: Partial<KnowledgeDoc>) {
   return data.docId
@@ -692,6 +669,47 @@ export function exportShareResources(data: {
   format: string
 }) {
   return request.downloadPost('/emgResourceKnowledge/share/export', data)
+}
+
+/** 共享目标目录：平台内机构 + 预置/自建外部协作单位 */
+export interface ShareTargetDirectory {
+  internalOrgs: Array<{ targetName: string; orgId: number; group: 'INTERNAL' }>
+  externalTargets: Array<{
+    targetId: number
+    targetName: string
+    targetType: string
+    channelDefault: string
+    contactInfo: string | null
+    group: 'EXTERNAL'
+  }>
+}
+
+export function getShareTargets() {
+  return request.get<ShareTargetDirectory>('/emgResourceKnowledge/share/targets')
+}
+
+export function saveShareTarget(data: {
+  targetName: string
+  targetType?: string
+  channelDefault?: string
+  contactInfo?: string
+}) {
+  return request.post<number>('/emgResourceKnowledge/share/targets', data)
+}
+
+/** 一键发起共享：逐目标推送并落共享台账 */
+export function pushShareResources(data: {
+  materialIds: number[]
+  targets: Array<{ targetName: string; targetOrgId?: number; targetType?: string }>
+  channel?: string
+  remark?: string
+}) {
+  return request.post<{
+    records: Array<{ recordId: number; target: string; status: string }>
+    sent: number
+    simulated: number
+    failed: number
+  }>('/emgResourceKnowledge/share/push', data)
 }
 
 export function generateShareText(data: {

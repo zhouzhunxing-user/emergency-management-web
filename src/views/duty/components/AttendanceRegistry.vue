@@ -26,6 +26,7 @@ import type {
   Personnel,
 } from '@/api/dutyAttendanceRegistry'
 import { useAuthStore } from '@/stores/auth'
+import { downloadBlob } from '@/utils/download'
 
 const auth = useAuthStore()
 const canEdit = computed(
@@ -234,14 +235,7 @@ function pickFile(event: Event) {
   } else file.value = value
 }
 function download(text: string, filename: string) {
-  const url = globalThis.URL.createObjectURL(
-    new globalThis.Blob([text], { type: 'text/csv;charset=utf-8' }),
-  )
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+  downloadBlob(new globalThis.Blob([text], { type: 'text/csv;charset=utf-8' }), filename)
 }
 async function exportCsv(template = false) {
   const scope = auth.scopeVersion

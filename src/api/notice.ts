@@ -15,6 +15,20 @@ export function getMyNotices(unreadOnly = false, limit = 8) {
   )
 }
 
+/**
+ * 当前用户未读通知数，供顶栏铃铛角标使用。
+ */
+export function getUnreadNoticeCount() {
+  return request.get<number>('/emgDutyNotice/unread-count')
+}
+
+/**
+ * 我的通知列表（未读优先）。
+ */
+export function listNotices(unreadOnly = false, limit = 50) {
+  return getMyNotices(unreadOnly, limit)
+}
+
 export function markNoticeRead(noticeId: number) {
   return request.post<void>(`/emgDutyNotice/${noticeId}/read`)
 }

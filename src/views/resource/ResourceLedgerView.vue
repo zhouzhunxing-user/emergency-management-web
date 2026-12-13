@@ -68,6 +68,7 @@ import type {
   TransportDriver,
   TransportVehicle,
 } from '@/types/resource'
+import { downloadBlob } from '@/utils/download'
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -532,12 +533,7 @@ async function importOrgs(options: UploadRequestOptions) {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 // ------------------------------------------------------------------ 协同

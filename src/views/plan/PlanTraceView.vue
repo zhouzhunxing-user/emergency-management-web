@@ -41,6 +41,7 @@ import {
   type PlanTemplate,
   type PlanVersion,
 } from '@/types/plan'
+import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -499,12 +500,7 @@ async function exportCases() {
 }
 
 function saveBlob(blob: globalThis.Blob, fileName: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const anchor = globalThis.document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, fileName)
 }
 
 // ------------------------------------------------------------------ 展示

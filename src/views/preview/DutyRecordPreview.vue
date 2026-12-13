@@ -15,6 +15,7 @@ import {
 import PreviewNav from './PreviewNav.vue'
 import { loadSyncedRecords } from './dutyPreviewSync'
 import { useCompactViewport } from './useCompactViewport'
+import { downloadBlob } from '@/utils/download'
 
 type RecordType = 'PHONE' | 'VISITOR' | 'POWER' | 'ROAD' | 'EQUIPMENT' | 'ZERO' | 'WEATHER'
 type SourceType = 'MANUAL' | 'VOICE' | 'CUSTOMER' | 'PATROL' | 'SYSTEM'
@@ -512,12 +513,7 @@ function exportRecords() {
     .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
     .join('\n')
   const blob = new globalThis.Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' })
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = `值班事项台账-20261129.csv`
-  link.click()
-  globalThis.URL.revokeObjectURL(url)
+  downloadBlob(blob, `值班事项台账-20261129.csv`)
 }
 
 function printRecord(record: PreviewRecord) {

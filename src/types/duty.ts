@@ -10,7 +10,19 @@ export type DutyRecordType =
   | 'WEATHER'
   | 'SHIFT_LOG'
   | 'ASSURANCE_TASK'
-export type DutySourceType = 'MANUAL' | 'VOICE' | 'CUSTOMER' | 'PATROL' | 'SYSTEM'
+/**
+ * 事项来源。ASSURANCE / TRANSFER / DOCUMENT 为交接班自动汇总的跨业务事项来源，
+ * 只出现在交接单里，不会写进信息记录主表。
+ */
+export type DutySourceType =
+  | 'MANUAL'
+  | 'VOICE'
+  | 'CUSTOMER'
+  | 'PATROL'
+  | 'SYSTEM'
+  | 'ASSURANCE'
+  | 'TRANSFER'
+  | 'DOCUMENT'
 export type DutyRecordStatus =
   'PENDING' | 'PROCESSING' | 'PENDING_REVIEW' | 'COMPLETED' | 'ARCHIVED'
 export type DutyRecordReviewStatus = 'NOT_REQUIRED' | 'PENDING' | 'APPROVED' | 'RETURNED'

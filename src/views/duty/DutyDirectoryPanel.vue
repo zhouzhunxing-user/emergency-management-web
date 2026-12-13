@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth'
 import { DIRECTORY_IMPORT_HEADER, parseDutyContacts } from '@/utils/dutyContactCsv'
 import type { VoiceParticipant } from '@/api/dutyVoice'
 import { bulkCallReady, clampPersonName } from './components/voiceUi'
+import { downloadBlob } from '@/utils/download'
 
 const emit = defineEmits<{
   call: [payload: { name: string; phone: string }]
@@ -306,12 +307,7 @@ async function confirmImport() {
 }
 
 function download(blob: Blob, name: string) {
-  const url = globalThis.URL.createObjectURL(blob)
-  const link = globalThis.document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  window.setTimeout(() => globalThis.URL.revokeObjectURL(url), 1000)
+  downloadBlob(blob, name)
 }
 
 function downloadTemplate() {

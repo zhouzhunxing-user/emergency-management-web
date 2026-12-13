@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DutyComplaintsPanel from './DutyComplaintsPanel.vue'
 import DutyDirectoryPanel from './DutyDirectoryPanel.vue'
+import DutyTransferPanel from './DutyTransferPanel.vue'
 import DutyVoiceStatsDrawer from './DutyVoiceStatsDrawer.vue'
 import DutyCommBar from './components/DutyCommBar.vue'
 import DutyActiveCalls from './components/DutyActiveCalls.vue'
@@ -16,7 +17,7 @@ import {
   complaintIntegrationBadge,
 } from './complaintUi'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
+import { ArrowDown, DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
   getDutyAssigneeOptions,
   ignoreDutyCall,
@@ -63,7 +64,7 @@ const route = useRoute()
 const authStore = useAuthStore()
 const compact = useCompactViewport()
 const loading = ref(false)
-const tab = ref<DutyCallChannel | 'COMPLAINTS' | 'DIRECTORY'>('VOICE')
+const tab = ref<DutyCallChannel | 'COMPLAINTS' | 'TRANSFER' | 'DIRECTORY'>('VOICE')
 const activeChannel = ref<DutyCallChannel>('VOICE')
 const complaintFocus = ref<string>()
 const range = ref<[string, string]>([daysAgo(29), today()])
@@ -77,6 +78,8 @@ const total = ref(0)
 const pageSize = 20
 let sequence = 0
 const calls = ref<DutyCall[]>([])
+const complaintsPanel = ref<InstanceType<typeof DutyComplaintsPanel>>()
+const transferPanel = ref<InstanceType<typeof DutyTransferPanel>>()
 const users = ref<UserOption[]>([])
 
 const registerVisible = ref(false)
@@ -143,7 +146,7 @@ watch(canViewDirectory, (allowed) => {
 onMounted(() => {
   const tabQuery = String(route.query.tab || '')
   const allowed =
-    ['VOICE', 'CUSTOMER', 'COMPLAINTS'].includes(tabQuery) ||
+    ['VOICE', 'CUSTOMER', 'COMPLAINTS', 'TRANSFER'].includes(tabQuery) ||
     (tabQuery === 'DIRECTORY' && canViewDirectory.value)
   if (allowed) {
     tab.value = tabQuery as typeof tab.value
@@ -486,6 +489,22 @@ async function handlePopupRegister(payload: {
   }
 }
 
+/** 弹屏一键转投诉：带入来电信息与 callId，关闭弹屏并切到投诉页签 */
+function handlePopupToComplaint(payload: { callId: number; content: string }) {
+  const call = popupCall.value
+  if (!call || call.callId !== payload.callId) return
+  closePopup()
+  transferToComplaint({ ...(call as unknown as DutyCall), callSummary: payload.content })
+}
+
+/** 弹屏一键转接咨诉：带入来电信息与 callId，关闭弹屏并切到转接页签 */
+function handlePopupToTransfer(payload: { callId: number; content: string }) {
+  const call = popupCall.value
+  if (!call || call.callId !== payload.callId) return
+  closePopup()
+  transferToTransfer({ ...(call as unknown as DutyCall), callSummary: payload.content })
+}
+
 function closePopup() {
   popupCall.value = null
   popupDetail.value = null
@@ -589,7 +608,7 @@ function resetFilters() {
 function changeTab() {
   closeRegister()
   numberDrilldown.value = undefined
-  if (tab.value === 'COMPLAINTS' || tab.value === 'DIRECTORY') {
+  if (tab.value === 'COMPLAINTS' || tab.value === 'TRANSFER' || tab.value === 'DIRECTORY') {
     ++sequence
     loading.value = false
     return
@@ -742,6 +761,37 @@ function viewRecord(recordId: number | null) {
   void router.push({ path: '/duty/records', query: { recordId: String(recordId) } })
 }
 
+/* ------------------------------------------------ 来电一键分流（3 条标准路径） */
+/** 转投诉工单：带入来电信息与 callId，复用原通话生成投诉工单 */
+function transferToComplaint(row: DutyCall) {
+  if (!canRegister.value) return
+  tab.value = 'COMPLAINTS'
+  changeTab()
+  const summary = row.callSummary || row.aiSummary || ''
+  void complaintsPanel.value?.openDirect({
+    callerName: row.callerName || '来电人',
+    contactNumber: row.contactNumber || undefined,
+    title: summary.slice(0, 100) || '来电投诉',
+    content: summary || '来电反映事项，请核实处理',
+    callId: row.callId,
+    sourceOrderNo: row.workOrderNo || undefined,
+    focusFlag: false,
+  })
+}
+
+/** 转接咨诉：带入来电信息与 callId，复用原通话生成转接任务 */
+function transferToTransfer(row: DutyCall) {
+  if (!canRegister.value) return
+  tab.value = 'TRANSFER'
+  changeTab()
+  const summary = row.callSummary || row.aiSummary || ''
+  void transferPanel.value?.openCreate({
+    title: summary.slice(0, 60) || '来电转接咨诉',
+    description: summary || '来电反映事项，请核实后办理',
+    callId: row.callId,
+  })
+}
+
 async function ignoreCall(call: DutyCall) {
   if (!canRegister.value || call.callStatus !== 'WAITING') return
   const result = await ElMessageBox.prompt('可填写忽略说明（如误拨、骚扰来电，选填）', '忽略来电', {
@@ -791,6 +841,7 @@ function directionTagType(row: DutyCall) {
           <el-radio-button value="VOICE">语音记录</el-radio-button>
           <el-radio-button value="CUSTOMER">客服受理</el-radio-button>
           <el-radio-button value="COMPLAINTS">投诉工单</el-radio-button>
+          <el-radio-button value="TRANSFER">转接咨诉</el-radio-button>
           <el-radio-button v-if="canViewDirectory" value="DIRECTORY">通讯录</el-radio-button>
         </el-radio-group>
       </template>
@@ -891,7 +942,17 @@ function directionTagType(row: DutyCall) {
           </div>
         </template>
 
-        <DutyComplaintsPanel v-if="tab === 'COMPLAINTS'" :focus="complaintFocus" />
+        <DutyComplaintsPanel
+          v-if="tab === 'COMPLAINTS'"
+          ref="complaintsPanel"
+          :focus="complaintFocus"
+        />
+        <DutyTransferPanel
+          v-else-if="tab === 'TRANSFER'"
+          ref="transferPanel"
+          :initial-status="String(route.query.transferStatus || '')"
+          :initial-mine="route.query.transferMine === '1'"
+        />
         <DutyDirectoryPanel
           v-else-if="tab === 'DIRECTORY' && canViewDirectory"
           @call="handleDirectoryCall"
@@ -998,11 +1059,22 @@ function directionTagType(row: DutyCall) {
                       size="small"
                       :icon="Phone"
                       @click="openRegister(row)"
-                      >登记</el-button
+                      >登记值守记录</el-button
                     >
-                    <el-button link type="info" size="small" @click="ignoreCall(row)"
-                      >忽略</el-button
-                    >
+                    <el-dropdown trigger="click">
+                      <el-button link type="primary" size="small">分流<el-icon><ArrowDown /></el-icon></el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item @click="transferToComplaint(row)"
+                            >转投诉工单</el-dropdown-item
+                          >
+                          <el-dropdown-item @click="transferToTransfer(row)"
+                            >转接咨诉</el-dropdown-item
+                          >
+                          <el-dropdown-item divided @click="ignoreCall(row)">忽略</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </template>
                   <el-button
                     v-else-if="row.recordId && authStore.hasPermission('emg:duty:record:list')"
@@ -1062,6 +1134,8 @@ function directionTagType(row: DutyCall) {
       @hangup="handleHangup"
       @transcribe="handleTranscribe"
       @register="handlePopupRegister"
+      @to-complaint="handlePopupToComplaint"
+      @to-transfer="handlePopupToTransfer"
       @close="closePopup"
     />
 

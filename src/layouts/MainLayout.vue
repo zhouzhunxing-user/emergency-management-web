@@ -1,14 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { ArrowDown, Expand, Fold, Management } from '@element-plus/icons-vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowDown, Bell, Expand, Fold, Management } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MenuTree from '@/components/layout/MenuTree.vue'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import {
+  getUnreadNoticeCount,
+  listNotices,
+  markAllNoticesRead,
+  markNoticeRead,
+} from '@/api/notice'
+import { formatDateTime } from '@/utils/format'
+import { formatUnreadBadge } from '@/utils/share'
+import type { DutyNoticeItem } from '@/types/notice'
 
 const route = useRoute()
+const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const isMobile = ref(window.innerWidth <= 900)
@@ -105,13 +115,117 @@ async function changeScope(includeChildren: boolean) {
   }
 }
 
+/* ------------------------------------------------------------ 全局消息铃铛 */
+const noticeVisible = ref(false)
+const noticeLoading = ref(false)
+const unreadCount = ref(0)
+const notices = ref<DutyNoticeItem[]>([])
+const noticeFilter = ref<'all' | 'unread'>('all')
+let noticeTimer: number | undefined
+
+const unreadBadge = computed(() => formatUnreadBadge(unreadCount.value))
+
+async function refreshUnread() {
+  try {
+    unreadCount.value = await getUnreadNoticeCount()
+  } catch {
+    // 静默失败：铃铛角标不影响主流程
+  }
+}
+
+async function loadNotices() {
+  noticeLoading.value = true
+  try {
+    notices.value = await listNotices(noticeFilter.value === 'unread', 50)
+  } catch {
+    notices.value = []
+  } finally {
+    noticeLoading.value = false
+  }
+}
+
+async function openNoticeCenter() {
+  noticeVisible.value = true
+  await Promise.all([loadNotices(), refreshUnread()])
+}
+
+/** 页签切换：Element Plus 的 change 回调参数是 string|number|boolean，这里收敛类型 */
+function onNoticeFilterChange(value: string | number | boolean) {
+  void switchNoticeFilter(value === 'unread' ? 'unread' : 'all')
+}
+
+async function switchNoticeFilter(value: 'all' | 'unread') {
+  noticeFilter.value = value
+  await loadNotices()
+}
+
+async function readAllNotices() {
+  try {
+    await markAllNoticesRead()
+    unreadCount.value = 0
+    await loadNotices()
+  } catch {
+    /* 请求层统一提示 */
+  }
+}
+
+/** 点击单条通知：标记已读、递减角标并精准跳转目标业务页 */
+async function openNotice(item: DutyNoticeItem) {
+  if (!item.read) {
+    try {
+      await markNoticeRead(item.noticeId)
+      item.read = true
+      unreadCount.value = Math.max(0, unreadCount.value - 1)
+    } catch {
+      /* 标记失败不阻断跳转 */
+    }
+  }
+  noticeVisible.value = false
+  if (item.bizPath) void router.push(item.bizPath)
+}
+
+function startNoticePolling() {
+  stopNoticePolling()
+  // 每 60 秒轻量刷新一次未读数，避免频繁请求
+  noticeTimer = window.setInterval(() => {
+    if (!document.hidden) void refreshUnread()
+  }, 60000)
+}
+
+function stopNoticePolling() {
+  if (noticeTimer) window.clearInterval(noticeTimer)
+  noticeTimer = undefined
+}
+
+function noticeTone(level: string): 'danger' | 'warning' | 'info' {
+  return level === 'DANGER' ? 'danger' : level === 'WARN' ? 'warning' : 'info'
+}
+
 async function handleLogout() {
   await authStore.logoutCurrentUser()
   window.location.assign('/login')
 }
 
-onMounted(() => window.addEventListener('resize', handleResize))
-onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+  void refreshUnread()
+  startNoticePolling()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  stopNoticePolling()
+})
+
+// 切机构/切含下级后未读数按新身份重新计算
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    noticeVisible.value = false
+    notices.value = []
+    void refreshUnread()
+  },
+)
 </script>
 
 <template>
@@ -181,6 +295,23 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
         >
         <el-tag v-if="isDev" type="warning" effect="plain" size="small">开发环境</el-tag>
 
+        <el-badge
+          :value="unreadBadge"
+          :hidden="unreadCount === 0"
+          :max="99"
+          class="notice-badge"
+        >
+          <button
+            class="notice-button"
+            type="button"
+            title="消息中心"
+            aria-label="消息中心"
+            @click="openNoticeCenter"
+          >
+            <el-icon :size="17"><Bell /></el-icon>
+          </button>
+        </el-badge>
+
         <el-dropdown trigger="click">
           <button class="user-button" type="button">
             <span class="avatar">{{ authStore.userInfo?.user.nickName.slice(0, 1) }}</span>
@@ -226,6 +357,59 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
     <main class="page-content">
       <RouterView :key="pageKey" />
     </main>
+
+    <el-drawer
+      v-model="noticeVisible"
+      title="消息中心"
+      size="var(--drawer-sm)"
+      append-to-body
+    >
+      <template #header>
+        <div class="notice-head">
+          <span>消息中心</span>
+          <el-tag v-if="unreadCount" type="danger" size="small" effect="light"
+            >{{ unreadCount }} 条未读</el-tag
+          >
+        </div>
+      </template>
+      <div class="notice-toolbar">
+        <el-radio-group
+          :model-value="noticeFilter"
+          size="small"
+          @change="onNoticeFilterChange"
+        >
+          <el-radio-button value="all">全部</el-radio-button>
+          <el-radio-button value="unread">未读</el-radio-button>
+        </el-radio-group>
+        <el-button link type="primary" size="small" :disabled="!unreadCount" @click="readAllNotices"
+          >全部已读</el-button
+        >
+      </div>
+      <div v-loading="noticeLoading" class="notice-list">
+        <button
+          v-for="item in notices"
+          :key="item.noticeId"
+          type="button"
+          class="notice-item"
+          :class="{ 'is-unread': !item.read }"
+          @click="openNotice(item)"
+        >
+          <div class="notice-item__head">
+            <el-tag :type="noticeTone(item.level)" size="small" effect="light">
+              {{ item.level === 'DANGER' ? '紧急' : item.level === 'WARN' ? '提醒' : '通知' }}
+            </el-tag>
+            <span class="notice-item__title">{{ item.title }}</span>
+          </div>
+          <p class="notice-item__content">{{ item.content }}</p>
+          <span class="notice-item__time">{{ formatDateTime(item.createTime) }}</span>
+        </button>
+        <el-empty
+          v-if="!noticeLoading && !notices.length"
+          :description="noticeFilter === 'unread' ? '暂无未读消息' : '暂无消息'"
+          :image-size="70"
+        />
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -381,6 +565,106 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
   border-color: rgb(255 255 255 / 34%);
   background: rgb(255 255 255 / 12%);
   color: #fff;
+}
+
+.notice-badge {
+  display: inline-flex;
+}
+
+.notice-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.notice-button:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.notice-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.notice-list {
+  display: flex;
+  min-height: 160px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notice-item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.notice-item:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft, #eef6ff);
+}
+
+.notice-item.is-unread {
+  border-left: 3px solid var(--brand);
+}
+
+.notice-item__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notice-item__title {
+  overflow: hidden;
+  color: var(--ink-1);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice-item__content {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.notice-item__time {
+  color: var(--ink-4);
+  font-family: var(--num-font);
+  font-size: 11px;
 }
 
 .user-button {

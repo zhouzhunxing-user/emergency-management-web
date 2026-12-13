@@ -1,3 +1,4 @@
+export { default as AppApprovalHistory } from './AppApprovalHistory.vue'
 export { default as AppFilterBar } from './AppFilterBar.vue'
 export { default as AppKpiStrip } from './AppKpiStrip.vue'
 export { default as AppPageHeader } from './AppPageHeader.vue'
