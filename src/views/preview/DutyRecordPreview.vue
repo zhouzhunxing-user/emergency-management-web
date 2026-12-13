@@ -945,7 +945,7 @@ onMounted(() => {
     <el-drawer
       v-model="registerVisible"
       :title="registerMode === 'create' ? '登记值班事项' : '编辑值班事项'"
-      size="680px"
+      size="var(--drawer-md)"
       :close-on-click-modal="false"
     >
       <el-form :model="form" label-position="top" class="drawer-form">
@@ -1040,7 +1040,7 @@ onMounted(() => {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="detailVisible" title="事项详情" size="720px">
+    <el-drawer v-model="detailVisible" title="事项详情" size="var(--drawer-md)">
       <div v-if="detailRecord" class="detail-panel">
         <div class="detail-head">
           <div>

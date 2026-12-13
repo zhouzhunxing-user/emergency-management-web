@@ -6,7 +6,7 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
-import { Clock, Collection, Download, Refresh, Tickets, TrendCharts } from '@element-plus/icons-vue'
+import { Clock, Collection, Download, Refresh, Tickets, TrendCharts, Upload } from '@element-plus/icons-vue'
 import {
   getAttendanceAssessment,
   getAttendanceDaily,
@@ -424,6 +424,12 @@ function exportCurrent() {
 <template>
   <section class="attendance-page app-page--fixed">
     <AppPageHeader title="考勤管理">
+      <template #tabs>
+        <el-radio-group v-model="mode" aria-label="考勤视图">
+          <el-radio-button value="daily">日明细</el-radio-button>
+          <el-radio-button value="month">月度矩阵</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #meta>
         <span v-if="auth.includeChildren" class="scope">含下级（只读）</span>
       </template>
@@ -435,6 +441,7 @@ function exportCurrent() {
           >人员与设备</el-button
         >
         <el-button v-if="canSync" :icon="Clock" @click="openLogs">同步记录</el-button>
+        <el-button v-if="canImportAttendance" :icon="Upload" @click="goImport">导入打卡数据</el-button>
         <el-button
           v-if="auth.hasPermission('emg:duty:attendance:export')"
           :disabled="!filtered.length"
@@ -471,22 +478,11 @@ function exportCurrent() {
           <span>{{ stat.label }}</span><strong>{{ loading || failed ? '—' : stat.value }}</strong>
         </span>
       </div>
-      <el-button v-if="canImportAttendance" size="small" class="workbar-import" @click="goImport">
-        导入打卡数据
-      </el-button>
     </div>
 
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <el-segmented
-            v-model="mode"
-            :options="[
-              { label: '日明细', value: 'daily' },
-              { label: '月度矩阵', value: 'month' },
-            ]"
-            aria-label="考勤视图"
-          />
           <el-date-picker
             v-if="mode === 'daily'"
             v-model="date"
@@ -672,7 +668,7 @@ function exportCurrent() {
         <el-table-column label="来源" width="92">
           <template #default="{ row }">{{ sourceLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="操作" min-width="100"
+        <el-table-column label="操作" min-width="100" fixed="right"
           ><template #default="{ row }">
             <el-button
               v-if="canHandle && row.exceptionHandled !== 1 && isAttendanceException(row)"
@@ -846,9 +842,6 @@ function exportCurrent() {
   align-items: center;
   justify-content: flex-end;
   overflow: hidden;
-}
-.workbar-import {
-  flex: 0 0 auto;
 }
 .assessment-tools {
   display: flex;

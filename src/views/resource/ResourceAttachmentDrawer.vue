@@ -108,7 +108,7 @@ function sizeText(size: number) {
 </script>
 
 <template>
-  <el-drawer v-model="visible" :title="title || '附件'" size="min(520px, 94vw)">
+  <el-drawer v-model="visible" :title="title || '附件'" size="var(--drawer-sm)">
     <div class="attachment-toolbar">
       <span class="muted">物资图片、验收单、审批单等，单个不超过 10MB</span>
       <el-upload

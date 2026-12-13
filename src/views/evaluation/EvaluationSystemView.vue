@@ -427,7 +427,7 @@ async function replayChanged() {
   }
 }
 
-function switchTab(name: string | number) {
+function switchTab(name: string | number | boolean | undefined) {
   // 原来漏写 activeTab 赋值，导致「应急流程再现」「策略效果评估」页签内容永远不显示
   activeTab.value = String(name) as 'system' | 'replay' | 'strategy'
   if (name === 'replay') void loadReplayTasks()
@@ -447,10 +447,14 @@ function toggleAdvancedTabs() {
 
 <template>
   <section class="eval-page app-page--fixed">
-    <AppPageHeader
-      title="体系评估"
-      description="按组织体系、应急流程与策略效果开展评估；事件类评估需先完成过程再现。"
-    >
+    <AppPageHeader title="体系评估">
+      <template #tabs>
+        <el-radio-group :model-value="activeTab" aria-label="体系评估视图" @update:model-value="switchTab">
+          <el-radio-button value="system">组织体系评估</el-radio-button>
+          <el-radio-button v-if="showAdvancedTabs" value="replay">应急流程再现</el-radio-button>
+          <el-radio-button v-if="showAdvancedTabs" value="strategy">策略效果评估</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
         <el-button link type="primary" class="advanced-tabs-toggle" @click="toggleAdvancedTabs">
           {{ showAdvancedTabs ? '收起专题页签' : '展开流程与策略评估' }}
@@ -473,7 +477,7 @@ function toggleAdvancedTabs() {
             撤回确认
           </el-button>
           <el-dropdown trigger="click" @command="handleMore">
-            <el-button :icon="ArrowDown">更多</el-button>
+            <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-if="canScore && editable" command="calculate">
@@ -505,15 +509,6 @@ function toggleAdvancedTabs() {
     <ReadOnlyAlert v-if="readOnly" />
 
     <AppWorkspaceCard :padded="false">
-      <template #tabs>
-        <el-tabs :model-value="activeTab" @update:model-value="switchTab">
-          <el-tab-pane label="组织体系评估" name="system" />
-          <!-- 专题页签由页头「展开流程与策略评估 / 收起专题页签」按钮控制，默认收起保持界面简洁 -->
-          <el-tab-pane v-if="showAdvancedTabs" label="应急流程再现" name="replay" />
-          <el-tab-pane v-if="showAdvancedTabs" label="策略效果评估" name="strategy" />
-        </el-tabs>
-      </template>
-
       <template v-if="activeTab === 'system'" #toolbar>
         <AppFilterBar>
           <el-date-picker

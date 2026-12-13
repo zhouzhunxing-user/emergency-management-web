@@ -360,7 +360,7 @@ async function handleDelete(org: Org) {
     <el-drawer
       v-model="formVisible"
       :title="'编辑机构'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :before-close="(done: () => void) => !submitting && done()"

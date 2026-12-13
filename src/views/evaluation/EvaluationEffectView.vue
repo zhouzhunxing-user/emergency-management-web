@@ -379,10 +379,7 @@ async function submitCreateEventTask() {
 
 <template>
   <section class="eval-page app-page--fixed">
-    <AppPageHeader
-      title="处置效果评估"
-      description="按预判与实际对比评估事件处置成效；事件必须完成过程再现后才能评分确认。"
-    >
+    <AppPageHeader title="处置效果评估">
       <template #actions>
         <el-button v-if="canScore" :icon="Plus" @click="openCreateEventTask">
           补建事件评估
@@ -405,7 +402,7 @@ async function submitCreateEventTask() {
             撤回确认
           </el-button>
           <el-dropdown trigger="click" @command="handleMore">
-            <el-button :icon="ArrowDown">更多</el-button>
+            <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item

@@ -1692,7 +1692,7 @@ function groupMemberCount(groupId: number) {
     <el-drawer
       v-model="adjustVisible"
       :title="`临时调班 - ${adjustDay?.date || ''} ${adjustShift?.label || ''}`"
-      size="520px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
     >
       <div class="adjust-panel">
@@ -1728,7 +1728,7 @@ function groupMemberCount(groupId: number) {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="logsVisible" title="排班变更记录" size="min(760px, 96vw)">
+    <el-drawer v-model="logsVisible" title="排班变更记录" size="var(--drawer-md)">
       <div v-loading="logsLoading">
         <el-empty v-if="!logs.length" description="暂无变更记录" />
         <el-timeline v-else>
@@ -1757,7 +1757,7 @@ function groupMemberCount(groupId: number) {
     <el-drawer
       v-model="assignVisible"
       :title="`调整班组 - ${activeAssignDay?.date || ''} ${activeAssignShift?.label || ''}`"
-      size="520px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
     >
       <div v-if="activeAssignDay" class="assign-panel">
@@ -1809,7 +1809,7 @@ function groupMemberCount(groupId: number) {
     <el-drawer
       v-model="generateVisible"
       title="生成月度排班"
-      size="760px"
+      size="var(--drawer-md)"
       :close-on-click-modal="false"
     >
       <div class="generate-panel">
@@ -2110,7 +2110,7 @@ function groupMemberCount(groupId: number) {
             </div>
             <div class="preview-stat">
               <span>最短换班间隔</span>
-              <el-tag v-if="generateRestBadge" :type="generateRestBadge.type" effect="dark" size="small">
+              <el-tag v-if="generateRestBadge" :type="generateRestBadge.type" effect="light" size="small">
                 {{ generateRestBadge.text }} · {{ generateRestBadge.note }}
               </el-tag>
               <strong v-else>—</strong>

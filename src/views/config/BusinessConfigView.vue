@@ -757,10 +757,7 @@ function dateTypeLabel(type: string) {
 
 <template>
   <section class="module-page config-page app-page--fixed">
-    <AppPageHeader
-      title="业务配置"
-      description="统一维护各业务模块的规则、模板和阈值；业务台账与办理记录仍在各业务模块。"
-    >
+    <AppPageHeader title="业务配置">
       <template #actions>
         <el-tooltip content="刷新配置" placement="bottom">
           <el-button :icon="Refresh" circle @click="refreshAll" />
@@ -1197,7 +1194,7 @@ function dateTypeLabel(type: string) {
     <el-drawer
       v-model="shiftVisible"
       :title="editingShift ? '编辑班次' : '新增班次'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!shiftSubmitting"
       :before-close="(done: () => void) => !shiftSubmitting && done()"
@@ -1271,7 +1268,7 @@ function dateTypeLabel(type: string) {
     <el-drawer
       v-model="dateVisible"
       :title="editingDate ? '编辑特殊日期' : '新增特殊日期'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!dateSubmitting"
       :before-close="(done: () => void) => !dateSubmitting && done()"
@@ -1330,7 +1327,7 @@ function dateTypeLabel(type: string) {
     <el-drawer
       v-model="groupVisible"
       :title="editingGroup ? '编辑班组' : '新增班组'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!groupSubmitting"
       :before-close="(done: () => void) => !groupSubmitting && done()"

@@ -389,10 +389,7 @@ async function recalculate() {
 
 <template>
   <section class="eval-page app-page--fixed">
-    <AppPageHeader
-      title="预案评估"
-      description="评估已发布预案的适用性、处置效果与危害性，低分预案自动提醒修订。"
-    >
+    <AppPageHeader title="预案评估">
       <template #actions>
         <template v-if="detail">
           <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
@@ -412,7 +409,7 @@ async function recalculate() {
             撤回确认
           </el-button>
           <el-dropdown trigger="click" @command="handleMore">
-            <el-button :icon="ArrowDown">更多</el-button>
+            <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item

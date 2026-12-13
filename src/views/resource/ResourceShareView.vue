@@ -204,28 +204,31 @@ function shareModeLabel(mode: string) {
 
 <template>
   <section class="resource-page app-page--fixed">
-    <AppPageHeader
-      title="资源共享"
-      description="勾选本级应急资源生成共享清单或群消息，共享记录与规则可追溯。"
-    >
+    <AppPageHeader title="资源共享">
+      <template #tabs>
+        <el-radio-group v-model="shareTab" aria-label="资源共享视图">
+          <el-radio-button value="export">选择共享</el-radio-button>
+          <el-radio-button value="records">共享记录</el-radio-button>
+          <el-radio-button value="rules">共享规则</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
+        <template v-if="shareTab === 'export'">
+          <el-button v-if="canShare" @click="buildShareText">生成群消息</el-button>
+          <el-button v-if="canShare" type="primary" :icon="Download" @click="exportShare"
+            >导出共享</el-button
+          >
+        </template>
       </template>
     </AppPageHeader>
 
     <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
-      <el-tabs v-model="shareTab">
-        <el-tab-pane label="选择共享" name="export">
+      <div v-show="shareTab === 'export'" class="tab-pane">
           <div class="toolbar">
             <span class="muted">勾选需要共享的物资，填写接收方后导出或生成群消息文本。</span>
-            <div class="toolbar-right">
-              <el-button v-if="canShare" @click="buildShareText">生成群消息</el-button>
-              <el-button v-if="canShare" type="primary" :icon="Download" @click="exportShare"
-                >导出共享</el-button
-              >
-            </div>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <el-row :gutter="12" class="share-form">
             <el-col :span="8">
@@ -276,9 +279,13 @@ function shareModeLabel(mode: string) {
             <el-table-column prop="location" label="存放位置" min-width="180" show-overflow-tooltip />
             <el-table-column prop="ownerName" label="负责人" width="90" />
           </el-table>
-        </el-tab-pane>
+      </div>
 
-        <el-tab-pane class="pane-flex" label="共享记录" name="records">
+        <div v-show="shareTab === 'records'" class="tab-pane pane-flex">
+          <div class="toolbar">
+            <span class="muted">共 {{ records.length }} 条共享记录</span>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
+          </div>
           <div class="pane-table">
             <el-table
               :data="records"
@@ -316,9 +323,9 @@ function shareModeLabel(mode: string) {
             </el-table-column>
           </el-table>
           </div>
-        </el-tab-pane>
+        </div>
 
-        <el-tab-pane class="pane-flex" label="共享规则" name="rules">
+        <div v-show="shareTab === 'rules'" class="tab-pane pane-flex">
           <div class="toolbar">
             <span class="muted">规则统一在业务配置维护；本期仅做配置与记录，实际推送通道未接入。</span>
             <div class="toolbar-right">
@@ -350,8 +357,7 @@ function shareModeLabel(mode: string) {
             <el-table-column prop="note" label="说明" min-width="220" show-overflow-tooltip />
             </el-table>
           </div>
-        </el-tab-pane>
-      </el-tabs>
+        </div>
     </div>
 
     <el-dialog v-model="shareDialog" title="群消息文本" width="560px">
@@ -383,25 +389,7 @@ function shareModeLabel(mode: string) {
   box-shadow: var(--shadow);
 }
 
-.page-card :deep(.el-tabs) {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.page-card :deep(.el-tabs__header) {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line-2);
-}
-
-.page-card :deep(.el-tabs__nav-wrap::after) {
-  display: none;
-}
-
-.page-card :deep(.el-tabs__content) {
+.tab-pane {
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -409,15 +397,13 @@ function shareModeLabel(mode: string) {
 }
 
 /* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶 */
-.page-card :deep(.el-tab-pane.pane-flex) {
+.tab-pane.pane-flex {
   display: flex;
-  height: 100%;
-  min-height: 0;
   flex-direction: column;
   overflow: hidden;
 }
 
-.page-card :deep(.el-tab-pane.pane-flex) > .toolbar {
+.tab-pane.pane-flex > .toolbar {
   flex: 0 0 auto;
   margin-bottom: 10px;
 }

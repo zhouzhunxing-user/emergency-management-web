@@ -785,14 +785,15 @@ function directionTagType(row: DutyCall) {
 
 <template>
   <section class="comm-page app-page--fixed">
-    <AppPageHeader
-      title="通信受理"
-      :description="
-        tab === 'DIRECTORY'
-          ? '按机构范围查找企业人员，在个人通讯录中保存常用联络方式'
-          : '统一查询来电与客服转办，登记后自动同步信息台账'
-      "
-    >
+    <AppPageHeader title="通信受理">
+      <template #tabs>
+        <el-radio-group v-model="tab" aria-label="通信受理视图" @change="changeTab">
+          <el-radio-button value="VOICE">语音记录</el-radio-button>
+          <el-radio-button value="CUSTOMER">客服受理</el-radio-button>
+          <el-radio-button value="COMPLAINTS">投诉工单</el-radio-button>
+          <el-radio-button v-if="canViewDirectory" value="DIRECTORY">通讯录</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
         <el-button
           v-if="canRegister && isCallTab"
@@ -843,14 +844,6 @@ function directionTagType(row: DutyCall) {
       />
 
       <AppWorkspaceCard :padded="false">
-        <template #tabs>
-          <el-tabs v-model="tab" class="channel-tabs" @tab-change="changeTab">
-            <el-tab-pane label="语音记录" name="VOICE" />
-            <el-tab-pane label="客服受理" name="CUSTOMER" />
-            <el-tab-pane label="投诉工单" name="COMPLAINTS" />
-            <el-tab-pane v-if="canViewDirectory" label="通讯录" name="DIRECTORY" />
-          </el-tabs>
-        </template>
         <template v-if="isCallTab" #toolbar>
           <div class="call-filters">
             <el-date-picker
@@ -1195,14 +1188,6 @@ function directionTagType(row: DutyCall) {
 
 .date-filter {
   width: 250px;
-}
-
-.channel-tabs :deep(.el-tabs__header) {
-  margin: 0;
-}
-
-.channel-tabs :deep(.el-tabs__nav-wrap::after) {
-  display: none;
 }
 
 .table-body {

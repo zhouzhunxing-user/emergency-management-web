@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addEvalSystem,
   copyEvalSystem,
@@ -494,7 +494,7 @@ defineExpose({ load })
             >编辑</el-button
           >
           <el-dropdown v-if="canEdit" trigger="click">
-            <el-button link type="primary">更多</el-button>
+            <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
@@ -533,7 +533,7 @@ defineExpose({ load })
             ? '编辑指标体系'
             : '查看指标体系'
       "
-      size="960px"
+      size="var(--drawer-lg)"
       :close-on-click-modal="false"
     >
       <div class="drawer-head">

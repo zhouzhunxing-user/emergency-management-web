@@ -203,10 +203,7 @@ function reset() {
 
 <template>
   <section class="eval-page app-page--scroll">
-    <AppPageHeader
-      title="评估总览"
-      description="汇总五类评估的开展情况、待办任务与事件评估覆盖，点击指标进入对应页面。"
-    />
+    <AppPageHeader title="评估总览" />
 
     <ReadOnlyAlert v-if="readOnly" />
 

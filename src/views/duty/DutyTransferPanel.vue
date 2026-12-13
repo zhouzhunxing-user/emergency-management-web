@@ -155,7 +155,13 @@ async function cancelTask(task: DutyTransferTask) {
 }
 function statusText(value: string) { return statusLabels[value as DutyTransferStatus] || value }
 function formatTime(value?: string | null) { return formatDateTime(value) }
-function taskActionable(task: DutyTransferTask) { return availableActions(task).length > 0 }
+/** 按钮语义色：正向推进 primary / 办结 success / 退回 warning */
+function actionButtonType(action: string): 'primary' | 'success' | 'warning' | 'default' {
+  if (['RESOLVE', 'CLOSE'].includes(action)) return 'success'
+  if (action === 'RETURN') return 'warning'
+  if (['APPROVE', 'START', 'PROGRESS', 'RESUBMIT'].includes(action)) return 'primary'
+  return 'default'
+}
 // 抽屉已打开时再次从工作台跳转（同一路由仅 query 变化）也要同步筛选条件
 watch(
   () => [props.initialStatus, props.initialMine] as const,
@@ -191,7 +197,7 @@ onMounted(() => { void load() })
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
       <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看流程</el-button><el-button v-if="['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
+      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -199,7 +205,7 @@ onMounted(() => { void load() })
     </AppPagination>
 
     <el-dialog v-model="createVisible" title="新建转接咨诉任务" width="620px" destroy-on-close>
-      <el-form label-width="96px"><el-form-item label="任务类型" required><el-radio-group v-model="form.taskType"><el-radio-button value="CONSULTATION">咨询转办</el-radio-button><el-radio-button value="COORDINATION">工作协调</el-radio-button><el-radio-button value="TRANSFER">事项转接</el-radio-button></el-radio-group></el-form-item>
+      <el-form label-position="top"><el-form-item label="任务类型" required><el-radio-group v-model="form.taskType"><el-radio-button value="CONSULTATION">咨询转办</el-radio-button><el-radio-button value="COORDINATION">工作协调</el-radio-button><el-radio-button value="TRANSFER">事项转接</el-radio-button></el-radio-group></el-form-item>
         <el-form-item label="任务主题" required><el-input v-model="form.title" maxlength="120" show-word-limit /></el-form-item><el-form-item label="事项描述" required><el-input v-model="form.description" type="textarea" :rows="4" maxlength="2000" show-word-limit /></el-form-item>
         <el-form-item label="承办人" required><el-select v-model="form.assigneeId" class="wide" placeholder="选择有办理权限的本机构人员"><el-option v-for="person in candidates" :key="person.userId" :label="person.nickName" :value="person.userId" /></el-select></el-form-item>
         <el-form-item label="优先级" required><el-radio-group v-model="form.priority"><el-radio-button value="LOW">低</el-radio-button><el-radio-button value="NORMAL">普通</el-radio-button><el-radio-button value="HIGH">高</el-radio-button><el-radio-button value="URGENT">紧急</el-radio-button></el-radio-group></el-form-item>
@@ -208,21 +214,77 @@ onMounted(() => { void load() })
       <template #footer><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createLoading" @click="submitCreate">提交审批</el-button></template>
     </el-dialog>
 
-    <el-drawer v-model="detailVisible" title="转接任务详情" size="min(680px, 94vw)">
-      <div v-if="detail" v-loading="detailLoading" class="detail"><div class="detail-head"><div><div class="eyebrow">{{ detail.task.taskNo }}</div><h2>{{ detail.task.title }}</h2></div><el-tag :type="statusType[detail.task.status] as any">{{ statusText(detail.task.status) }}</el-tag></div>
-        <div class="detail-grid"><div><label>类别</label><b>{{ typeLabels[detail.task.taskType] }}</b></div><div><label>优先级</label><b>{{ priorityLabels[detail.task.priority] }}</b></div><div><label>承办人</label><b>{{ detail.task.assigneeName }}</b></div><div><label>完成时限</label><b :class="{ overdue: overdue(detail.task) }">{{ formatTime(detail.task.dueAt) }}</b></div></div>
-        <div class="description"><label>事项描述</label><p>{{ detail.task.description }}</p></div>
-        <div v-if="detail.task.approvalOpinion" class="note-box"><label>最近审批意见</label><p>{{ detail.task.approvalOpinion }}</p></div>
-        <div v-if="detail.task.resolution" class="note-box"><label>处理结果</label><p>{{ detail.task.resolution }}</p></div>
-        <div v-if="detail.task.customerFeedback" class="note-box"><label>客户反馈 · {{ detail.task.satisfaction }} 分</label><p>{{ detail.task.customerFeedback }}</p></div>
-        <div class="timeline-title">流转记录</div><el-timeline><el-timeline-item v-for="item in detail.timeline" :key="item.logId" :timestamp="formatTime(item.createTime)" placement="top"><b>{{ item.actorName }} · {{ item.action }}</b><p>{{ item.remark || '状态更新' }}</p></el-timeline-item></el-timeline>
-        <div v-if="taskActionable(detail.task)" class="detail-actions"><el-button v-for="action in availableActions(detail.task)" :key="action" :type="['APPROVE','RESOLVE','CLOSE'].includes(action) ? 'primary' : 'default'" @click="openAction(action)">{{ actionLabel(action) }}</el-button></div>
+    <el-drawer v-model="detailVisible" title="转接任务详情" size="var(--drawer-md)">
+      <div v-if="detail" v-loading="detailLoading" class="detail">
+        <div class="detail-head">
+          <div>
+            <div class="eyebrow">{{ detail.task.taskNo }}</div>
+            <h2>{{ detail.task.title }}</h2>
+          </div>
+          <el-tag :type="statusType[detail.task.status] as any" effect="light">{{ statusText(detail.task.status) }}</el-tag>
+        </div>
+        <el-descriptions :column="2" size="small" border>
+          <el-descriptions-item label="类别">{{ typeLabels[detail.task.taskType] }}</el-descriptions-item>
+          <el-descriptions-item label="优先级">{{ priorityLabels[detail.task.priority] }}</el-descriptions-item>
+          <el-descriptions-item label="承办人">{{ detail.task.assigneeName }}</el-descriptions-item>
+          <el-descriptions-item label="完成时限">
+            <span :class="{ overdue: overdue(detail.task) }">{{ formatTime(detail.task.dueAt) }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="事项描述" :span="2">
+            <span class="long-text">{{ detail.task.description || '—' }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
+        <section v-if="detail.task.approvalOpinion" class="app-drawer-section">
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">最近审批意见</h4></div>
+          <div class="note-box"><p>{{ detail.task.approvalOpinion }}</p></div>
+        </section>
+        <section v-if="detail.task.resolution" class="app-drawer-section">
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">处理结果</h4></div>
+          <div class="note-box"><p>{{ detail.task.resolution }}</p></div>
+        </section>
+        <section v-if="detail.task.customerFeedback" class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">客户反馈 · {{ detail.task.satisfaction }} 分</h4>
+          </div>
+          <div class="note-box"><p>{{ detail.task.customerFeedback }}</p></div>
+        </section>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">流转记录（{{ detail.timeline.length }}）</h4>
+          </div>
+          <div v-if="!detail.timeline.length" class="app-inline-empty">暂无流转记录</div>
+          <div v-else class="app-compact-timeline">
+            <el-timeline>
+              <el-timeline-item v-for="item in detail.timeline" :key="item.logId">
+                <div class="log-head">
+                  <b>{{ item.actorName }} · {{ item.action }}</b>
+                  <span class="log-time">{{ formatTime(item.createTime) }}</span>
+                </div>
+                <p class="log-remark">{{ item.remark || '状态更新' }}</p>
+              </el-timeline-item>
+            </el-timeline>
+          </div>
+        </section>
       </div>
       <el-empty v-else-if="!detailLoading" description="无法加载任务详情" />
+      <template v-if="detail" #footer>
+        <div class="footer-left">
+          <el-button @click="detailVisible = false">关闭</el-button>
+        </div>
+        <div class="footer-right">
+          <el-button
+            v-for="action in availableActions(detail.task)"
+            :key="action"
+            :type="actionButtonType(action)"
+            @click="openAction(action)"
+            >{{ actionLabel(action) }}</el-button
+          >
+        </div>
+      </template>
     </el-drawer>
 
     <el-dialog v-model="actionVisible" :title="actionLabel(actionType)" width="480px" append-to-body>
-      <el-form label-width="96px"><el-form-item v-if="['APPROVE','RETURN','PROGRESS'].includes(actionType)" :label="actionType === 'RETURN' ? '退回原因' : actionType === 'APPROVE' ? '审批意见' : '办理进展'" :required="true"><el-input v-model="actionRemark" type="textarea" :rows="3" maxlength="1200" /></el-form-item>
+      <el-form label-position="top"><el-form-item v-if="['APPROVE','RETURN','PROGRESS'].includes(actionType)" :label="actionType === 'RETURN' ? '退回原因' : actionType === 'APPROVE' ? '审批意见' : '办理进展'" :required="true"><el-input v-model="actionRemark" type="textarea" :rows="3" maxlength="1200" /></el-form-item>
         <el-form-item v-if="actionType === 'RESOLVE'" label="处理结果" required><el-input v-model="actionResolution" type="textarea" :rows="4" maxlength="2000" /></el-form-item>
         <template v-if="actionType === 'RESUBMIT'">
           <el-form-item label="任务主题" required><el-input v-model="actionForm.title" maxlength="120" show-word-limit /></el-form-item>
@@ -240,5 +302,28 @@ onMounted(() => { void load() })
 </template>
 
 <style scoped>
-.transfer-panel{display:flex;flex:1;min-height:0;flex-direction:column;padding:14px 16px 10px}.toolbar,.filters,.pager,.task-title,.detail-head,.detail-actions{display:flex;align-items:center}.toolbar{justify-content:space-between;gap:12px;margin-bottom:10px}.filters{gap:8px}.filters :deep(.el-input){width:260px}.filters :deep(.el-select){width:140px}.hint{display:flex;align-items:center;gap:7px;margin-bottom:12px;padding:9px 12px;border-radius:6px;background:#f5f8fa;color:#667783;font-size:12px}.hint .el-icon{color:#d39a35}.task-title{gap:8px}.task-title strong{color:#263b4a;font-size:13px}.subtext{margin-top:5px;color:#82909a;font-size:12px}.overdue{color:#c45656}.overdue small{margin-left:5px;font-size:11px}.pager{justify-content:space-between;margin-top:12px;color:#80909b;font-size:12px}.wide{width:100%}.detail{padding:0 4px}.detail-head{justify-content:space-between;gap:12px}.detail-head h2{margin:5px 0 18px;color:#203847;font-size:20px}.eyebrow{color:#8a98a2;font-size:12px;letter-spacing:.04em}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px;background:#f6f9fa;border-radius: var(--r-card)}.detail-grid div,.description,.note-box{display:flex;flex-direction:column;gap:6px}.detail label,.description label,.note-box label{color:#87939b;font-size:12px}.detail-grid b{color:#344854;font-size:13px}.description,.note-box{margin-top:18px}.description p,.note-box p{margin:0;color:#52636d;line-height:1.7;white-space:pre-wrap}.note-box{padding:12px;border-left:3px solid #86a8bb;background:#f7f9fa}.timeline-title{margin:24px 0 16px;color:#344854;font-weight:600}.detail-actions{flex-wrap:wrap;gap:8px;padding-top:14px;border-top:1px solid #edf0f2}@media(max-width:760px){.toolbar,.filters{align-items:stretch;flex-direction:column}.filters :deep(.el-input),.filters :deep(.el-select){width:100%}.detail-grid{grid-template-columns:1fr 1fr}}
+.transfer-panel{display:flex;flex:1;min-height:0;flex-direction:column;padding:14px 16px 10px}
+.toolbar,.filters,.task-title,.detail-head{display:flex;align-items:center}
+.toolbar{justify-content:space-between;gap:12px;margin-bottom:10px}
+.filters{gap:8px}
+.filters :deep(.el-input){width:260px}
+.filters :deep(.el-select){width:140px}
+.hint{display:flex;align-items:center;gap:7px;margin-bottom:12px;padding:9px 12px;border-radius:6px;background:#f5f8fa;color:#667783;font-size:12px}
+.hint .el-icon{color:#d39a35}
+.task-title{gap:8px}
+.task-title strong{color:#263b4a;font-size:13px}
+.subtext{margin-top:5px;color:#82909a;font-size:12px}
+.overdue{color:#c45656}
+.overdue small{margin-left:5px;font-size:11px}
+.wide{width:100%}
+.detail{padding:0 2px}
+.detail-head{justify-content:space-between;gap:12px;margin-bottom:12px}
+.detail-head h2{margin:5px 0 0;color:#203847;font-size:18px;line-height:26px}
+.eyebrow{color:var(--ink-4);font-size:12px;letter-spacing:.04em}
+.long-text{white-space:pre-wrap}
+.note-box{padding:10px 12px;border-left:3px solid var(--primary-line);border-radius:0 6px 6px 0;background:#f7faff}
+.note-box p{margin:0;color:var(--ink-2);font-size:12.5px;line-height:1.6;white-space:pre-wrap}
+.footer-left,.footer-right{display:flex;align-items:center;gap:8px}
+.footer-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:760px){.toolbar,.filters{align-items:stretch;flex-direction:column}.filters :deep(.el-input),.filters :deep(.el-select){width:100%}}
 </style>

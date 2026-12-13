@@ -407,11 +407,15 @@ function handleMore(command: string) {
 
 <template>
   <section class="eval-page app-page--fixed">
-    <AppPageHeader
-      title="能力评估"
-      description="按队伍、资源、装备与技术四个维度评估应急能力，支持与上期对比。"
-    >
+    <AppPageHeader title="能力评估">
       <template #actions>
+        <el-button
+          v-if="canScore && !readOnly"
+          :icon="Plus"
+          @click="createVisible = true"
+        >
+          发起评估
+        </el-button>
         <template v-if="detail">
           <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
             保存草稿
@@ -430,7 +434,7 @@ function handleMore(command: string) {
             撤回确认
           </el-button>
           <el-dropdown trigger="click" @command="handleMore">
-            <el-button :icon="ArrowDown">更多</el-button>
+            <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-if="canScore && editable" command="calculate">
@@ -497,11 +501,6 @@ function handleMore(command: string) {
 
       <div class="card-body">
         <EvaluationWorkspace aside-title="能力评估任务" :loading="loading" flat>
-          <template #aside-actions>
-            <el-button v-if="canScore && !readOnly" :icon="Plus" size="small" @click="createVisible = true">
-              发起评估
-            </el-button>
-          </template>
           <template #list>
             <div
               v-for="task in tasks"

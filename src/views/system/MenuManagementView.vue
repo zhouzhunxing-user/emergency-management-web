@@ -490,7 +490,7 @@ async function handleDelete(menu: MenuNode) {
             ? `新增${formData.menuType === 'D' ? '目录' : formData.menuType === 'M' ? '页面' : '按钮'}`
             : '新增目录'
       "
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :before-close="(done: () => void) => !submitting && done()"

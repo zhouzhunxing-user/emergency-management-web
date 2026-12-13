@@ -702,10 +702,13 @@ function changePageSize(value: number) {
 
 <template>
   <section class="report-page app-page--scroll">
-    <AppPageHeader
-      title="报表与报告"
-      description="按月度、年度、路段或自定义维度生成统计报表；评估报告按草稿、确认、归档流转并导出 Word。"
-    >
+    <AppPageHeader title="报表与报告">
+      <template #tabs>
+        <el-radio-group v-model="activeTab" aria-label="报表视图">
+          <el-radio-button value="stat">统计报表</el-radio-button>
+          <el-radio-button value="report">评估报告</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
         <template v-if="activeTab === 'stat'">
           <el-button :loading="statExporting" :disabled="!canExport || !preview" @click="exportStat">导出 Excel</el-button>
@@ -721,8 +724,7 @@ function changePageSize(value: number) {
     <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="统计报表" name="stat">
+      <div v-show="activeTab === 'stat'" class="report-pane">
           <div class="stat-layout">
             <div class="template-column">
               <button
@@ -808,9 +810,9 @@ function changePageSize(value: number) {
               </div>
             </div>
           </div>
-        </el-tab-pane>
+      </div>
 
-        <el-tab-pane label="评估报告" name="report">
+        <div v-show="activeTab === 'report'" class="report-pane">
           <div class="page-card page-card--inner">
             <AppFilterBar>
               <el-input
@@ -1025,9 +1027,8 @@ function changePageSize(value: number) {
               <el-empty v-else description="请选择左侧报告查看详情" :image-size="80" />
             </div>
           </div>
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+        </div>
+      </div>
 
     <el-dialog v-model="generateVisible" title="生成评估报告" width="560px">
       <el-form label-position="top">
@@ -1064,7 +1065,7 @@ function changePageSize(value: number) {
       </template>
     </el-dialog>
 
-    <el-drawer v-model="editVisible" title="编辑报告" size="960px" destroy-on-close>
+    <el-drawer v-model="editVisible" title="编辑报告" size="var(--drawer-lg)" destroy-on-close>
       <div class="edit-layout">
         <div class="edit-side">
           <div class="edit-side__title">章节目录</div>

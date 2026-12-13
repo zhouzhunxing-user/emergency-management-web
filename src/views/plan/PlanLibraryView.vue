@@ -8,7 +8,7 @@ import AppPagination from '@/components/common/AppPagination.vue'
 import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   abolishPlanDoc,
   addPlanDrill,
@@ -124,6 +124,12 @@ const detailVersions = ref<PlanVersion[]>([])
 const reviewVisible = ref(false)
 const reviewRemark = ref('')
 const reviewRow = ref<PlanDoc>()
+
+/** 统一审核弹窗：通过 / 驳回同一入口，驳回必填意见 */
+const auditVisible = ref(false)
+const auditMode = ref<'PASS' | 'REJECT'>('PASS')
+const auditRemark = ref('')
+const auditRow = ref<PlanDoc>()
 
 const publishVisible = ref(false)
 const publishDate = ref(today())
@@ -351,32 +357,48 @@ async function withdrawDoc(row: PlanDoc) {
   }
 }
 
-async function approveDoc(row: PlanDoc, approved: boolean) {
-  const planId = row.planId
-  if (!planId) return
-  let remark: string
-  if (approved) {
-    const result = await ElMessageBox.prompt('审核意见（可选）', '审核通过', {
-      inputValue: '内容符合要求，同意发布',
-      confirmButtonText: '通过',
-    }).catch(() => undefined)
-    if (!result) return
-    remark = result.value?.trim() || ''
-  } else {
-    const result = await ElMessageBox.prompt('请填写退回原因', '审核退回', {
-      inputValidator: (value) => (value?.trim() ? true : '请填写退回原因'),
-    }).catch(() => undefined)
-    if (!result) return
-    remark = result.value.trim()
+function openAudit(row: PlanDoc) {
+  auditRow.value = row
+  auditMode.value = 'PASS'
+  auditRemark.value = ''
+  auditVisible.value = true
+}
+
+async function submitAudit() {
+  const row = auditRow.value
+  if (!row?.planId) return
+  const approved = auditMode.value === 'PASS'
+  if (!approved && !auditRemark.value.trim()) {
+    ElMessage.warning('请填写驳回原因')
+    return
   }
+  submitting.value = true
   try {
-    await approvePlanDoc(planId, approved, remark)
-    ElMessage.success(approved ? '审核通过，待发布' : '已退回')
+    await approvePlanDoc(row.planId, approved, auditRemark.value.trim())
+    ElMessage.success(approved ? '审核通过，待发布' : '已驳回')
+    auditVisible.value = false
     await loadDocs()
     await loadSummary()
   } catch {
     /* request 层提示 */
+  } finally {
+    submitting.value = false
   }
+}
+
+/** 行内「更多」：无可用子项时必须返回空数组以隐藏下拉 */
+function rowMoreActions(row: PlanDoc) {
+  const actions: Array<{ key: string; label: string; run: () => void }> = []
+  if (canDocWithdraw.value && ['PENDING', 'TO_PUBLISH'].includes(row.status || '')) {
+    actions.push({ key: 'withdraw', label: '撤回提交', run: () => void withdrawDoc(row) })
+  }
+  if (canDocAbolish.value && row.status === 'PUBLISHED') {
+    actions.push({ key: 'abolish', label: '废止', run: () => void abolishDoc(row) })
+  }
+  if (canDocDelete.value && row.status === 'DRAFT') {
+    actions.push({ key: 'delete', label: '删除', run: () => void removeDoc(row) })
+  }
+  return actions
 }
 
 function openPublish(row: PlanDoc) {
@@ -761,17 +783,32 @@ function text(value?: string | number | null) {
 
 <template>
   <section class="plan-page app-page--fixed">
-    <AppPageHeader
-      title="预案库"
-      description="预案编制、审核发布、版本与复审管理，并归集编制依据与演练培训记录"
-    >
+    <AppPageHeader title="预案库">
+      <template #tabs>
+        <el-radio-group v-model="tab" aria-label="预案库视图">
+          <el-radio-button value="docs">预案库</el-radio-button>
+          <el-radio-button value="ref">参考文件</el-radio-button>
+          <el-radio-button value="drill">演练与培训</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-        <el-button v-if="canMatch" :icon="Search" @click="openMatch">预案匹配</el-button>
-        <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
-        <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
-          >新增预案</el-button
-        >
+        <template v-if="tab === 'docs'">
+          <el-button v-if="canMatch" :icon="Search" @click="openMatch">预案匹配</el-button>
+          <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
+          <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
+            >新增预案</el-button
+          >
+        </template>
+        <template v-else-if="tab === 'ref'">
+          <el-button v-if="canRefEdit" type="primary" :icon="Plus" @click="openRef()"
+            >新增参考文件</el-button
+          >
+        </template>
+        <template v-else>
+          <el-button v-if="canDrillEdit" type="primary" :icon="Plus" @click="openDrill()"
+            >新增演练 / 培训</el-button
+          >
+        </template>
       </template>
     </AppPageHeader>
 
@@ -793,9 +830,8 @@ function text(value?: string | number | null) {
 
     <div class="app-page__body">
     <div class="page-card">
-      <el-tabs v-model="tab">
+      <div v-show="tab === 'docs'" class="tab-pane pane-flex">
         <!-- 预案库 -->
-        <el-tab-pane class="pane-flex" label="预案库" name="docs">
           <div class="toolbar">
             <el-input
               v-model="docKeyword"
@@ -830,6 +866,7 @@ function text(value?: string | number | null) {
             </el-select>
             <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
             <el-button @click="resetDocs">重置</el-button>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -883,56 +920,56 @@ function text(value?: string | number | null) {
                 <span class="muted">{{ formatDateTime(row.updateTime) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="180" fixed="right">
+            <el-table-column label="操作" width="240" fixed="right">
               <template #default="{ row }">
                 <div class="cell-actions" @click.stop>
-                  <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+                  <el-button link type="primary" @click="openDetail(row)">查看</el-button>
                   <el-button
-                    v-if="canDocEdit && ['DRAFT', 'PUBLISHED'].includes(row.status)"
+                    v-if="canDocEdit && row.status === 'DRAFT'"
                     link
                     type="primary"
                     @click="openEditDoc(row)"
                     >编辑</el-button
                   >
-                  <el-dropdown trigger="click">
-                    <el-button link type="primary">更多</el-button>
+                  <el-button
+                    v-if="canDocSubmit && row.status === 'DRAFT'"
+                    link
+                    type="primary"
+                    @click="submitDoc(row)"
+                    >提交审核</el-button
+                  >
+                  <el-button
+                    v-if="canDocApprove && row.status === 'PENDING'"
+                    link
+                    type="success"
+                    @click="openAudit(row)"
+                    >审核</el-button
+                  >
+                  <el-button
+                    v-if="canDocPublish && row.status === 'TO_PUBLISH'"
+                    link
+                    type="primary"
+                    @click="openPublish(row)"
+                    >发布</el-button
+                  >
+                  <el-button
+                    v-if="canDocEdit && row.status === 'PUBLISHED'"
+                    link
+                    type="primary"
+                    @click="openEditDoc(row)"
+                    >编辑</el-button
+                  >
+                  <el-dropdown v-if="rowMoreActions(row).length" trigger="click">
+                    <el-button link type="primary"
+                      >更多<el-icon><ArrowDown /></el-icon></el-button
+                    >
                     <template #dropdown>
                       <el-dropdown-menu>
                         <el-dropdown-item
-                          v-if="canDocSubmit && row.status === 'DRAFT'"
-                          @click="submitDoc(row)"
-                          >提交审核</el-dropdown-item
-                        >
-                        <el-dropdown-item
-                          v-if="canDocWithdraw && ['PENDING', 'TO_PUBLISH'].includes(row.status)"
-                          @click="withdrawDoc(row)"
-                          >撤回提交</el-dropdown-item
-                        >
-                        <el-dropdown-item
-                          v-if="canDocApprove && row.status === 'PENDING'"
-                          @click="approveDoc(row, true)"
-                          >审核通过</el-dropdown-item
-                        >
-                        <el-dropdown-item
-                          v-if="canDocApprove && row.status === 'PENDING'"
-                          @click="approveDoc(row, false)"
-                          >审核退回</el-dropdown-item
-                        >
-                        <el-dropdown-item
-                          v-if="canDocPublish && row.status === 'TO_PUBLISH'"
-                          @click="openPublish(row)"
-                          >发布</el-dropdown-item
-                        >
-                        <el-dropdown-item
-                          v-if="canDocAbolish && row.status === 'PUBLISHED'"
-                          @click="abolishDoc(row)"
-                          >废止</el-dropdown-item
-                        >
-                        <el-dropdown-item
-                          v-if="canDocDelete && row.status === 'DRAFT'"
-                          divided
-                          @click="removeDoc(row)"
-                          >删除</el-dropdown-item
+                          v-for="action in rowMoreActions(row)"
+                          :key="action.key"
+                          @click="action.run()"
+                          >{{ action.label }}</el-dropdown-item
                         >
                       </el-dropdown-menu>
                     </template>
@@ -947,10 +984,10 @@ function text(value?: string | number | null) {
             v-model:page-size="planPageSize"
             :total="docs.length"
           />
-        </el-tab-pane>
+        </div>
 
         <!-- 参考文件 -->
-        <el-tab-pane class="pane-flex" label="参考文件" name="ref">
+        <div v-show="tab === 'ref'" class="tab-pane pane-flex">
           <div class="toolbar">
             <el-input
               v-model="refKeyword"
@@ -963,12 +1000,8 @@ function text(value?: string | number | null) {
               <el-option label="现行" value="CURRENT" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
-            <el-button :icon="Search" @click="loadRefDocs">查询</el-button>
-            <div class="toolbar-right">
-              <el-button v-if="canRefEdit" type="primary" :icon="Plus" @click="openRef()"
-                >新增参考文件</el-button
-              >
-            </div>
+            <el-button type="primary" plain :icon="Search" @click="loadRefDocs">查询</el-button>
+            <el-button :icon="Refresh" :loading="refLoading" circle title="刷新" @click="loadRefDocs" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1020,10 +1053,10 @@ function text(value?: string | number | null) {
             </el-table-column>
           </el-table>
           </div>
-        </el-tab-pane>
+        </div>
 
         <!-- 演练与培训 -->
-        <el-tab-pane class="pane-flex" label="演练与培训" name="drill">
+        <div v-show="tab === 'drill'" class="tab-pane pane-flex">
           <div class="toolbar">
             <el-select
               v-model="drillStatus"
@@ -1036,12 +1069,8 @@ function text(value?: string | number | null) {
               <el-option label="已完成" value="DONE" />
               <el-option label="已取消" value="CANCELED" />
             </el-select>
-            <el-button :icon="Search" @click="loadDrills">查询</el-button>
-            <div class="toolbar-right">
-              <el-button v-if="canDrillEdit" type="primary" :icon="Plus" @click="openDrill()"
-                >新增演练 / 培训</el-button
-              >
-            </div>
+            <el-button type="primary" plain :icon="Search" @click="loadDrills">查询</el-button>
+            <el-button :icon="Refresh" :loading="drillLoading" circle title="刷新" @click="loadDrills" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1119,19 +1148,14 @@ function text(value?: string | number | null) {
             </el-table-column>
           </el-table>
           </div>
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+        </div>
+      </div>
     </div>
 
     <!-- 预案详情 -->
-    <el-drawer v-model="detailVisible" title="预案详情" size="min(920px, 96vw)">
+    <el-drawer v-model="detailVisible" title="预案详情" size="var(--drawer-lg)">
       <div v-loading="detailLoading" class="detail-body">
         <template v-if="detailDoc">
-          <div v-if="detailDoc.status === 'PUBLISHED' && canDocReview" class="drawer-actions">
-            <span class="muted">已发布预案按复审周期检查，复审后自动顺延下次复审日期。</span>
-            <el-button size="small" @click="openReview(detailDoc)">复审登记</el-button>
-          </div>
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item label="预案名称">{{ detailDoc.planName }}</el-descriptions-item>
             <el-descriptions-item label="预案编号">{{ text(detailDoc.planCode) }}</el-descriptions-item>
@@ -1174,7 +1198,7 @@ function text(value?: string | number | null) {
             }}</el-descriptions-item>
           </el-descriptions>
 
-          <div class="section-head"><span>适用条件与处置流程</span></div>
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">适用条件与处置流程</h4></div>
           <el-table :data="detailDoc.nodes || []" size="small" empty-text="暂无处置流程节点">
             <el-table-column prop="no" label="#" width="50" align="center" />
             <el-table-column prop="name" label="节点" min-width="140" />
@@ -1184,7 +1208,7 @@ function text(value?: string | number | null) {
             <el-table-column prop="standard" label="标准" min-width="220" show-overflow-tooltip />
           </el-table>
 
-          <div class="section-head"><span>任务规则</span></div>
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">任务规则</h4></div>
           <el-table :data="detailDoc.tasks || []" size="small" empty-text="暂无任务规则">
             <el-table-column prop="no" label="#" width="50" align="center" />
             <el-table-column prop="task" label="任务" min-width="160" />
@@ -1193,7 +1217,7 @@ function text(value?: string | number | null) {
             <el-table-column prop="standard" label="标准" min-width="220" show-overflow-tooltip />
           </el-table>
 
-          <div class="section-head"><span>联动物资</span></div>
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">联动物资</h4></div>
           <el-table :data="detailDoc.resources || []" size="small" empty-text="暂无联动物资">
             <el-table-column prop="name" label="物资" min-width="160" />
             <el-table-column prop="qty" label="数量" width="90" align="right" />
@@ -1201,7 +1225,7 @@ function text(value?: string | number | null) {
             <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
           </el-table>
 
-          <div class="section-head"><span>人员规则</span></div>
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">人员规则</h4></div>
           <el-table :data="detailDoc.staff || []" size="small" empty-text="暂无联动人员规则">
             <el-table-column prop="role" label="角色" min-width="160" />
             <el-table-column prop="count" label="人数" width="80" align="right" />
@@ -1209,7 +1233,7 @@ function text(value?: string | number | null) {
             <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
           </el-table>
 
-          <div class="section-head"><span>编制依据文件</span></div>
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">编制依据文件</h4></div>
           <el-table :data="detailDoc.basisDocs || []" size="small" empty-text="暂无编制依据文件">
             <el-table-column prop="title" label="文件名称" min-width="240" show-overflow-tooltip />
             <el-table-column prop="docNo" label="发文字号" width="180" show-overflow-tooltip />
@@ -1219,7 +1243,7 @@ function text(value?: string | number | null) {
             </el-table-column>
           </el-table>
 
-          <div class="section-head"><span>版本记录</span></div>
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">版本记录</h4></div>
           <el-table :data="detailVersions" size="small" empty-text="暂无版本记录">
             <el-table-column prop="version" label="版本" width="90" align="center" />
             <el-table-column label="状态" width="100" align="center">
@@ -1234,7 +1258,50 @@ function text(value?: string | number | null) {
         </template>
         <el-empty v-else-if="!detailLoading" description="暂无预案详情" />
       </div>
+      <template v-if="detailDoc" #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button
+          v-if="detailDoc.status === 'PUBLISHED' && canDocReview"
+          type="primary"
+          @click="openReview(detailDoc)"
+          >复审登记</el-button
+        >
+      </template>
     </el-drawer>
+
+    <!-- 统一审核弹窗：通过 / 驳回同一入口 -->
+    <el-dialog v-model="auditVisible" title="预案审核" width="480px" align-center>
+      <p v-if="auditRow" class="muted audit-target">{{ auditRow.planName }}</p>
+      <el-form label-position="top">
+        <el-form-item label="审核结果">
+          <el-radio-group v-model="auditMode">
+            <el-radio-button value="PASS">审核通过</el-radio-button>
+            <el-radio-button value="REJECT">驳回修改</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item
+          :label="auditMode === 'PASS' ? '审核意见（选填）' : '驳回原因'"
+          :required="auditMode === 'REJECT'"
+        >
+          <el-input
+            v-model="auditRemark"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+            :placeholder="
+              auditMode === 'PASS' ? '如：内容符合要求，同意发布' : '请填写需要修改的内容'
+            "
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="auditVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitAudit">{{
+          auditMode === 'PASS' ? '确认通过' : '确认驳回'
+        }}</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 发布 -->
     <el-dialog v-model="publishVisible" title="发布预案" width="420px">
@@ -1550,29 +1617,19 @@ function text(value?: string | number | null) {
   box-shadow: var(--shadow);
 }
 
-.page-card :deep(.el-tabs) {
+.tab-pane {
   display: flex;
   height: 100%;
   min-height: 0;
-  flex-direction: column;
-}
-
-.page-card :deep(.el-tabs__header) {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line-2);
-}
-
-.page-card :deep(.el-tabs__nav-wrap::after) {
-  display: none;
-}
-
-.page-card :deep(.el-tabs__content) {
-  min-height: 0;
   flex: 1;
-  overflow: auto;
+  flex-direction: column;
+  overflow: hidden;
   padding: 10px 16px;
+}
+
+.tab-pane > .toolbar {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
 }
 
 .kpi-grid {
@@ -1611,28 +1668,19 @@ function text(value?: string | number | null) {
   gap: 10px;
   min-height: 120px;
 }
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 10px 0 0;
-  font-weight: 600;
-}
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.audit-target {
+  margin: 0 0 12px;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 .match-form {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 12px;
-}
-.drawer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
 }
 .match-actions {
   display: flex;
@@ -1650,19 +1698,6 @@ function text(value?: string | number | null) {
 }
 
 /* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶与分页吸底 */
-.page-card :deep(.el-tab-pane.pane-flex) {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.page-card :deep(.el-tab-pane.pane-flex) > .toolbar {
-  flex: 0 0 auto;
-  margin-bottom: 10px;
-}
-
 .pane-table {
   display: flex;
   min-height: 0;

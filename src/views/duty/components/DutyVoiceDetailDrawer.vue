@@ -210,7 +210,7 @@ defineExpose({ transcribe, togglePlay, progress })
   <el-drawer
     v-model="visible"
     title="通话详情与录音"
-    size="min(640px, 100vw)"
+    size="var(--drawer-md)"
     :close-on-click-modal="false"
     destroy-on-close
   >

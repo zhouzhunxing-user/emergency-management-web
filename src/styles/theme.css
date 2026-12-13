@@ -62,6 +62,11 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+
+  /* 抽屉三档宽度：简单表单 / 标准业务详情 / 复杂单据 */
+  --drawer-sm: min(560px, 94vw);
+  --drawer-md: min(720px, 96vw);
+  --drawer-lg: min(920px, 96vw);
   --shadow: 0 1px 2px rgb(15 23 42 / 4%);
   --shadow-card: 0 1px 2px rgb(15 23 42 / 4%);
   --shadow-pop: 0 12px 32px -8px rgb(15 23 42 / 18%);
@@ -238,6 +243,235 @@ body {
   font-weight: 500;
 }
 
+/* 全站状态标签统一 light 轻胶囊：plain 效果归一为浅底深字 */
+.el-tag.el-tag--plain.el-tag--primary {
+  background: var(--info-bg);
+  color: var(--primary);
+}
+
+.el-tag.el-tag--plain.el-tag--success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.el-tag.el-tag--plain.el-tag--warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.el-tag.el-tag--plain.el-tag--danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.el-tag.el-tag--plain.el-tag--info {
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+/* 操作列文字链：统一 10px 间距，「更多」箭头垂直居中 */
+.el-table .cell .el-button.is-link + .el-button.is-link {
+  margin-left: 10px;
+}
+
+.el-table .cell .el-dropdown .el-button .el-icon {
+  margin-left: 2px;
+  font-size: 12px;
+  vertical-align: -1px;
+}
+
+/* ==========================================================================
+   详情抽屉精致化基线：紧凑描述表 / 区块标题 / 单行空态 / 附件条 / 时间轴
+   ========================================================================== */
+.el-descriptions__body {
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.el-descriptions__label.el-descriptions__cell.is-bordered-label {
+  background: #f7f9fc;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 12px !important;
+}
+
+.el-descriptions__content.el-descriptions__cell.is-bordered-content {
+  color: var(--ink);
+  font-size: 13px;
+  padding: 7px 12px !important;
+}
+
+.el-descriptions__body .el-descriptions__table.is-bordered .el-descriptions__cell {
+  border-color: var(--line-2);
+}
+
+.app-drawer-section {
+  margin-top: 14px;
+}
+
+.app-drawer-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.app-drawer-section__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.app-drawer-section__title::before {
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--primary);
+  content: '';
+}
+
+/* 单行精致空态：取代抽屉子区块的巨型 el-empty（36px 高） */
+.app-inline-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: #fafbfd;
+  color: var(--ink-4);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+/* 紧凑附件条：34px 高、浅灰边框、hover 浅蓝高亮 */
+.app-attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.app-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border: 1px solid #e5eaf2;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.app-attachment-chip:hover {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+}
+
+.app-attachment-chip__name {
+  overflow: hidden;
+  max-width: 280px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-attachment-chip__size {
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+/* 紧凑流转时间轴 */
+.app-compact-timeline .el-timeline {
+  padding-left: 2px;
+}
+
+.app-compact-timeline .el-timeline-item {
+  padding-bottom: 10px;
+}
+
+.app-compact-timeline .el-timeline-item:last-child {
+  padding-bottom: 0;
+}
+
+.app-compact-timeline .el-timeline-item__timestamp {
+  margin-bottom: 2px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+.app-compact-timeline .el-timeline-item__content {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.app-compact-timeline .log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-compact-timeline .log-time {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.app-compact-timeline .log-remark {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* 局部二级页签：紧凑下划线（仅限弹窗/抽屉/顶层页签之下） */
+.el-tabs__header {
+  margin: 0 0 12px;
+}
+
+.el-tabs__nav-wrap::after {
+  height: 1px;
+  background: var(--line-2);
+}
+
+.el-tabs__item {
+  height: 36px;
+  padding: 0 14px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 36px;
+}
+
+.el-tabs__item.is-active {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* 页签内表格底部分页：统一卡片 footer 观感 */
+.el-tab-pane > .app-pagination,
+.tab-pane > .app-pagination {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-3);
+}
+
 /* 滚动条：6px 纤细圆角 */
 ::-webkit-scrollbar {
   width: 6px;
@@ -339,7 +573,7 @@ body {
 
 .el-dialog .el-form-item,
 .el-drawer .el-form-item {
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
 .el-dialog .el-form-item__label,
@@ -349,6 +583,28 @@ body {
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
+}
+
+/* 标签置顶表单：紧凑 4px 间距 + 12.5px 说明字 */
+.el-form--label-top .el-form-item__label {
+  padding-bottom: 4px !important;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+/* 双列表单统一网格：窄屏自动降级单列 */
+.app-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+@media (max-width: 640px) {
+  .app-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .el-dialog .el-input__wrapper,
@@ -374,7 +630,7 @@ body {
 
 .el-drawer__header {
   margin: 0;
-  padding: 16px 24px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--line-2);
   background: #fff;
 }
@@ -386,13 +642,22 @@ body {
 }
 
 .el-drawer__body {
-  padding: 20px 24px;
+  padding: 16px 20px;
 }
 
+/* 抽屉吸底操作栏：左侧弱操作，右侧主操作组 */
 .el-drawer__footer {
-  padding: 12px 24px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 20px;
   border-top: 1px solid var(--line-2);
   background: #fafbfd;
+}
+
+.el-drawer__footer .el-button + .el-button {
+  margin-left: 0;
 }
 
 .el-message-box {
@@ -576,4 +841,41 @@ body {
   .app-page--fixed .app-page__body {
     overflow: visible;
   }
+}
+
+/* 胶囊分段视图切换：页头 #tabs 与抽屉内视图切换共用同一视觉语言 */
+.app-pill-tabs {
+  display: inline-flex;
+  height: 28px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 14px;
+  background: var(--thead);
+}
+
+.app-pill-tabs.el-radio-group {
+  vertical-align: middle;
+}
+
+.app-pill-tabs .el-radio-button__inner {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px !important;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 24px;
+}
+
+.app-pill-tabs .el-radio-button__inner:hover {
+  color: var(--primary);
+}
+
+.app-pill-tabs .el-radio-button.is-active .el-radio-button__inner {
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
+  color: var(--primary);
+  font-weight: 600;
 }

@@ -709,10 +709,7 @@ async function openStats() {
 
 <template>
   <section class="patrol-page app-page--fixed">
-    <AppPageHeader
-      title="日常巡查"
-      description="执行一次性与周期巡查，异常自动生成信息台账并跟踪整改"
-    >
+    <AppPageHeader title="日常巡查">
       <template #tabs>
         <el-radio-group v-model="sourceView" aria-label="日常巡查工作区">
           <el-radio-button value="tasks">巡查任务</el-radio-button>
@@ -758,7 +755,7 @@ async function openStats() {
             >&nbsp;{{ cameraState(row) }}</template
           >
         </el-table-column>
-        <el-table-column label="操作" width="155">
+        <el-table-column label="操作" width="155" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.playbackPath" link type="primary" @click="openPreview(row)"
               >预览</el-button
@@ -1439,7 +1436,7 @@ async function openStats() {
       </template>
     </el-dialog>
 
-    <el-drawer v-model="statsVisible" title="巡查统计" size="min(720px, 96vw)">
+    <el-drawer v-model="statsVisible" title="巡查统计" size="var(--drawer-md)">
       <div v-loading="statsLoading" class="stats-panel">
         <template v-if="stats">
           <div class="stats-grid">

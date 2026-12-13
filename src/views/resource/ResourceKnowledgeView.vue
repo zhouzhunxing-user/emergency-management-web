@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   auditKnowledgeDoc,
   deleteCommonAttachment,
@@ -304,12 +304,9 @@ function docStatusLabel(status: string) {
 
 <template>
   <section class="resource-page app-page--fixed">
-    <AppPageHeader
-      title="知识文献"
-      description="应急资料建档、附件归档、审核发布与版本管理；资源共享已拆为独立菜单。"
-    >
+    <AppPageHeader title="知识文献">
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
+        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()">新建文献</el-button>
       </template>
     </AppPageHeader>
 
@@ -337,9 +334,7 @@ function docStatusLabel(status: string) {
         </el-select>
         <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
         <el-button @click="resetDocs">重置</el-button>
-        <div class="toolbar-right">
-          <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()">新建文献</el-button>
-        </div>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
       </div>
       </template>
       <el-table
@@ -394,7 +389,7 @@ function docStatusLabel(status: string) {
               <el-button link type="success" @click="reviewDoc(row, true)">发布</el-button>
             </template>
             <el-dropdown v-if="canReviewRow(row) || canDeleteRow(row)" trigger="click">
-              <el-button link type="primary">更多</el-button>
+              <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item v-if="canReviewRow(row)" @click="reviewDoc(row, false)"
@@ -462,7 +457,7 @@ function docStatusLabel(status: string) {
     </el-dialog>
 
     <!-- 文献详情 -->
-    <el-drawer v-model="detailVisible" title="文献详情" size="min(680px, 94vw)">
+    <el-drawer v-model="detailVisible" title="文献详情" size="var(--drawer-md)">
       <template v-if="detailDoc">
         <h3>{{ detailDoc.title }}</h3>
         <el-descriptions :column="2" border size="small">

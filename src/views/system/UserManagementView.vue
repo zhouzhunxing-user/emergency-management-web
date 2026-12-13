@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
+  ArrowDown,
   Edit,
   Plus,
   Refresh,
@@ -662,7 +663,7 @@ function roleNames(ids: number[]) {
               </span>
             </el-tooltip>
             <el-dropdown trigger="click">
-              <el-button link type="primary">更多</el-button>
+              <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item
@@ -706,7 +707,7 @@ function roleNames(ids: number[]) {
     <el-drawer
       v-model="formVisible"
       :title="isEdit ? '编辑用户' : '新增用户'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :before-close="(done: () => void) => !submitting && done()"
@@ -819,7 +820,7 @@ function roleNames(ids: number[]) {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="roleVisible" title="分配角色" size="560px" :close-on-click-modal="false">
+    <el-drawer v-model="roleVisible" title="分配角色" size="var(--drawer-sm)" :close-on-click-modal="false">
       <div v-loading="referenceLoading" class="drawer-body">
         <p class="drawer-tip">
           正在为 <strong>{{ roleUser?.nickName }}（{{ roleUser?.username }}）</strong> 分配角色。
@@ -849,7 +850,7 @@ function roleNames(ids: number[]) {
     <el-drawer
       v-model="passwordVisible"
       title="重置密码"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
     >
       <div class="drawer-body">
@@ -880,7 +881,7 @@ function roleNames(ids: number[]) {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="detailVisible" title="用户详情" size="560px">
+    <el-drawer v-model="detailVisible" title="用户详情" size="var(--drawer-sm)">
       <div v-if="detailUser" class="drawer-body">
         <el-descriptions :column="1" border>
           <el-descriptions-item label="账号">{{ detailUser.username }}</el-descriptions-item>

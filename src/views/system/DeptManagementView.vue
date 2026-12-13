@@ -498,7 +498,7 @@ async function handleDelete(dept: Dept) {
     <el-drawer
       v-model="formVisible"
       :title="isEdit ? '编辑部门' : parentDept ? '新增下级部门' : '新增根部门'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :before-close="(done: () => void) => !submitting && done()"

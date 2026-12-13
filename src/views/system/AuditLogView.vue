@@ -320,7 +320,7 @@ async function confirmArchive() {
     </AppWorkspaceCard>
     </div>
 
-    <el-drawer v-model="detailVisible" title="操作详情" size="620px">
+    <el-drawer v-model="detailVisible" title="操作详情" size="var(--drawer-md)">
       <div v-if="detail" class="detail-panel">
         <div class="detail-head">
           <div>

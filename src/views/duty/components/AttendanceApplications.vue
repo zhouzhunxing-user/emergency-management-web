@@ -243,17 +243,17 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
 </script>
 
 <template>
-  <el-drawer v-model="visible" title="考勤申请中心" size="min(820px, 98vw)">
+  <el-drawer v-model="visible" title="考勤申请中心" size="var(--drawer-lg)">
     <div class="application-tools">
-      <el-segmented
+      <el-radio-group
         v-if="canApprove && canApply"
         v-model="team"
-        :options="[
-          { label: '我的申请', value: false },
-          { label: '机构审批', value: true },
-        ]"
+        class="app-pill-tabs"
         aria-label="申请范围"
-      />
+      >
+        <el-radio-button :value="false">我的申请</el-radio-button>
+        <el-radio-button :value="true">机构审批</el-radio-button>
+      </el-radio-group>
       <el-date-picker
         v-model="month"
         type="month"

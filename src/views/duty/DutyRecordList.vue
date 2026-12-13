@@ -952,7 +952,7 @@ function formatFileSize(size: number) {
   <section class="record-page app-page--fixed">
     <DutyDocumentsPanel ref="documentsPanel" />
 
-    <el-drawer v-model="transferVisible" title="转接咨诉" size="86%">
+    <el-drawer v-model="transferVisible" title="转接咨诉" size="var(--drawer-lg)">
       <DutyTransferPanel
         v-if="transferVisible"
         :initial-status="transferStatus"
@@ -1149,14 +1149,14 @@ function formatFileSize(size: number) {
                   <el-tag size="small" :type="getStatusTagType(record.recordStatus)">
                     {{ getStatusLabel(record.recordStatus) }}
                   </el-tag>
-                  <el-tag v-if="record.reviewStatus === 'PENDING'" size="small" type="warning" effect="dark">
+                  <el-tag v-if="record.reviewStatus === 'PENDING'" size="small" type="warning" effect="light">
                     待复核
                   </el-tag>
                   <el-tag v-if="record.reviewStatus === 'RETURNED'" size="small" type="danger" effect="plain">
                     退回整改
                   </el-tag>
-                  <el-tag v-if="record.focusFlag" size="small" type="warning" effect="dark">关注</el-tag>
-                  <el-tag v-if="isTaskOverdue(record)" size="small" type="danger" effect="dark">逾期</el-tag>
+                  <el-tag v-if="record.focusFlag" size="small" type="warning" effect="light">关注</el-tag>
+                  <el-tag v-if="isTaskOverdue(record)" size="small" type="danger" effect="light">逾期</el-tag>
                   <span class="ev-no">{{ record.recordNo }}</span>
                 </div>
                 <h3>{{ record.recordTitle }}</h3>
@@ -1199,22 +1199,18 @@ function formatFileSize(size: number) {
 
         <div class="desk-footer">
           <AppPagination
-            v-if="total > query.pageSize"
             v-model:page="query.pageNum"
             :page-size="query.pageSize"
             :total="total"
             layout="total, prev, pager, next"
             @change="handlePageChange(query.pageNum)"
-          >
-            共 {{ total }} 条
-          </AppPagination>
-          <span v-else class="desk-count">共 {{ total }} 条</span>
+          />
         </div>
       </div>
     </div>
     </div>
 
-    <el-drawer v-model="formVisible" :title="formMode === 'create' ? '登记值班事项' : '编辑值班事项'" size="680px">
+    <el-drawer v-model="formVisible" :title="formMode === 'create' ? '登记值班事项' : '编辑值班事项'" size="var(--drawer-md)">
       <el-form label-position="top">
         <el-alert
           type="info"
@@ -1223,7 +1219,7 @@ function formatFileSize(size: number) {
           title="所属班次按发生时间自动匹配；电话请在通信受理登记，巡查异常请在日常巡查上报。"
           class="form-alert"
         />
-        <div class="form-grid">
+        <div class="app-form-grid-2">
           <el-form-item label="事项类型" required>
             <el-select v-model="form.type" class="full-width" @change="handleTypeChange">
               <el-option
@@ -1241,7 +1237,7 @@ function formatFileSize(size: number) {
         <el-form-item label="事项标题" required>
           <el-input v-model="form.title" maxlength="200" placeholder="一句话说明事项" />
         </el-form-item>
-        <div class="form-grid">
+        <div class="app-form-grid-2">
           <el-form-item label="地点">
             <el-input v-model="form.location" placeholder="发生地点或路段" />
           </el-form-item>
@@ -1249,7 +1245,7 @@ function formatFileSize(size: number) {
             <el-input v-model="form.involvedUnit" placeholder="相关单位" />
           </el-form-item>
         </div>
-        <div class="form-grid">
+        <div class="app-form-grid-2">
           <el-form-item label="联系人">
             <el-input v-model="form.contactName" placeholder="联系人姓名" />
           </el-form-item>
@@ -1257,7 +1253,7 @@ function formatFileSize(size: number) {
             <el-input v-model="form.contactPhone" placeholder="联系电话" />
           </el-form-item>
         </div>
-        <div class="form-grid">
+        <div class="app-form-grid-2">
           <el-form-item label="责任人">
             <el-select v-model="form.assigneeId" clearable class="full-width" placeholder="可选">
               <el-option
@@ -1276,7 +1272,7 @@ function formatFileSize(size: number) {
           <el-form-item label="任务类别" required>
             <el-input v-model="form.extraFields.taskCategory" maxlength="60" placeholder="如设备保障、会务保障、应急物资" />
           </el-form-item>
-          <div class="form-grid">
+          <div class="app-form-grid-2">
             <el-form-item label="优先级" required>
               <el-select v-model="form.extraFields.taskPriority" class="full-width" placeholder="选择任务优先级">
                 <el-option label="紧急" value="URGENT" />
@@ -1339,7 +1335,7 @@ function formatFileSize(size: number) {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="detailVisible" title="事项详情" size="720px">
+    <el-drawer v-model="detailVisible" title="事项详情" size="var(--drawer-md)">
       <div v-loading="detailLoading" class="detail-panel">
         <template v-if="detailRecord">
           <div class="detail-head">
@@ -1383,7 +1379,7 @@ function formatFileSize(size: number) {
             <el-step title="已归档" />
           </el-steps>
 
-          <el-descriptions :column="2" border>
+          <el-descriptions :column="2" size="small" border>
             <el-descriptions-item label="发生时间">
               {{ formatDateTime(detailRecord.happenTime) }}
             </el-descriptions-item>
@@ -1413,8 +1409,10 @@ function formatFileSize(size: number) {
             </el-descriptions-item>
           </el-descriptions>
 
-          <section class="detail-section">
-            <h4>事项信息</h4>
+          <section class="detail-section app-drawer-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">事项信息</h4>
+            </div>
             <p class="pre-wrap">{{ detailRecord.recordContent || '-' }}</p>
             <div v-if="Object.keys(detailRecord.extraFields || {}).length" class="extra-grid">
               <div
@@ -1428,8 +1426,10 @@ function formatFileSize(size: number) {
             </div>
           </section>
 
-          <section v-if="detailRecord.correctionDeadline || (detailRecord.reviewStatus && detailRecord.reviewStatus !== 'NOT_REQUIRED')" class="detail-section">
-            <h4>复核与整改</h4>
+          <section v-if="detailRecord.correctionDeadline || (detailRecord.reviewStatus && detailRecord.reviewStatus !== 'NOT_REQUIRED')" class="detail-section app-drawer-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">复核与整改</h4>
+            </div>
             <div class="detail-tags">
               <el-tag v-if="detailRecord.reviewStatus && detailRecord.reviewStatus !== 'NOT_REQUIRED'" :type="detailRecord.reviewStatus === 'APPROVED' ? 'success' : detailRecord.reviewStatus === 'PENDING' ? 'warning' : 'danger'">
                 {{ detailRecord.reviewStatus === 'PENDING' ? '待复核' : detailRecord.reviewStatus === 'APPROVED' ? '复核通过' : '退回整改' }}
@@ -1441,24 +1441,29 @@ function formatFileSize(size: number) {
             <p v-if="detailRecord.reviewComment" class="pre-wrap">复核意见：{{ detailRecord.reviewComment }}</p>
           </section>
 
-          <section v-if="detailRecord.processResult" class="detail-section">
-            <h4>处理结果</h4>
+          <section v-if="detailRecord.processResult" class="detail-section app-drawer-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">处理结果</h4>
+            </div>
             <p class="pre-wrap">{{ detailRecord.processResult }}</p>
             <p v-if="detailRecord.processFollowUp" class="follow-up">
               后续要求：{{ detailRecord.processFollowUp }}
             </p>
           </section>
 
-          <section v-if="detailRecord.attachments?.length" class="detail-section">
-            <h4>附件</h4>
-            <div class="attachment-list">
+          <section class="detail-section app-drawer-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">附件（{{ detailRecord.attachments?.length || 0 }}）</h4>
+            </div>
+            <div v-if="!detailRecord.attachments?.length" class="app-inline-empty">暂无附件</div>
+            <div v-else class="app-attachment-chips">
               <div
                 v-for="attachment in detailRecord.attachments"
                 :key="attachment.attachmentId"
-                class="attachment-item"
+                class="app-attachment-chip"
               >
-                <span>{{ attachment.fileName }}</span>
-                <small>{{ formatFileSize(attachment.fileSize) }}</small>
+                <span class="app-attachment-chip__name">{{ attachment.fileName }}</span>
+                <span class="app-attachment-chip__size">{{ formatFileSize(attachment.fileSize) }}</span>
                 <el-button link type="primary" size="small" @click="downloadAttachment(attachment)"
                   >下载</el-button
                 >
@@ -1466,9 +1471,9 @@ function formatFileSize(size: number) {
             </div>
           </section>
 
-          <section class="detail-section source-section">
-            <div class="section-title">
-              <h4>来源回看</h4>
+          <section class="detail-section app-drawer-section source-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">来源回看</h4>
               <el-button
                 v-if="detailRecord.source && detailRecord.source !== 'MANUAL'"
                 link
@@ -1484,17 +1489,21 @@ function formatFileSize(size: number) {
             </div>
           </section>
 
-          <section class="detail-section">
-            <h4>处理时间线</h4>
-            <div class="timeline">
-              <div v-for="item in detailRecord.timeline" :key="item.logId" class="timeline-item">
-                <span class="timeline-time">{{ formatDateTime(item.createTime) }}</span>
-                <div>
-                  <strong>{{ item.action }}</strong>
-                  <span class="timeline-operator">{{ item.operatorName || '-' }}</span>
-                  <p v-if="item.remark">{{ item.remark }}</p>
-                </div>
-              </div>
+          <section class="detail-section app-drawer-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">处理时间线</h4>
+            </div>
+            <div v-if="!detailRecord.timeline?.length" class="app-inline-empty">暂无处理时间线</div>
+            <div v-else class="app-compact-timeline">
+              <el-timeline>
+                <el-timeline-item v-for="item in detailRecord.timeline" :key="item.logId">
+                  <div class="log-head">
+                    <b>{{ item.action }} · {{ item.operatorName || '-' }}</b>
+                    <span class="log-time">{{ formatDateTime(item.createTime) }}</span>
+                  </div>
+                  <p v-if="item.remark" class="log-remark">{{ item.remark }}</p>
+                </el-timeline-item>
+              </el-timeline>
             </div>
           </section>
         </template>
@@ -1870,12 +1879,6 @@ function formatFileSize(size: number) {
   margin-bottom: 14px;
 }
 
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 16px;
-}
-
 .type-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1956,13 +1959,13 @@ function formatFileSize(size: number) {
 }
 
 .detail-section {
-  margin-top: 22px;
+  margin-top: 14px;
 }
 
 .detail-section h4 {
-  margin: 0 0 10px;
+  margin: 0;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .section-title {
@@ -2483,7 +2486,6 @@ function formatFileSize(size: number) {
     width: 100%;
   }
 
-  .form-grid,
   .type-fields,
   .extra-grid {
     grid-template-columns: 1fr;

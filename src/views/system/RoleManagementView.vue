@@ -430,7 +430,7 @@ function viewUsers(role: Role) {
     <el-drawer
       v-model="formVisible"
       :title="isEdit ? '编辑角色' : '新增角色'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :before-close="(done: () => void) => !submitting && done()"
@@ -509,7 +509,7 @@ function viewUsers(role: Role) {
     <el-drawer
       v-model="permissionVisible"
       :title="`分配权限 - ${permissionRole?.roleName || ''}`"
-      size="900px"
+      size="var(--drawer-lg)"
       :close-on-click-modal="false"
       :close-on-press-escape="!savingPermissions"
       :before-close="(done: () => void) => !savingPermissions && done()"

@@ -852,10 +852,7 @@ async function submitCreateEventTask() {
 
 <template>
   <section class="eval-page app-page--scroll">
-    <AppPageHeader
-      title="灾害损失评估"
-      description="处置成本按事件关联的出入库与调拨自动带入；成本、损失核定后作为评估与报告依据。"
-    >
+    <AppPageHeader title="灾害损失评估">
       <template #actions>
         <el-button v-if="canCreateEventTask" :icon="Plus" @click="openCreateEventTask">
           补建事件评估
@@ -893,7 +890,6 @@ async function submitCreateEventTask() {
             查看报告
           </el-button>
         </template>
-        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="loadDetail" />
       </template>
     </AppPageHeader>
 
@@ -919,6 +915,14 @@ async function submitCreateEventTask() {
         <span v-if="detail" class="event-bar__meta">
           {{ detail.event?.eventNo || '—' }} · 结束时间 {{ formatDateTime(detail.event?.closedAt || detail.task.eventClosedAt) }}
         </span>
+        <el-button
+          class="event-bar__refresh"
+          :icon="Refresh"
+          circle
+          title="刷新"
+          :loading="loading"
+          @click="loadDetail"
+        />
       </div>
 
       <div v-if="detail" class="loss-body">
@@ -1515,6 +1519,10 @@ async function submitCreateEventTask() {
 .event-bar__meta {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.event-bar__refresh {
+  margin-left: auto;
 }
 
 .loss-body {

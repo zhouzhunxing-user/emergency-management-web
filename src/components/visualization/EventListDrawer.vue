@@ -69,7 +69,7 @@ function changeSize(value: number) {
   <el-drawer
     :model-value="modelValue"
     :title="title"
-    size="960px"
+    size="var(--drawer-lg)"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >

@@ -579,6 +579,19 @@ function overdue(row: DutyAssuranceTask) {
 function formatTime(value?: string | null) {
   return formatDateTime(value)
 }
+
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
+
+function canUploadAttachment(task: DutyAssuranceTask) {
+  return (
+    !['COMPLETED', 'CANCELLED'].includes(task.status) &&
+    (canCreate.value || canAssign.value || (canWork.value && isOwner(task)))
+  )
+}
 </script>
 
 <template>
@@ -738,7 +751,7 @@ function formatTime(value?: string | null) {
                     >分配</el-dropdown-item
                   >
                   <el-dropdown-item
-                    v-if="row.status === 'RETURNED' && canEdit(row)"
+                    v-if="canEdit(row)"
                     command="edit"
                     >编辑</el-dropdown-item
                   >
@@ -753,15 +766,7 @@ function formatTime(value?: string | null) {
       </el-table>
 
       <template #footer>
-        <span class="footer-total">共 {{ total }} 条</span>
-        <AppPagination
-          v-if="total > size"
-          v-model:page="page"
-          :page-size="size"
-          :total="total"
-          layout="total, prev, pager, next"
-          @change="load"
-        />
+        <AppPagination v-model:page="page" :page-size="size" :total="total" @change="load" />
       </template>
     </AppWorkspaceCard>
     </div>
@@ -773,8 +778,8 @@ function formatTime(value?: string | null) {
       align-center
       destroy-on-close
     >
-      <el-form label-width="90px">
-        <div class="form-grid">
+      <el-form label-position="top">
+        <div class="app-form-grid-2">
           <el-form-item label="任务类别" required>
             <el-select v-model="createForm.category" class="wide">
               <el-option v-for="item in categories" :key="item" :label="item" :value="item" />
@@ -792,7 +797,7 @@ function formatTime(value?: string | null) {
         <el-form-item label="任务描述">
           <el-input v-model="createForm.description" type="textarea" :rows="3" maxlength="2000" show-word-limit />
         </el-form-item>
-        <div class="form-grid">
+        <div class="app-form-grid-2">
           <el-form-item v-if="!editingTaskId" label="承办人" required>
             <el-select v-model="createForm.ownerId" filterable placeholder="选择有办理权限的人员" class="wide">
               <el-option v-for="user in users" :key="user.userId" :label="user.nickName" :value="user.userId" />
@@ -817,7 +822,7 @@ function formatTime(value?: string | null) {
     <el-dialog v-model="assignVisible" title="分配保障任务" width="480px">
       <p v-if="assignTargets.length > 1" class="assign-hint">已选 {{ assignTargets.length }} 项，将统一分配给同一名承办人。</p>
       <p v-else-if="assignTargets.length === 1" class="assign-hint">{{ assignTargets[0].taskNo }} · {{ assignTargets[0].title }}</p>
-      <el-form label-width="90px">
+      <el-form label-position="top">
         <el-form-item label="承办人" required>
           <el-select v-model="assignOwnerId" filterable placeholder="选择有办理权限的人员" class="wide">
             <el-option v-for="user in users" :key="user.userId" :label="user.nickName" :value="user.userId" />
@@ -837,7 +842,7 @@ function formatTime(value?: string | null) {
       align-center
       append-to-body
     >
-      <el-form label-width="96px">
+      <el-form label-position="top">
         <template v-if="actionType === 'PROGRESS'">
           <el-form-item label="进度">
             <el-slider v-model="actionProgress" :min="0" :max="100" show-input />
@@ -871,25 +876,34 @@ function formatTime(value?: string | null) {
       </template>
     </el-dialog>
 
-    <el-drawer v-model="detailVisible" title="保障任务详情" size="min(760px, 96vw)">
+    <el-drawer v-model="detailVisible" title="保障任务详情" size="var(--drawer-md)">
       <div v-if="detail" v-loading="detailLoading" class="detail">
-        <div class="detail-head">
-          <div>
-            <div class="eyebrow">{{ detail.task.taskNo }} · {{ detail.task.category }}</div>
-            <h2>{{ detail.task.title }}</h2>
+        <div class="detail-overview">
+          <div class="overview-top">
+            <span class="eyebrow">{{ detail.task.taskNo }} · {{ detail.task.category }}</span>
+            <div class="overview-tags">
+              <el-tag :type="priorityTypes[detail.task.priority]" effect="light" size="small">{{
+                priorityLabels[detail.task.priority]
+              }}</el-tag>
+              <el-tag :type="statusTypes[detail.task.status]" effect="light">{{
+                statusLabels[detail.task.status]
+              }}</el-tag>
+            </div>
           </div>
-          <el-tag :type="statusTypes[detail.task.status]">{{ statusLabels[detail.task.status] }}</el-tag>
+          <h2 class="overview-title">{{ detail.task.title }}</h2>
+          <div class="overview-progress">
+            <el-progress :percentage="detail.task.progress" :stroke-width="6" :show-text="false" />
+            <span class="overview-progress__num">{{ detail.task.progress }}%</span>
+          </div>
         </div>
-        <el-descriptions :column="2" border>
+
+        <el-descriptions :column="2" size="small" border>
           <el-descriptions-item label="承办人">{{ detail.task.ownerName || '未分配' }}</el-descriptions-item>
-          <el-descriptions-item label="优先级">{{ priorityLabels[detail.task.priority] }}</el-descriptions-item>
           <el-descriptions-item label="计划开始">{{ formatTime(detail.task.startAt) }}</el-descriptions-item>
           <el-descriptions-item label="完成时限">
             <span :class="{ overdue: overdue(detail.task) }">{{ formatTime(detail.task.dueAt) }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="进度" :span="2">
-            <el-progress :percentage="detail.task.progress" :stroke-width="10" />
-          </el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ formatTime(detail.task.createTime) }}</el-descriptions-item>
           <el-descriptions-item v-if="detail.task.description" label="任务描述" :span="2">
             {{ detail.task.description }}
           </el-descriptions-item>
@@ -901,55 +915,94 @@ function formatTime(value?: string | null) {
           </el-descriptions-item>
         </el-descriptions>
 
-        <div class="detail-actions">
-          <el-button v-if="canStart(detail.task)" type="primary" :disabled="submitting" @click="startTask(detail.task)">开始办理</el-button>
-          <el-button v-if="canUpdateProgress(detail.task)" @click="openAction('PROGRESS', detail.task)">{{
-            detail.task.status === 'RETURNED' ? '继续整改' : '更新进度'
-          }}</el-button>
-          <el-button v-if="canSubmitResolve(detail.task)" type="primary" @click="openAction('RESOLVE', detail.task)">提交验收</el-button>
-          <el-button v-if="canAcceptTask(detail.task)" type="success" @click="openAction('ACCEPT', detail.task)">验收</el-button>
-          <el-button v-if="canReassign(detail.task)" @click="openAssign(detail.task)">重新分配</el-button>
-          <el-button v-if="canCancel(detail.task)" type="danger" text @click="cancelTask(detail.task)">取消任务</el-button>
-        </div>
-
-        <section class="section">
-          <div class="section-head">
-            <h4>附件</h4>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">附件（{{ detail.attachments.length }}）</h4>
             <el-upload
-              v-if="
-                !['COMPLETED', 'CANCELLED'].includes(detail.task.status) &&
-                (canCreate || canAssign || (canWork && isOwner(detail.task)))
-              "
+              v-if="canUploadAttachment(detail.task)"
               :show-file-list="false"
               :http-request="uploadFile"
             >
               <el-button size="small" :icon="Upload">上传附件</el-button>
             </el-upload>
           </div>
-          <el-empty v-if="!detail.attachments.length" description="暂无附件" :image-size="48" />
-          <div v-for="file in detail.attachments" :key="file.attachmentId" class="attachment-row">
-            <span>{{ file.fileName }}</span>
-            <el-button link type="primary" @click="downloadAttachment(file.attachmentId, file.fileName)">下载</el-button>
+          <div v-if="!detail.attachments.length" class="app-inline-empty">暂无附件</div>
+          <div v-else class="app-attachment-chips">
+            <div v-for="file in detail.attachments" :key="file.attachmentId" class="app-attachment-chip">
+              <span class="app-attachment-chip__name">{{ file.fileName }}</span>
+              <span class="app-attachment-chip__size">{{ formatFileSize(file.fileSize) }}</span>
+              <el-button link type="primary" size="small" @click="downloadAttachment(file.attachmentId, file.fileName)"
+                >下载</el-button
+              >
+            </div>
           </div>
         </section>
 
-        <section class="section">
-          <h4>流转记录</h4>
-          <el-timeline>
-            <el-timeline-item v-for="log in detail.logs" :key="log.logId" :timestamp="formatTime(log.createTime)" placement="top">
-              <b>{{ log.actorName }} · {{ actionLabels[log.action] || log.action }}</b>
-              <p v-if="log.remark">{{ log.remark }}</p>
-            </el-timeline-item>
-          </el-timeline>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">流转记录（{{ detail.logs.length }}）</h4>
+          </div>
+          <div v-if="!detail.logs.length" class="app-inline-empty">暂无流转记录</div>
+          <div v-else class="app-compact-timeline">
+            <el-timeline>
+              <el-timeline-item v-for="log in detail.logs" :key="log.logId">
+                <div class="log-head">
+                  <b>{{ log.actorName || '系统' }} · {{ actionLabels[log.action] || log.action }}</b>
+                  <span class="log-time">{{ formatTime(log.createTime) }}</span>
+                </div>
+                <p v-if="log.remark" class="log-remark">{{ log.remark }}</p>
+              </el-timeline-item>
+            </el-timeline>
+          </div>
         </section>
       </div>
+      <template v-if="detail" #footer>
+        <div class="footer-left">
+          <el-button
+            v-if="canCancel(detail.task)"
+            type="danger"
+            text
+            :disabled="submitting"
+            @click="cancelTask(detail.task)"
+            >取消任务</el-button
+          >
+        </div>
+        <div class="footer-right">
+          <el-button v-if="canEdit(detail.task)" @click="openEdit(detail.task)">编辑</el-button>
+          <el-button v-if="canReassign(detail.task)" @click="openAssign(detail.task)">重新分配</el-button>
+          <el-button
+            v-if="canStart(detail.task)"
+            type="primary"
+            :disabled="submitting"
+            @click="startTask(detail.task)"
+            >开始办理</el-button
+          >
+          <el-button
+            v-if="canUpdateProgress(detail.task)"
+            type="primary"
+            @click="openAction('PROGRESS', detail.task)"
+            >{{ detail.task.status === 'RETURNED' ? '继续整改' : '更新进度' }}</el-button
+          >
+          <el-button
+            v-if="canSubmitResolve(detail.task)"
+            type="success"
+            @click="openAction('RESOLVE', detail.task)"
+            >提交验收</el-button
+          >
+          <el-button
+            v-if="canAcceptTask(detail.task)"
+            type="success"
+            @click="openAction('ACCEPT', detail.task)"
+            >验收</el-button
+          >
+        </div>
+      </template>
     </el-drawer>
   </section>
 </template>
 
 <style scoped>
 .assurance-page { gap: var(--space-3); }
-.footer-total { color: var(--text-secondary); font-size: 12px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .keyword { width: 280px; }
 .status { width: 140px; }
@@ -958,14 +1011,60 @@ function formatTime(value?: string | null) {
 .overdue { color: #c45656; }
 .wide { width: 100%; }
 .assign-hint { margin: 0 0 12px; color: #667783; font-size: 13px; }
-.detail { padding: 0 4px; }
-.detail-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.detail-head h2 { margin: 6px 0 0; font-size: 20px; }
-.eyebrow { color: #8a98a2; font-size: 12px; }
-.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
-.section { margin-top: 20px; }
-.section-head { display: flex; align-items: center; justify-content: space-between; }
-.attachment-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eef2f4; }
+.detail { padding: 0 2px; }
+
+/* 顶部概览卡：编号/分类 + 优先级/状态 + 标题 + 紧凑进度 */
+.detail-overview {
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #f7faff;
+}
+.overview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.overview-tags { display: flex; align-items: center; gap: 6px; }
+.overview-title {
+  margin: 6px 0 10px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.overview-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.overview-progress .el-progress { flex: 1; }
+.overview-progress__num {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.eyebrow { color: var(--ink-4); font-size: 12px; }
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.log-time {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.footer-left,
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.footer-right { margin-left: auto; }
 
 /* 顶部统计徽章：可点击快捷筛选 */
 .summary-badge {
@@ -1005,20 +1104,9 @@ function formatTime(value?: string | null) {
 }
 
 /* 新建/编辑弹窗双列紧凑排版 */
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 16px;
-}
 .action-hint {
   margin: 4px 0 0;
   color: var(--ink-4);
   font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

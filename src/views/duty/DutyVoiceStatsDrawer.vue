@@ -123,7 +123,7 @@ function periodLabel(period: string) {
 </script>
 
 <template>
-  <el-drawer v-model="open" title="语音统计" size="min(850px, 100vw)">
+  <el-drawer v-model="open" title="语音统计" size="var(--drawer-lg)">
     <p class="voice-description">
       {{ auth.includeChildren ? '当前机构及下级' : '当前机构' }} ·
       北京时间。统计已入库的语音记录（含初始化和手工补录），不代表网关实测话务量。

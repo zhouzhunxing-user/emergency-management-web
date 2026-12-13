@@ -11,7 +11,7 @@ withDefaults(
   }>(),
   {
     pageSizes: () => [10, 20, 50, 100],
-    layout: 'total, sizes, prev, pager, next, jumper',
+    layout: 'total, sizes, prev, pager, next',
     background: true,
     small: false,
   },

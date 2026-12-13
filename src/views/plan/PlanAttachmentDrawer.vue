@@ -114,7 +114,7 @@ function sizeText(size: number) {
 </script>
 
 <template>
-  <el-drawer v-model="visible" :title="title || '附件'" size="min(560px, 94vw)">
+  <el-drawer v-model="visible" :title="title || '附件'" size="var(--drawer-sm)">
     <div class="attachment-toolbar">
       <span class="muted">参考文件、现场视频、调度指令与轨迹等过程材料</span>
       <div v-if="canUpload" class="upload-box">

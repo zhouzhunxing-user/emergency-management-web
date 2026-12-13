@@ -396,7 +396,7 @@ async function loadTracking() {
   }
 }
 
-function switchTab(name: string | number) {
+function switchTab(name: string | number | boolean | undefined) {
   if (name === 'track') {
     void loadTracking()
   }
@@ -990,14 +990,14 @@ function formatFileSize(size: number) {
 
 <template>
   <section v-loading="loading" class="handover-page app-page--fixed">
-    <AppPageHeader
-      title="交接班"
-      :description="
-        reviewRequired
-          ? '汇总未闭环事项，按「交班提交 → 主管审核 → 接班核对 → 指派跟进」办理'
-          : '汇总未闭环事项，按「交班提交 → 接班核对签字 → 指派跟进」办理'
-      "
-    >
+    <AppPageHeader title="交接班">
+      <template #tabs>
+        <el-radio-group v-model="tab" aria-label="交接班视图" @change="switchTab">
+          <el-radio-button value="desk">交接办理</el-radio-button>
+          <el-radio-button value="track">事项跟踪</el-radio-button>
+          <el-radio-button value="history">任务归档</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
         <el-button :icon="Refresh" circle title="刷新" @click="loadAll" />
@@ -1008,8 +1008,8 @@ function formatFileSize(size: number) {
     </AppPageHeader>
 
     <div class="app-page__body">
-    <el-tabs v-model="tab" class="handover-tabs" @tab-change="switchTab">
-      <el-tab-pane label="交接办理" name="desk">
+    <div class="handover-tabs">
+      <div v-show="tab === 'desk'" class="handover-pane">
     <el-alert
       v-if="shiftContext && shiftContextTitle"
       :type="shiftContext.ready ? 'info' : 'warning'"
@@ -1362,9 +1362,9 @@ function formatFileSize(size: number) {
         >发起交接</el-button
       >
     </div>
-      </el-tab-pane>
+      </div>
 
-      <el-tab-pane label="事项跟踪" name="track">
+      <div v-show="tab === 'track'" class="handover-pane">
         <div class="page-card track-card">
           <div class="panel-toolbar track-toolbar">
             <div class="panel-title">
@@ -1483,9 +1483,9 @@ function formatFileSize(size: number) {
             @change="loadTracking"
           />
         </div>
-      </el-tab-pane>
+      </div>
 
-      <el-tab-pane label="任务归档" name="history">
+      <div v-show="tab === 'history'" class="handover-pane">
     <div class="page-card history-card">
       <div class="panel-toolbar">
         <div class="panel-title">交接记录</div>
@@ -1559,8 +1559,8 @@ function formatFileSize(size: number) {
         @change="loadHistory"
       />
     </div>
-      </el-tab-pane>
-    </el-tabs>
+      </div>
+    </div>
     </div>
 
     <el-dialog v-model="manualVisible" title="手工补充交接事项" width="520px">
@@ -1757,7 +1757,7 @@ function formatFileSize(size: number) {
       </template>
     </el-dialog>
 
-    <el-drawer v-model="detailVisible" title="交接单详情" size="min(860px, 100%)">
+    <el-drawer v-model="detailVisible" title="交接单详情" size="var(--drawer-lg)">
       <div v-if="detailData" class="detail-panel">
         <div class="handover-head">
           <div>
@@ -1772,7 +1772,7 @@ function formatFileSize(size: number) {
             {{ statusMeta[detailData.handoverStatus].label }}
           </el-tag>
         </div>
-        <el-descriptions :column="2" border class="detail-desc">
+        <el-descriptions :column="2" size="small" border class="detail-desc">
           <el-descriptions-item label="交接项">{{ detailData.itemTotal }} 项</el-descriptions-item>
           <el-descriptions-item label="重点关注"
             >{{ detailData.focusTotal }} 项</el-descriptions-item
@@ -1788,12 +1788,18 @@ function formatFileSize(size: number) {
             formatDateTime(detailData.confirmedAt)
           }}</el-descriptions-item>
         </el-descriptions>
-        <section class="detail-section">
-          <h4>值班记事</h4>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">值班记事</h4>
+          </div>
           <p class="notes-text">{{ detailData.notes || '无值班记事' }}</p>
         </section>
-        <section class="detail-section">
-          <h4>{{ detailData.handoverStatus === 'CONFIRMED' ? '交接底账' : '交接事项' }}</h4>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">
+              {{ detailData.handoverStatus === 'CONFIRMED' ? '交接底账' : '交接事项' }}
+            </h4>
+          </div>
           <el-table :data="detailData.items" size="small">
             <el-table-column label="分组" width="100">
               <template #default="{ row }">
@@ -1846,24 +1852,37 @@ function formatFileSize(size: number) {
             </el-table-column>
           </el-table>
         </section>
-        <section v-if="detailData.events?.length" class="detail-section">
-          <h4>办理记录</h4>
-          <div v-for="event in detailData.events" :key="event.eventId" class="workflow-event">
-            <strong>{{ eventLabels[event.action] || event.action }}</strong>
-            <span>{{ event.actorName || '系统' }} · {{ formatDateTime(event.occurredAt) }}</span>
-            <p v-if="event.opinion">{{ event.opinion }}</p>
+        <section v-if="detailData.events?.length" class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">办理记录</h4>
+          </div>
+          <div class="app-compact-timeline">
+            <el-timeline>
+              <el-timeline-item v-for="event in detailData.events" :key="event.eventId">
+                <div class="log-head">
+                  <b>{{ eventLabels[event.action] || event.action }}</b>
+                  <span class="log-time">{{ formatDateTime(event.occurredAt) }}</span>
+                </div>
+                <p class="log-remark">
+                  {{ event.actorName || '系统' }}<template v-if="event.opinion"> · {{ event.opinion }}</template>
+                </p>
+              </el-timeline-item>
+            </el-timeline>
           </div>
         </section>
-        <section v-if="detailData.attachments.length" class="detail-section">
-          <h4>附件</h4>
-          <div class="attachment-list">
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">附件（{{ detailData.attachments.length }}）</h4>
+          </div>
+          <div v-if="!detailData.attachments.length" class="app-inline-empty">暂无附件</div>
+          <div v-else class="app-attachment-chips">
             <div
               v-for="attachment in detailData.attachments"
               :key="attachment.attachmentId"
-              class="attachment-item"
+              class="app-attachment-chip"
             >
-              <span>{{ attachment.fileName }}</span>
-              <small>{{ formatFileSize(attachment.fileSize) }}</small>
+              <span class="app-attachment-chip__name">{{ attachment.fileName }}</span>
+              <span class="app-attachment-chip__size">{{ formatFileSize(attachment.fileSize) }}</span>
               <el-button link type="primary" size="small" @click="downloadAttachment(attachment)"
                 >下载</el-button
               >
@@ -1883,7 +1902,7 @@ function formatFileSize(size: number) {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="statsVisible" title="交接班统计" size="min(680px, 96vw)">
+    <el-drawer v-model="statsVisible" title="交接班统计" size="var(--drawer-md)">
       <div v-loading="statsLoading" class="handover-stats">
         <template v-if="stats">
           <div class="stats-grid">
@@ -2319,16 +2338,7 @@ function formatFileSize(size: number) {
 }
 
 .detail-desc {
-  margin-bottom: 18px;
-}
-
-.detail-section {
-  margin-top: 18px;
-}
-
-.detail-section h4 {
-  margin: 0 0 9px;
-  font-size: 14px;
+  margin-bottom: 4px;
 }
 
 .handover-tabs {
@@ -2336,18 +2346,14 @@ function formatFileSize(size: number) {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-}
-
-.handover-tabs :deep(.el-tabs__header) {
-  flex: 0 0 auto;
-  margin: 0 0 10px;
-}
-
-.handover-tabs :deep(.el-tabs__content) {
-  min-height: 0;
-  flex: 1;
   overflow: auto;
   padding-bottom: var(--space-2);
+}
+
+.handover-pane {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .track-toolbar {

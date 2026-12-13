@@ -3,7 +3,7 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import {
   approveTransfer,
   auditStockCheck,
@@ -457,22 +457,66 @@ async function submitMove() {
   }
 }
 
-async function approveMoveRow(row: ResourceStockMove, approved: boolean) {
-  let remark = ''
-  if (!approved) {
-    const result = await ElMessageBox.prompt('请填写驳回原因', '驳回出入库单', {
-      inputValidator: (value) => (value?.trim() ? true : '请填写原因'),
-    }).catch(() => undefined)
-    if (!result) return
-    remark = result.value.trim()
+/** 统一审批弹窗：出入库待审批与盘点差异共用「通过 / 驳回 + 意见」 */
+const auditVisible = ref(false)
+const auditKind = ref<'move' | 'check'>('move')
+const auditMode = ref<'PASS' | 'REJECT'>('PASS')
+const auditRemark = ref('')
+const auditMoveTarget = ref<ResourceStockMove>()
+const auditCheckTarget = ref<ResourceStockCheck>()
+
+function openMoveAudit(row: ResourceStockMove) {
+  auditKind.value = 'move'
+  auditMoveTarget.value = row
+  auditCheckTarget.value = undefined
+  auditMode.value = 'PASS'
+  auditRemark.value = ''
+  auditVisible.value = true
+}
+
+function openCheckAudit(row: ResourceStockCheck) {
+  auditKind.value = 'check'
+  auditCheckTarget.value = row
+  auditMoveTarget.value = undefined
+  auditMode.value = 'PASS'
+  auditRemark.value = ''
+  auditVisible.value = true
+}
+
+async function submitAudit() {
+  const approved = auditMode.value === 'PASS'
+  const remark = auditRemark.value.trim()
+  if (!approved && !remark) {
+    ElMessage.warning('请填写驳回原因')
+    return
   }
-  const key = `move:${row.moveId}`
+  if (auditKind.value === 'move') {
+    const row = auditMoveTarget.value
+    if (!row) return
+    const key = `move:${row.moveId}`
+    if (isBusy(key)) return
+    await withRowLock(key, async () => {
+      try {
+        await auditStockMove(row.moveId, { approved, remark })
+        ElMessage.success(approved ? '审批通过，库存已更新' : '已驳回')
+        auditVisible.value = false
+        await Promise.all([loadMoves(), loadMaterials(), loadActiveMaterials()])
+      } catch {
+        /* request 层提示 */
+      }
+    })
+    return
+  }
+  const row = auditCheckTarget.value
+  if (!row) return
+  const key = `check:${row.checkId}`
   if (isBusy(key)) return
   await withRowLock(key, async () => {
     try {
-      await auditStockMove(row.moveId, { approved, remark })
-      ElMessage.success(approved ? '审批通过，库存已更新' : '已驳回')
-      await Promise.all([loadMoves(), loadMaterials(), loadActiveMaterials()])
+      await auditStockCheck(row.checkId, { approved, remark })
+      ElMessage.success(approved ? '已按实盘调整库存' : '已驳回')
+      auditVisible.value = false
+      await Promise.all([loadChecks(), loadMaterials(), loadActiveMaterials()])
     } catch {
       /* request 层提示 */
     }
@@ -794,28 +838,6 @@ async function openCheckDetail(row: ResourceStockCheck) {
   }
 }
 
-async function approveCheckRow(row: ResourceStockCheck, approved: boolean) {
-  let remark = ''
-  if (!approved) {
-    const result = await ElMessageBox.prompt('请填写驳回原因', '驳回盘点差异', {
-      inputValidator: (value) => (value?.trim() ? true : '请填写原因'),
-    }).catch(() => undefined)
-    if (!result) return
-    remark = result.value.trim()
-  }
-  const key = `check:${row.checkId}`
-  if (isBusy(key)) return
-  await withRowLock(key, async () => {
-    try {
-      await auditStockCheck(row.checkId, { approved, remark })
-      ElMessage.success(approved ? '已按实盘调整库存' : '已驳回')
-      await Promise.all([loadChecks(), loadMaterials(), loadActiveMaterials()])
-    } catch {
-      /* request 层提示 */
-    }
-  })
-}
-
 const attachmentVisible = ref(false)
 const attachmentBizType = ref('MATERIAL')
 const attachmentBizId = ref<number>()
@@ -996,14 +1018,50 @@ function isToOrg(row: ResourceTransfer) {
 
 <template>
   <section class="resource-page app-page--fixed">
-    <AppPageHeader
-      title="物资管理"
-      description="物资分类、仓库、库存台账、出入库、跨机构调拨与盘点；库存变动均留痕。"
-    >
+    <AppPageHeader title="物资管理">
+      <template #tabs>
+        <el-radio-group v-model="tab" aria-label="物资管理视图">
+          <el-radio-button value="material">物资台账</el-radio-button>
+          <el-radio-button value="move">出入库</el-radio-button>
+          <el-radio-button value="transfer">调拨</el-radio-button>
+          <el-radio-button value="check">盘点</el-radio-button>
+          <el-radio-button value="base">仓库与分类</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" :loading="loading" @click="reload" />
-        <el-button v-if="canMaterialExport" :icon="Download" @click="exportMaterialCsv"
-          >导出物资</el-button
+        <template v-if="tab === 'material'">
+          <el-button v-if="canMaterialImport" :icon="Download" @click="downloadMaterialImportTemplate"
+            >导入模板</el-button
+          >
+          <el-upload
+            v-if="canMaterialImport"
+            :show-file-list="false"
+            :http-request="importMaterialFile"
+            accept=".csv"
+          >
+            <el-button :icon="Upload">导入物资</el-button>
+          </el-upload>
+          <el-button v-if="canMaterialExport" :icon="Download" @click="exportMaterialCsv"
+            >导出物资</el-button
+          >
+          <el-button v-if="canMaterialCreate" type="primary" :icon="Plus" @click="openMaterial()"
+            >新增物资</el-button
+          >
+        </template>
+        <template v-else-if="tab === 'transfer'">
+          <el-button v-if="canMaterialExport" :icon="Download" @click="exportPlanCsv"
+            >导出计划</el-button
+          >
+          <el-button v-if="canTransferCreate" type="primary" :icon="Plus" @click="openTransfer()"
+            >发起调拨</el-button
+          >
+        </template>
+        <el-button
+          v-else-if="tab === 'check' && canCheckCreate"
+          type="primary"
+          :icon="Plus"
+          @click="openCheck"
+          >新建盘点</el-button
         >
       </template>
     </AppPageHeader>
@@ -1011,9 +1069,8 @@ function isToOrg(row: ResourceTransfer) {
     <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
-      <el-tabs v-model="tab">
-        <!-- 物资台账 -->
-        <el-tab-pane class="pane-flex" label="物资台账" name="material">
+      <!-- 物资台账 -->
+      <div v-show="tab === 'material'" class="tab-pane pane-flex">
           <div class="toolbar">
             <el-input
               v-model="materialKeyword"
@@ -1041,26 +1098,7 @@ function isToOrg(row: ResourceTransfer) {
             <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
             <el-button type="primary" plain :icon="Search" @click="loadMaterials">查询</el-button>
             <el-button @click="resetMaterials">重置</el-button>
-            <div class="toolbar-right">
-              <el-button v-if="canMaterialImport" :icon="Download" @click="downloadMaterialImportTemplate"
-                >导入模板</el-button
-              >
-              <el-upload
-                v-if="canMaterialImport"
-                :show-file-list="false"
-                :http-request="importMaterialFile"
-                accept=".csv"
-              >
-                <el-button :icon="Upload">导入物资</el-button>
-              </el-upload>
-              <el-button
-                v-if="canMaterialCreate"
-                type="primary"
-                :icon="Plus"
-                @click="openMaterial()"
-                >新增物资</el-button
-              >
-            </div>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1127,7 +1165,9 @@ function isToOrg(row: ResourceTransfer) {
                   >出库</el-button
                 >
                 <el-dropdown v-if="(canTransferCreate && row.status !== 0) || canMaterialEdit || canMaterialDelete" trigger="click">
-                  <el-button link type="primary">更多</el-button>
+                  <el-button link type="primary"
+                    >更多<el-icon><ArrowDown /></el-icon></el-button
+                  >
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item
@@ -1153,10 +1193,10 @@ function isToOrg(row: ResourceTransfer) {
             v-model:page-size="materialPageSize"
             :total="materials.length"
           />
-        </el-tab-pane>
+        </div>
 
         <!-- 出入库 -->
-        <el-tab-pane class="pane-flex" label="出入库" name="move">
+        <div v-show="tab === 'move'" class="tab-pane pane-flex">
           <div class="toolbar">
             <el-select v-model="moveType" placeholder="类型" clearable style="width: 120px">
               <el-option label="入库" value="IN" />
@@ -1176,6 +1216,7 @@ function isToOrg(row: ResourceTransfer) {
               @keyup.enter="loadMoves"
             />
             <el-button :icon="Search" @click="loadMoves">查询</el-button>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1219,7 +1260,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="170" fixed="right">
+            <el-table-column label="操作" width="150" fixed="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -1227,18 +1268,21 @@ function isToOrg(row: ResourceTransfer) {
                   @click="openAttachments('STOCK_MOVE', row.moveId, canStockIn || canStockOut || canStockApprove, '出入库单据附件')"
                   >附件</el-button
                 >
-                <template v-if="canStockApprove && row.status === 'PENDING'">
-                  <el-button link type="success" @click="approveMoveRow(row, true)">通过</el-button>
-                  <el-button link type="warning" @click="approveMoveRow(row, false)">驳回</el-button>
-                </template>
+                <el-button
+                  v-if="canStockApprove && row.status === 'PENDING'"
+                  link
+                  type="success"
+                  @click="openMoveAudit(row)"
+                  >审核</el-button
+                >
               </template>
             </el-table-column>
           </el-table>
           </div>
-        </el-tab-pane>
+        </div>
 
         <!-- 调拨 -->
-        <el-tab-pane class="pane-flex" label="调拨" name="transfer">
+        <div v-show="tab === 'transfer'" class="tab-pane pane-flex">
           <div class="toolbar">
             <el-select v-model="transferStatus" placeholder="状态" clearable style="width: 130px">
               <el-option label="待审批" value="PENDING" />
@@ -1257,14 +1301,7 @@ function isToOrg(row: ResourceTransfer) {
               @keyup.enter="loadTransfers"
             />
             <el-button :icon="Search" @click="loadTransfers">查询</el-button>
-            <div class="toolbar-right">
-              <el-button v-if="canMaterialExport" :icon="Download" @click="exportPlanCsv"
-                >导出计划</el-button
-              >
-              <el-button v-if="canTransferCreate" type="primary" :icon="Plus" @click="openTransfer()"
-                >发起调拨</el-button
-              >
-            </div>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1356,10 +1393,10 @@ function isToOrg(row: ResourceTransfer) {
             </el-table-column>
           </el-table>
           </div>
-        </el-tab-pane>
+        </div>
 
         <!-- 盘点 -->
-        <el-tab-pane class="pane-flex" label="盘点" name="check">
+        <div v-show="tab === 'check'" class="tab-pane pane-flex">
           <div class="toolbar">
             <el-select v-model="checkStatus" placeholder="状态" clearable style="width: 140px" @change="loadChecks">
               <el-option label="草稿" value="DRAFT" />
@@ -1368,11 +1405,7 @@ function isToOrg(row: ResourceTransfer) {
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
             <el-button :icon="Search" @click="loadChecks">查询</el-button>
-            <div class="toolbar-right">
-              <el-button v-if="canCheckCreate" type="primary" :icon="Plus" @click="openCheck"
-                >新建盘点</el-button
-              >
-            </div>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1406,7 +1439,7 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="260">
+            <el-table-column label="操作" width="300" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openReport(row)">报告</el-button>
                 <el-button link type="primary" @click="openCheckDetail(row)">明细</el-button>
@@ -1417,18 +1450,21 @@ function isToOrg(row: ResourceTransfer) {
                   @click="openDraftCheck(row)"
                   >填报提交</el-button
                 >
-                <template v-if="canCheckApprove && row.status === 'DIFF_PENDING'">
-                  <el-button link type="success" @click="approveCheckRow(row, true)">调整通过</el-button>
-                  <el-button link type="warning" @click="approveCheckRow(row, false)">驳回</el-button>
-                </template>
+                <el-button
+                  v-if="canCheckApprove && row.status === 'DIFF_PENDING'"
+                  link
+                  type="success"
+                  @click="openCheckAudit(row)"
+                  >审核</el-button
+                >
               </template>
             </el-table-column>
           </el-table>
           </div>
-        </el-tab-pane>
+        </div>
 
         <!-- 仓库与分类 -->
-        <el-tab-pane label="仓库与分类" name="base">
+        <div v-show="tab === 'base'" class="tab-pane">
           <p class="muted">仓库与物资分类统一在业务配置维护，本页仅展示。</p>
           <div class="section-head">
             <span>仓库</span>
@@ -1476,9 +1512,60 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
           </el-table>
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+        </div>
+      </div>
+
+    <!-- 统一审批弹窗：出入库待审批与盘点差异共用 -->
+    <el-dialog
+      v-model="auditVisible"
+      :title="auditKind === 'move' ? '出入库审批' : '盘点差异审批'"
+      width="480px"
+      align-center
+      :close-on-click-modal="false"
+    >
+      <p class="audit-target">
+        <template v-if="auditKind === 'move' && auditMoveTarget">
+          {{ auditMoveTarget.moveNo }} · {{ auditMoveTarget.materialName || materialName(auditMoveTarget.materialId) }}
+          {{ auditMoveTarget.quantity }}{{ auditMoveTarget.unit || '' }}
+        </template>
+        <template v-else-if="auditKind === 'check' && auditCheckTarget">
+          {{ auditCheckTarget.checkNo }} · {{ auditCheckTarget.warehouseName }} · 差异
+          {{ auditCheckTarget.diffCount }} 项
+        </template>
+      </p>
+      <el-form label-position="top">
+        <el-form-item label="审批结果">
+          <el-radio-group v-model="auditMode">
+            <el-radio-button value="PASS">{{
+              auditKind === 'move' ? '验收通过' : '调整通过'
+            }}</el-radio-button>
+            <el-radio-button value="REJECT">驳回</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="审批意见" :required="auditMode === 'REJECT'">
+          <el-input
+            v-model="auditRemark"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+            :placeholder="
+              auditMode === 'REJECT'
+                ? '请填写驳回原因'
+                : auditKind === 'move'
+                  ? '如：数量与单据一致，验收通过'
+                  : '如：差异属实，同意按实盘调整'
+            "
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="auditVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitAudit">{{
+          auditMode === 'PASS' ? '确认通过' : '确认驳回'
+        }}</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 物资表单 -->
     <el-dialog
@@ -1951,7 +2038,7 @@ function isToOrg(row: ResourceTransfer) {
       :title="attachmentTitle"
     />
 
-    <el-drawer v-model="progressVisible" title="调拨进度" size="min(520px, 94vw)">
+    <el-drawer v-model="progressVisible" title="调拨进度" size="var(--drawer-sm)">
       <div v-loading="progressLoading">
         <el-timeline v-if="progressLogs.length">
           <el-timeline-item
@@ -2030,29 +2117,23 @@ function isToOrg(row: ResourceTransfer) {
   box-shadow: var(--shadow);
 }
 
-.page-card :deep(.el-tabs) {
-  display: flex;
+.tab-pane {
   height: 100%;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.page-card :deep(.el-tabs__header) {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line-2);
-}
-
-.page-card :deep(.el-tabs__nav-wrap::after) {
-  display: none;
-}
-
-.page-card :deep(.el-tabs__content) {
   min-height: 0;
   flex: 1;
   overflow: auto;
   padding: 10px 16px;
+}
+
+.tab-pane.pane-flex {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tab-pane.pane-flex > .toolbar {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
 }
 
 .header-actions,
@@ -2079,6 +2160,11 @@ function isToOrg(row: ResourceTransfer) {
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.audit-target {
+  margin: 0 0 12px;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 .check-table {
   margin-top: 12px;
@@ -2111,19 +2197,6 @@ function isToOrg(row: ResourceTransfer) {
 }
 
 /* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶与分页吸底 */
-.page-card :deep(.el-tab-pane.pane-flex) {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.page-card :deep(.el-tab-pane.pane-flex) > .toolbar {
-  flex: 0 0 auto;
-  margin-bottom: 10px;
-}
-
 .pane-table {
   display: flex;
   min-height: 0;

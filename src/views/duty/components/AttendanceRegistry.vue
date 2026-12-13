@@ -151,7 +151,7 @@ watch(
     generation++
   },
 )
-function switchSection(value: string) {
+function switchSection(value: string | number | boolean | undefined) {
   section.value = value === 'devices' ? 'devices' : 'people'
   searchText.value = ''
   keyword.value = ''
@@ -285,17 +285,17 @@ async function save() {
 </script>
 
 <template>
-  <el-drawer v-model="visible" title="人员与设备台账" size="min(1180px, 100%)" append-to-body>
+  <el-drawer v-model="visible" title="人员与设备台账" size="var(--drawer-lg)" append-to-body>
     <div class="registry-header">
-      <el-segmented
+      <el-radio-group
         :model-value="section"
-        :options="[
-          { label: '人员', value: 'people' },
-          { label: '打卡设备', value: 'devices' },
-        ]"
+        class="app-pill-tabs"
         aria-label="台账类型"
-        @change="switchSection"
-      />
+        @update:model-value="switchSection"
+      >
+        <el-radio-button value="people">人员</el-radio-button>
+        <el-radio-button value="devices">打卡设备</el-radio-button>
+      </el-radio-group>
       <span
         >{{ auth.currentOrg?.orgName }}{{ auth.includeChildren ? ' · 含下级（只读）' : '' }}</span
       >

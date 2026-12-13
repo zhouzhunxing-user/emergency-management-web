@@ -587,12 +587,8 @@ async function submitFeedback() {
 
 <template>
   <section class="plan-page app-page--fixed">
-    <AppPageHeader
-      title="预案模板"
-      description="沉淀处置流程、任务规则、联动物资与人员规则，发布后可直接用于编制与事件匹配"
-    >
+    <AppPageHeader title="预案模板">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openTemplate()"
           >新建模板</el-button
         >
@@ -631,6 +627,7 @@ async function submitFeedback() {
         </el-select>
         <el-button type="primary" plain :icon="Search" @click="searchTemplates">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
       </div>
       </template>
 
@@ -698,7 +695,7 @@ async function submitFeedback() {
               >编辑</el-button
             >
             <el-dropdown trigger="click">
-              <el-button link type="primary">更多</el-button>
+              <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item
@@ -1117,7 +1114,7 @@ async function submitFeedback() {
     </el-dialog>
 
     <!-- 查看 -->
-    <el-drawer v-model="viewVisible" title="模板详情" size="min(760px, 96vw)">
+    <el-drawer v-model="viewVisible" title="模板详情" size="var(--drawer-md)">
       <div v-loading="viewLoading">
         <template v-if="viewRow">
           <el-descriptions :column="2" border size="small">
@@ -1189,7 +1186,7 @@ async function submitFeedback() {
     </el-drawer>
 
     <!-- 修改记录 -->
-    <el-drawer v-model="logsVisible" title="模板修改记录" size="min(620px, 96vw)">
+    <el-drawer v-model="logsVisible" title="模板修改记录" size="var(--drawer-md)">
       <div class="drawer-actions">
         <span class="muted">{{ logsRow?.templateName }}</span>
         <el-button v-if="canExport" size="small" :icon="Download" @click="exportLogs"
@@ -1210,7 +1207,7 @@ async function submitFeedback() {
     </el-drawer>
 
     <!-- 反馈 -->
-    <el-drawer v-model="feedbackVisible" title="模板使用反馈" size="min(620px, 96vw)">
+    <el-drawer v-model="feedbackVisible" title="模板使用反馈" size="var(--drawer-md)">
       <div class="feedback-form">
         <el-form label-position="top">
           <el-row :gutter="12">

@@ -553,7 +553,7 @@ async function deleteData(item: DictData) {
     <el-drawer
       v-model="typeFormVisible"
       :title="typeEdit ? '编辑字典类型' : '新增字典类型'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!typeSubmitting"
       :before-close="(done: () => void) => !typeSubmitting && done()"
@@ -598,7 +598,7 @@ async function deleteData(item: DictData) {
     <el-drawer
       v-model="dataFormVisible"
       :title="dataEdit ? '编辑字典数据' : '新增字典数据'"
-      size="560px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!dataSubmitting"
       :before-close="(done: () => void) => !dataSubmitting && done()"

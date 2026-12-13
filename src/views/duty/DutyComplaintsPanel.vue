@@ -522,6 +522,7 @@ defineExpose({ open })
         <el-table-column label="当前进度" width="100">
           <template #default="{ row }"
             ><el-tag
+              effect="light"
               :type="
                 row.status === 'CLOSED'
                   ? 'success'
@@ -538,7 +539,7 @@ defineExpose({ open })
             <el-tag
               v-if="row.callbackStatus && row.callbackStatus !== 'NONE'"
               size="small"
-              effect="plain"
+              effect="light"
               :type="callbackTagType(row)"
               >{{ callbackLabel(row) }}</el-tag
             >
@@ -554,9 +555,9 @@ defineExpose({ open })
         <el-table-column label="承办人" width="104"
           ><template #default="{ row }">{{ row.assigneeName || '—' }}</template></el-table-column
         >
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }"
-            ><el-button link type="primary" @click="open(row)">打开工单</el-button></template
+            ><el-button link type="primary" @click="open(row)">查看</el-button></template
           >
         </el-table-column>
       </el-table>
@@ -639,7 +640,7 @@ defineExpose({ open })
     <el-drawer
       v-model="drawer"
       title="投诉工单详情"
-      size="min(620px, 100vw)"
+      size="var(--drawer-md)"
       :close-on-click-modal="false"
       :before-close="
         (done: () => void) => {
@@ -656,9 +657,9 @@ defineExpose({ open })
               <span class="subtle">{{ detail.ticket.complaintNo }}</span>
               <h3>{{ detail.ticket.title }}</h3>
             </div>
-            <el-tag>{{ complaintStatuses[detail.ticket.status] }}</el-tag>
+            <el-tag effect="light">{{ complaintStatuses[detail.ticket.status] }}</el-tag>
           </div>
-          <el-descriptions :column="1" border>
+          <el-descriptions :column="2" size="small" border>
             <el-descriptions-item label="投诉时间">{{
               formatDateTime(detail.ticket.complaintTime)
             }}</el-descriptions-item>
@@ -692,7 +693,7 @@ defineExpose({ open })
               <strong>外部客服回写</strong>
               <el-tag
                 size="small"
-                effect="plain"
+                effect="light"
                 :type="callbackTagType(detail.ticket)"
                 >{{ callbackLabel(detail.ticket) }}</el-tag
               >
@@ -719,29 +720,6 @@ defineExpose({ open })
             </p>
           </div>
 
-          <div class="ticket-actions">
-            <el-button
-              v-for="(item, index) in availableActions"
-              :key="item"
-              :type="index === 0 ? 'primary' : 'default'"
-              :disabled="saving"
-              @click="selectAction(item)"
-            >
-              {{
-                item === 'ASSIGN' && detail.ticket.assigneeId ? '改派承办' : complaintActions[item]
-              }}
-            </el-button>
-            <el-button v-if="canDispatch" :disabled="saving" @click="issueLookup"
-              >签发查询码</el-button
-            >
-            <el-button
-              v-if="auth.hasPermission('emg:duty:record:list')"
-              link
-              type="primary"
-              @click="openRecord(detail.ticket.recordId)"
-              >查看信息记录</el-button
-            >
-          </div>
           <div v-if="lookupCode" class="lookup-box">
             <strong>请复制查询码并告知投诉人</strong
             ><el-input :model-value="lookupCode" readonly aria-label="本次查询码" />
@@ -836,21 +814,53 @@ defineExpose({ open })
             </template>
           </div>
 
-          <h4>处理流水</h4>
-          <el-timeline>
-            <el-timeline-item
-              v-for="event in detail.timeline"
-              :key="event.logId"
-              :timestamp="formatDateTime(event.createTime)"
-            >
-              <strong>{{ complaintActions[event.action] }}</strong> · {{ event.actorName }}
-              <span v-if="event.action === 'ASSIGN'"> → {{ event.assigneeName }}</span>
-              <div v-if="event.remark" class="subtle long-text">{{ event.remark }}</div>
-            </el-timeline-item>
-          </el-timeline>
+          <section class="app-drawer-section">
+            <div class="app-drawer-section__head">
+              <h4 class="app-drawer-section__title">处理流水</h4>
+            </div>
+            <div v-if="!detail.timeline.length" class="app-inline-empty">暂无处理流水</div>
+            <div v-else class="app-compact-timeline">
+              <el-timeline>
+                <el-timeline-item v-for="event in detail.timeline" :key="event.logId">
+                  <div class="log-head">
+                    <strong>
+                      {{ complaintActions[event.action] }} · {{ event.actorName }}
+                      <span v-if="event.action === 'ASSIGN'"> → {{ event.assigneeName }}</span>
+                    </strong>
+                    <span class="log-time">{{ formatDateTime(event.createTime) }}</span>
+                  </div>
+                  <p v-if="event.remark" class="log-remark">{{ event.remark }}</p>
+                </el-timeline-item>
+              </el-timeline>
+            </div>
+          </section>
         </template>
         <el-empty v-else-if="!detailLoading" description="无法读取工单" />
       </div>
+      <template v-if="detail" #footer>
+        <div class="drawer-footer-side">
+          <el-button
+            v-if="auth.hasPermission('emg:duty:record:list')"
+            link
+            type="primary"
+            @click="openRecord(detail.ticket.recordId)"
+            >查看信息记录</el-button
+          >
+          <el-button v-if="canDispatch" :disabled="saving" @click="issueLookup">签发查询码</el-button>
+        </div>
+        <div class="drawer-footer-side">
+          <el-button @click="drawer = false">关闭</el-button>
+          <el-button
+            v-for="(item, index) in availableActions"
+            :key="item"
+            :type="index === 0 ? 'primary' : 'default'"
+            :disabled="saving"
+            @click="selectAction(item)"
+          >
+            {{ item === 'ASSIGN' && detail.ticket.assigneeId ? '改派承办' : complaintActions[item] }}
+          </el-button>
+        </div>
+      </template>
     </el-drawer>
   </section>
 </template>
@@ -1000,6 +1010,23 @@ defineExpose({ open })
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.drawer-footer-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.log-time {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
 }
 @media (max-width: 900px) {
   .complaint-table {

@@ -665,7 +665,7 @@ function groupShiftLabel(day: ScheduleDay, groupId: string) {
     <el-drawer
       v-model="assignVisible"
       :title="`调整班组 - ${activeAssignDay?.date || ''} ${activeAssignShift?.label || ''}`"
-      size="520px"
+      size="var(--drawer-sm)"
       :close-on-click-modal="false"
     >
       <div v-if="activeAssignDay" class="assign-panel">
@@ -714,7 +714,7 @@ function groupShiftLabel(day: ScheduleDay, groupId: string) {
     <el-drawer
       v-model="generateVisible"
       title="生成月度排班"
-      size="760px"
+      size="var(--drawer-md)"
       :close-on-click-modal="false"
     >
       <div class="generate-panel">

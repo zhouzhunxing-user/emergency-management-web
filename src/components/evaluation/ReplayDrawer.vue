@@ -437,7 +437,7 @@ function sizeText(size: number) {
 </script>
 
 <template>
-  <el-drawer v-model="visible" size="min(960px, 96vw)" :with-header="false" destroy-on-close>
+  <el-drawer v-model="visible" size="var(--drawer-lg)" :with-header="false" destroy-on-close>
     <div class="replay-shell">
       <header class="replay-head">
         <div class="replay-head__main">

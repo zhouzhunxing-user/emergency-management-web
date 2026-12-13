@@ -349,7 +349,7 @@ defineExpose({ load })
       </el-table>
     </div>
 
-    <el-drawer v-model="logVisible" :title="logTitle" size="720px">
+    <el-drawer v-model="logVisible" :title="logTitle" size="var(--drawer-md)">
       <el-table
         v-loading="logLoading"
         :data="logs"
@@ -389,7 +389,7 @@ defineExpose({ load })
       </el-table>
     </el-drawer>
 
-    <el-drawer v-model="outboundVisible" :title="outboundTitle" size="760px">
+    <el-drawer v-model="outboundVisible" :title="outboundTitle" size="var(--drawer-md)">
       <el-table
         v-loading="outboundLoading"
         :data="outboundLogs"

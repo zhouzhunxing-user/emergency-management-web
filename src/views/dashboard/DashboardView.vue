@@ -267,8 +267,8 @@ async function readAllNotices() {
                 <el-tag size="small" :type="statusTone(item.status)">
                   {{ item.statusLabel || item.status }}
                 </el-tag>
-                <el-tag v-if="item.focus" size="small" type="warning" effect="dark">关注</el-tag>
-                <el-tag v-if="item.overdue" size="small" type="danger" effect="dark">逾期</el-tag>
+                <el-tag v-if="item.focus" size="small" type="warning" effect="light">关注</el-tag>
+                <el-tag v-if="item.overdue" size="small" type="danger" effect="light">逾期</el-tag>
               </div>
               <h3>{{ item.title }}</h3>
               <div class="fr-meta">
@@ -353,7 +353,7 @@ async function readAllNotices() {
               class="notice-row"
               @click="openNotice(notice)"
             >
-              <el-tag :type="noticeTone(notice.tone)" size="small" effect="dark">
+              <el-tag :type="noticeTone(notice.tone)" size="small" effect="light">
                 {{ notice.tone === 'danger' ? '紧急' : notice.tone === 'warn' ? '提醒' : '提示' }}
               </el-tag>
               <span class="notice-main">
