@@ -19,6 +19,7 @@ import {
   getPlanScopeSummary,
   listPlanEventReviews,
   listPlanEvents,
+  listPlanSynergyLinks,
   planEventToCase,
   planEventToTemplate,
   pushPlanEvent,
@@ -41,6 +42,7 @@ import {
   type PlanMatchCandidate,
   type PlanReview,
   type PlanSnapshotRow,
+  type PlanSynergyLink,
 } from '@/types/plan'
 
 const authStore = useAuthStore()
@@ -379,6 +381,17 @@ async function selectEvent(row: PlanEvent) {
   await loadMatches()
 }
 
+// ------------------------------------------------------------------ 协同联动参考
+const synergyLinks = ref<PlanSynergyLink[]>([])
+
+async function loadSynergyLinks(eventId: number) {
+  try {
+    synergyLinks.value = await listPlanSynergyLinks(eventId)
+  } catch {
+    synergyLinks.value = []
+  }
+}
+
 async function loadDetail(eventId: number) {
   detailLoading.value = true
   try {
@@ -389,8 +402,10 @@ async function loadDetail(eventId: number) {
     confirmForm.impactDegree = data.event.impactDegree || ''
     await loadReviews(eventId)
     await loadOutcome(eventId)
+    await loadSynergyLinks(eventId)
   } catch {
     detail.value = undefined
+    synergyLinks.value = []
   } finally {
     detailLoading.value = false
   }
@@ -1400,6 +1415,34 @@ async function sinkTemplate() {
                 <el-table-column prop="due" label="时限" width="120" />
                 <el-table-column prop="standard" label="标准" min-width="200" show-overflow-tooltip />
               </el-table>
+            </div>
+          </div>
+
+          <!-- 协同联动参考 -->
+          <div v-if="currentEvent && synergyLinks.length" class="section">
+            <div class="section-head">
+              <span>协同联动参考</span>
+              <span class="muted">来自应急机构协同台账，命中触发条件的协同关系已置顶高亮</span>
+            </div>
+            <div class="synergy-list">
+              <div
+                v-for="link in synergyLinks"
+                :key="link.linkId"
+                class="synergy-item"
+                :class="{ 'is-matched': link.matched }"
+              >
+                <div class="synergy-item__head">
+                  <strong>{{ link.linkName }}</strong>
+                  <el-tag v-if="link.matched" size="small" type="warning" effect="light"
+                    >命中触发条件</el-tag
+                  >
+                </div>
+                <div class="synergy-item__orgs">
+                  {{ link.fromOrgName }} → {{ link.toOrgName }}
+                </div>
+                <div class="synergy-item__meta">触发条件：{{ link.triggerCondition || '—' }}</div>
+                <div class="synergy-item__meta">协同动作：{{ link.actionDesc || '—' }}</div>
+              </div>
             </div>
           </div>
 
@@ -2642,6 +2685,39 @@ async function sinkTemplate() {
 }
 .candidate-detail {
   margin-top: 4px;
+}
+.synergy-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+.synergy-item {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: #f8fafc;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.synergy-item.is-matched {
+  border-color: var(--el-color-warning-light-5);
+  background: var(--el-color-warning-light-9);
+}
+.synergy-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.synergy-item__orgs {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.synergy-item__meta {
+  color: var(--ink-4);
 }
 .confirm-form {
   display: flex;

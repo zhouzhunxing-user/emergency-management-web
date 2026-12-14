@@ -354,6 +354,17 @@ export interface PlanScopeSummary {
   includeChildren: boolean
 }
 
+/** 机构协同联动参考：来自应急机构协同台账，matched 表示触发条件命中当前事件 */
+export interface PlanSynergyLink {
+  linkId: number
+  linkName: string
+  fromOrgName: string
+  toOrgName: string
+  triggerCondition: string | null
+  actionDesc: string | null
+  matched: boolean
+}
+
 export interface PlanLinkOptions {
   materials: Array<{ materialId: number; materialName: string; unit: string }>
   staff: Array<{

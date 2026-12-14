@@ -44,6 +44,26 @@ const selected = computed(() => GROUP_BY_OPTIONS[dimensionIndex.value])
 const canExport = computed(() => authStore.hasPermission('visual:export'))
 const isEmpty = computed(() => !loading.value && rows.value.length === 0)
 
+/** 图表类型自由切换：柱状图 / 折线图 / 饼图 */
+const chartType = ref<'bar' | 'line' | 'pie'>('pie')
+
+function defaultChartOf(index: number): 'bar' | 'line' | 'pie' {
+  const chart = GROUP_BY_OPTIONS[index]?.chart
+  return chart === 'line' ? 'line' : chart === 'bar' ? 'bar' : 'pie'
+}
+
+function onDimensionChange() {
+  chartType.value = defaultChartOf(dimensionIndex.value)
+  void load()
+}
+
+/** 组合维度下按主维度聚合，供折线/饼图复用 */
+const aggregatedRows = computed(() => {
+  const map = new Map<string, number>()
+  rows.value.forEach((row) => map.set(row.group, (map.get(row.group) || 0) + row.eventCount))
+  return [...map.entries()].map(([group, eventCount]) => ({ group, eventCount }))
+})
+
 const kpiItems = computed(() => {
   const data = summary.value
   return [
@@ -56,7 +76,7 @@ const kpiItems = computed(() => {
 
 const chartOption = computed<EChartsOption>(() => {
   const dimension = selected.value
-  if (dimension.chart === 'pie') {
+  if (chartType.value === 'pie') {
     return {
       tooltip: { trigger: 'item', formatter: '{b}：{c} 起（{d}%）' },
       legend: { orient: 'vertical', right: 0, top: 'center', textStyle: { fontSize: 12 } },
@@ -67,18 +87,18 @@ const chartOption = computed<EChartsOption>(() => {
           center: ['36%', '50%'],
           label: { show: false },
           itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 4 },
-          data: rows.value.map((row) => ({ name: row.group, value: row.eventCount })),
+          data: aggregatedRows.value.map((row) => ({ name: row.group, value: row.eventCount })),
         },
       ],
     }
   }
-  if (dimension.chart === 'line') {
+  if (chartType.value === 'line') {
     return {
       tooltip: { trigger: 'axis' },
       grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
       xAxis: {
         type: 'category',
-        data: rows.value.map((row) => row.group),
+        data: aggregatedRows.value.map((row) => row.group),
         axisLine: { lineStyle: { color: '#d8dfea' } },
         axisLabel: { color: '#5c687a', fontSize: 11 },
       },
@@ -93,20 +113,20 @@ const chartOption = computed<EChartsOption>(() => {
           type: 'line',
           smooth: true,
           symbolSize: 6,
-          data: rows.value.map((row) => row.eventCount),
+          data: aggregatedRows.value.map((row) => row.eventCount),
           itemStyle: { color: '#1677ff' },
           areaStyle: { color: 'rgba(22,119,255,0.10)' },
         },
       ],
     }
   }
-  if (dimension.chart === 'bar') {
+  if (dimension.chart !== 'stack') {
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
       xAxis: {
         type: 'category',
-        data: rows.value.map((row) => row.group),
+        data: aggregatedRows.value.map((row) => row.group),
         axisLine: { lineStyle: { color: '#d8dfea' } },
         axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: rows.value.length > 8 ? 30 : 0 },
       },
@@ -120,7 +140,7 @@ const chartOption = computed<EChartsOption>(() => {
         {
           type: 'bar',
           barMaxWidth: 26,
-          data: rows.value.map((row) => row.eventCount),
+          data: aggregatedRows.value.map((row) => row.eventCount),
           itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
         },
       ],
@@ -190,6 +210,7 @@ function search() {
 function reset() {
   filter.value = defaultStatFilter()
   dimensionIndex.value = 0
+  chartType.value = defaultChartOf(0)
   void load()
 }
 
@@ -202,6 +223,8 @@ function narrowPeriod(query: EventStatQuery, range: { from: string; to: string }
 
 function openRow(row: StatGroupRow) {
   const dimension = selected.value
+  // 时段维度没有对应的事件筛选条件，不做误导性下钻
+  if (dimension.value === 'HOUR') return
   const query = toStatQuery(filter.value)
   if (dimension.value === 'TYPE') {
     // 特殊分组走服务端哨兵，不能置 undefined，否则会变成查全量
@@ -256,7 +279,7 @@ async function handleExport() {
     <div class="page-card">
       <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset">
         <template #extra>
-          <el-select v-model="dimensionIndex" style="width: 160px" placeholder="统计维度" @change="load">
+          <el-select v-model="dimensionIndex" style="width: 170px" placeholder="统计维度" @change="onDimensionChange">
             <el-option
               v-for="(item, index) in GROUP_BY_OPTIONS"
               :key="`${item.value}-${item.granularity || ''}`"
@@ -281,7 +304,11 @@ async function handleExport() {
       <div class="page-card">
         <div class="section-head">
           <span>{{ selected.label }}汇总</span>
-          <span class="muted">按主维度汇总的事件数</span>
+          <el-radio-group v-model="chartType" size="small" aria-label="图表类型">
+            <el-radio-button value="bar">柱状图</el-radio-button>
+            <el-radio-button value="line">折线图</el-radio-button>
+            <el-radio-button value="pie">饼图</el-radio-button>
+          </el-radio-group>
         </div>
         <ChartPanel :option="chartOption" height="280px" />
       </div>
@@ -289,7 +316,11 @@ async function handleExport() {
       <div class="page-card">
         <div class="section-head">
           <span>统计结果</span>
-          <span class="muted">共 {{ rows.length }} 组，点击行查看事件明细</span>
+          <span class="muted"
+            >共 {{ rows.length }} 组{{
+              selected.value === 'HOUR' ? '' : '，点击行查看事件明细'
+            }}</span
+          >
         </div>
         <el-table
           v-loading="loading"

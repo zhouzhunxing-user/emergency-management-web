@@ -15,6 +15,7 @@ import {
   confirmEvalLoss,
   confirmEvalReward,
   generateEvalReport,
+  getEvalEffectSummary,
   getEvalLossDetail,
   getEvalLossLogs,
   getEvalObjects,
@@ -30,6 +31,7 @@ import {
   saveEvalCost,
   saveEvalLoss,
   saveEvalScores,
+  suggestEvalRewards,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -53,12 +55,14 @@ import {
 } from '@/utils/evaluation'
 import type {
   EvalCostItem,
+  EvalEffectSummary,
   EvalLossDetail,
   EvalLossItem,
   EvalLossLog,
   EvalLossStandard,
   EvalObject,
   EvalReward,
+  EvalRewardDraft,
   EvalRewardLog,
   EvalTask,
 } from '@/types/evaluation'
@@ -288,6 +292,54 @@ async function loadDetail() {
   } finally {
     loading.value = false
   }
+  void loadEffectSummary()
+}
+
+// ------------------------------------------------------------------ 处置效果摘要与辅助建议
+const effectSummary = ref<EvalEffectSummary | null>(null)
+const suggesting = ref(false)
+const draftVisible = ref(false)
+const rewardDrafts = ref<EvalRewardDraft[]>([])
+
+async function loadEffectSummary() {
+  if (!selectedId.value) {
+    effectSummary.value = null
+    return
+  }
+  try {
+    effectSummary.value = await getEvalEffectSummary(selectedId.value)
+  } catch {
+    effectSummary.value = null
+  }
+}
+
+async function openSuggestDrafts() {
+  if (!selectedId.value) return
+  suggesting.value = true
+  try {
+    const drafts = await suggestEvalRewards(selectedId.value)
+    if (!drafts.length) {
+      ElMessage.info('当前没有可用的处置效果评估结论，暂无法辅助生成建议')
+      return
+    }
+    rewardDrafts.value = drafts
+    draftVisible.value = true
+  } catch {
+    /* request 层提示 */
+  } finally {
+    suggesting.value = false
+  }
+}
+
+/** 把草案逐条填入现有新增建议表单，人工修改确认后才保存入库 */
+function fillDraft(draft: EvalRewardDraft) {
+  draftVisible.value = false
+  openRewardDialog(draft.kind)
+  rewardForm.targetType = draft.targetType
+  rewardForm.targetName = draft.targetName
+  rewardForm.deed = draft.deed
+  rewardForm.basis = draft.basis || ''
+  rewardForm.measure = draft.measure || ''
 }
 
 function mapCost(item: EvalCostItem): CostRow {
@@ -1218,7 +1270,38 @@ async function submitCreateEventTask() {
           </el-tab-pane>
 
           <el-tab-pane label="奖励与责任" name="reward">
+            <div v-if="effectSummary?.available" class="effect-summary">
+              <div class="effect-summary__score">
+                <span class="effect-summary__label">同事件处置效果</span>
+                <strong>{{ effectSummary.totalScore ?? '—' }}<small>分</small></strong>
+                <el-tag size="small" effect="light" type="primary">{{
+                  effectSummary.grade || '未定级'
+                }}</el-tag>
+                <span class="muted">{{ effectSummary.taskNo || '' }} {{ effectSummary.title || '' }}</span>
+              </div>
+              <div class="effect-summary__weak">
+                <template v-if="effectSummary.weakDimensions?.length">
+                  <span class="muted">薄弱维度</span>
+                  <el-tag
+                    v-for="name in effectSummary.weakDimensions"
+                    :key="name"
+                    size="small"
+                    type="danger"
+                    effect="light"
+                    >{{ name }}</el-tag
+                  >
+                </template>
+                <span v-else class="muted">各维度均达到 70% 以上</span>
+              </div>
+            </div>
             <div class="tab-toolbar">
+              <el-button
+                v-if="canRewardEdit && rewardEditable"
+                :loading="suggesting"
+                @click="openSuggestDrafts"
+              >
+                按效果评估辅助生成建议
+              </el-button>
               <el-button v-if="canRewardEdit && rewardEditable" :icon="Plus" @click="openRewardDialog('REWARD')">
                 新增奖励建议
               </el-button>
@@ -1391,6 +1474,35 @@ async function submitCreateEventTask() {
       <template #footer>
         <el-button @click="rewardDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="submitReward">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="draftVisible" title="按效果评估生成的建议草案" width="680px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="草案仅供参考：填入表单后可人工修改，确认保存后才写入奖励与责任记录。"
+      />
+      <div class="draft-list">
+        <div v-for="(draft, index) in rewardDrafts" :key="index" class="draft-item">
+          <div class="draft-item__head">
+            <el-tag
+              size="small"
+              effect="light"
+              :type="draft.kind === 'REWARD' ? 'success' : 'danger'"
+              >{{ REWARD_KIND_LABELS[draft.kind] }}</el-tag
+            >
+            <strong>{{ draft.targetName }}</strong>
+            <el-button link type="primary" @click="fillDraft(draft)">填入表单</el-button>
+          </div>
+          <p class="draft-item__deed">{{ draft.deed }}</p>
+          <div class="muted">依据：{{ draft.basis || '—' }}</div>
+          <div class="muted">建议措施：{{ draft.measure || '—' }}</div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="draftVisible = false">关闭</el-button>
       </template>
     </el-dialog>
 
@@ -1584,6 +1696,80 @@ async function submitCreateEventTask() {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.effect-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--primary-line);
+  border-radius: var(--r-card);
+  background: var(--primary-soft);
+}
+
+.effect-summary__score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.effect-summary__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.effect-summary__score strong {
+  color: var(--primary);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.effect-summary__score strong small {
+  margin-left: 2px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.effect-summary__weak {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.draft-list {
+  display: flex;
+  max-height: 46vh;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.draft-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+}
+
+.draft-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.draft-item__deed {
+  margin: 6px 0;
+  color: var(--text-regular);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .locked-tip {

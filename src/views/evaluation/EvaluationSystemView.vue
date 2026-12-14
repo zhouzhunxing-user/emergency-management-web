@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Plus } from '@element-plus/icons-vue'
 import {
@@ -48,14 +48,32 @@ import type {
 import { downloadBlob } from '@/utils/download'
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 const activeTab = ref<'system' | 'replay' | 'strategy'>('system')
-/**
- * 「应急流程再现」「策略效果评估」两个专题页签开关：
- * 默认收起保持日常界面简洁；现场对照功能清单 6.2.4.1 验收时可一键展开点出「策略效果评估」。
- */
-const showAdvancedTabs = ref(false)
+
+const hasAny = (permissions: string[]) =>
+  permissions.some((permission) => authStore.hasPermission(permission))
+/** 专题页签按权限显隐：无评估类读取权限的角色只看组织体系评估 */
+const canViewReplay = computed(() =>
+  hasAny([
+    'eval:task:view',
+    'emg:evaluation:overview:list',
+    'emg:evaluation:effect:list',
+    'emg:evaluation:loss:list',
+    'eval:replay:edit',
+  ]),
+)
+const canViewStrategy = computed(() =>
+  hasAny(['eval:task:view', 'emg:evaluation:overview:list', 'eval:strategy:edit']),
+)
+const canViewReport = computed(
+  () =>
+    authStore.hasPermission('visual:report:list') ||
+    authStore.hasPermission('emg:visual:report:list'),
+)
+const lastReportId = ref<number>()
 
 const filter = reactive({ period: '', status: '', keyword: '' })
 const tasks = ref<EvalTask[]>([])
@@ -73,6 +91,9 @@ const saving = ref(false)
 
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
 const selectedTask = computed(() => detail.value?.task ?? null)
+const currentReportId = computed(
+  () => lastReportId.value ?? detail.value?.task.reportId ?? undefined,
+)
 const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval:task:score'))
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
@@ -313,11 +334,23 @@ async function generateReport() {
   try {
     const reportId = await generateEvalReport(selectedId.value)
     const report = await getEvalReport(reportId)
+    lastReportId.value = reportId
     ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
     await reloadCurrent()
   } catch {
     /* request 层提示 */
   }
+}
+
+/** 跳转报告管理并定位该报告 */
+function viewReport() {
+  const reportId = currentReportId.value
+  if (!reportId) return
+  if (!canViewReport.value) {
+    ElMessage.warning('没有报告管理页面的访问权限，请联系管理员授权')
+    return
+  }
+  void router.push({ path: '/visualization/reports', query: { tab: 'report', reportId: String(reportId) } })
 }
 
 async function generateReplayReportAction() {
@@ -424,20 +457,8 @@ async function replayChanged() {
 }
 
 function switchTab(name: string | number | boolean | undefined) {
-  // 原来漏写 activeTab 赋值，导致「应急流程再现」「策略效果评估」页签内容永远不显示
   activeTab.value = String(name) as 'system' | 'replay' | 'strategy'
   if (name === 'replay') void loadReplayTasks()
-}
-
-/**
- * 切换专题页签显示：收起时若正停留在「应急流程再现」或「策略效果评估」，自动回退到默认首屏页签，
- * 避免页签被隐藏后内容区留白。
- */
-function toggleAdvancedTabs() {
-  showAdvancedTabs.value = !showAdvancedTabs.value
-  if (!showAdvancedTabs.value && (activeTab.value === 'replay' || activeTab.value === 'strategy')) {
-    activeTab.value = 'system'
-  }
 }
 </script>
 
@@ -447,14 +468,11 @@ function toggleAdvancedTabs() {
       <template #tabs>
         <el-radio-group :model-value="activeTab" aria-label="体系评估视图" @update:model-value="switchTab">
           <el-radio-button value="system">组织体系评估</el-radio-button>
-          <el-radio-button v-if="showAdvancedTabs" value="replay">应急流程再现</el-radio-button>
-          <el-radio-button v-if="showAdvancedTabs" value="strategy">策略效果评估</el-radio-button>
+          <el-radio-button v-if="canViewReplay" value="replay">应急流程再现</el-radio-button>
+          <el-radio-button v-if="canViewStrategy" value="strategy">策略效果评估</el-radio-button>
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button link type="primary" class="advanced-tabs-toggle" @click="toggleAdvancedTabs">
-          {{ showAdvancedTabs ? '收起专题页签' : '展开流程与策略评估' }}
-        </el-button>
         <template v-if="activeTab === 'system' && selectedTask">
           <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
             保存草稿
@@ -472,6 +490,7 @@ function toggleAdvancedTabs() {
           >
             撤回确认
           </el-button>
+          <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-dropdown trigger="click" @command="handleMore">
             <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>

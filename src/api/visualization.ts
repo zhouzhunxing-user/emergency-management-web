@@ -15,6 +15,7 @@ import type {
   StatReportRequest,
   StatSummary,
   StatTrendPoint,
+  VisualPanorama,
   VisualRegion,
 } from '@/types/visualization'
 
@@ -55,6 +56,13 @@ export function exportStatExcel(data: EventStatQuery) {
 
 export function analyzeVisual(data: AnalysisRequest) {
   return request.post<AnalysisResult>('/emgVisualAnalysis/analyze', data)
+}
+
+// ------------------------------------------------------------------ 综合态势全景
+
+/** 跨模块宏观概览：物资预警、已审队伍、已发布预案、本年评估均分 */
+export function getVisualPanorama() {
+  return request.get<VisualPanorama>('/emgVisualDashboard/panorama')
 }
 
 // ------------------------------------------------------------------ 区域坐标
@@ -123,6 +131,11 @@ export function archiveReport(id: number) {
 
 export function exportReportWord(id: number) {
   return request.download(`/emgReport/${id}/export/word`)
+}
+
+/** 导出正式 PDF 存档文件 */
+export function exportReportPdf(id: number) {
+  return request.download(`/emgReport/${id}/export/pdf`)
 }
 
 export function getReportPrint(id: number) {

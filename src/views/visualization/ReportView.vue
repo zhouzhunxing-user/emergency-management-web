@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { formatDateTime } from '@/utils/format'
@@ -14,6 +15,7 @@ import {
   confirmReport,
   deleteReportDraft,
   downloadAttachment,
+  exportReportPdf,
   exportReportWord,
   exportStatReport,
   generateReport,
@@ -255,6 +257,17 @@ const confirmNote = ref('')
 const uploadVisible = ref(false)
 const uploadTitle = ref('')
 const uploadFile = ref<File | null>(null)
+const uploadReportType = ref('EXTERNAL')
+/** 外部报告可归档的类型：6 类评估报告 + EXTERNAL */
+const UPLOAD_TYPE_OPTIONS = [
+  'EVAL_SYSTEM',
+  'EVAL_CAPABILITY',
+  'EVAL_RESOURCE',
+  'EVAL_PLAN',
+  'EVAL_EFFECT',
+  'EVAL_LOSS',
+  'EXTERNAL',
+]
 const versionVisible = ref(false)
 const activeVersion = ref<ReportVersion | null>(null)
 
@@ -610,6 +623,7 @@ async function archive() {
 function openUpload() {
   uploadTitle.value = ''
   uploadFile.value = null
+  uploadReportType.value = 'EXTERNAL'
   uploadVisible.value = true
 }
 
@@ -629,6 +643,7 @@ async function submitUpload() {
   if (uploading.value) return
   const form = new FormData()
   form.append('title', uploadTitle.value)
+  form.append('reportType', uploadReportType.value || 'EXTERNAL')
   form.append('file', uploadFile.value)
   uploading.value = true
   try {
@@ -649,6 +664,16 @@ async function exportWord() {
   try {
     const blob = await exportReportWord(selected.value.reportId)
     saveBlob(blob, `${selected.value.reportNo}.docx`)
+  } catch {
+    // 错误提示由请求层处理
+  }
+}
+
+async function exportPdf() {
+  if (!selected.value) return
+  try {
+    const blob = await exportReportPdf(selected.value.reportId)
+    saveBlob(blob, `${selected.value.reportNo}.pdf`)
   } catch {
     // 错误提示由请求层处理
   }
@@ -918,6 +943,9 @@ function changePageSize(value: number) {
                   <el-button v-if="isUploaded" size="small" type="primary" @click="downloadOrigin">下载原件</el-button>
                   <template v-else>
                     <el-button v-if="canExportReport" size="small" @click="exportWord">导出 Word</el-button>
+                    <el-button v-if="canExportReport" size="small" type="primary" @click="exportPdf"
+                      >导出 PDF</el-button
+                    >
                     <el-button v-if="canExportReport" size="small" @click="printReport">打印</el-button>
                   </template>
                 </div>
@@ -1023,6 +1051,16 @@ function changePageSize(value: number) {
                   <h3>确认意见</h3>
                   <p class="detail-text">{{ selected.confirmNote }}</p>
                 </div>
+
+                <el-collapse class="approval-collapse">
+                  <el-collapse-item title="审批留痕" name="approval">
+                    <AppApprovalHistory
+                      biz-type="EVAL_REPORT"
+                      :biz-id="selected.reportId"
+                      empty-text="暂无审批留痕"
+                    />
+                  </el-collapse-item>
+                </el-collapse>
               </template>
               <el-empty v-else description="请选择左侧报告查看详情" :image-size="80" />
             </div>
@@ -1157,6 +1195,16 @@ function changePageSize(value: number) {
       <el-form label-position="top">
         <el-form-item label="报告标题" required>
           <el-input v-model="uploadTitle" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="报告类型">
+          <el-select v-model="uploadReportType" style="width: 100%">
+            <el-option
+              v-for="value in UPLOAD_TYPE_OPTIONS"
+              :key="value"
+              :label="REPORT_TYPE_LABELS[value] || value"
+              :value="value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="报告文件" required>
           <el-upload :auto-upload="false" :limit="1" :on-change="onUploadChange" :on-remove="() => (uploadFile = null)">
@@ -1469,6 +1517,11 @@ function changePageSize(value: number) {
 
 .detail-section {
   margin-top: 16px;
+}
+
+.approval-collapse {
+  margin-top: 16px;
+  border-top: 1px solid var(--border-divider);
 }
 
 .detail-section h3 {

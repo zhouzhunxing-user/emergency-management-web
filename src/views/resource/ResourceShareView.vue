@@ -12,6 +12,7 @@ import {
   listShareRecords,
   listShareRules,
   pushShareResources,
+  saveShareRule,
   saveShareTarget,
   type ShareTargetDirectory,
 } from '@/api/resource'
@@ -90,6 +91,52 @@ const targetForm = ref({ targetName: '', contactInfo: '', targetType: 'EXTERNAL_
 
 const records = ref<ResourceShareRecord[]>([])
 const rules = ref<ResourceShareRule[]>([])
+
+/* -------------------------------------------------- 共享规则就地维护 */
+const ruleDialog = ref(false)
+const ruleSaving = ref(false)
+const ruleForm = ref<Partial<ResourceShareRule>>({})
+
+function openRule(row?: ResourceShareRule) {
+  ruleForm.value = {
+    ruleId: row?.ruleId,
+    ruleName: row?.ruleName || '',
+    target: row?.target || '',
+    categories: row?.categories || '',
+    shareMode: row?.shareMode || 'AUTO',
+    enabled: row?.enabled ?? 1,
+    note: row?.note || '',
+  }
+  ruleDialog.value = true
+}
+
+async function submitRule() {
+  if (!ruleForm.value.ruleName?.trim()) {
+    ElMessage.warning('请填写规则名称')
+    return
+  }
+  ruleSaving.value = true
+  try {
+    await saveShareRule({ ...ruleForm.value, ruleName: ruleForm.value.ruleName.trim() })
+    ElMessage.success(ruleForm.value.ruleId ? '共享规则已更新' : '共享规则已新增')
+    ruleDialog.value = false
+    await loadRules()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    ruleSaving.value = false
+  }
+}
+
+async function toggleRule(row: ResourceShareRule) {
+  try {
+    await saveShareRule({ ...row, enabled: row.enabled ? 0 : 1 })
+    ElMessage.success(row.enabled ? '规则已停用' : '规则已启用')
+    await loadRules()
+  } catch {
+    /* request 层提示 */
+  }
+}
 
 const SHARE_STATUS: Record<string, string> = {
   SIMULATED: '已推送（模拟）',
@@ -446,10 +493,13 @@ async function submitTarget() {
       <div v-show="shareTab === 'rules'" class="tab-pane pane-flex">
         <div class="toolbar">
           <span class="muted"
-            >规则统一在业务配置维护；自动/协议共享命中后按规则推送外部协作单位。</span
+            >自动/协议共享命中规则后按规则推送外部协作单位；具备规则权限的管理员可直接在此维护。</span
           >
           <div class="toolbar-right">
-            <el-button v-if="canConfig" type="primary" @click="router.push('/config?tab=resource')"
+            <el-button v-if="canManageTarget" type="primary" :icon="Plus" @click="openRule()"
+              >新增规则</el-button
+            >
+            <el-button v-if="canConfig" @click="router.push('/config?tab=resource')"
               >去业务配置维护</el-button
             >
           </div>
@@ -469,13 +519,75 @@ async function submitTarget() {
               <template #default="{ row }">{{ shareModeLabel(row.shareMode) }}</template>
             </el-table-column>
             <el-table-column label="启用" width="70" align="center">
-              <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
+              <template #default="{ row }">
+                <el-tag size="small" effect="light" :type="row.enabled ? 'success' : 'info'">{{
+                  row.enabled ? '已启用' : '已停用'
+                }}</el-tag>
+              </template>
             </el-table-column>
-            <el-table-column prop="note" label="说明" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
+            <el-table-column v-if="canManageTarget" label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openRule(row)">编辑</el-button>
+                <el-button link :type="row.enabled ? 'warning' : 'success'" @click="toggleRule(row)">{{
+                  row.enabled ? '停用' : '启用'
+                }}</el-button>
+              </template>
+            </el-table-column>
           </el-table>
         </div>
       </div>
     </div>
+
+    <el-dialog
+      v-model="ruleDialog"
+      :title="ruleForm.ruleId ? '编辑共享规则' : '新增共享规则'"
+      width="520px"
+      align-center
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-form-item label="规则名称" required>
+          <el-input v-model="ruleForm.ruleName" maxlength="80" />
+        </el-form-item>
+        <el-form-item label="共享对象">
+          <el-input v-model="ruleForm.target" maxlength="120" placeholder="如 邻省交通厅 / 外部协作单位" />
+        </el-form-item>
+        <el-form-item label="物资分类">
+          <el-input v-model="ruleForm.categories" maxlength="120" placeholder="多个分类用逗号分隔" />
+        </el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="共享方式">
+              <el-select v-model="ruleForm.shareMode" style="width: 100%">
+                <el-option label="人工导出" value="MANUAL" />
+                <el-option label="自动推送" value="AUTO" />
+                <el-option label="协议推送" value="AGREEMENT" />
+                <el-option label="一键推送" value="PUSH" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="启用状态">
+              <el-switch
+                v-model="ruleForm.enabled"
+                :active-value="1"
+                :inactive-value="0"
+                active-text="启用"
+                inactive-text="停用"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="说明">
+          <el-input v-model="ruleForm.note" type="textarea" :rows="2" maxlength="200" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="ruleDialog = false">取消</el-button>
+        <el-button type="primary" :loading="ruleSaving" @click="submitRule">保存</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="shareDialog" title="群消息文本" width="560px">
       <el-input v-model="shareTextContent" type="textarea" :rows="10" readonly />

@@ -16,6 +16,7 @@ import type {
   PlanScopeSummary,
   PlanSetting,
   PlanSummary,
+  PlanSynergyLink,
   PlanTemplate,
   PlanTemplateFeedback,
   PlanTemplateLog,
@@ -260,6 +261,11 @@ export function listPlanEvents(params: {
 
 export function getPlanEvent(id: number) {
   return request.get<PlanEventDetail>(`/emgPlanEvent/${id}`)
+}
+
+/** 机构协同联动参考：命中项排在最前（matched=true） */
+export function listPlanSynergyLinks(eventId: number) {
+  return request.get<PlanSynergyLink[]>(`/emgPlanEvent/${eventId}/synergy-links`)
 }
 
 export function getPlanScopeSummary() {

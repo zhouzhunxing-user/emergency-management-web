@@ -10,6 +10,7 @@ import {
   withdrawAttendanceApplication,
 } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import type {
   AttendanceApplication,
   AttendanceApplicationStatus,
@@ -390,6 +391,14 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
           time(detail.withdrawnAt)
         }}</el-descriptions-item>
       </el-descriptions>
+      <div class="approval-block">
+        <AppApprovalHistory
+          biz-type="ATTENDANCE_APP"
+          :biz-id="detail.applicationId"
+          title="审批留痕"
+          empty-text="暂无审批留痕"
+        />
+      </div>
       <el-form v-if="mayReview(detail)" label-position="top" class="review-form"
         ><el-form-item label="审批意见（驳回时必填）"
           ><el-input
@@ -445,6 +454,9 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
   font-size: 13px;
 }
 .review-form {
+  margin-top: 16px;
+}
+.approval-block {
   margin-top: 16px;
 }
 .reason {

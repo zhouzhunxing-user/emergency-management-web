@@ -9,7 +9,7 @@ import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import { getEvalOverview, pageEvalTasks } from '@/api/evaluation'
+import { getEvalLossDetail, getEvalOverview, pageEvalTasks } from '@/api/evaluation'
 import { pageReports } from '@/api/visualization'
 import type { Report } from '@/types/visualization'
 import { reportStatusLabel, reportTypeLabel } from '@/utils/visualization'
@@ -39,29 +39,47 @@ const coverageTasks = ref<EvalTask[]>([])
 const coveragePage = reactive({ page: 1, pageSize: 20, total: 0 })
 const onlyOverdue = ref(false)
 const recentReports = ref<Report[]>([])
+/** 灾害损失卡片数据：已核定数 / 损失总额（万元） */
+const lossSummary = ref<{ confirmed: number; total: number | null }>({ confirmed: 0, total: null })
 
 const typeOrder = ['SYSTEM', 'CAPABILITY', 'PLAN', 'EFFECT', 'LOSS']
 
-const kpiItems = computed(() => [
-  { label: '已闭环事件', value: overview.value?.closedEvents ?? 0 },
-  { label: '应评估事件', value: overview.value?.shouldEvaluate ?? 0 },
-  {
-    label: '处置效果覆盖率',
-    value: overview.value?.coverageRate === null || overview.value?.coverageRate === undefined
-      ? '—'
-      : `${overview.value.coverageRate}%`,
-    tone: 'primary' as const,
-  },
-  {
-    label: '平均评估得分',
-    value: overview.value?.avgScore === null || overview.value?.avgScore === undefined
-      ? '—'
-      : Number(overview.value.avgScore).toFixed(1),
-    tone: 'success' as const,
-  },
-  { label: '评估任务总数', value: overview.value?.total ?? 0 },
-  { label: '逾期任务', value: overview.value?.overdue ?? 0, tone: 'danger' as const },
-])
+const kpiItems = computed(() => {
+  const improvement = overview.value?.improvementSummary
+  return [
+    { label: '已闭环事件', value: overview.value?.closedEvents ?? 0 },
+    { label: '应评估事件', value: overview.value?.shouldEvaluate ?? 0 },
+    {
+      label: '处置效果覆盖率',
+      value:
+        overview.value?.coverageRate === null || overview.value?.coverageRate === undefined
+          ? '—'
+          : `${overview.value.coverageRate}%`,
+      tone: 'primary' as const,
+    },
+    {
+      label: '平均评估得分',
+      value:
+        overview.value?.avgScore === null || overview.value?.avgScore === undefined
+          ? '—'
+          : Number(overview.value.avgScore).toFixed(1),
+      tone: 'success' as const,
+    },
+    {
+      label: '改进整改闭环率',
+      value:
+        improvement?.closureRate === null || improvement?.closureRate === undefined
+          ? '—'
+          : `${improvement.closureRate}%`,
+      tone: 'success' as const,
+      hint: improvement
+        ? `已完成 ${improvement.completed} / ${improvement.total}，逾期 ${improvement.overdue}`
+        : '暂无转办整改任务',
+    },
+    { label: '评估任务总数', value: overview.value?.total ?? 0 },
+    { label: '逾期任务', value: overview.value?.overdue ?? 0, tone: 'danger' as const },
+  ]
+})
 
 function todoReason(task: EvalTask) {
   if (task.overdue) return '已逾期'
@@ -159,14 +177,49 @@ async function load() {
     todoTasks.value = todoPage.records
     recentReports.value = reportPage.records
     await loadCoverage()
+    void loadLossSummary()
   } catch {
     overview.value = null
     todoTasks.value = []
     coverageTasks.value = []
     coveragePage.total = 0
     recentReports.value = []
+    lossSummary.value = { confirmed: 0, total: null }
   } finally {
     loading.value = false
+  }
+}
+
+/** 灾害损失卡片：已核定任务数 + 直接损失总额（万元），取损失任务明细汇总 */
+async function loadLossSummary() {
+  if (!canOpenType('LOSS')) {
+    lossSummary.value = { confirmed: 0, total: null }
+    return
+  }
+  try {
+    const page = await pageEvalTasks({
+      page: 1,
+      pageSize: 100,
+      evalType: 'LOSS',
+      period: filter.period || undefined,
+    })
+    const confirmed = page.records.filter(
+      (task) => task.lossStatus === 'CONFIRMED' && task.taskId,
+    )
+    const details = await Promise.allSettled(
+      confirmed.slice(0, 20).map((task) => getEvalLossDetail(task.taskId!)),
+    )
+    let total = 0
+    let hasAmount = false
+    details.forEach((item) => {
+      if (item.status === 'fulfilled') {
+        total += Number(item.value.directLossAmount || 0)
+        hasAmount = true
+      }
+    })
+    lossSummary.value = { confirmed: confirmed.length, total: hasAmount ? total : null }
+  } catch {
+    lossSummary.value = { confirmed: 0, total: null }
   }
 }
 
@@ -245,9 +298,50 @@ function reset() {
         @click="canOpenType(type) && router.push(taskPathForType(type))"
       >
         <div class="type-card__name">{{ EVAL_TYPE_LABELS[type] }}</div>
-        <div class="type-card__value">{{ scoreText(overview?.byTypeAvg?.[type]) }}</div>
-        <div class="type-card__meta">已评估 {{ overview?.byType?.[type] ?? 0 }} 条</div>
+        <div class="type-card__value">
+          <template v-if="type === 'LOSS'">
+            {{ lossSummary.confirmed }}<small> 条已核定</small>
+          </template>
+          <template v-else>{{ scoreText(overview?.byTypeAvg?.[type]) }}</template>
+        </div>
+        <div class="type-card__meta">
+          <template v-if="type === 'LOSS'">
+            损失总额
+            {{ lossSummary.total == null ? '暂无核定' : `${lossSummary.total.toFixed(2)} 万元` }}
+          </template>
+          <template v-else>已评估 {{ overview?.byType?.[type] ?? 0 }} 条</template>
+        </div>
       </div>
+    </div>
+
+    <div class="page-card">
+      <div class="section-head">
+        <span>分机构评估对比排行</span>
+        <span class="muted">按评估均分倒序（无分机构排后），含下级视角自然展开</span>
+      </div>
+      <el-table
+        v-loading="loading"
+        :data="overview?.orgRankings || []"
+        size="small"
+        empty-text="暂无分机构评估数据"
+      >
+        <el-table-column prop="orgName" label="机构" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="total" label="任务数" width="90" align="right" />
+        <el-table-column prop="completed" label="已完成" width="90" align="right" />
+        <el-table-column label="完成率" width="100" align="right">
+          <template #default="{ row }">{{
+            row.completionRate == null ? '—' : `${row.completionRate}%`
+          }}</template>
+        </el-table-column>
+        <el-table-column label="均分" width="90" align="right">
+          <template #default="{ row }">{{ scoreText(row.avgScore) }}</template>
+        </el-table-column>
+        <el-table-column label="逾期数" width="90" align="right">
+          <template #default="{ row }">
+            <span :class="{ 'text-danger': row.overdue > 0 }">{{ row.overdue }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
     </div>
 
     <div class="page-card">
@@ -408,6 +502,16 @@ function reset() {
   font-size: 24px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.type-card__value small {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.text-danger {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .type-card__meta {

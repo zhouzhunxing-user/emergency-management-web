@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import {
   CircleCheck,
@@ -76,6 +76,8 @@ const extracting = ref(false)
 const confirming = ref(false)
 const detail = ref<EvalReplayDetail | null>(null)
 const stageFilter = ref('')
+/** 仅看大事记：isKey=1 的关键节点 */
+const keyOnly = ref(false)
 
 const nodes = computed(() => detail.value?.nodes ?? [])
 const authStore = useAuthStore()
@@ -95,7 +97,9 @@ const totalMinutes = computed(() =>
   nodes.value.reduce((sum, node) => sum + (node.durationMinutes ?? 0), 0),
 )
 const filteredNodes = computed(() =>
-  stageFilter.value ? nodes.value.filter((node) => node.stage === stageFilter.value) : nodes.value,
+  nodes.value
+    .filter((node) => (stageFilter.value ? node.stage === stageFilter.value : true))
+    .filter((node) => (keyOnly.value ? node.isKey === 1 : true)),
 )
 const statusText = computed(() => {
   if (!detail.value?.replay) return '未提取'
@@ -425,6 +429,47 @@ async function removeAttachment(row: CommonAttachment) {
   }
 }
 
+// ------------------------------------------------------------------ 图片/音频/视频在线预览
+const mediaPreviewVisible = ref(false)
+const mediaPreviewUrl = ref('')
+const mediaPreviewKind = ref<'IMAGE' | 'AUDIO' | 'VIDEO'>('IMAGE')
+const mediaPreviewName = ref('')
+
+/** 节点展示形式为 IMAGE/AUDIO/VIDEO 时，材料支持弹层在线预览 */
+function canPreviewMedia() {
+  const media = attachmentNode.value?.mediaType
+  return media === 'IMAGE' || media === 'AUDIO' || media === 'VIDEO'
+}
+
+function clearPreviewUrl() {
+  if (mediaPreviewUrl.value) {
+    URL.revokeObjectURL(mediaPreviewUrl.value)
+    mediaPreviewUrl.value = ''
+  }
+}
+
+async function previewAttachment(row: CommonAttachment) {
+  const media = attachmentNode.value?.mediaType
+  if (media !== 'IMAGE' && media !== 'AUDIO' && media !== 'VIDEO') return
+  try {
+    const blob = await downloadCommonAttachment(row.attachmentId)
+    clearPreviewUrl()
+    mediaPreviewUrl.value = URL.createObjectURL(blob)
+    mediaPreviewKind.value = media
+    mediaPreviewName.value = row.fileName
+    mediaPreviewVisible.value = true
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function closeMediaPreview() {
+  mediaPreviewVisible.value = false
+  clearPreviewUrl()
+}
+
+onBeforeUnmount(clearPreviewUrl)
+
 function sizeText(size: number) {
   return size >= 1024 * 1024
     ? `${(size / 1024 / 1024).toFixed(1)} MB`
@@ -515,6 +560,10 @@ function sizeText(size: number) {
         </el-empty>
         <template v-else>
           <div class="replay-filter">
+            <el-radio-group v-model="keyOnly" size="small" aria-label="节点筛选">
+              <el-radio-button :value="false">全部节点</el-radio-button>
+              <el-radio-button :value="true">仅看大事记</el-radio-button>
+            </el-radio-group>
             <el-select v-model="stageFilter" size="small" style="width: 140px">
               <el-option label="全部阶段" value="" />
               <el-option
@@ -591,7 +640,7 @@ function sizeText(size: number) {
               </div>
             </el-timeline-item>
           </el-timeline>
-          <el-empty v-else description="当前阶段没有节点" />
+          <el-empty v-else description="当前筛选条件下没有节点" />
         </template>
       </div>
     </div>
@@ -718,8 +767,16 @@ function sizeText(size: number) {
         </el-table-column>
         <el-table-column prop="uploadUserName" label="上传人" width="90" />
         <el-table-column prop="createTime" label="上传时间" width="160" />
-        <el-table-column label="操作" width="120">
+        <el-table-column label="操作" width="170">
           <template #default="{ row }">
+            <el-button
+              v-if="canPreviewMedia()"
+              link
+              type="primary"
+              @click="previewAttachment(row)"
+            >
+              预览
+            </el-button>
             <el-button link type="primary" :icon="Download" @click="downloadAttachment(row)">
               下载
             </el-button>
@@ -729,6 +786,21 @@ function sizeText(size: number) {
           </template>
         </el-table-column>
       </el-table>
+    </el-dialog>
+
+    <el-dialog
+      v-model="mediaPreviewVisible"
+      :title="mediaPreviewName || '材料预览'"
+      width="720px"
+      append-to-body
+      destroy-on-close
+      @closed="closeMediaPreview"
+    >
+      <div class="media-preview">
+        <img v-if="mediaPreviewKind === 'IMAGE'" :src="mediaPreviewUrl" :alt="mediaPreviewName" />
+        <audio v-else-if="mediaPreviewKind === 'AUDIO'" :src="mediaPreviewUrl" controls />
+        <video v-else :src="mediaPreviewUrl" controls />
+      </div>
     </el-dialog>
   </el-drawer>
 </template>
@@ -904,6 +976,24 @@ function sizeText(size: number) {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+.media-preview {
+  display: flex;
+  min-height: 180px;
+  align-items: center;
+  justify-content: center;
+}
+
+.media-preview img,
+.media-preview video {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: var(--r-sm);
+}
+
+.media-preview audio {
+  width: 100%;
 }
 
 @media (max-width: 760px) {

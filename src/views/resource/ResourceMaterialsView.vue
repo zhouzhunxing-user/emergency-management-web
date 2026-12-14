@@ -33,12 +33,15 @@ import {
   outboundTransfer,
   rejectTransferOutbound,
   returnTransfer,
+  saveCategory,
   saveMaterial,
+  saveWarehouse,
   signTransfer,
   submitStockCheck,
   type ResourceEventOption,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -83,6 +86,8 @@ const canCheckCreate = computed(() => canWrite('resource:check:create'))
 const canCheckApprove = computed(() => canWrite('resource:check:approve'))
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
 const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
+const canWarehouseManage = computed(() => canWrite('resource:warehouse:edit'))
+const canCategoryManage = computed(() => canWrite('resource:category:edit'))
 
 const categories = ref<ResourceCategory[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
@@ -155,6 +160,73 @@ const transferMaterial = computed(
     activeMaterials.value.find((item) => item.materialId === transferForm.materialId) ||
     materials.value.find((item) => item.materialId === transferForm.materialId),
 )
+
+// ------------------------------------------------------------------ 仓库与分类就地维护
+const warehouseDialog = ref(false)
+const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
+const categoryDialog = ref(false)
+const categoryForm = reactive<Partial<ResourceCategory>>({})
+
+function openWarehouse(row?: ResourceWarehouse) {
+  Object.assign(warehouseForm, {
+    warehouseId: row?.warehouseId,
+    warehouseName: row?.warehouseName || '',
+    warehouseType: row?.warehouseType || '',
+    address: row?.address || '',
+    manager: row?.manager || '',
+    phone: row?.phone || '',
+    status: row?.status ?? 1,
+  })
+  warehouseDialog.value = true
+}
+
+async function submitWarehouse() {
+  if (!warehouseForm.warehouseName?.trim()) {
+    ElMessage.warning('请填写仓库名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveWarehouse({ ...warehouseForm, warehouseName: warehouseForm.warehouseName.trim() })
+    ElMessage.success(warehouseForm.warehouseId ? '仓库已更新' : '仓库已新增')
+    warehouseDialog.value = false
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openCategory(row?: ResourceCategory) {
+  Object.assign(categoryForm, {
+    categoryId: row?.categoryId,
+    categoryName: row?.categoryName || '',
+    description: row?.description || '',
+    unitHint: row?.unitHint || '',
+    sortOrder: row?.sortOrder ?? 0,
+    status: row?.status ?? 1,
+  })
+  categoryDialog.value = true
+}
+
+async function submitCategory() {
+  if (!categoryForm.categoryName?.trim()) {
+    ElMessage.warning('请填写分类名称')
+    return
+  }
+  submitting.value = true
+  try {
+    await saveCategory({ ...categoryForm, categoryName: categoryForm.categoryName.trim() })
+    ElMessage.success(categoryForm.categoryId ? '分类已更新' : '分类已新增')
+    categoryDialog.value = false
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
 
 /** 只按目标 Tab 设置对应筛选，避免总览跳转把状态串到其他页签 */
 function applyRouteQuery() {
@@ -1476,15 +1548,28 @@ function isToOrg(row: ResourceTransfer) {
 
         <!-- 仓库与分类 -->
         <div v-show="tab === 'base'" class="tab-pane">
-          <p class="muted">仓库与物资分类统一在业务配置维护，本页仅展示。</p>
+          <p class="muted">
+            仓库与物资分类可就地维护；具备相应权限的管理员也可前往业务配置统一维护。
+          </p>
           <div class="section-head">
             <span>仓库</span>
-            <el-button
-              v-if="canConfig"
-              size="small"
-              @click="router.push('/config?tab=resource')"
-              >去业务配置维护</el-button
-            >
+            <div class="section-actions">
+              <el-button
+                v-if="canWarehouseManage"
+                size="small"
+                type="primary"
+                plain
+                :icon="Plus"
+                @click="openWarehouse()"
+                >新增仓库</el-button
+              >
+              <el-button
+                v-if="canConfig"
+                size="small"
+                @click="router.push('/config?tab=resource')"
+                >去业务配置维护</el-button
+              >
+            </div>
           </div>
           <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
             <el-table-column prop="warehouseName" label="仓库" min-width="180" />
@@ -1500,16 +1585,32 @@ function isToOrg(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="manager" label="负责人" width="100" />
+            <el-table-column v-if="canWarehouseManage" label="操作" width="80" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openWarehouse(row)">编辑</el-button>
+              </template>
+            </el-table-column>
           </el-table>
 
           <div class="section-head">
             <span>物资分类</span>
-            <el-button
-              v-if="canConfig"
-              size="small"
-              @click="router.push('/config?tab=resource')"
-              >去业务配置维护</el-button
-            >
+            <div class="section-actions">
+              <el-button
+                v-if="canCategoryManage"
+                size="small"
+                type="primary"
+                plain
+                :icon="Plus"
+                @click="openCategory()"
+                >新增分类</el-button
+              >
+              <el-button
+                v-if="canConfig"
+                size="small"
+                @click="router.push('/config?tab=resource')"
+                >去业务配置维护</el-button
+              >
+            </div>
           </div>
           <el-table :data="categories" size="small" row-key="categoryId" empty-text="暂无分类">
             <el-table-column prop="categoryName" label="分类" width="160" />
@@ -1520,6 +1621,18 @@ function isToOrg(row: ResourceTransfer) {
                 <el-tag :type="row.orgId === 0 ? 'info' : 'success'" size="small">{{
                   row.orgId === 0 ? '全局' : '本单位'
                 }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="canCategoryManage" label="操作" width="80" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.orgId !== 0"
+                  link
+                  type="primary"
+                  @click="openCategory(row)"
+                  >编辑</el-button
+                >
+                <span v-else class="muted">只读</span>
               </template>
             </el-table-column>
           </el-table>
@@ -1570,6 +1683,22 @@ function isToOrg(row: ResourceTransfer) {
           />
         </el-form-item>
       </el-form>
+      <div class="approval-block">
+        <AppApprovalHistory
+          v-if="auditKind === 'move' && auditMoveTarget"
+          biz-type="STOCK_MOVE"
+          :biz-id="auditMoveTarget.moveId"
+          title="审批留痕"
+          empty-text="暂无审批留痕"
+        />
+        <AppApprovalHistory
+          v-else-if="auditKind === 'check' && auditCheckTarget"
+          biz-type="STOCK_CHECK"
+          :biz-id="auditCheckTarget.checkId"
+          title="审批留痕"
+          empty-text="暂无审批留痕"
+        />
+      </div>
       <template #footer>
         <el-button @click="auditVisible = false">取消</el-button>
         <el-button type="primary" @click="submitAudit">{{
@@ -2064,6 +2193,14 @@ function isToOrg(row: ResourceTransfer) {
         </el-timeline>
         <p v-else class="muted">暂无进度记录</p>
       </div>
+      <div v-if="progressRow" class="approval-block">
+        <AppApprovalHistory
+          biz-type="STOCK_TRANSFER"
+          :biz-id="progressRow.transferId"
+          title="审批留痕"
+          empty-text="暂无审批留痕"
+        />
+      </div>
       <el-alert
         v-if="progressRow?.exceptionNote"
         :title="`已登记异常：${progressRow.exceptionNote}`"
@@ -2103,6 +2240,87 @@ function isToOrg(row: ResourceTransfer) {
       <template #footer>
         <el-button @click="reportVisible = false">关闭</el-button>
         <el-button v-if="canMaterialExport" @click="exportReportCsv">导出差异</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 仓库就地维护 -->
+    <el-dialog
+      v-model="warehouseDialog"
+      :title="warehouseForm.warehouseId ? '编辑仓库' : '新增仓库'"
+      width="560px"
+      align-center
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="仓库名称" required>
+              <el-input v-model="warehouseForm.warehouseName" maxlength="80" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="仓库类型">
+              <el-input v-model="warehouseForm.warehouseType" maxlength="40" placeholder="如 物资储备库" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="负责人">
+              <el-input v-model="warehouseForm.manager" maxlength="40" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="联系电话">
+              <el-input v-model="warehouseForm.phone" maxlength="30" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="地址">
+          <el-input v-model="warehouseForm.address" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="warehouseForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="warehouseDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 分类就地维护 -->
+    <el-dialog
+      v-model="categoryDialog"
+      :title="categoryForm.categoryId ? '编辑分类' : '新增分类'"
+      width="520px"
+      align-center
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-form-item label="分类名称" required>
+          <el-input v-model="categoryForm.categoryName" maxlength="60" />
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="categoryForm.description" type="textarea" :rows="2" maxlength="200" />
+        </el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="常用单位">
+              <el-input v-model="categoryForm.unitHint" maxlength="30" placeholder="如 袋 / 台" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="排序">
+              <el-input-number v-model="categoryForm.sortOrder" :min="0" :max="999" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="状态">
+          <el-switch v-model="categoryForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="categoryDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCategory">保存</el-button>
       </template>
     </el-dialog>
 
@@ -2167,6 +2385,14 @@ function isToOrg(row: ResourceTransfer) {
   justify-content: space-between;
   margin: 18px 0 8px;
   font-weight: 600;
+}
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.approval-block {
+  margin-top: 12px;
 }
 .muted {
   color: var(--el-text-color-secondary);

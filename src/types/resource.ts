@@ -215,6 +215,8 @@ export interface RescueStaff {
   auditRemark?: string | null
   teamName?: string
   certState?: string
+  /** 今日值守可用性提示：值守请假中 / 今日值班 / 今日轮休 / 可用 */
+  dutyAvailabilityHint?: string | null
   certs?: StaffCert[]
 }
 

@@ -30,6 +30,7 @@ export const GROUP_BY_OPTIONS: Array<{
   { label: '按时间：年', value: 'TIME', chart: 'line', granularity: 'YEAR' },
   { label: '按地域', value: 'REGION', chart: 'bar' },
   { label: '按事件等级', value: 'LEVEL', chart: 'bar' },
+  { label: '按时段（0~23 时）', value: 'HOUR', chart: 'bar' },
   { label: '时间与类型', value: 'TIME_TYPE', chart: 'stack', granularity: 'MONTH' },
   { label: '地域与等级', value: 'REGION_LEVEL', chart: 'stack' },
   { label: '类型与损失', value: 'TYPE_LOSS', chart: 'stack' },
@@ -38,6 +39,7 @@ export const GROUP_BY_OPTIONS: Array<{
 export const REPORT_TYPE_LABELS: Record<string, string> = {
   EVAL_SYSTEM: '应急体系评估报告',
   EVAL_CAPABILITY: '应急能力评估报告',
+  EVAL_RESOURCE: '应急资源评估报告',
   EVAL_PLAN: '预案评估报告',
   EVAL_EFFECT: '处置效果评估报告',
   EVAL_LOSS: '灾害损失评估报告',

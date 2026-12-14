@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { CircleCheck, CircleClose, Download, Plus, Refresh, Search, Share, Upload, View } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { formatDateTime } from '@/utils/format'
 import { acknowledgeDocument, approveDocument, archiveDocument, cancelDocument, createDocument, distributeDocument, updateDocument, downloadDocumentAttachment, getDocument, getDocumentCandidates, pageDocuments, submitDocument, uploadDocumentAttachment, type DutyDocument } from '@/api/dutyDocument'
@@ -131,6 +132,14 @@ defineExpose({open})
        </el-timeline-item>
       </el-timeline>
      </div>
+    </section>
+
+    <section class="app-drawer-section">
+     <el-collapse>
+      <el-collapse-item title="审批留痕" name="approval">
+       <AppApprovalHistory biz-type="DUTY_DOCUMENT" :biz-id="selected.documentId" empty-text="暂无审批留痕" />
+      </el-collapse-item>
+     </el-collapse>
     </section>
    </aside>
    <el-empty v-else class="document-detail" description="选择一份文件查看流转详情"/>

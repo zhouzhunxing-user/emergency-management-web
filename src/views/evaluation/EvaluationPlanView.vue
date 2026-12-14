@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download } from '@element-plus/icons-vue'
 import {
@@ -35,6 +35,7 @@ import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
 const route = useRoute()
+const router = useRouter()
 const readOnly = computed(() => authStore.readOnly)
 const loading = ref(false)
 const plans = ref<EvalObject[]>([])
@@ -53,6 +54,15 @@ const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const canViewReport = computed(
+  () =>
+    authStore.hasPermission('visual:report:list') ||
+    authStore.hasPermission('emg:visual:report:list'),
+)
+const lastReportId = ref<number>()
+const currentReportId = computed(
+  () => lastReportId.value ?? detail.value?.task.reportId ?? undefined,
+)
 const improvementVisible = ref(false)
 const editable = computed(() => detail.value?.editable === true && !readOnly.value)
 const selectedPlan = computed(() => plans.value.find((item) => item.objectId === selectedPlanId.value))
@@ -357,11 +367,23 @@ async function generateReport() {
   try {
     const reportId = await generateEvalReport(detail.value.task.taskId)
     const report = await getEvalReport(reportId)
+    lastReportId.value = reportId
     ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
     await loadAll()
   } catch {
     /* request 层提示 */
   }
+}
+
+/** 跳转报告管理并定位该报告 */
+function viewReport() {
+  const reportId = currentReportId.value
+  if (!reportId) return
+  if (!canViewReport.value) {
+    ElMessage.warning('没有报告管理页面的访问权限，请联系管理员授权')
+    return
+  }
+  void router.push({ path: '/visualization/reports', query: { tab: 'report', reportId: String(reportId) } })
 }
 
 function handleMore(command: string) {
@@ -404,6 +426,7 @@ async function recalculate() {
           >
             撤回确认
           </el-button>
+          <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-dropdown trigger="click" @command="handleMore">
             <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
             <template #dropdown>

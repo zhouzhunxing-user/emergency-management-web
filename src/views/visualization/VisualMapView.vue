@@ -4,6 +4,7 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BaseMap from '@/components/common/BaseMap.vue'
+import GeoHeatMap from '@/components/visualization/GeoHeatMap.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -34,6 +35,7 @@ import type {
   BaseMapMarker,
   EventStatQuery,
   EventStatRow,
+  GeoHeatPoint,
   StatFilter,
   StatRegionRisk,
   StatSummary,
@@ -108,25 +110,6 @@ const markers = computed<BaseMapMarker[]>(() => {
       })
     }
   }
-  if (layer.value === 'HEAT') {
-    for (const region of regions.value) {
-      const point = coordMap.value.get(region.region)
-      if (!point) continue
-      result.push({
-        id: `heat-${region.region}`,
-        lng: point.lng,
-        lat: point.lat,
-        shape: 'heat',
-        color: regionColor(region.riskLevel),
-        size: Math.min(120, 40 + region.eventCount * 5),
-        label: region.region,
-        tooltipHtml:
-          `<div class="bm-tip__title">${escapeHtml(region.region)}</div>` +
-          `<div class="bm-tip__sub">${region.eventCount} 起 · 风险指数 ${region.riskIndex}</div>`,
-        data: region.region,
-      })
-    }
-  }
   if (layer.value === 'ALL' || layer.value === 'EVENTS') {
     const offsets = new Map<string, number>()
     for (const event of eventRows.value) {
@@ -152,6 +135,23 @@ const markers = computed<BaseMapMarker[]>(() => {
   }
   return result
 })
+
+/** 风险热力：ECharts 原生 geo heatmap 点位，权重取真实事件数 */
+const heatPoints = computed<GeoHeatPoint[]>(() =>
+  regions.value.flatMap((region) => {
+    const point = coordMap.value.get(region.region)
+    if (!point) return []
+    return [
+      {
+        name: region.region,
+        lng: Number(point.lng),
+        lat: Number(point.lat),
+        value: region.eventCount,
+        sub: `风险指数 ${region.riskIndex}（${region.riskLevel}）· 较大及以上 ${region.majorCount}`,
+      },
+    ]
+  }),
+)
 
 const legendItems = [
   { label: 'Ⅰ级', color: '#dc2626' },
@@ -386,7 +386,13 @@ function escapeHtml(value: string) {
             >
           </span>
         </div>
+        <GeoHeatMap
+          v-if="layer === 'HEAT'"
+          :points="heatPoints"
+          height="100%"
+        />
         <BaseMap
+          v-else
           ref="mapRef"
           theme="light"
           :markers="markers"
@@ -395,15 +401,24 @@ function escapeHtml(value: string) {
           @select="onMarkerSelect"
         />
         <div class="map-legend">
-          <span class="legend-title">事件级别</span>
-          <span v-for="item in legendItems" :key="item.label" class="legend-item">
-            <i :style="{ background: item.color }" />{{ item.label }}
-          </span>
-          <span class="legend-title legend-title--gap">区域风险</span>
-          <span class="legend-item"><i style="background: #dc2626" />高风险</span>
-          <span class="legend-item"><i style="background: #d97706" />中风险</span>
-          <span class="legend-item"><i style="background: #16a34a" />低风险</span>
-          <span class="muted legend-note">区域坐标表中没有的事件归入“其他”，不在图上显示点位</span>
+          <template v-if="layer === 'HEAT'">
+            <span class="legend-title">风险热力</span>
+            <span class="legend-item"><i style="background: #16a34a" />低</span>
+            <span class="legend-item"><i style="background: #eab308" />中</span>
+            <span class="legend-item"><i style="background: #dc2626" />高</span>
+            <span class="muted legend-note">权重取区域真实事件数，颜色越红表示事件越集中</span>
+          </template>
+          <template v-else>
+            <span class="legend-title">事件级别</span>
+            <span v-for="item in legendItems" :key="item.label" class="legend-item">
+              <i :style="{ background: item.color }" />{{ item.label }}
+            </span>
+            <span class="legend-title legend-title--gap">区域风险</span>
+            <span class="legend-item"><i style="background: #dc2626" />高风险</span>
+            <span class="legend-item"><i style="background: #d97706" />中风险</span>
+            <span class="legend-item"><i style="background: #16a34a" />低风险</span>
+            <span class="muted legend-note">区域坐标表中没有的事件归入“其他”，不在图上显示点位</span>
+          </template>
         </div>
       </div>
 

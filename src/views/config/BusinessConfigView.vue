@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Calendar, Check, Clock, Delete, Document, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import {
   ElMessage,
@@ -97,6 +97,7 @@ const activeTab = ref<
   | 'evalSetting'
 >('shifts')
 const route = useRoute()
+const router = useRouter()
 
 async function switchToLocal() {
   if (!authStore.userInfo || switchingScope.value) {
@@ -148,7 +149,7 @@ const canEditRule = computed(() => authStore.hasPermission('emg:config:duty:rule
 const canPlanSetting = computed(() => authStore.hasPermission('plan:setting:edit'))
 const currentOrgName = computed(() => authStore.currentOrg?.orgName || '当前机构')
 
-type ConfigGroup = 'duty' | 'resource' | 'plan' | 'integration' | 'eval'
+type ConfigGroup = 'duty' | 'resource' | 'plan' | 'integration'
 type ConfigTabName =
   | 'shifts'
   | 'rule'
@@ -175,9 +176,8 @@ interface ConfigTab {
 const CONFIG_GROUPS: Array<{ value: ConfigGroup; label: string }> = [
   { value: 'duty', label: '应急值守' },
   { value: 'resource', label: '应急资源' },
-  { value: 'plan', label: '应急预案' },
-  { value: 'eval', label: '应急评估' },
-  { value: 'integration', label: '平台接入' },
+  { value: 'plan', label: '预案与评估' },
+  { value: 'integration', label: '平台协同' },
 ]
 
 const CONFIG_TABS: ConfigTab[] = [
@@ -186,10 +186,9 @@ const CONFIG_TABS: ConfigTab[] = [
   { name: 'dates', label: '特殊日期', group: 'duty' },
   { name: 'groups', label: '班组与人员', group: 'duty' },
   { name: 'patrol', label: '巡查计划', group: 'duty' },
-  { name: 'notice', label: '通知配置', group: 'duty' },
   {
     name: 'resource',
-    label: '资源参数与规则',
+    label: '资源与仓库配置',
     group: 'resource',
     perms: [
       'resource:setting:edit',
@@ -198,25 +197,26 @@ const CONFIG_TABS: ConfigTab[] = [
       'resource:share:rule',
     ],
   },
-  {
-    name: 'template',
-    label: '通知与业务模板',
-    group: 'resource',
-    perms: ['resource:template:edit', 'resource:setting:edit'],
-  },
-  { name: 'plan', label: '复审与演练', group: 'plan' },
+  { name: 'plan', label: '预案配置', group: 'plan' },
   {
     name: 'evalIndicator',
-    label: '指标体系',
-    group: 'eval',
+    label: '评估指标',
+    group: 'plan',
     // 只有编辑权的角色也要能进页签查看，避免与接口口径分裂
     perms: ['eval:indicator:view', 'eval:indicator:edit'],
   },
   {
     name: 'evalSetting',
     label: '评估参数',
-    group: 'eval',
+    group: 'plan',
     perms: ['eval:setting:view', 'eval:setting:edit'],
+  },
+  { name: 'notice', label: '通知规则', group: 'integration' },
+  {
+    name: 'template',
+    label: '消息模板',
+    group: 'integration',
+    perms: ['resource:template:edit', 'resource:setting:edit'],
   },
   {
     name: 'integration',
@@ -246,6 +246,21 @@ const visibleGroups = computed(() => CONFIG_GROUPS.filter((group) => tabsOf(grou
 function selectTab(group: ConfigGroup, tab: ConfigTabName) {
   activeGroup.value = group
   activeTab.value = tab
+  // 双向同步：点击导航时把 ?tab=xxx 写回地址栏，便于复制/刷新直达
+  if (String(route.query.tab || '') !== tab) {
+    void router.replace({ query: { ...route.query, tab } })
+  }
+}
+
+/** 旧链接 ?tab=xxx 100% 兼容：初始化与地址栏变化均直达对应分组项 */
+function applyTabFromRoute(raw: unknown) {
+  const val = String(Array.isArray(raw) ? raw[0] : raw || '')
+  if (!val) return
+  const matched = CONFIG_TABS.find((tab) => tab.name === val)
+  if (matched && tabAllowed(matched)) {
+    activeGroup.value = matched.group
+    activeTab.value = matched.name
+  }
 }
 
 watch(activeGroup, () => {
@@ -323,18 +338,18 @@ const groupRules: FormRules<GroupFormData> = {
 }
 
 onMounted(() => {
-  const queryTab = String(route.query.tab || '')
-  const matched = CONFIG_TABS.find((tab) => tab.name === queryTab)
-  if (matched && tabAllowed(matched)) {
-    activeGroup.value = matched.group
-    activeTab.value = matched.name
-  }
+  applyTabFromRoute(route.query.tab)
   void loadShifts()
   void loadRule()
   void loadSpecialDates()
   void loadGroups()
   void loadGroupCandidates()
 })
+
+watch(
+  () => route.query.tab,
+  (value) => applyTabFromRoute(value),
+)
 
 function createShiftForm(): ShiftFormData {
   return {

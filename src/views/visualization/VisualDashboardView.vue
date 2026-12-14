@@ -15,6 +15,7 @@ import {
   getStatGroup,
   getStatSummary,
   getStatTrend,
+  getVisualPanorama,
   pageStatEvents,
 } from '@/api/visualization'
 import { useAuthStore } from '@/stores/auth'
@@ -37,6 +38,7 @@ import type {
   StatRegionRisk,
   StatSummary,
   StatTrendPoint,
+  VisualPanorama,
 } from '@/types/visualization'
 
 const router = useRouter()
@@ -46,6 +48,7 @@ const filter = ref<StatFilter>(defaultStatFilter())
 const loading = ref(false)
 const exporting = ref(false)
 const summary = ref<StatSummary | null>(null)
+const panorama = ref<VisualPanorama>({})
 const trend = ref<StatTrendPoint[]>([])
 const typeGroups = ref<StatGroupRow[]>([])
 const levelGroups = ref<StatGroupRow[]>([])
@@ -273,7 +276,19 @@ const efficiencyOption = computed<EChartsOption>(() => ({
   ],
 }))
 
-onMounted(() => void load())
+onMounted(() => {
+  void load()
+  void loadPanorama()
+})
+
+/** 应急资源与体系全景：跨模块指标独立容错，不影响态势主体 */
+async function loadPanorama() {
+  try {
+    panorama.value = await getVisualPanorama()
+  } catch {
+    panorama.value = {}
+  }
+}
 
 async function load() {
   loading.value = true
@@ -355,6 +370,29 @@ function goImport() {
 
     <div class="page-card">
       <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset" />
+    </div>
+
+    <div class="panorama-strip">
+      <div class="panorama-strip__title">应急资源与体系全景</div>
+      <div class="panorama-item">
+        <span>物资预警</span>
+        <b class="is-warning">{{ panorama.materialWarningCount ?? 0 }}<small> 项</small></b>
+      </div>
+      <div class="panorama-item">
+        <span>已审救援队伍</span>
+        <b>{{ panorama.approvedTeamCount ?? 0 }}<small> 支</small></b>
+      </div>
+      <div class="panorama-item">
+        <span>已发布预案</span>
+        <b>{{ panorama.publishedPlanCount ?? 0 }}<small> 份</small></b>
+      </div>
+      <div class="panorama-item">
+        <span>本年评估均分</span>
+        <b :class="{ 'is-muted': panorama.yearAvgScore == null }">{{
+          panorama.yearAvgScore == null ? '暂无' : Number(panorama.yearAvgScore).toFixed(1)
+        }}</b>
+        <small class="panorama-item__hint">{{ panorama.yearEvalCount ?? 0 }} 个任务</small>
+      </div>
     </div>
 
     <AppKpiStrip :items="kpiItems" />
@@ -465,6 +503,68 @@ function goImport() {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.panorama-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-card);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.panorama-strip__title {
+  padding-right: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.panorama-item {
+  display: flex;
+  min-width: 120px;
+  flex: 1 1 0;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border-left: 1px solid var(--line-2);
+}
+
+.panorama-item span {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.panorama-item b {
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.panorama-item b.is-warning {
+  color: var(--warning);
+}
+
+.panorama-item b.is-muted {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.panorama-item b small {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.panorama-item__hint {
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .chart-grid {

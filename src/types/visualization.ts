@@ -16,6 +16,7 @@ export type StatGroupBy =
   | 'TIME_TYPE'
   | 'REGION_LEVEL'
   | 'TYPE_LOSS'
+  | 'HOUR'
 
 export interface StatFilter {
   range: StatRange
@@ -139,7 +140,7 @@ export interface AnalysisRequest {
   currentTo: string
   baselineFrom: string
   baselineTo: string
-  dimension: 'TYPE' | 'REGION' | 'LEVEL'
+  dimension: 'TYPE' | 'REGION' | 'LEVEL' | 'ORG' | 'LOSS'
 }
 
 export interface AnalysisGroupRow {
@@ -199,7 +200,7 @@ export interface BaseMapMarker {
   id: number | string
   lng: number
   lat: number
-  shape?: 'pin' | 'dot' | 'bubble' | 'heat'
+  shape?: 'pin' | 'dot' | 'bubble'
   color?: string
   size?: number
   html?: string
@@ -208,6 +209,25 @@ export interface BaseMapMarker {
   meta?: string
   tooltipHtml?: string
   data?: unknown
+}
+
+/** ECharts 原生 geo 热力图点位：value 为真实事件权重 */
+export interface GeoHeatPoint {
+  name: string
+  lng: number
+  lat: number
+  value: number
+  sub?: string
+}
+
+/** 综合态势「应急资源与体系全景」跨模块指标 */
+export interface VisualPanorama {
+  orgCount?: number
+  materialWarningCount?: number
+  approvedTeamCount?: number
+  publishedPlanCount?: number
+  yearAvgScore?: number | null
+  yearEvalCount?: number
 }
 
 export interface VisualRegion {

@@ -23,6 +23,7 @@ import {
   planEventToTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import { getEventOutcome } from '@/api/event'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -42,6 +43,7 @@ import {
   type PlanVersion,
 } from '@/types/plan'
 import { downloadBlob } from '@/utils/download'
+import type { EventOutcome } from '@/types/event'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -112,9 +114,28 @@ const templates = ref<PlanTemplate[]>([])
 
 const selectedEventId = ref<number>()
 const eventDetail = ref<PlanEventDetail>()
+const eventOutcome = ref<EventOutcome | null>(null)
 const timelineRows = ref<PlanEventLog[]>([])
 const versions = ref<PlanVersion[]>([])
 const detailLoading = ref(false)
+
+const STOCK_MOVE_STATUS: Record<string, string> = {
+  PENDING: '待审批',
+  ACCEPTED: '已验收',
+  REJECTED: '已驳回',
+}
+const disposalStaffList = computed(() => eventDetail.value?.disposal?.staff || [])
+const eventStockMoves = computed(() => eventDetail.value?.stockMoves || [])
+
+/** 处置时长（分钟）：用于到场/恢复耗时展示，无法计算时返回「—」 */
+function outcomeMinutes(end?: string | null) {
+  const start = eventDetail.value?.event.occurredAt
+  if (!start || !end) return '—'
+  const startMs = new Date(start.replace(' ', 'T')).getTime()
+  const endMs = new Date(end.replace(' ', 'T')).getTime()
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return '—'
+  return `${Math.round((endMs - startMs) / 60000)} 分钟`
+}
 
 // ------------------------------------------------------------------ 比对
 const compare = ref<PlanCompareResult>()
@@ -165,6 +186,7 @@ watch(
     templates.value = []
     selectedEventId.value = undefined
     eventDetail.value = undefined
+    eventOutcome.value = null
     compare.value = undefined
     casePage.value = 1
     void reload()
@@ -209,6 +231,7 @@ async function loadEvents() {
     if (!stillVisible) {
       selectedEventId.value = undefined
       eventDetail.value = undefined
+      eventOutcome.value = null
       compare.value = undefined
       versions.value = []
       timelineRows.value = []
@@ -228,12 +251,14 @@ async function selectEvent(event: PlanEvent) {
   compareCaseId.value = undefined
   detailLoading.value = true
   try {
-    const [detail, timeline] = await Promise.all([
+    const [detail, timeline, outcome] = await Promise.all([
       getPlanEvent(eventId),
       listPlanEventTimeline(eventId),
+      getEventOutcome(eventId).catch(() => null),
     ])
     eventDetail.value = detail
     timelineRows.value = timeline
+    eventOutcome.value = outcome
     // 关联预案可能已删除，版本记录单独容错，不影响事件详情与比对渲染
     try {
       versions.value = detail.event.linkedPlanId
@@ -245,6 +270,7 @@ async function selectEvent(event: PlanEvent) {
     await loadCompare()
   } catch {
     eventDetail.value = undefined
+    eventOutcome.value = null
     timelineRows.value = []
   } finally {
     detailLoading.value = false
@@ -513,7 +539,7 @@ function eventStatusTag(status?: string) {
   if (status === 'GENERATED') return 'warning'
   return 'info'
 }
-function text(value?: string | number | null) {
+function text(value?: string | number | boolean | null) {
   return value === undefined || value === null || value === '' ? '—' : String(value)
 }
 function planName(id?: number) {
@@ -766,6 +792,97 @@ function templateName(id?: number) {
                     <el-table-column label="标准" min-width="220" show-overflow-tooltip>
                       <template #default="{ row }">{{ text(row.standard) }}</template>
                     </el-table-column>
+                  </el-table>
+                </el-tab-pane>
+
+                <!-- 资源调度与处置结果 -->
+                <el-tab-pane label="资源与结果" name="outcome">
+                  <div class="section-head"><span>关联物资出库进度</span></div>
+                  <el-table :data="eventStockMoves" size="small" empty-text="暂无关联物资出库单">
+                    <el-table-column prop="moveNo" label="单号" width="150" />
+                    <el-table-column label="物资 / 数量" min-width="200">
+                      <template #default="{ row }"
+                        >{{ row.materialName }} {{ row.quantity }}{{ row.unit || '' }}</template
+                      >
+                    </el-table-column>
+                    <el-table-column label="仓库" min-width="140">
+                      <template #default="{ row }">{{ text(row.warehouseName) }}</template>
+                    </el-table-column>
+                    <el-table-column label="状态" width="100" align="center">
+                      <template #default="{ row }">
+                        <el-tag
+                          size="small"
+                          effect="light"
+                          :type="
+                            row.status === 'ACCEPTED'
+                              ? 'success'
+                              : row.status === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                          "
+                          >{{ STOCK_MOVE_STATUS[row.status] || row.status }}</el-tag
+                        >
+                      </template>
+                    </el-table-column>
+                  </el-table>
+
+                  <div class="section-head"><span>调度人员清单</span></div>
+                  <el-table :data="disposalStaffList" size="small" empty-text="方案未匹配调度人员">
+                    <el-table-column label="姓名" width="110">
+                      <template #default="{ row }">{{ text(row.name) }}</template>
+                    </el-table-column>
+                    <el-table-column label="角色" width="130">
+                      <template #default="{ row }">{{ text(row.role) }}</template>
+                    </el-table-column>
+                    <el-table-column label="岗位" width="130">
+                      <template #default="{ row }">{{ text(row.post) }}</template>
+                    </el-table-column>
+                    <el-table-column label="队伍" min-width="160">
+                      <template #default="{ row }">{{ text(row.team) }}</template>
+                    </el-table-column>
+                    <el-table-column label="联系电话" width="150">
+                      <template #default="{ row }">{{ text(row.phone) }}</template>
+                    </el-table-column>
+                  </el-table>
+
+                  <div class="section-head"><span>处置结果摘要</span></div>
+                  <template v-if="eventOutcome">
+                    <el-descriptions :column="4" border size="small">
+                      <el-descriptions-item label="伤亡情况">
+                        死亡 {{ eventOutcome.deathCount ?? 0 }} 人 / 受伤
+                        {{ eventOutcome.injuryCount ?? 0 }} 人
+                      </el-descriptions-item>
+                      <el-descriptions-item label="直接经济损失">
+                        {{ eventOutcome.directLoss == null ? '—' : `${eventOutcome.directLoss} 万元` }}
+                      </el-descriptions-item>
+                      <el-descriptions-item label="到场时长">
+                        {{ outcomeMinutes(eventOutcome.arrivedAt) }}
+                      </el-descriptions-item>
+                      <el-descriptions-item label="恢复时长">
+                        {{ outcomeMinutes(eventOutcome.recoveredAt) }}
+                      </el-descriptions-item>
+                    </el-descriptions>
+                  </template>
+                  <div v-else class="app-inline-empty">暂无处置结果登记</div>
+
+                  <div class="section-head"><span>专家评价</span></div>
+                  <el-table
+                    :data="eventDetail.reviews || []"
+                    size="small"
+                    empty-text="该事件暂无专家评价"
+                  >
+                    <el-table-column prop="expertName" label="专家" width="120" />
+                    <el-table-column prop="expertField" label="领域" width="140" />
+                    <el-table-column label="评分" width="90" align="right">
+                      <template #default="{ row }">{{ row.score ?? '—' }}</template>
+                    </el-table-column>
+                    <el-table-column prop="reviewDate" label="评价日期" width="120" />
+                    <el-table-column
+                      prop="opinion"
+                      label="评价意见"
+                      min-width="280"
+                      show-overflow-tooltip
+                    />
                   </el-table>
                 </el-tab-pane>
 

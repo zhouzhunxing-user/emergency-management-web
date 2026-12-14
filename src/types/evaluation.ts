@@ -237,6 +237,23 @@ export interface EvalOverview {
   shouldEvaluate: number
   confirmedEffect: number
   coverageRate: number | null
+  /** 分机构评估对比排行（含下级视角自然展开） */
+  orgRankings?: Array<{
+    orgId?: number
+    orgName: string
+    total: number
+    completed: number
+    completionRate: number | null
+    avgScore: number | null
+    overdue: number
+  }>
+  /** 改进整改闭环率：转办保障任务总数、已完成数、闭环率、逾期数 */
+  improvementSummary?: {
+    total: number
+    completed: number
+    closureRate: number | null
+    overdue: number
+  }
 }
 
 export interface EvalScoreInput {
@@ -381,6 +398,37 @@ export interface EvalLossDetail {
   costByCategory: Record<string, number>
   lossByCategory: Record<string, number>
   editable: boolean
+}
+
+/** 同事件处置效果摘要：奖励与责任页顶部展示，作为奖惩建议依据 */
+export interface EvalEffectSummary {
+  available: boolean
+  eventId?: number | null
+  taskId?: number
+  taskNo?: string
+  title?: string
+  status?: string
+  totalScore?: number | null
+  grade?: string | null
+  dimensions?: Array<{
+    indicatorId?: number
+    name: string
+    weight?: number | null
+    score?: number | null
+    weak?: boolean
+  }>
+  weakDimensions?: string[]
+  weakCount?: number
+}
+
+/** 依据处置效果评估自动生成的奖惩建议草案（不落库，人工确认后保存） */
+export interface EvalRewardDraft {
+  kind: 'REWARD' | 'DUTY'
+  targetType: 'UNIT' | 'PERSON'
+  targetName: string
+  deed: string
+  basis?: string | null
+  measure?: string | null
 }
 
 export interface EvalStrategy {

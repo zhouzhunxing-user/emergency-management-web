@@ -261,10 +261,10 @@ function render() {
       const radius = (marker.size || 14) / 2
       const layer = leaflet.circleMarker([lat, lng], {
         radius,
-        color: marker.shape === 'heat' ? color : '#ffffff',
-        weight: marker.shape === 'heat' ? 0 : 1.5,
+        color: '#ffffff',
+        weight: 1.5,
         fillColor: color,
-        fillOpacity: marker.shape === 'heat' ? 0.35 : 0.9,
+        fillOpacity: 0.9,
       })
       bindMarker(layer, marker)
     }

@@ -73,13 +73,20 @@ export const STRATEGY_STATUS_LABELS: Record<string, string> = {
   DISABLED: '已停用',
 }
 
+/** 施工图规定 12 类交通场景，策略效果评估与场景配置统一口径 */
 export const SCENARIO_OPTIONS = [
   '交通事故',
+  '车辆故障',
   '恶劣天气',
-  '施工占道',
-  '设施故障',
-  '交通拥堵',
-  '危险货物运输',
+  '车流量大',
+  '障碍物',
+  '公路养护',
+  '改扩建施工',
+  '重大活动',
+  '保障任务',
+  '临时养护施工',
+  '临时保障任务',
+  '其他临时原因',
 ]
 
 export const SCORE_TYPE_LABELS: Record<string, string> = {

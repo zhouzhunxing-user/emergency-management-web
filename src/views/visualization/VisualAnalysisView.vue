@@ -17,19 +17,22 @@ import {
   formatRate,
   startOfDay,
 } from '@/utils/visualization'
+import { exportCsvFile } from '@/utils/download'
 import type { AnalysisResult, AnalysisRequest, MetricCompare } from '@/types/visualization'
 
 const currentYear = new Date().getFullYear()
 const period = ref<[string, string]>([`${currentYear}-01-01`, formatDate(new Date())])
 const baselineMode = ref<'PREVIOUS' | 'YEAR_AGO'>('PREVIOUS')
-const dimension = ref<'TYPE' | 'REGION' | 'LEVEL'>('TYPE')
+const dimension = ref<AnalysisRequest['dimension']>('TYPE')
 const loading = ref(false)
 const result = ref<AnalysisResult | null>(null)
 
-const dimensionOptions = [
+const dimensionOptions: Array<{ label: string; value: AnalysisRequest['dimension'] }> = [
   { label: '事件类型', value: 'TYPE' },
   { label: '地域', value: 'REGION' },
   { label: '事件等级', value: 'LEVEL' },
+  { label: '责任单位（下级机构）', value: 'ORG' },
+  { label: '损失等级', value: 'LOSS' },
 ]
 
 /** 指标值统一格式化：无样本（null/undefined）一律「—」，杜绝 null 分钟 / 0.0 分钟 */
@@ -248,6 +251,37 @@ function reset() {
   dimension.value = 'TYPE'
   void load()
 }
+
+/** 导出对比指标与趋势预测明细 */
+function exportAnalysis() {
+  if (!result.value) {
+    ElMessage.warning('请先查询分析结果再导出')
+    return
+  }
+  const rows: unknown[][] = []
+  rows.push(['对比指标', '本期', '基准期', '差值', '变化率', '新增'])
+  result.value.metrics.forEach((item) =>
+    rows.push([
+      item.label,
+      metricValue(item.currentValue, item.unit),
+      metricValue(item.baselineValue, item.unit),
+      diffValue(item.diff),
+      item.changeRate == null ? '—' : `${item.changeRate}%`,
+      item.newAdded ? '新增' : '',
+    ]),
+  )
+  rows.push([])
+  rows.push(['趋势期间', '实际值', '预测值', '回归趋势值'])
+  result.value.trend.forEach((point) =>
+    rows.push([
+      point.period,
+      point.actual ?? '',
+      point.forecast ?? '',
+      point.regression ?? '',
+    ]),
+  )
+  exportCsvFile(['分析导出'], rows, `数据分析-${formatDate(new Date())}.csv`)
+}
 </script>
 
 <template>
@@ -255,7 +289,11 @@ function reset() {
     <AppPageHeader
       title="数据分析"
       description="当期与基准期对比、趋势与短期预测、类型与区域变化，并自动生成分析结论。"
-    />
+    >
+      <template #actions>
+        <el-button :disabled="!result" @click="exportAnalysis">导出分析结果</el-button>
+      </template>
+    </AppPageHeader>
 
     <div class="page-card">
       <AppFilterBar>

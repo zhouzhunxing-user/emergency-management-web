@@ -3,12 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Box, Download, OfficeBuilding, Plus, Refresh, WarningFilled } from '@element-plus/icons-vue'
-import { exportResourceOverview, getResourceDistribution, getResourceSummary } from '@/api/resource'
+import { exportResourceOverview, getResourceDistribution, getResourceSummary, listMaterials } from '@/api/resource'
 import ResourceMap from './ResourceMap.vue'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import type { ResourceMapPoint, ResourceSummary } from '@/types/resource'
+import type { ResourceMapPoint, ResourceMaterial, ResourceSummary } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
 
 const router = useRouter()
@@ -16,6 +16,7 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const summary = ref<ResourceSummary>({ kpi: {}, todo: {}, categories: [], warehouses: [] })
 const distribution = ref<ResourceMapPoint[]>([])
+const monthUseRows = ref<ResourceMaterial[]>([])
 const activeLayer = ref('')
 const mapRef = ref<InstanceType<typeof ResourceMap>>()
 const selectedPoint = ref<ResourceMapPoint>()
@@ -129,12 +130,29 @@ const todoItems = computed(() => {
 })
 const todoTotal = computed(() => todoItems.value.reduce((sum, item) => sum + (item.value || 0), 0))
 
+/** 本月物资调度使用热度排行 Top 8（出库+调拨频次 monthUse） */
+const topUsage = computed(() => {
+  const rows = monthUseRows.value
+    .filter((item) => (item.monthUse || 0) > 0)
+    .sort((left, right) => (right.monthUse || 0) - (left.monthUse || 0))
+    .slice(0, 8)
+  const max = rows.reduce((value, item) => Math.max(value, item.monthUse || 0), 0) || 1
+  return rows.map((item) => ({
+    materialId: item.materialId,
+    materialName: item.materialName,
+    categoryName: item.categoryName || '',
+    monthUse: item.monthUse || 0,
+    ratio: Math.max(6, Math.round(((item.monthUse || 0) / max) * 100)),
+  }))
+})
+
 onMounted(load)
 watch(
   () => authStore.scopeVersion,
   () => {
     summary.value = { kpi: {}, todo: {}, categories: [], warehouses: [] }
     distribution.value = []
+    monthUseRows.value = []
     selectedPoint.value = undefined
     void load()
   },
@@ -151,6 +169,20 @@ async function load() {
     distribution.value = []
   } finally {
     loading.value = false
+  }
+  void loadMonthUse()
+}
+
+/** 物资热度取物资列表 monthUse 字段；无物资查看权限时静默跳过 */
+async function loadMonthUse() {
+  if (!canMaterialList.value) {
+    monthUseRows.value = []
+    return
+  }
+  try {
+    monthUseRows.value = await listMaterials({})
+  } catch {
+    monthUseRows.value = []
   }
 }
 
@@ -314,6 +346,25 @@ function warningText() {
         </el-table>
       </section>
     </div>
+
+    <section v-if="canMaterialList" class="page-card">
+      <div class="card-title">
+        <span>物资调度使用热度排行 Top 8</span>
+        <small>本月出库与调拨频次</small>
+      </div>
+      <div v-if="topUsage.length" class="usage-list">
+        <div v-for="(item, index) in topUsage" :key="item.materialId" class="usage-row">
+          <span class="usage-rank" :class="{ 'is-top': index < 3 }">{{ index + 1 }}</span>
+          <span class="usage-name">
+            {{ item.materialName }}
+            <small>{{ item.categoryName }}</small>
+          </span>
+          <span class="usage-bar"><i :style="{ width: `${item.ratio}%` }" /></span>
+          <b class="usage-count">{{ item.monthUse }} 次</b>
+        </div>
+      </div>
+      <div v-else class="app-inline-empty">本月暂无物资调度使用记录</div>
+    </section>
 
     <section class="page-card">
       <div class="card-title">
@@ -561,6 +612,62 @@ function warningText() {
 }
 .muted {
   color: var(--el-text-color-secondary);
+}
+.usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.usage-row {
+  display: grid;
+  grid-template-columns: 24px minmax(180px, 260px) minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 10px;
+}
+.usage-rank {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--el-fill-color);
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+.usage-rank.is-top {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+.usage-name {
+  overflow: hidden;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-name small {
+  margin-left: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.usage-bar {
+  display: block;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--el-fill-color-light);
+}
+.usage-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--el-color-primary-light-5), var(--el-color-primary));
+}
+.usage-count {
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  text-align: right;
 }
 @media (max-width: 960px) {
   .content-grid {

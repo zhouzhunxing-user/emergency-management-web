@@ -87,11 +87,9 @@ defineExpose({ refresh: load })
           <p v-if="item.remark" class="remark">{{ item.remark }}</p>
         </el-timeline-item>
       </el-timeline>
-      <el-empty
-        v-else-if="!loading"
-        :description="failed ? '审批留痕加载失败，请稍后重试' : emptyText"
-        :image-size="60"
-      />
+      <div v-else-if="!loading" class="app-inline-empty">
+        {{ failed ? '审批留痕加载失败，请稍后重试' : emptyText }}
+      </div>
     </div>
   </div>
 </template>

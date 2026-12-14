@@ -38,6 +38,7 @@ import {
   withdrawPlanDoc,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import {
   PLAN_EVENT_TYPES,
@@ -172,8 +173,15 @@ function applyTabFromRoute(raw: unknown) {
   }
 }
 
+/** 消息铃铛「上级预案指导意见」带 planId 直达对应预案详情抽屉 */
+function applyPlanIdFromRoute(raw: unknown) {
+  const val = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (Number.isFinite(val) && val > 0) void openDetailById(val)
+}
+
 onMounted(() => {
   applyTabFromRoute(route.query.tab)
+  applyPlanIdFromRoute(route.query.planId)
   void reload()
 })
 
@@ -181,6 +189,13 @@ watch(
   () => route.query.tab,
   (value) => {
     applyTabFromRoute(value)
+  },
+)
+
+watch(
+  () => route.query.planId,
+  (value) => {
+    applyPlanIdFromRoute(value)
   },
 )
 
@@ -305,6 +320,10 @@ async function openEditDoc(row: PlanDoc) {
 async function openDetail(row: PlanDoc) {
   const planId = row.planId
   if (!planId) return
+  await openDetailById(planId)
+}
+
+async function openDetailById(planId: number) {
   detailVisible.value = true
   detailLoading.value = true
   detailDoc.value = undefined
@@ -1328,6 +1347,14 @@ function text(value?: string | number | null) {
               <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
             </el-table-column>
           </el-table>
+
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">审批留痕</h4></div>
+          <AppApprovalHistory
+            v-if="detailDoc.planId"
+            biz-type="PLAN_DOC"
+            :biz-id="detailDoc.planId"
+            empty-text="暂无审批留痕"
+          />
         </template>
         <el-empty v-else-if="!detailLoading" description="暂无预案详情" />
       </div>

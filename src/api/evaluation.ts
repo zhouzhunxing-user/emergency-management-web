@@ -1,6 +1,7 @@
 import request from '@/utils/request'
 import type {
   EvalCostItem,
+  EvalEffectSummary,
   EvalImprovement,
   EvalIndicatorSystem,
   EvalLossDetail,
@@ -16,6 +17,7 @@ import type {
   EvalReplayNodeRequest,
   EvalReport,
   EvalReward,
+  EvalRewardDraft,
   EvalRewardLog,
   EvalScoreRequest,
   EvalSetting,
@@ -222,6 +224,16 @@ export function deleteEvalReportDraft(reportId: number) {
 
 export function getEvalLossDetail(taskId: number) {
   return request.get<EvalLossDetail>(`/emgEvalLoss/${taskId}`)
+}
+
+/** 同事件处置效果摘要：总分/等级/薄弱维度，供奖励与责任页展示与辅助建议 */
+export function getEvalEffectSummary(taskId: number) {
+  return request.get<EvalEffectSummary>(`/emgEvalLoss/${taskId}/effect-summary`)
+}
+
+/** 依据处置效果评估生成奖惩建议草案（不落库，需人工确认后保存） */
+export function suggestEvalRewards(taskId: number) {
+  return request.post<EvalRewardDraft[]>(`/emgEvalLoss/${taskId}/rewards/suggest`, {})
 }
 
 export function prefillEvalCost(taskId: number) {

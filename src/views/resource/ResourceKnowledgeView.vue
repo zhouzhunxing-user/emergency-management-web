@@ -15,6 +15,7 @@ import {
   uploadCommonAttachment,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -504,6 +505,16 @@ function docStatusLabel(status: string) {
             {{ item.version }} · {{ item.changeNote }} · {{ item.operator }}
           </el-timeline-item>
         </el-timeline>
+
+        <el-collapse class="approval-collapse">
+          <el-collapse-item title="审批留痕" name="approval">
+            <AppApprovalHistory
+              biz-type="KNOWLEDGE_DOC"
+              :biz-id="detailDoc.docId"
+              empty-text="暂无审批留痕"
+            />
+          </el-collapse-item>
+        </el-collapse>
       </template>
     </el-drawer>
   </section>
@@ -551,5 +562,9 @@ function docStatusLabel(status: string) {
   align-items: center;
   justify-content: space-between;
   margin-top: 8px;
+}
+.approval-collapse {
+  margin-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 </style>
