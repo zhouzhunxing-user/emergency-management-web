@@ -47,6 +47,30 @@ const recordsMenuLabel = computed(
 // 快捷入口与顶部按钮按菜单权限显隐，无权则不显示，杜绝点进 /403
 const canViewRecords = computed(() => authStore.hasPermission('emg:duty:record:list'))
 const canViewComm = computed(() => authStore.hasPermission('emg:duty:comm:list'))
+const canViewComplaints = computed(
+  () =>
+    authStore.hasPermission('emg:duty:comm:list') ||
+    authStore.hasPermission('emg:duty:complaint:dispatch') ||
+    authStore.hasPermission('emg:duty:complaint:work'),
+)
+const canViewTransfers = computed(
+  () =>
+    authStore.hasPermission('emg:duty:comm:list') ||
+    authStore.hasPermission('emg:duty:transfer:dispatch') ||
+    authStore.hasPermission('emg:duty:transfer:approve') ||
+    authStore.hasPermission('emg:duty:transfer:work'),
+)
+const canViewDirectory = computed(() => authStore.hasPermission('emg:duty:directory:list'))
+
+/** 通信受理按目标页签校验权限，避免只有客服工单/转接权限的岗位被误判为无权 */
+function communicationsVisible(path: string) {
+  const query = path.includes('?') ? path.slice(path.indexOf('?') + 1) : ''
+  const target = new globalThis.URLSearchParams(query).get('tab')
+  if (target === 'COMPLAINTS' || target === 'CUSTOMER') return canViewComplaints.value
+  if (target === 'TRANSFER') return canViewTransfers.value
+  if (target === 'DIRECTORY') return canViewDirectory.value
+  return canViewComm.value || canViewComplaints.value || canViewTransfers.value
+}
 const canViewPatrol = computed(() => authStore.hasPermission('emg:duty:patrol:list'))
 const canViewAttendance = computed(() => authStore.hasPermission('emg:duty:attendance:list'))
 const canViewHandover = computed(() => authStore.hasPermission('emg:duty:handover:list'))
@@ -59,7 +83,7 @@ const todoVisible = (path: string) => {
   if (path.startsWith('/duty/handovers')) return canViewHandover.value
   if (path.startsWith('/duty/attendance')) return canViewAttendance.value
   if (path.startsWith('/duty/patrols')) return canViewPatrol.value
-  if (path.startsWith('/duty/communications')) return canViewComm.value
+  if (path.startsWith('/duty/communications')) return communicationsVisible(path)
   if (path.startsWith('/duty/assurance')) {
     return authStore.hasPermission('emg:duty:assurance:list')
   }

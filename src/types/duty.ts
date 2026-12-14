@@ -23,6 +23,7 @@ export type DutySourceType =
   | 'ASSURANCE'
   | 'TRANSFER'
   | 'DOCUMENT'
+  | 'CALL'
 export type DutyRecordStatus =
   'PENDING' | 'PROCESSING' | 'PENDING_REVIEW' | 'COMPLETED' | 'ARCHIVED'
 export type DutyRecordReviewStatus = 'NOT_REQUIRED' | 'PENDING' | 'APPROVED' | 'RETURNED'
@@ -191,6 +192,10 @@ export interface DutyCall {
   callId: number
   channel: DutyCallChannel
   callTime: string
+  /** 班次软归属快照 */
+  shiftId?: number | null
+  shiftDate?: string | null
+  shiftName?: string | null
   contactNumber: string | null
   callerName: string | null
   receiverId: number | null
@@ -283,6 +288,10 @@ export interface DutyPatrolTask {
   pointName: string
   patrolItem: string | null
   planTime: string
+  /** 班次软归属快照 */
+  shiftId?: number | null
+  shiftDate?: string | null
+  shiftName?: string | null
   ownerId: number | null
   ownerName: string | null
   taskStatus: DutyPatrolStatus

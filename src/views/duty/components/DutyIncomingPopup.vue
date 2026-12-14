@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Close, Microphone, PhoneFilled, Promotion } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  ArrowUp,
+  Close,
+  Microphone,
+  PhoneFilled,
+} from '@element-plus/icons-vue'
 import { dutyCallCategories, type DutyCallCategory } from '@/types/duty'
 import type { VoiceCall, VoiceDetail } from '@/api/dutyVoice'
 import { formatDateTime } from '@/utils/format'
@@ -25,7 +31,7 @@ const emit = defineEmits<{
   hangup: [callId: number]
   transcribe: [callId: number]
   register: [payload: { callId: number; category: DutyCallCategory; content: string }]
-  /** 一键分流：直接转投诉工单（自动带入来电信息与 callId） */
+  /** 一键分流：直接转客服工单（自动带入来电信息与 callId） */
   toComplaint: [payload: { callId: number; content: string }]
   /** 一键分流：直接转接咨诉（自动带入来电信息与 callId） */
   toTransfer: [payload: { callId: number; content: string }]
@@ -34,6 +40,9 @@ const emit = defineEmits<{
 
 const category = ref<DutyCallCategory>('CONSULTATION')
 const content = ref('')
+const minimized = ref(false)
+const muted = ref(false)
+const held = ref(false)
 
 const writable = computed(() => !props.readOnly)
 const isMock = computed(() => props.call?.intakeMode === 'SIMULATED')
@@ -45,9 +54,9 @@ const canRegisterNow = computed(
   () => (props.call?.voiceState === 'ACTIVE' || isHangupPending.value) && props.canRegister,
 )
 
-const title = computed(() => {
+const statusLabel = computed(() => {
   if (isHangupPending.value) return '已挂断 · 待登记'
-  return props.call?.voiceState === 'ACTIVE' ? '通话中 · 快捷登记' : '来电弹屏'
+  return props.call?.voiceState === 'ACTIVE' ? '通话中' : '来电振铃'
 })
 
 const elapsed = computed(() => {
@@ -63,6 +72,9 @@ watch(
   () => {
     category.value = 'CONSULTATION'
     content.value = ''
+    minimized.value = false
+    muted.value = false
+    held.value = false
   },
 )
 
@@ -99,108 +111,159 @@ function close() {
 </script>
 
 <template>
-  <aside v-if="call" class="incoming-popup" :class="{ 'is-ringing': call.voiceState === 'RINGING' }">
-    <header class="popup-head">
-      <span class="ring" :class="{ 'is-ringing': call.voiceState === 'RINGING' }" aria-hidden="true" />
-      <strong>{{ title }}</strong>
-      <el-tag v-if="isMock" size="small" type="warning" effect="light">模拟演练</el-tag>
-      <el-tag v-else-if="isHangupPending" size="small" type="info" effect="light">已挂断</el-tag>
-      <el-button class="close" link :icon="Close" aria-label="关闭来电弹屏" @click="close" />
-    </header>
+  <template v-if="call">
+    <!-- 最小化：右下角紧凑呼吸态通话胶囊条 -->
+    <button v-if="minimized" type="button" class="incoming-capsule" @click="minimized = false">
+      <span
+        class="capsule-dot"
+        :class="{ ringing: call.voiceState === 'RINGING' }"
+        aria-hidden="true"
+      />
+      <span class="capsule-name">{{ call.callerName || call.contactNumber || '来电' }}</span>
+      <span class="capsule-timer">{{ elapsed }}</span>
+      <el-icon><ArrowUp /></el-icon>
+    </button>
 
-    <div class="caller">
-      <div class="caller-main">
-        <strong>{{ call.callerName || '未知来电' }}</strong>
-        <span>{{ call.contactNumber || '—' }}</span>
+    <aside
+      v-else
+      class="incoming-popup"
+      :class="{ 'is-ringing': call.voiceState === 'RINGING' }"
+    >
+      <div class="terminal-head">
+        <div class="terminal-status">
+          <span
+            class="ring"
+            :class="{ 'is-ringing': call.voiceState === 'RINGING' }"
+            aria-hidden="true"
+          />
+          <strong>{{ statusLabel }}</strong>
+          <span v-if="isMock" class="mock-chip">模拟演练</span>
+        </div>
+        <span class="terminal-timer">{{ elapsed }}</span>
       </div>
-      <div class="timer">{{ elapsed }}</div>
-    </div>
-    <p class="meta">
-      {{ formatDateTime(call.callTime, 'second') }} ·
-      {{
-        call.voiceState === 'RINGING'
-          ? '响铃中'
-          : call.voiceState === 'ACTIVE'
-            ? '通话中'
-            : '已挂断'
-      }}
-    </p>
+      <div class="terminal-tools">
+        <el-button link :icon="ArrowDown" title="最小化" @click="minimized = true" />
+        <el-button link :icon="Close" title="关闭来电弹屏" @click="close" />
+      </div>
 
-    <div class="popup-actions">
-      <template v-if="call.voiceState === 'RINGING'">
-        <el-button
+      <div class="caller-screen">
+        <div class="caller-main">
+          <strong>{{ call.callerName || '未知来电' }}</strong>
+          <span>{{ call.contactNumber || '—' }}</span>
+        </div>
+        <p class="meta">
+          受理时间 {{ formatDateTime(call.callTime, 'second') }}
+          <template v-if="call.receiverName"> · 受理人 {{ call.receiverName }}</template>
+        </p>
+      </div>
+
+      <div v-if="call.voiceState === 'RINGING'" class="answer-keys">
+        <button
           v-if="canCall && writable"
-          type="primary"
-          :icon="PhoneFilled"
+          type="button"
+          class="key key-answer"
           @click="emit('answer', call.callId)"
-          >接听</el-button
         >
-        <el-button v-if="canCall && writable" @click="emit('hangup', call.callId)"
-          >拒接 / 挂断</el-button
-        >
-      </template>
-      <template v-else>
-        <el-button
-          v-if="writable"
-          :icon="Microphone"
-          :loading="transcribing"
-          :disabled="!canCall"
-          @click="emit('transcribe', call.callId)"
-          >AI 语音转写归纳</el-button
-        >
-        <el-button
-          v-if="call.voiceState === 'ACTIVE' && canCall && writable"
+          <el-icon><PhoneFilled /></el-icon>立即接听
+        </button>
+        <button
+          v-if="canCall && writable"
+          type="button"
+          class="key key-reject"
           @click="emit('hangup', call.callId)"
-          >挂断</el-button
         >
-      </template>
-    </div>
-
-    <div v-if="canRegisterNow" class="quick-register">
-      <div class="quick-head">
-        <span>快捷登记</span>
-        <small v-if="detail?.aiSummary">已带入 AI 摘要，可继续修改</small>
-        <small v-else-if="isHangupPending">通话已结束，仍可补录本次受理内容</small>
+          拒接 / 挂断
+        </button>
       </div>
-      <div class="quick-row">
-        <el-select v-model="category" aria-label="受理分类" :disabled="registering">
-          <el-option
+      <div v-else class="call-keys">
+        <button
+          v-if="writable"
+          type="button"
+          class="key key-ghost"
+          :class="{ on: muted }"
+          @click="muted = !muted"
+        >
+          {{ muted ? '取消静音' : '静音' }}
+        </button>
+        <button
+          v-if="writable"
+          type="button"
+          class="key key-ghost"
+          :class="{ on: held }"
+          @click="held = !held"
+        >
+          {{ held ? '恢复' : '保持' }}
+        </button>
+        <button
+          v-if="writable"
+          type="button"
+          class="key key-ghost"
+          :disabled="transcribing || !canCall"
+          @click="emit('transcribe', call.callId)"
+        >
+          <el-icon><Microphone /></el-icon>{{ transcribing ? '转写中…' : 'AI 语音转写归纳' }}
+        </button>
+        <button
+          v-if="call.voiceState === 'ACTIVE' && canCall && writable"
+          type="button"
+          class="key key-hangup"
+          @click="emit('hangup', call.callId)"
+        >
+          挂断
+        </button>
+      </div>
+
+      <div v-if="canRegisterNow" class="quick-register">
+        <div class="quick-head">
+          <span>边听边记 · 一键分流</span>
+          <small v-if="detail?.aiSummary">已带入 AI 摘要，可继续修改</small>
+          <small v-else-if="isHangupPending">通话已结束，仍可补录本次受理内容</small>
+        </div>
+        <el-radio-group v-model="category" class="category-pills" aria-label="受理分类">
+          <el-radio-button
             v-for="(label, value) in dutyCallCategories"
             :key="value"
-            :label="label"
             :value="value"
-          />
-        </el-select>
-        <el-button
-          type="primary"
-          :icon="Promotion"
-          :loading="registering"
-          :disabled="!canRegister || !writable"
-          @click="submitRegister"
-          >登记值守记录</el-button
-        >
-        <el-button
-          :disabled="!canRegister || !writable"
-          @click="emit('toComplaint', { callId: call!.callId, content })"
-          >转投诉工单</el-button
-        >
-        <el-button
-          :disabled="!canRegister || !writable"
-          @click="emit('toTransfer', { callId: call!.callId, content })"
-          >转接咨诉</el-button
-        >
+            >{{ label }}</el-radio-button
+          >
+        </el-radio-group>
+        <el-input
+          v-model="content"
+          type="textarea"
+          :rows="3"
+          maxlength="500"
+          show-word-limit
+          :disabled="registering"
+          placeholder="边聊边记，登记后同步信息台账"
+        />
+        <div class="quick-footer">
+          <div class="quick-split">
+            <el-button
+              link
+              type="primary"
+              :disabled="!canRegister || !writable"
+              @click="emit('toComplaint', { callId: call!.callId, content })"
+              >转客服工单</el-button
+            >
+            <el-button
+              link
+              type="primary"
+              :disabled="!canRegister || !writable"
+              @click="emit('toTransfer', { callId: call!.callId, content })"
+              >转接咨诉</el-button
+            >
+          </div>
+          <el-button
+            type="primary"
+            :loading="registering"
+            :disabled="!canRegister || !writable || registering"
+            @click="submitRegister"
+            >登记值守记录</el-button
+          >
+        </div>
       </div>
-      <el-input
-        v-model="content"
-        type="textarea"
-        :rows="3"
-        maxlength="500"
-        show-word-limit
-        :disabled="registering"
-        placeholder="边聊边记，登记后同步信息台账"
-      />
-    </div>
-  </aside>
+    </aside>
+  </template>
 </template>
 
 <style scoped>
@@ -209,81 +272,122 @@ function close() {
   right: 24px;
   bottom: 24px;
   z-index: 2200;
-  width: min(368px, calc(100vw - 32px));
+  width: 440px;
+  max-width: calc(100vw - 24px);
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: 10px;
+  padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: #fff;
-  box-shadow: 0 12px 32px rgb(15 23 42 / 16%);
+  box-shadow: 0 18px 42px rgb(15 23 42 / 22%);
 }
 
 .incoming-popup.is-ringing {
   border-color: #fbbf24;
 }
 
-.popup-head {
+.terminal-head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+  gap: 12px;
+  margin: -14px -14px 0;
+  padding: 10px 14px 24px;
+  border-radius: 14px 14px 18px 18px;
+  background: linear-gradient(135deg, #0f213b 0%, #173054 100%);
+  color: #e6eefb;
+}
+
+.terminal-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.terminal-status strong {
   font-size: 13px;
 }
 
-.popup-head .close {
-  margin-left: auto;
-}
-
 .ring {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--ink-4);
+  background: #94a3b8;
 }
 
 .ring.is-ringing {
-  background: var(--warning);
+  background: #fbbf24;
   animation: popup-pulse 1.2s ease-out infinite;
 }
 
 @keyframes popup-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgb(217 119 6 / 45%);
+    box-shadow: 0 0 0 0 rgb(251 191 36 / 55%);
   }
 
   100% {
-    box-shadow: 0 0 0 10px rgb(217 119 6 / 0%);
+    box-shadow: 0 0 0 12px rgb(251 191 36 / 0%);
   }
 }
 
-.caller {
+.mock-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgb(251 191 36 / 55%);
+  background: rgb(251 191 36 / 14%);
+  color: #fcd34d;
+  font-size: 11px;
+}
+
+.terminal-timer {
+  color: #7ef0c1;
+  font-family: var(--num-font);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.terminal-tools {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: -30px;
+  padding-right: 4px;
+}
+
+.terminal-tools :deep(.el-button) {
+  color: #cbd8ee;
+}
+
+.terminal-tools :deep(.el-button:hover) {
+  color: #fff;
+}
+
+.caller-screen {
+  display: grid;
+  gap: 2px;
 }
 
 .caller-main {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: 10px;
   min-width: 0;
 }
 
 .caller-main strong {
-  font-size: 16px;
   color: var(--ink);
+  font-size: 18px;
 }
 
 .caller-main span {
-  color: var(--ink-3);
-  font-size: 13px;
-}
-
-.timer {
-  color: var(--brand);
-  font-variant-numeric: tabular-nums;
-  font-size: 15px;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-family: var(--num-font);
+  font-size: 18px;
+  letter-spacing: 1px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .meta {
@@ -292,20 +396,82 @@ function close() {
   font-size: 12px;
 }
 
-.popup-actions {
+.answer-keys {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  gap: 10px;
 }
 
-.popup-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
+.answer-keys .key {
+  flex: 1;
+  justify-content: center;
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.call-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.call-keys .key {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 6px;
+  font-size: 12px;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: #f8fafc;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.key:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.key.on {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.key-answer {
+  border: 0;
+  background: #10b981;
+  color: #fff;
+  box-shadow: 0 6px 14px rgb(16 185 129 / 30%);
+}
+
+.key-answer:hover {
+  background: #0ea371;
+}
+
+.key-reject,
+.key-hangup {
+  border: 0;
+  background: #f87171;
+  color: #fff;
+}
+
+.key-reject:hover,
+.key-hangup:hover {
+  background: #ef6464;
 }
 
 .quick-register {
   display: grid;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
+  gap: 8px;
+  padding-top: 10px;
   border-top: 1px dashed var(--line-2);
 }
 
@@ -322,13 +488,80 @@ function close() {
   font-size: 11.5px;
 }
 
-.quick-row {
-  display: flex;
-  gap: var(--space-2);
+.category-pills :deep(.el-radio-button__inner) {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
-.quick-row :deep(.el-select) {
-  width: 118px;
-  flex: 0 0 auto;
+.quick-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quick-split {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quick-split :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+/* 最小化胶囊条：呼吸态提示，不遮挡页面查表 */
+.incoming-capsule {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2200;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid #1f3a55;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0f213b 0%, #173054 100%);
+  color: #e6eefb;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: 0 12px 28px rgb(15 23 42 / 28%);
+  animation: capsule-breathe 2.2s ease-in-out infinite;
+}
+
+@keyframes capsule-breathe {
+  0%,
+  100% {
+    box-shadow: 0 12px 28px rgb(15 23 42 / 28%);
+  }
+
+  50% {
+    box-shadow: 0 12px 28px rgb(15 23 42 / 28%), 0 0 0 5px rgb(59 130 246 / 18%);
+  }
+}
+
+.capsule-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #60a5fa;
+}
+
+.capsule-dot.ringing {
+  background: #fbbf24;
+}
+
+.capsule-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.capsule-timer {
+  color: #7ef0c1;
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
 }
 </style>

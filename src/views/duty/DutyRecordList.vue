@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -45,7 +45,6 @@ import {
   getTypeLabel,
 } from '@/config/duty'
 import DutyDocumentsPanel from './DutyDocumentsPanel.vue'
-import DutyTransferPanel from './DutyTransferPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { linkDutyRecordEvent } from '@/api/event'
 import { listPlanEvents } from '@/api/plan'
@@ -74,8 +73,11 @@ const showGroupTab = computed(() => !isLeader.value && !isAdmin.value)
 const showReviewScope = computed(() => authStore.hasPermission('emg:duty:record:review'))
 
 const documentsPanel = ref<InstanceType<typeof DutyDocumentsPanel>>()
-const transferVisible = ref(false)
-/** 转接咨诉：沟通记录权之外，转办分派/审批/办理权同样可查看列表（后端已同步放开） */
+/** 页面一级视图：值班台账 / 收发文 */
+const viewTab = ref<'records' | 'documents'>('records')
+const documentStatus = ref('')
+const documentAck = ref(false)
+/** 转接咨诉：沟通记录权之外，转办分派/审批/办理权同样可查看列表（已收口到通信受理页） */
 const canViewTransfers = computed(
   () =>
     authStore.hasPermission('emg:duty:comm:list') ||
@@ -83,9 +85,12 @@ const canViewTransfers = computed(
     authStore.hasPermission('emg:duty:transfer:approve') ||
     authStore.hasPermission('emg:duty:transfer:work'),
 )
-/** 工作台直达时携带的转接咨诉筛选，抽屉打开/切换时透传给面板 */
-const transferStatus = ref('')
-const transferMine = ref(false)
+const canViewDocuments = computed(
+  () =>
+    authStore.hasPermission('emg:duty:document:list') ||
+    authStore.hasPermission('emg:duty:document:approve') ||
+    authStore.hasPermission('emg:duty:document:create'),
+)
 const canViewAssurance = computed(() => authStore.hasPermission('emg:duty:assurance:list'))
 const records = ref<DutyRecord[]>([])
 const loading = ref(false)
@@ -188,33 +193,52 @@ function applyRouteQuery() {
   if (['mine', 'group', 'todo', 'review', 'focus'].includes(scopeQuery)) {
     scope.value = scopeQuery as ScopeKey
   }
-  if (route.query.documents === '1') {
-    void documentsPanel.value?.open({
-      status: String(route.query.documentStatus || ''),
-      ack: route.query.documentScope === 'ack',
-    })
-  }
+  // 历史站内信链接：转接咨诉已收口到通信受理页，收到 ?transfers=1 时无损重定向
   if (route.query.transfers === '1') {
-    transferStatus.value = String(route.query.transferStatus || '')
-    transferMine.value = route.query.transferMine === '1'
-    transferVisible.value = true
+    const query: Record<string, string> = { tab: 'TRANSFER' }
+    if (route.query.transferStatus) query.transferStatus = String(route.query.transferStatus)
+    if (route.query.transferMine === '1') query.transferMine = '1'
+    void router.replace({ path: '/duty/communications', query })
+    return
+  }
+  if (route.query.documents === '1' && canViewDocuments.value) {
+    documentStatus.value = String(route.query.documentStatus || '')
+    documentAck.value = route.query.documentScope === 'ack'
+    viewTab.value = 'documents'
+    void nextTick(() =>
+      documentsPanel.value?.open({ status: documentStatus.value, ack: documentAck.value }),
+    )
   }
   const recordId = Number(route.query.recordId)
-  if (recordId) {
+  if (recordId && canViewRecords.value) {
     void openDetail(recordId)
-  } else if (route.query.action === 'create' && !authStore.readOnly) {
+  } else if (route.query.action === 'create' && !authStore.readOnly && canViewRecords.value) {
     openCreate()
   }
 }
 
-/** 手动打开转接咨诉抽屉时清空工作台带入的筛选，避免沿用上一次直达条件 */
-function openTransfers() {
-  transferStatus.value = ''
-  transferMine.value = false
-  transferVisible.value = true
+/** 切换一级页签：值班台账按权限加载数据，收发文直接铺满主工作区 */
+function changeViewTab() {
+  if (viewTab.value === 'documents') {
+    void nextTick(() => documentsPanel.value?.open())
+    return
+  }
+  if (canViewRecords.value) {
+    void loadRecords()
+    void loadSummary()
+    void loadCounts()
+  }
+}
+
+/** 转接咨诉统一在通信受理页办理，不再在信息记录内嵌抽屉 */
+function goTransfers() {
+  void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
 }
 
 onMounted(() => {
+  if (!canViewRecords.value && canViewDocuments.value) {
+    viewTab.value = 'documents'
+  }
   if (canViewRecords.value) {
     void loadRecords()
     void loadSummary()
@@ -941,29 +965,21 @@ function formatFileSize(size: number) {
 
 <template>
   <section class="record-page app-page--fixed">
-    <DutyDocumentsPanel ref="documentsPanel" />
-
-    <el-drawer v-model="transferVisible" title="转接咨诉" size="var(--drawer-lg)">
-      <DutyTransferPanel
-        v-if="transferVisible"
-        :initial-status="transferStatus"
-        :initial-mine="transferMine"
-      />
-    </el-drawer>
     <AppPageHeader title="信息记录">
       <template #meta>
         <el-tag type="info" effect="plain" size="small">八类记录统一台账</el-tag>
+      </template>
+      <template #tabs>
+        <el-radio-group v-model="viewTab" aria-label="信息记录视图" @change="changeViewTab">
+          <el-radio-button v-if="canViewRecords" value="records">值班台账</el-radio-button>
+          <el-radio-button v-if="canViewDocuments" value="documents">收发文</el-radio-button>
+        </el-radio-group>
       </template>
       <template #actions>
         <el-dropdown trigger="click">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item
-                v-permission="'emg:duty:document:list'"
-                @click="documentsPanel?.open()"
-                >收发文中心</el-dropdown-item
-              >
               <el-dropdown-item
                 v-permission="'emg:duty:record:export'"
                 @click="exportRecords"
@@ -977,19 +993,41 @@ function formatFileSize(size: number) {
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-button :icon="Refresh" circle title="刷新" @click="refreshAll" />
         <el-button
-          v-if="!authStore.readOnly"
+          :icon="Refresh"
+          circle
+          title="刷新"
+          @click="viewTab === 'documents' ? documentsPanel?.refresh() : refreshAll()"
+        />
+        <el-button
+          v-if="viewTab === 'records' && !authStore.readOnly"
           v-permission="'emg:duty:record:create'"
           type="primary"
           :icon="Plus"
           @click="openCreate(query.recordType || 'VISITOR')"
           >登记</el-button
         >
+        <el-button
+          v-else-if="viewTab === 'documents' && !authStore.readOnly"
+          v-permission="'emg:duty:document:create'"
+          type="primary"
+          :icon="Plus"
+          @click="documentsPanel?.openCreate()"
+          >登记收发文</el-button
+        >
       </template>
     </AppPageHeader>
 
-    <div class="app-page__body">
+    <div v-if="viewTab === 'documents' && canViewDocuments" class="app-page__body">
+      <DutyDocumentsPanel
+        ref="documentsPanel"
+        embedded
+        :initial-status="documentStatus"
+        :initial-ack="documentAck"
+      />
+    </div>
+
+    <div v-else class="app-page__body">
     <div class="desk">
       <aside class="desk-rail">
         <div class="rail-cap"><b>登记类型</b><span>选类型 → 点「登记」</span></div>
@@ -1025,7 +1063,7 @@ function formatFileSize(size: number) {
           v-if="canViewTransfers"
           type="button"
           class="rail-row"
-          @click="openTransfers()"
+          @click="goTransfers()"
         >
           <span class="rn">转接咨诉</span><b>›</b>
         </button>

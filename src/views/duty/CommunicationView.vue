@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DutyComplaintsPanel from './DutyComplaintsPanel.vue'
 import DutyDirectoryPanel from './DutyDirectoryPanel.vue'
@@ -9,13 +9,7 @@ import DutyCommBar from './components/DutyCommBar.vue'
 import DutyActiveCalls from './components/DutyActiveCalls.vue'
 import DutyIncomingPopup from './components/DutyIncomingPopup.vue'
 import DutyVoiceDetailDrawer from './components/DutyVoiceDetailDrawer.vue'
-import DutyComplaintStatusBar from './components/DutyComplaintStatusBar.vue'
 import { clampPersonName } from './components/voiceUi'
-import {
-  canSimulateComplaint,
-  canOpenIntegrationImport,
-  complaintIntegrationBadge,
-} from './complaintUi'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
@@ -25,6 +19,7 @@ import {
   recordManualDutyCall,
   registerDutyCall,
 } from '@/api/duty'
+import { simulateComplaintPush } from '@/api/dutyComplaint'
 import {
   answerVoiceCall,
   controlVoiceCall,
@@ -44,7 +39,6 @@ import {
   type VoiceParticipant,
 } from '@/api/dutyVoice'
 import type { DutyCallCategory } from '@/types/duty'
-import { simulateComplaintPush } from '@/api/dutyComplaint'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -63,9 +57,11 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const compact = useCompactViewport()
+type CommTab = 'VOICE' | 'COMPLAINTS' | 'TRANSFER' | 'DIRECTORY'
 const loading = ref(false)
-const tab = ref<DutyCallChannel | 'COMPLAINTS' | 'TRANSFER' | 'DIRECTORY'>('VOICE')
-const activeChannel = ref<DutyCallChannel>('VOICE')
+const tab = ref<CommTab>('VOICE')
+const channelFilter = ref<DutyCallChannel | ''>('')
+const shiftOnly = ref(false)
 const complaintFocus = ref<string>()
 const range = ref<[string, string]>([daysAgo(29), today()])
 const keywordInput = ref('')
@@ -85,7 +81,13 @@ const users = ref<UserOption[]>([])
 const registerVisible = ref(false)
 const activeCall = ref<DutyCall>()
 const manual = ref(false)
-const manualForm = reactive({ callTime: '', callerName: '', contactNumber: '', workOrderNo: '' })
+const manualForm = reactive({
+  channel: 'VOICE' as DutyCallChannel,
+  callTime: '',
+  callerName: '',
+  contactNumber: '',
+  workOrderNo: '',
+})
 const submitting = ref(false)
 const form = reactive({
   summary: '',
@@ -103,13 +105,36 @@ const canCall = computed(
 const canMonitor = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:monitor'),
 )
+/** 客服工单分派权：决定「演练仿真」里是否出现模拟接收客服工单 */
+const canDispatch = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:complaint:dispatch'),
+)
 
 const canViewDirectory = computed(() => authStore.hasPermission('emg:duty:directory:list'))
 const canViewCalls = computed(() => authStore.hasPermission('emg:duty:comm:list'))
-const canDispatchComplaint = computed(
-  () => !authStore.readOnly && authStore.hasPermission('emg:duty:complaint:dispatch'),
+const canViewComplaints = computed(
+  () =>
+    authStore.hasPermission('emg:duty:comm:list') ||
+    authStore.hasPermission('emg:duty:complaint:dispatch') ||
+    authStore.hasPermission('emg:duty:complaint:work'),
 )
-const isCallTab = computed(() => tab.value === 'VOICE' || tab.value === 'CUSTOMER')
+const canViewTransfers = computed(
+  () =>
+    authStore.hasPermission('emg:duty:comm:list') ||
+    authStore.hasPermission('emg:duty:transfer:dispatch') ||
+    authStore.hasPermission('emg:duty:transfer:approve') ||
+    authStore.hasPermission('emg:duty:transfer:work'),
+)
+const isCallTab = computed(() => tab.value === 'VOICE')
+const allowedTabs = computed<CommTab[]>(() => {
+  const list: CommTab[] = []
+  if (canViewCalls.value) list.push('VOICE')
+  if (canViewComplaints.value) list.push('COMPLAINTS')
+  if (canViewTransfers.value) list.push('TRANSFER')
+  if (canViewDirectory.value) list.push('DIRECTORY')
+  return list
+})
+
 
 /* ------------------------------------------------------- 融合语音调度状态 */
 const voiceMode = ref<VoiceIntegrationMode>()
@@ -128,14 +153,6 @@ let simulateBusy = false
 const pendingCalls = new Set<number>()
 let dialBusy = false
 
-const complaintBadge = computed(() => complaintIntegrationBadge(voiceMode.value))
-const canSimulateComplaintPush = computed(() =>
-  canSimulateComplaint(voiceMode.value, canDispatchComplaint.value, authStore.readOnly),
-)
-const canImportIntegration = computed(() =>
-  canOpenIntegrationImport(authStore.readOnly, authStore.hasPermission),
-)
-
 watch(canViewDirectory, (allowed) => {
   if (!allowed && tab.value === 'DIRECTORY') {
     tab.value = 'VOICE'
@@ -143,18 +160,29 @@ watch(canViewDirectory, (allowed) => {
   }
 })
 
-onMounted(() => {
-  const tabQuery = String(route.query.tab || '')
-  const allowed =
-    ['VOICE', 'CUSTOMER', 'COMPLAINTS', 'TRANSFER'].includes(tabQuery) ||
-    (tabQuery === 'DIRECTORY' && canViewDirectory.value)
-  if (allowed) {
-    tab.value = tabQuery as typeof tab.value
+watch(allowedTabs, (tabs) => {
+  if (!tabs.includes(tab.value)) {
+    tab.value = tabs[0] || 'VOICE'
     changeTab()
   }
-  void loadCalls()
-  void loadVoiceMode()
-  void loadActive()
+})
+
+onMounted(() => {
+  const tabQuery = String(route.query.tab || '')
+  // 兼容旧链接：?tab=CUSTOMER 归并到客服工单
+  const mapped = tabQuery === 'CUSTOMER' ? 'COMPLAINTS' : tabQuery
+  if (canViewCalls.value && route.query.callStatus) {
+    callStatus.value = String(route.query.callStatus)
+  }
+  if (allowedTabs.value.includes(mapped as CommTab)) {
+    tab.value = mapped as CommTab
+  } else {
+    tab.value = allowedTabs.value[0] || 'VOICE'
+  }
+  changeTab()
+  if (canViewCalls.value) {
+    void loadVoiceMode()
+  }
   startRealtime()
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
@@ -206,7 +234,7 @@ function nowString() {
 function startRealtime() {
   stopRealtime()
   pollTimer = window.setInterval(() => {
-    if (document.hidden || tab.value !== 'VOICE') return
+    if (document.hidden || !canViewCalls.value || tab.value !== 'VOICE') return
     void loadActive()
   }, 5000)
   clockTimer = window.setInterval(() => {
@@ -228,7 +256,7 @@ function onVisibilityChange() {
     return
   }
   startRealtime()
-  if (tab.value === 'VOICE') void loadActive()
+  if (tab.value === 'VOICE' && canViewCalls.value) void loadActive()
 }
 
 async function loadVoiceMode() {
@@ -385,6 +413,22 @@ async function handleSimulate() {
   }
 }
 
+/** 演练仿真：模拟接收客服工单，成功后直达客服工单页签查看 */
+async function handleSimulateComplaint() {
+  if (!canDispatch.value || simulateBusy) return
+  simulateBusy = true
+  try {
+    await simulateComplaintPush()
+    ElMessage.success('已模拟接收客服工单，未真正对接客服系统')
+    tab.value = 'COMPLAINTS'
+    changeTab()
+  } catch {
+    /* 请求层统一提示 */
+  } finally {
+    simulateBusy = false
+  }
+}
+
 async function handleAnswer(callId: number) {
   if (pendingCalls.has(callId) || !canCall.value) return
   pendingCalls.add(callId)
@@ -516,28 +560,29 @@ function openVoiceDetail(callId?: number | null) {
   detailVisible.value = true
 }
 
-/* ------------------------------------------------ 客服受理顶部状态条动作 */
-const complaintPushLoading = ref(false)
-
-async function handleComplaintPush() {
-  if (!canSimulateComplaintPush.value || complaintPushLoading.value) return
-  complaintPushLoading.value = true
-  try {
-    await simulateComplaintPush()
-    ElMessage.success('已模拟接收 96122 工单，可在「投诉工单」页签办理')
-    if (isCallTab.value) await loadCalls()
-  } catch {
-    /* 请求层统一提示 */
-  } finally {
-    complaintPushLoading.value = false
-  }
+/** 在线通话卡片「弹屏」：复用悬浮来电弹屏查看/分流 */
+function openCallPopup(call: VoiceCall) {
+  popupCall.value = call
+  popupDetail.value = null
 }
 
-function openIntegrationImport() {
-  if (!canImportIntegration.value) return
-  void router.push('/config?tab=integration')
+/** 会商控制室「结束并登记」：定位该通话并打开登记弹窗 */
+function openRegisterFromActive(callId: number) {
+  const call =
+    activeCalls.value.find((item) => item.callId === callId) ??
+    (calls.value.find((item) => item.callId === callId) as unknown as VoiceCall | undefined)
+  if (call) openRegister(call as unknown as DutyCall)
 }
 
+/** 录音抽屉「一键回拨」：交给统一外呼链路 */
+async function handleCallBack(payload: { targetName: string; contactNumber: string }) {
+  await handleDial({
+    targetName: clampPersonName(payload.targetName),
+    contactNumber: payload.contactNumber,
+  })
+}
+
+/* ------------------------------------------------ 录音抽屉「带入登记」 */
 /** 录音抽屉「带入登记」：直接打开登记弹窗并回填 AI 摘要 */
 function handleBringToRegister(payload: { callId: number; summary: string }) {
   if (!canRegister.value) return
@@ -585,8 +630,9 @@ async function handleDirectoryBulk(payload: {
 }
 
 function switchToVoice() {
+  if (!canViewCalls.value) return
   tab.value = 'VOICE'
-  activeChannel.value = 'VOICE'
+  channelFilter.value = 'VOICE'
   changeTab()
 }
 
@@ -599,10 +645,17 @@ function search() {
 
 function resetFilters() {
   range.value = [daysAgo(29), today()]
+  channelFilter.value = ''
+  shiftOnly.value = false
   callStatus.value = undefined
   keywordInput.value = ''
   numberDrilldown.value = undefined
   search()
+}
+
+function toggleThisShift() {
+  shiftOnly.value = !shiftOnly.value
+  resetPage()
 }
 
 function changeTab() {
@@ -614,9 +667,8 @@ function changeTab() {
     return
   }
   complaintFocus.value = undefined
-  activeChannel.value = tab.value
   resetPage()
-  if (tab.value === 'VOICE') void loadActive()
+  if (tab.value === 'VOICE' && canViewCalls.value) void loadActive()
 }
 
 function resetPage() {
@@ -625,15 +677,16 @@ function resetPage() {
 }
 
 async function loadCalls() {
-  if (!isCallTab.value) return
+  if (!isCallTab.value || !canViewCalls.value) return
   const version = ++sequence
   loading.value = true
   try {
     const [date, endDate] = range.value
     const data = await listDutyCalls({
-      channel: activeChannel.value,
+      channel: channelFilter.value || undefined,
       date,
       endDate,
+      shiftDate: shiftOnly.value ? today() : undefined,
       keyword: keyword.value,
       callStatus: callStatus.value,
       ...numberDrilldown.value,
@@ -670,10 +723,11 @@ function openRegister(call?: DutyCall) {
   form.summary = call?.callSummary || ''
   form.category =
     call?.eventCategory ??
-    (manual.value && activeChannel.value === 'CUSTOMER' ? 'COMPLAINT' : 'OTHER')
+    (manual.value && (channelFilter.value || manualForm.channel) === 'CUSTOMER' ? 'COMPLAINT' : 'OTHER')
   form.assigneeId = undefined
   form.focusFlag = false
   Object.assign(manualForm, {
+    channel: channelFilter.value || 'VOICE',
     callTime: nowString(),
     callerName: '',
     contactNumber: '',
@@ -700,7 +754,7 @@ async function saveRegister() {
     isManual &&
     (!manualForm.callTime ||
       (!manualForm.contactNumber.trim() &&
-        (activeChannel.value !== 'CUSTOMER' || !manualForm.workOrderNo.trim())))
+        (manualForm.channel !== 'CUSTOMER' || !manualForm.workOrderNo.trim())))
   ) {
     ElMessage.warning('请选择来电时间，并填写来电号码或客服工单号')
     return
@@ -716,7 +770,7 @@ async function saveRegister() {
     }
     const record = call
       ? await registerDutyCall(call.callId, registration)
-      : await recordManualDutyCall({ channel: activeChannel.value, ...manualForm, registration })
+      : await recordManualDutyCall({ ...manualForm, registration })
     if (scope !== authStore.scopeVersion) return
     ElMessage.success(
       form.category === 'COMPLAINT'
@@ -746,6 +800,8 @@ async function saveRegister() {
 
 function openVoiceDetails(detail: DutyVoiceDrilldown) {
   range.value = detail.range
+  shiftOnly.value = false
+  channelFilter.value = ''
   callStatus.value = undefined
   keywordInput.value = ''
   keyword.value = ''
@@ -768,15 +824,17 @@ function transferToComplaint(row: DutyCall) {
   tab.value = 'COMPLAINTS'
   changeTab()
   const summary = row.callSummary || row.aiSummary || ''
-  void complaintsPanel.value?.openDirect({
-    callerName: row.callerName || '来电人',
-    contactNumber: row.contactNumber || undefined,
-    title: summary.slice(0, 100) || '来电投诉',
-    content: summary || '来电反映事项，请核实处理',
-    callId: row.callId,
-    sourceOrderNo: row.workOrderNo || undefined,
-    focusFlag: false,
-  })
+  void nextTick(() =>
+    complaintsPanel.value?.openDirect({
+      callerName: row.callerName || '来电人',
+      contactNumber: row.contactNumber || undefined,
+      title: summary.slice(0, 100) || '来电投诉',
+      content: summary || '来电反映事项，请核实处理',
+      callId: row.callId,
+      sourceOrderNo: row.workOrderNo || undefined,
+      focusFlag: false,
+    }),
+  )
 }
 
 /** 转接咨诉：带入来电信息与 callId，复用原通话生成转接任务 */
@@ -785,11 +843,13 @@ function transferToTransfer(row: DutyCall) {
   tab.value = 'TRANSFER'
   changeTab()
   const summary = row.callSummary || row.aiSummary || ''
-  void transferPanel.value?.openCreate({
-    title: summary.slice(0, 60) || '来电转接咨诉',
-    description: summary || '来电反映事项，请核实后办理',
-    callId: row.callId,
-  })
+  void nextTick(() =>
+    transferPanel.value?.openCreate({
+      title: summary.slice(0, 60) || '来电转接咨诉',
+      description: summary || '来电反映事项，请核实后办理',
+      callId: row.callId,
+    }),
+  )
 }
 
 async function ignoreCall(call: DutyCall) {
@@ -838,14 +898,16 @@ function directionTagType(row: DutyCall) {
     <AppPageHeader title="通信受理">
       <template #tabs>
         <el-radio-group v-model="tab" aria-label="通信受理视图" @change="changeTab">
-          <el-radio-button value="VOICE">语音记录</el-radio-button>
-          <el-radio-button value="CUSTOMER">客服受理</el-radio-button>
-          <el-radio-button value="COMPLAINTS">投诉工单</el-radio-button>
-          <el-radio-button value="TRANSFER">转接咨诉</el-radio-button>
+          <el-radio-button v-if="canViewCalls" value="VOICE">语音调度</el-radio-button>
+          <el-radio-button v-if="canViewComplaints" value="COMPLAINTS">客服工单</el-radio-button>
+          <el-radio-button v-if="canViewTransfers" value="TRANSFER">转接咨诉</el-radio-button>
           <el-radio-button v-if="canViewDirectory" value="DIRECTORY">通讯录</el-radio-button>
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
+          语音统计
+        </el-button>
         <el-button
           v-if="canRegister && isCallTab"
           type="primary"
@@ -853,9 +915,6 @@ function directionTagType(row: DutyCall) {
           @click="openRegister()"
           >手工补录</el-button
         >
-        <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
-          语音统计
-        </el-button>
       </template>
     </AppPageHeader>
 
@@ -866,11 +925,13 @@ function directionTagType(row: DutyCall) {
         :active-count="activeCalls.length"
         :can-call="canCall"
         :can-monitor="canMonitor"
+        :can-dispatch="canDispatch"
         :read-only="authStore.readOnly"
         @dial="handleDial"
         @conference="handleConference"
         @group-call="handleGroupCall"
         @simulate="handleSimulate"
+        @simulate-complaint="handleSimulateComplaint"
       />
       <DutyActiveCalls
         v-if="tab === 'VOICE' && activeCalls.length"
@@ -882,17 +943,12 @@ function directionTagType(row: DutyCall) {
         @answer="handleAnswer"
         @hangup="handleHangup"
         @control="handleControl"
+        @popup="openCallPopup"
+        @register="openRegisterFromActive"
       />
-      <DutyComplaintStatusBar
-        v-if="tab === 'CUSTOMER'"
-        :badge="complaintBadge"
-        :can-simulate="canSimulateComplaintPush"
-        :can-import="canImportIntegration"
-        :loading="complaintPushLoading"
-        :read-only="authStore.readOnly"
-        @simulate="handleComplaintPush"
-        @import="openIntegrationImport"
-      />
+      <div v-if="tab === 'TRANSFER'" class="transfer-boundary">
+        内部咨询与跨部门协调转办 · 须经审批后派单办理
+      </div>
 
       <AppWorkspaceCard :padded="false">
         <template v-if="isCallTab" #toolbar>
@@ -907,6 +963,23 @@ function directionTagType(row: DutyCall) {
               :clearable="false"
               @change="resetPage"
             />
+            <el-select
+              v-model="channelFilter"
+              clearable
+              placeholder="全部渠道"
+              aria-label="来源渠道"
+              style="width: 132px"
+              @change="resetPage"
+            >
+              <el-option label="语音电话" value="VOICE" />
+              <el-option label="客服转接" value="CUSTOMER" />
+            </el-select>
+            <el-button
+              :type="shiftOnly ? 'primary' : 'default'"
+              :plain="!shiftOnly"
+              @click="toggleThisShift"
+              >本班次</el-button
+            >
             <el-select
               v-model="callStatus"
               clearable
@@ -932,6 +1005,7 @@ function directionTagType(row: DutyCall) {
             />
             <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
             <el-button @click="resetFilters">重置</el-button>
+            <el-tag v-if="shiftOnly" closable @close="toggleThisShift">本班次</el-tag>
             <el-tag v-if="numberDrilldown" closable @close="search">
               {{
                 numberDrilldown.missingNumber
@@ -969,6 +1043,12 @@ function directionTagType(row: DutyCall) {
               </el-table-column>
               <el-table-column v-if="!compact" label="呼入时间" width="145">
                 <template #default="{ row }">{{ formatDateTime(row.callTime) }}</template>
+              </el-table-column>
+              <el-table-column label="所属班次" width="118">
+                <template #default="{ row }">
+                  <span class="shift-capsule">{{ row.shiftName || '未匹配班次' }}</span>
+                  <small v-if="row.shiftDate" class="shift-date">{{ row.shiftDate }}</small>
+                </template>
               </el-table-column>
               <el-table-column label="来电方 / 号码" min-width="190">
                 <template #default="{ row }">
@@ -1100,7 +1180,7 @@ function directionTagType(row: DutyCall) {
           </div>
         </template>
         <template v-if="isCallTab" #footer>
-          <span>投诉在「投诉工单」办理，其他来电可通过信息记录追溯</span>
+          <span>语音电话与客服转接统一流水；投诉在「客服工单」办理，其他来电可通过信息记录追溯</span>
           <div class="footer-right">
             <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
             <AppPagination
@@ -1144,9 +1224,11 @@ function directionTagType(row: DutyCall) {
       :call-id="detailCallId"
       :can-transcribe="canCall"
       :can-register="canRegister"
+      :can-call="canCall"
       :read-only="authStore.readOnly"
       @transcribed="loadCalls"
       @bring-to-register="handleBringToRegister"
+      @call-back="handleCallBack"
     />
 
     <el-dialog
@@ -1164,17 +1246,21 @@ function directionTagType(row: DutyCall) {
           </div>
           <small>
             {{ formatDateTime(activeCall.callTime) }} ·
-            {{ activeCall.channel === 'VOICE' ? '语音记录' : '客服受理' }}
+            {{ activeCall.channel === 'VOICE' ? '语音电话' : '客服转接' }}
           </small>
         </div>
         <el-form label-position="top">
           <template v-if="manual">
             <p class="auto-fill">
-              当前渠道：{{
-                activeChannel === 'VOICE' ? '语音记录' : '客服受理'
-              }}。补录只保存本地，不向外部系统回传。
+              补录只保存本地，不向外部系统回传；选择客服转接时可填写可选客服工单号。
             </p>
             <div class="form-grid">
+              <el-form-item label="来源渠道" required>
+                <el-select v-model="manualForm.channel" class="full-width" @change="form.category = manualForm.channel === 'CUSTOMER' ? 'COMPLAINT' : form.category">
+                  <el-option label="语音电话" value="VOICE" />
+                  <el-option label="客服转接" value="CUSTOMER" />
+                </el-select>
+              </el-form-item>
               <el-form-item label="来电时间（北京时间）" required>
                 <el-date-picker
                   v-model="manualForm.callTime"
@@ -1186,10 +1272,10 @@ function directionTagType(row: DutyCall) {
               <el-form-item label="来电方"
                 ><el-input v-model="manualForm.callerName" maxlength="100"
               /></el-form-item>
-              <el-form-item label="来电号码" :required="activeChannel === 'VOICE'"
+              <el-form-item label="来电号码" :required="manualForm.channel === 'VOICE'"
                 ><el-input v-model="manualForm.contactNumber" maxlength="50"
               /></el-form-item>
-              <el-form-item v-if="activeChannel === 'CUSTOMER'" label="客服工单号"
+              <el-form-item v-if="manualForm.channel === 'CUSTOMER'" label="客服工单号（选填）"
                 ><el-input v-model="manualForm.workOrderNo" maxlength="100"
               /></el-form-item>
             </div>
@@ -1291,6 +1377,34 @@ function directionTagType(row: DutyCall) {
 .call-party span {
   color: var(--ink-4);
   font-size: 12px;
+}
+
+.shift-capsule {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft, #eef6ff);
+  color: var(--brand);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.shift-date {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.transfer-boundary {
+  margin-bottom: 8px;
+  padding: 9px 14px;
+  border: 1px solid #d8e4f2;
+  border-radius: 8px;
+  background: #f3f8ff;
+  color: #31547a;
+  font-size: 13px;
 }
 
 .media-flags {

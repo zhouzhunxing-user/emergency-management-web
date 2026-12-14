@@ -153,6 +153,15 @@ export function registerDynamicRoutes() {
       meta: { title: '信息记录', module: '应急值守' },
     })
   }
+  // 通信受理同样承担工作台待办的落地页，菜单未注册时补兜底，避免 /duty/communications 落到 /403
+  if (!pages.some(({ node }) => node.route === '/duty/communications')) {
+    router.addRoute('RootLayout', {
+      path: 'duty/communications',
+      name: 'DutyCommunicationsFallback',
+      component: () => import('@/views/duty/CommunicationView.vue'),
+      meta: { title: '通信受理', module: '应急值守' },
+    })
+  }
   dynamicRoutesReady = true
 }
 

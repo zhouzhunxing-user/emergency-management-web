@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import DutyComplaintStatusBar from './components/DutyComplaintStatusBar.vue'
 import {
   actOnComplaint,
   complaintActions,
@@ -27,8 +28,11 @@ import {
   callbackLabel,
   callbackTagType,
   complaintIntegrationBadge,
+  complaintSla,
   hasCallback,
   hasRevisit,
+  isPendingAccept,
+  isProcessing,
   revisitReady,
   satisfactionText,
   showRevisit as revisitVisible,
@@ -62,6 +66,16 @@ const saving = ref(false)
 const lookupCode = ref('')
 const mode = ref<VoiceIntegrationMode>()
 const simulateBusy = ref(false)
+/** SLA 倒计时刷新锚点，每分钟推进一次即可 */
+const slaNow = ref(Date.now())
+let slaTimer: number | undefined
+type StatKey = 'ALL' | 'PENDING' | 'PROCESSING' | 'SOON' | 'OVERDUE' | 'CLOSED'
+const statFilter = ref<StatKey>('ALL')
+
+/* --------------------------------------------------------- 模拟收单回执 */
+const receipt = ref<Complaint>()
+const receiptSeconds = ref(10)
+let receiptTimer: number | undefined
 
 /* ------------------------------------------------------------- 直接登记 */
 const directVisible = ref(false)
@@ -104,6 +118,62 @@ const canWork = computed(
     auth.hasPermission('emg:duty:complaint:work') &&
     auth.userInfo?.user.userId === detail.value?.ticket.assigneeId,
 )
+
+/** 单条工单 SLA 展示态 */
+function slaOf(row: Complaint) {
+  return complaintSla(row, slaNow.value)
+}
+
+/** 对外状态条计数：基于当前已加载列表，保证与表格口径一致 */
+const statItems = computed(() => {
+  const counts = { PENDING: 0, PROCESSING: 0, SOON: 0, OVERDUE: 0, CLOSED: 0 }
+  for (const row of rows.value) {
+    const sla = slaOf(row)
+    if (row.status === 'CLOSED') counts.CLOSED += 1
+    if (isPendingAccept(row.status)) counts.PENDING += 1
+    if (isProcessing(row.status)) counts.PROCESSING += 1
+    if (sla.soon) counts.SOON += 1
+    if (sla.overdue) counts.OVERDUE += 1
+  }
+  return [
+    { key: 'ALL' as StatKey, label: '全部', count: rows.value.length },
+    { key: 'PENDING' as StatKey, label: '待受理', count: counts.PENDING },
+    { key: 'PROCESSING' as StatKey, label: '办理中', count: counts.PROCESSING },
+    { key: 'SOON' as StatKey, label: '即将超时', count: counts.SOON },
+    { key: 'OVERDUE' as StatKey, label: '已超时', count: counts.OVERDUE },
+    { key: 'CLOSED' as StatKey, label: '已办结', count: counts.CLOSED },
+  ]
+})
+
+const displayRows = computed(() => {
+  switch (statFilter.value) {
+    case 'PENDING':
+      return rows.value.filter((row) => isPendingAccept(row.status))
+    case 'PROCESSING':
+      return rows.value.filter((row) => isProcessing(row.status))
+    case 'SOON':
+      return rows.value.filter((row) => slaOf(row).soon)
+    case 'OVERDUE':
+      return rows.value.filter((row) => slaOf(row).overdue)
+    case 'CLOSED':
+      return rows.value.filter((row) => row.status === 'CLOSED')
+    default:
+      return rows.value
+  }
+})
+
+function applyStat(key: StatKey) {
+  statFilter.value = key
+  if (key !== 'ALL' && status.value) status.value = ''
+  page.value = 1
+  void load()
+}
+
+function onStatusChange() {
+  statFilter.value = 'ALL'
+  search()
+}
+
 const availableActions = computed<ComplaintAction[]>(() => {
   const state = detail.value?.ticket.status
   const actions: ComplaintAction[] = []
@@ -175,6 +245,7 @@ function resetFilters() {
   status.value = ''
   keywordInput.value = ''
   keyword.value = ''
+  statFilter.value = 'ALL'
   page.value = 1
   void load()
 }
@@ -389,20 +460,50 @@ async function saveDirect() {
   }
 }
 
-/** 模拟接收 96122 工单：仅模拟模式可用，落库来源如实标注为模拟 */
+/** 模拟接收客服工单：仅模拟模式可用，落库来源如实标注为模拟 */
 async function simulatePush() {
   if (!canSimulate.value || simulateBusy.value) return
   simulateBusy.value = true
   try {
     const result = await simulateComplaintPush()
-    ElMessage.success('已模拟接收 96122 工单，未真正对接客服系统')
+    ElMessage.success('已模拟接收客服工单，未真正对接客服系统')
     await load()
-    if (result?.ticket) open(result.ticket)
+    if (result?.ticket) showReceipt(result.ticket)
   } catch {
     /* API 提示 */
   } finally {
     simulateBusy.value = false
   }
+}
+
+/** 轻量收单回执：10 秒倒计时，期间可直接受理查看 */
+function showReceipt(ticket: Complaint) {
+  clearReceiptTimer()
+  receipt.value = ticket
+  receiptSeconds.value = 10
+  receiptTimer = window.setInterval(() => {
+    receiptSeconds.value -= 1
+    if (receiptSeconds.value <= 0) clearReceipt()
+  }, 1000)
+}
+
+function clearReceiptTimer() {
+  if (receiptTimer) window.clearInterval(receiptTimer)
+  receiptTimer = undefined
+}
+
+function clearReceipt() {
+  clearReceiptTimer()
+  receipt.value = undefined
+  receiptSeconds.value = 10
+}
+
+/** 回执「立即受理查看」：关闭回执并直接打开详情抽屉 */
+function openReceipt() {
+  const ticket = receipt.value
+  if (!ticket) return
+  clearReceipt()
+  open(ticket)
 }
 
 function openIntegrationImport() {
@@ -424,6 +525,8 @@ watch(
     detail.value = undefined
     lookupCode.value = ''
     directVisible.value = false
+    statFilter.value = 'ALL'
+    clearReceipt()
     ++detailRequest
     resetAction()
     rows.value = []
@@ -435,6 +538,14 @@ watch(
 onMounted(() => {
   syncFocus()
   void loadMode()
+  slaTimer = window.setInterval(() => {
+    slaNow.value = Date.now()
+  }, 60_000)
+})
+onBeforeUnmount(() => {
+  if (slaTimer) window.clearInterval(slaTimer)
+  slaTimer = undefined
+  clearReceiptTimer()
 })
 
 // 供外部（含单测）按工单打开详情抽屉、或从通信受理带入来电信息直接转投诉
@@ -443,30 +554,40 @@ defineExpose({ open, openDirect })
 
 <template>
   <section class="complaints-panel">
+    <DutyComplaintStatusBar
+      :badge="badge"
+      :can-simulate="canSimulate"
+      :can-import="canImport"
+      :loading="simulateBusy"
+      :read-only="auth.readOnly"
+      @simulate="simulatePush"
+      @import="openIntegrationImport"
+    />
     <div class="complaint-intro">
       <div class="intro-main">
-        <strong>投诉工单</strong>
-        <span class="mode-pill" :class="`tone-${badge.tone}`">{{ badge.label }}</span>
-        <p>来电登记选择「投诉」即生成工单。处理进展在这里记录，原始受理内容可追溯至信息台账。</p>
+        <strong>客服工单</strong>
+        <p>外部客服工单接收（模拟/导入/直接登记）、SLA 监控与调查反馈统一在此办理，原始受理内容可追溯至信息台账。</p>
       </div>
       <RouterLink to="/complaints/progress" target="_blank" rel="noopener"
         >投诉人进度查询 ↗</RouterLink
       >
     </div>
+    <div class="stat-strip" role="group" aria-label="客服工单状态统计">
+      <button
+        v-for="item in statItems"
+        :key="item.key"
+        type="button"
+        class="stat-chip"
+        :class="[`stat-${item.key.toLowerCase()}`, { active: statFilter === item.key }]"
+        @click="applyStat(item.key)"
+      >
+        <span>{{ item.label }}</span>
+        <strong>{{ item.count }}</strong>
+      </button>
+    </div>
     <div class="filters">
       <el-button v-if="canRegister" type="primary" :icon="Plus" @click="openDirect"
         >登记投诉工单</el-button
-      >
-      <el-button
-        v-if="canSimulate"
-        type="warning"
-        plain
-        :loading="simulateBusy"
-        @click="simulatePush"
-        >模拟接收 96122 工单</el-button
-      >
-      <el-button v-if="canImport" link type="primary" :icon="Upload" @click="openIntegrationImport"
-        >外部接入批量导入 ↗</el-button
       >
       <el-select
         v-model="status"
@@ -474,7 +595,7 @@ defineExpose({ open, openDirect })
         clearable
         placeholder="全部状态"
         style="width: 132px"
-        @change="search"
+        @change="onStatusChange"
       >
         <el-option
           v-for="(label, value) in complaintStatuses"
@@ -501,7 +622,7 @@ defineExpose({ open, openDirect })
     <div class="complaint-table">
       <el-table
         v-loading="loading"
-        :data="rows"
+        :data="displayRows"
         row-key="complaintId"
         height="100%"
         stripe
@@ -523,6 +644,13 @@ defineExpose({ open, openDirect })
             formatDateTime(row.complaintTime)
           }}</template></el-table-column
         >
+        <el-table-column label="SLA" width="112">
+          <template #default="{ row }">
+            <el-tag size="small" effect="light" :type="slaOf(row).tone">{{
+              slaOf(row).label
+            }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="来源" width="112">
           <template #default="{ row }">
             <span>{{ sourceLabel(row) }}</span>
@@ -580,6 +708,22 @@ defineExpose({ open, openDirect })
         @change="load"
       />
     </div>
+
+    <transition name="receipt-slide">
+      <div v-if="receipt" class="receipt-card" role="status" aria-live="polite">
+        <div class="receipt-head">
+          <span class="receipt-dot"></span>
+          <strong>收到新的客服工单</strong>
+          <span class="receipt-count">{{ receiptSeconds }}s</span>
+        </div>
+        <div class="receipt-no">{{ receipt.complaintNo }}</div>
+        <p class="receipt-title">{{ receipt.title }}</p>
+        <div class="receipt-actions">
+          <el-button size="small" text @click="clearReceipt">稍后处理</el-button>
+          <el-button size="small" type="primary" @click="openReceipt">立即受理查看</el-button>
+        </div>
+      </div>
+    </transition>
 
     <el-dialog
       v-model="directVisible"
@@ -946,6 +1090,111 @@ defineExpose({ open, openDirect })
 .filters :deep(.el-button + .el-button),
 .ticket-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.stat-chip strong {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.stat-chip:hover {
+  border-color: #93c5fd;
+}
+.stat-chip.active {
+  border-color: var(--brand);
+  background: var(--primary-soft, #eef5ff);
+  color: var(--brand);
+}
+.stat-chip.active strong {
+  color: var(--brand);
+}
+.stat-chip.stat-soon {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+.stat-chip.stat-overdue {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+.stat-chip.stat-overdue strong,
+.stat-chip.stat-overdue span {
+  color: #b91c1c;
+}
+.receipt-card {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2200;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 42px rgb(15 33 59 / 18%);
+}
+.receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.receipt-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 4px rgb(16 185 129 / 16%);
+}
+.receipt-count {
+  margin-left: auto;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.receipt-no {
+  margin-top: 8px;
+  color: #64748b;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+}
+.receipt-title {
+  margin: 4px 0 10px;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.receipt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.receipt-slide-enter-active,
+.receipt-slide-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.receipt-slide-enter-from,
+.receipt-slide-leave-to {
+  opacity: 0;
+  transform: translateY(10px);
 }
 .complaint-table {
   flex: 1;

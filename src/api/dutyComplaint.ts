@@ -155,7 +155,7 @@ export function registerDirectComplaint(data: ComplaintDirectInput) {
   return request.post<ComplaintDetail>('/emgDutyComplaint/direct', data)
 }
 
-/** 模拟接收 96122 客服工单（仅模拟模式可用，落库如实标记 SIMULATED） */
+/** 模拟接收客服工单（仅模拟模式可用，落库如实标记 SIMULATED） */
 export function simulateComplaintPush() {
   return request.post<ComplaintDetail>('/emgDutyComplaint/simulate-push', {})
 }

@@ -287,7 +287,7 @@ function createMockRecords(): PreviewRecord[] {
     createRecord(6, 'WEATHER', '大风蓝色预警接收确认', 'SYSTEM', 'COMPLETED', 3, 3, false),
     createRecord(7, 'EQUIPMENT', '监控中心大屏异常维护', 'PATROL', 'COMPLETED', 4, 4, false),
     createRecord(8, 'ZERO', '京石公司基层零报告', 'MANUAL', 'ARCHIVED', 3, 3, false),
-    createRecord(9, 'PHONE', '96122转接道路咨询', 'VOICE', 'PENDING', 3, 5, false),
+    createRecord(9, 'PHONE', '客服热线转接道路咨询', 'VOICE', 'PENDING', 3, 5, false),
   ]
 }
 

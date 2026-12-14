@@ -24,6 +24,7 @@ export const SOURCE_OPTIONS = [
   { label: '保障任务', value: 'ASSURANCE' },
   { label: '转接咨诉', value: 'TRANSFER' },
   { label: '收发文', value: 'DOCUMENT' },
+  { label: '待登记来电', value: 'CALL' },
 ] as const
 
 export const STATUS_OPTIONS = [

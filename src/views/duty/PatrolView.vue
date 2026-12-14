@@ -9,6 +9,7 @@ import {
   createDutyPatrolTask,
   downloadDutyPatrolAttachment,
   getDutyAssigneeOptions,
+  getDutyHandoverShiftContext,
   getDutyPatrolStats,
   listDutyPatrolAttachments,
   listDutyPatrolTasks,
@@ -33,6 +34,7 @@ import type {
   DutyPatrolStats,
   DutyPatrolTask,
   DutyRecordType,
+  DutyShiftContext,
   DutyVideoIssue,
   DutyVideoQuality,
 } from '@/types/duty'
@@ -46,6 +48,11 @@ const compact = useCompactViewport()
 const loading = ref(false)
 const initialDate = typeof route.query.date === 'string' ? route.query.date : ''
 const date = ref(/^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : todayString())
+/** 查询口径：按日期 / 当前班次（班次软归属，跨零点按班次日期） */
+const rangeMode = ref<'date' | 'shift'>('date')
+const shiftContext = ref<DutyShiftContext>()
+/** 无排班时只在首次切换提示一次，避免每次刷新重复弹出 */
+let shiftFallbackWarned = false
 const tasks = ref<DutyPatrolTask[]>([])
 const users = ref<UserOption[]>([])
 const cameras = ref<DutyPatrolCamera[]>([])
@@ -204,9 +211,34 @@ onMounted(async () => {
   if (route.query.review === '1') statusFilter.value = 'PLAN_PENDING'
   void loadCameras()
   void loadUsers()
+  void loadShiftContext()
   await loadTasks()
   openRequestedTask()
 })
+
+async function loadShiftContext() {
+  try {
+    shiftContext.value = await getDutyHandoverShiftContext()
+  } catch {
+    shiftContext.value = undefined
+  }
+}
+
+const shiftReady = computed(
+  () => !!shiftContext.value?.ready && !!shiftContext.value?.shiftId,
+)
+
+function changeRangeMode() {
+  if (rangeMode.value === 'shift' && !shiftReady.value) {
+    if (!shiftFallbackWarned) {
+      shiftFallbackWarned = true
+      ElMessage.warning(
+        `${shiftContext.value?.hint || '当前班次未排班'}，已按当日日期查询巡查任务`,
+      )
+    }
+  }
+  void loadTasks()
+}
 
 /**
  * 从通知跳转过来时，按任务ID直接打开对应巡查任务。
@@ -267,7 +299,14 @@ async function loadTasks() {
   const sequence = ++loadSequence
   loading.value = true
   try {
-    const data = await listDutyPatrolTasks({ date: date.value })
+    // 本班次口径：优先按班次日期 + 班次ID查询，跨零点凌晨任务归前一日班次
+    const byShift = rangeMode.value === 'shift' && shiftReady.value
+    const data = byShift
+      ? await listDutyPatrolTasks({
+          shiftDate: shiftContext.value?.dutyDate || todayString(),
+          shiftId: shiftContext.value?.shiftId ?? undefined,
+        })
+      : await listDutyPatrolTasks({ date: date.value })
     if (sequence === loadSequence) tasks.value = data
   } catch {
     if (sequence === loadSequence) tasks.value = []
@@ -721,6 +760,7 @@ async function openStats() {
           type="date"
           value-format="YYYY-MM-DD"
           :clearable="false"
+          :disabled="rangeMode === 'shift'"
           class="date-filter"
           @change="loadTasks"
         />
@@ -791,6 +831,13 @@ async function openStats() {
     <AppWorkspaceCard v-if="sourceView === 'tasks'" :padded="false">
       <template #toolbar>
         <span class="card-title">巡查任务</span>
+        <el-radio-group v-model="rangeMode" size="small" aria-label="查询口径" @change="changeRangeMode">
+          <el-radio-button value="date">按日期</el-radio-button>
+          <el-radio-button value="shift">当前班次</el-radio-button>
+        </el-radio-group>
+        <el-tag v-if="rangeMode === 'shift'" size="small" effect="plain" type="info">
+          {{ shiftReady ? `本班次 ${shiftContext?.shiftName || ''} · ${shiftContext?.dutyDate || ''}` : '未排班 · 按当日查询' }}
+        </el-tag>
         <el-button
           v-if="canAssign"
           size="small"
@@ -860,6 +907,12 @@ async function openStats() {
           />
           <el-table-column v-if="!compact" label="计划时间" width="120">
             <template #default="{ row }">{{ formatDateTime(row.planTime) }}</template>
+          </el-table-column>
+          <el-table-column label="所属班次" width="118">
+            <template #default="{ row }">
+              <span class="shift-capsule">{{ row.shiftName || '未匹配班次' }}</span>
+              <small v-if="row.shiftDate" class="shift-date">{{ row.shiftDate }}</small>
+            </template>
           </el-table-column>
           <el-table-column label="巡查责任人" width="100">
             <template #default="{ row }">{{ row.ownerName || '-' }}</template>
@@ -1682,6 +1735,24 @@ async function openStats() {
 
 .date-filter {
   width: 150px;
+}
+
+.shift-capsule {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft, #eef6ff);
+  color: var(--brand);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.shift-date {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-4);
+  font-size: 11px;
 }
 
 /* 单行 44px 紧凑指标条 */

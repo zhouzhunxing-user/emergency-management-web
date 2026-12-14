@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, ArrowUp, PhoneFilled, VideoPause } from '@element-plus/icons-vue'
 import {
+  ArrowDown,
+  ArrowUp,
+  PhoneFilled,
+  VideoPause,
+  View,
+} from '@element-plus/icons-vue'
+import {
+  getVoiceDetail,
   voiceDirections,
   type VoiceCall,
   type VoiceControlAction,
+  type VoiceDetail,
 } from '@/api/dutyVoice'
 import {
   availableCallActions,
@@ -27,12 +35,20 @@ const emit = defineEmits<{
   answer: [callId: number]
   hangup: [callId: number]
   control: [payload: { callId: number; action: VoiceControlAction; remark?: string }]
+  /** 打开悬浮来电弹屏，查看当前通话并继续分流 */
+  popup: [call: VoiceCall]
+  /** 控制室点击「结束并登记」后请父级打开该通话的登记弹窗 */
+  register: [callId: number]
 }>()
 
 const collapsed = ref(false)
 const forceVisible = ref(false)
 const forceRemark = ref('')
 const forceCall = ref<VoiceCall>()
+
+/** 本地静音 / 保持：目前由坐席终端本地生效，不改动后端会话 */
+const mutedIds = ref<number[]>([])
+const heldIds = ref<number[]>([])
 
 const forceReasonInvalid = computed(() => !forceDisconnectReady(forceRemark.value))
 
@@ -56,6 +72,25 @@ function counterpart(call: VoiceCall) {
   return call.callerName || call.contactNumber || '未知号码'
 }
 
+function isGroup(call: VoiceCall) {
+  return call.callDirection === 'CONFERENCE' || call.callDirection === 'GROUP_CALL'
+}
+
+function toggleLocal(kind: 'muted' | 'held', callId: number) {
+  const list = kind === 'muted' ? mutedIds : heldIds
+  list.value = list.value.includes(callId)
+    ? list.value.filter((id) => id !== callId)
+    : [...list.value, callId]
+}
+
+function isMuted(callId: number) {
+  return mutedIds.value.includes(callId)
+}
+
+function isHeld(callId: number) {
+  return heldIds.value.includes(callId)
+}
+
 function openForce(call: VoiceCall) {
   if (!props.canMonitor || props.readOnly) return
   forceCall.value = call
@@ -77,74 +112,170 @@ function confirmForce() {
   })
   forceVisible.value = false
 }
+
+/* --------------------------------------------- 多人会议 / 群呼可视化控制室 */
+const roomVisible = ref(false)
+const roomCall = ref<VoiceCall>()
+const roomDetail = ref<VoiceDetail>()
+const roomLoading = ref(false)
+const roomMuted = ref<string[]>([])
+let roomRequest = 0
+
+async function openControlRoom(call: VoiceCall) {
+  roomCall.value = call
+  roomDetail.value = undefined
+  roomMuted.value = []
+  roomVisible.value = true
+  const token = ++roomRequest
+  roomLoading.value = true
+  try {
+    const detail = await getVoiceDetail(call.callId)
+    if (token === roomRequest) roomDetail.value = detail
+  } catch {
+    if (token === roomRequest) roomDetail.value = undefined
+  } finally {
+    if (token === roomRequest) roomLoading.value = false
+  }
+}
+
+function toggleRoomMute(phone: string) {
+  roomMuted.value = roomMuted.value.includes(phone)
+    ? roomMuted.value.filter((item) => item !== phone)
+    : [...roomMuted.value, phone]
+}
+
+function muteAllRoom() {
+  const all = (roomDetail.value?.participants ?? []).map((item) => item.phone)
+  roomMuted.value = roomMuted.value.length === all.length ? [] : all
+}
+
+/** 结束并登记：先挂断，再请求父级打开该通话的登记弹窗 */
+function endAndRegister() {
+  const call = roomCall.value
+  if (!call) return
+  emit('hangup', call.callId)
+  roomVisible.value = false
+  emit('register', call.callId)
+}
+
+function roomElapsed() {
+  const call = roomCall.value
+  if (!call) return '00:00'
+  return formatCallTimer(callElapsedSeconds(call, props.now))
+}
 </script>
 
 <template>
-  <div v-if="calls.length" class="active-calls">
-    <div class="active-head">
+  <div v-if="calls.length" class="active-console">
+    <div class="console-head">
       <span class="active-dot" aria-hidden="true" />
       <strong>在线通话 {{ calls.length }} 通</strong>
-      <span class="active-hint">实时监控响铃与通话中的会话</span>
+      <span class="console-hint">实时监控响铃与通话中的会话</span>
       <el-button link :icon="collapsed ? ArrowDown : ArrowUp" @click="collapsed = !collapsed">
         {{ collapsed ? '展开' : '收起' }}
       </el-button>
     </div>
-    <div v-show="!collapsed" class="active-body">
-      <div v-for="call in calls" :key="call.callId" class="active-row">
-        <el-tag
-          size="small"
-          :type="call.voiceState === 'RINGING' ? 'danger' : 'success'"
-          effect="light"
-        >
-          {{ call.voiceState === 'RINGING' ? '响铃' : '通话中' }}
-        </el-tag>
-        <span class="direction">{{ voiceDirections[call.callDirection || 'INBOUND'] }}</span>
-        <strong class="peer">{{ counterpart(call) }}</strong>
-        <span class="number">{{ call.contactNumber || '—' }}</span>
-        <span class="timer">{{ elapsed(call) }}</span>
-        <span class="receiver">受理：{{ call.receiverName || '—' }}</span>
-        <div class="row-actions">
-          <el-button
-            v-if="call.voiceState === 'RINGING' && canOperate"
-            type="primary"
-            size="small"
-            link
-            :icon="PhoneFilled"
-            @click="emit('answer', call.callId)"
-            >接听</el-button
-          >
-          <el-button
-            v-if="(call.voiceState === 'RINGING' || call.voiceState === 'ACTIVE') && canOperate"
-            size="small"
-            link
-            type="danger"
-            @click="emit('hangup', call.callId)"
-            >挂断</el-button
-          >
+    <div v-show="!collapsed" class="call-wall">
+      <article
+        v-for="call in calls"
+        :key="call.callId"
+        class="call-card"
+        :class="{ ringing: call.voiceState === 'RINGING' }"
+      >
+        <div class="card-main">
+          <div class="card-tags">
+            <el-tag
+              size="small"
+              :type="call.voiceState === 'RINGING' ? 'danger' : 'success'"
+              effect="light"
+            >
+              {{ call.voiceState === 'RINGING' ? '响铃' : '通话中' }}
+            </el-tag>
+            <span class="direction">{{ voiceDirections[call.callDirection || 'INBOUND'] }}</span>
+            <span class="receiver">受理：{{ call.receiverName || '—' }}</span>
+          </div>
+          <div class="wave" aria-hidden="true">
+            <span v-for="index in 12" :key="index" :style="{ animationDelay: `${index * 0.08}s` }" />
+          </div>
+          <strong class="peer">{{ counterpart(call) }}</strong>
+          <span class="number">{{ call.contactNumber || '—' }}</span>
+          <span class="timer">{{ elapsed(call) }}</span>
+        </div>
+
+        <div class="card-keys">
+          <template v-if="call.voiceState === 'RINGING'">
+            <button v-if="canOperate" type="button" class="key key-listen" @click="emit('answer', call.callId)">
+              <el-icon><PhoneFilled /></el-icon>接听
+            </button>
+            <button v-if="canOperate" type="button" class="key key-reject" @click="emit('hangup', call.callId)">
+              拒接
+            </button>
+            <button type="button" class="key key-ghost" @click="emit('popup', call)">
+              <el-icon><View /></el-icon>弹屏
+            </button>
+          </template>
+          <template v-else-if="call.voiceState === 'ACTIVE'">
+            <button
+              v-if="canOperate"
+              type="button"
+              class="key key-ghost"
+              :class="{ on: isMuted(call.callId) }"
+              @click="toggleLocal('muted', call.callId)"
+            >
+              {{ isMuted(call.callId) ? '取消静音' : '静音' }}
+            </button>
+            <button
+              v-if="canOperate"
+              type="button"
+              class="key key-ghost"
+              :class="{ on: isHeld(call.callId) }"
+              @click="toggleLocal('held', call.callId)"
+            >
+              {{ isHeld(call.callId) ? '恢复' : '保持' }}
+            </button>
+            <button
+              v-if="isGroup(call)"
+              type="button"
+              class="key key-ghost"
+              @click="openControlRoom(call)"
+            >
+              控制室
+            </button>
+            <button v-else type="button" class="key key-ghost" @click="emit('popup', call)">
+              <el-icon><View /></el-icon>弹屏
+            </button>
+            <button
+              v-if="canOperate"
+              type="button"
+              class="key key-hangup"
+              @click="emit('hangup', call.callId)"
+            >
+              挂断
+            </button>
+          </template>
+
+          <span v-if="showMonitor(call)" class="monitor-divider" aria-hidden="true" />
           <template v-if="showMonitor(call)">
-            <el-button
-              size="small"
-              link
+            <button
+              type="button"
+              class="key key-ghost"
               @click="emit('control', { callId: call.callId, action: 'MONITOR' })"
-              >监听</el-button
             >
-            <el-button
-              size="small"
-              link
+              监听
+            </button>
+            <button
+              type="button"
+              class="key key-ghost"
               @click="emit('control', { callId: call.callId, action: 'BARGE_IN' })"
-              >强插</el-button
             >
-            <el-button
-              size="small"
-              link
-              type="danger"
-              :icon="VideoPause"
-              @click="openForce(call)"
-              >强拆</el-button
-            >
+              强插
+            </button>
+            <button type="button" class="key key-danger-ghost" @click="openForce(call)">
+              <el-icon><VideoPause /></el-icon>强拆
+            </button>
           </template>
         </div>
-      </div>
+      </article>
     </div>
 
     <el-dialog
@@ -173,29 +304,81 @@ function confirmForce() {
         </el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="roomVisible" title="会商控制室" size="var(--drawer-md)" :close-on-click-modal="false">
+      <div v-if="roomCall" class="control-room">
+        <div class="room-bar">
+          <div class="room-title">
+            <strong>{{ roomCall.callerName || '调度会议' }}</strong>
+            <span class="room-topic">{{ roomCall.callSummary || '多人会商 / 群呼调度' }}</span>
+          </div>
+          <div class="room-meta">
+            <span class="room-timer">{{ roomElapsed() }}</span>
+            <span class="room-count">{{ roomCall.participantCount }} 人在线</span>
+          </div>
+          <div class="room-actions">
+            <el-button size="small" plain @click="muteAllRoom">
+              {{ roomMuted.length ? '解除全员静音' : '全员静音' }}
+            </el-button>
+            <el-button size="small" type="success" @click="endAndRegister">结束并登记</el-button>
+          </div>
+        </div>
+
+        <div v-loading="roomLoading" class="room-grid">
+          <div
+            v-for="person in roomDetail?.participants ?? []"
+            :key="person.phone"
+            class="person-card"
+            :class="{ muted: roomMuted.includes(person.phone) }"
+          >
+            <span class="person-avatar">{{ (person.name || person.phone || '会').slice(0, 1) }}</span>
+            <div class="person-info">
+              <strong>{{ person.name || '参会人' }}</strong>
+              <span>{{ person.dept || '参会单位' }}</span>
+              <small>{{ person.phone }}</small>
+            </div>
+            <div class="person-side">
+              <el-tag size="small" effect="light" :type="roomMuted.includes(person.phone) ? 'info' : 'success'">
+                {{ roomMuted.includes(person.phone) ? '已静音' : '已接入' }}
+              </el-tag>
+              <el-button link size="small" @click="toggleRoomMute(person.phone)">
+                {{ roomMuted.includes(person.phone) ? '解除' : '静音' }}
+              </el-button>
+            </div>
+          </div>
+          <div v-if="!roomLoading && !(roomDetail?.participants ?? []).length" class="room-empty">
+            暂无参会人明细
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="roomVisible = false">关闭</el-button>
+        <el-button type="success" @click="endAndRegister">结束并登记</el-button>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
 <style scoped>
-.active-calls {
+.active-console {
   flex: 0 0 auto;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: #fff;
 }
 
-.active-head {
+.console-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   height: 34px;
   padding: 0 var(--space-3);
   border-bottom: 1px solid var(--line-2);
-  font-size: 12.5px;
   color: var(--ink-2);
+  font-size: 12.5px;
 }
 
-.active-head strong {
+.console-head strong {
   font-size: 12.5px;
 }
 
@@ -207,31 +390,49 @@ function confirmForce() {
   box-shadow: 0 0 0 3px rgb(22 163 74 / 12%);
 }
 
-.active-hint {
+.console-hint {
   color: var(--ink-4);
   font-size: 12px;
 }
 
-.active-head :deep(.el-button) {
+.console-head :deep(.el-button) {
   margin-left: auto;
 }
 
-.active-body {
+/* 卡片墙：默认露出 2 路，更多通话在内部滚动，不撑爆下方记录表 */
+.call-wall {
   display: grid;
   gap: 1px;
-  background: var(--line-3);
-  /* 多通并发时只让监控条内部滚动，不撑爆下方记录表 */
-  max-height: 180px;
+  max-height: 168px;
   overflow-y: auto;
+  background: var(--line-3);
 }
 
-.active-row {
+.call-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px var(--space-3);
+  background: #fff;
+}
+
+.call-card.ringing {
+  background: #fffbeb;
+}
+
+.card-main {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px var(--space-3);
-  background: #fff;
-  font-size: 12.5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.card-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 
 .direction,
@@ -242,13 +443,42 @@ function confirmForce() {
   white-space: nowrap;
 }
 
+.wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.wave span {
+  width: 2.5px;
+  height: 40%;
+  border-radius: 2px;
+  background: #34d399;
+  animation: wave-bounce 0.9s ease-in-out infinite;
+}
+
+@keyframes wave-bounce {
+  0%,
+  100% {
+    height: 30%;
+    opacity: 0.6;
+  }
+
+  50% {
+    height: 100%;
+    opacity: 1;
+  }
+}
+
 .peer {
-  color: var(--ink);
-  font-weight: 500;
   max-width: 200px;
   overflow: hidden;
-  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 500;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .timer {
@@ -256,24 +486,215 @@ function confirmForce() {
   border-radius: 4px;
   background: var(--brand-soft, #eef6ff);
   color: var(--brand);
+  font-family: var(--num-font);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
 
-.row-actions {
+.card-keys {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   margin-left: auto;
+  flex: 0 0 auto;
 }
 
-.row-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.key:hover {
+  border-color: #b9c6d6;
+  background: #f6f9fc;
+}
+
+.key.on {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.key-listen {
+  border: 0;
+  background: #10b981;
+  color: #fff;
+}
+
+.key-listen:hover {
+  background: #0ea371;
+}
+
+.key-reject,
+.key-hangup {
+  border: 0;
+  background: #f87171;
+  color: #fff;
+}
+
+.key-reject:hover,
+.key-hangup:hover {
+  background: #ef6464;
+}
+
+.key-danger-ghost {
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
+.key-ghost {
+  background: #f8fafc;
+}
+
+.monitor-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--line-2);
+  margin: 0 2px;
 }
 
 .force-tip {
   margin: 0 0 var(--space-2);
   color: var(--ink-3);
   font-size: 13px;
+}
+
+/* ------------------------------------------------------------- 会商控制室 */
+.control-room {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.room-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0f213b 0%, #173054 100%);
+  color: #e6eefb;
+}
+
+.room-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.room-title strong {
+  font-size: 14px;
+}
+
+.room-topic {
+  color: #9fb2cf;
+  font-size: 11.5px;
+}
+
+.room-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.room-timer {
+  font-family: var(--num-font);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: #7ef0c1;
+}
+
+.room-count {
+  color: #9fb2cf;
+  font-size: 12px;
+}
+
+.room-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.room-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  min-height: 160px;
+}
+
+.person-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.person-card.muted {
+  opacity: 0.72;
+}
+
+.person-avatar {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--brand-soft, #eef6ff);
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.person-info {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.person-info strong {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.person-info span,
+.person-info small {
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.room-empty {
+  grid-column: 1 / -1;
+  padding: 36px 0;
+  color: var(--ink-4);
+  font-size: 12.5px;
+  text-align: center;
 }
 </style>

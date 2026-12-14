@@ -23,7 +23,7 @@ const emit = defineEmits<{
       {{
         readOnly
           ? '含下级监管视图只读，可查看客服受理记录'
-          : '96122 客服工单按来源与回写状态如实标注，未接入时仅支持模拟与手工导入'
+          : '客服工单按来源与回写状态如实标注，未接入时仅支持模拟与手工导入'
       }}
     </span>
     <div class="bar-actions">
@@ -33,7 +33,7 @@ const emit = defineEmits<{
         plain
         :loading="loading"
         @click="emit('simulate')"
-        >模拟接收 96122 工单</el-button
+        >模拟接收客服工单</el-button
       >
       <el-button v-if="canImport" link type="primary" :icon="Upload" @click="emit('import')"
         >外部接入批量导入 ↗</el-button

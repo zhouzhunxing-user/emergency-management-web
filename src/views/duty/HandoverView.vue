@@ -44,10 +44,14 @@ import AppPagination from '@/components/common/AppPagination.vue'
 import { getSourceLabel, getStatusLabel } from '@/config/duty'
 import { formatDateTime } from '@/utils/format'
 
-type HandoverItemLike = Pick<
-  DutyHandoverItem,
-  'source' | 'recordId' | 'sourceRefId' | 'manualFlag' | 'recordStatus'
->
+type HandoverItemLike = {
+  source: DutyHandoverItem['source'] | 'CALL'
+  recordId: number | null
+  sourceRefId: number | null
+  manualFlag: boolean
+  /** 待登记来电以 WAITING 标记状态 */
+  recordStatus: string | null
+}
 
 const PATROL_TODO_STATUS: Record<string, string> = {
   TODO: '待执行',
@@ -67,6 +71,7 @@ function itemSourceLabel(item: HandoverItemLike) {
 }
 
 function itemStatusLabel(item: HandoverItemLike) {
+  if (item.source === 'CALL' && item.recordStatus === 'WAITING') return '待登记'
   return isPatrolTodo(item)
     ? (PATROL_TODO_STATUS[item.recordStatus ?? ''] ?? item.recordStatus ?? '-')
     : getStatusLabel(item.recordStatus)
@@ -844,6 +849,9 @@ async function openDetail(id: number) {
 }
 
 function currentStatusText(item: DutyHandoverItem) {
+  if (item.source === 'CALL') {
+    return item.recordId ? getStatusLabel(item.currentRecordStatus ?? null) : '待登记来电'
+  }
   if (!item.recordId) return '手工补充，无关联台账'
   if (!item.currentRecordStatus) return '关联台账不可用'
   return item.currentReviewStatus === 'RETURNED'
@@ -886,6 +894,10 @@ function openRecord(item: DutyHandoverItem) {
     void router.push({ path: '/duty/patrols' })
     return
   }
+  if (item.source === 'CALL') {
+    void router.push({ path: '/duty/communications', query: { tab: 'VOICE', callStatus: 'WAITING' } })
+    return
+  }
   if (item.recordId && item.currentRecordStatus) {
     void router.push({ path: '/duty/records', query: { recordId: String(item.recordId) } })
   }
@@ -898,6 +910,12 @@ const handoverGroups = computed(() => {
     { key: 'PATROL', label: '未巡查', count: 0, path: '/duty/patrols' },
     { key: 'ASSURANCE', label: '保障任务', count: 0, path: '/duty/assurance' },
     { key: 'TRANSFER', label: '转接咨诉', count: 0, path: '/duty/communications?tab=TRANSFER' },
+    {
+      key: 'CALL',
+      label: '待登记来电',
+      count: 0,
+      path: '/duty/communications?tab=VOICE&callStatus=WAITING',
+    },
     { key: 'DOCUMENT', label: '待办公文', count: 0, path: '/duty/records?documents=1' },
   ]
   const map = new Map(groups.map((group) => [group.key, group]))

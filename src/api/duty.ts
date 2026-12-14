@@ -118,6 +118,8 @@ export function listDutyCalls(params: {
   keyword?: string
   contactNumber?: string
   missingNumber?: boolean
+  shiftDate?: string
+  shiftId?: number
   page: number
   size: number
 }) {
@@ -161,10 +163,17 @@ export function ignoreDutyCall(callId: number, remark?: string) {
   return request.post<void>(`/emgDutyCall/${callId}/ignore`, remark ? { remark } : {})
 }
 
-export function listDutyPatrolTasks(params: { date?: string; taskStatus?: string }) {
+export function listDutyPatrolTasks(params: {
+  date?: string
+  taskStatus?: string
+  shiftDate?: string
+  shiftId?: number
+}) {
   const search = new URLSearchParams()
   if (params.date) search.set('date', params.date)
   if (params.taskStatus) search.set('taskStatus', params.taskStatus)
+  if (params.shiftDate) search.set('shiftDate', params.shiftDate)
+  if (params.shiftId) search.set('shiftId', String(params.shiftId))
   const query = search.toString()
   return request.get<DutyPatrolTask[]>(`/emgDutyPatrol/list${query ? `?${query}` : ''}`)
 }
