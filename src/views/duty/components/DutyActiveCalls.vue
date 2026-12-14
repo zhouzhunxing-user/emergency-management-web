@@ -26,6 +26,8 @@ const props = defineProps<{
   calls: VoiceCall[]
   canCall: boolean
   canMonitor: boolean
+  /** 是否有来电登记权限：只读视图或无登记权时会商控制室不提供「结束并登记」 */
+  canRegister: boolean
   readOnly: boolean
   /** 父级每秒推进的时间戳，用于通话秒表 */
   now: number
@@ -37,8 +39,8 @@ const emit = defineEmits<{
   control: [payload: { callId: number; action: VoiceControlAction; remark?: string }]
   /** 打开悬浮来电弹屏，查看当前通话并继续分流 */
   popup: [call: VoiceCall]
-  /** 控制室点击「结束并登记」后请父级打开该通话的登记弹窗 */
-  register: [callId: number]
+  /** 控制室点击「结束并登记」后请父级打开该通话的登记弹窗，直接携带通话对象避免挂断刷新后丢失 */
+  register: [call: VoiceCall]
 }>()
 
 const collapsed = ref(false)
@@ -64,6 +66,9 @@ function showMonitor(call: VoiceCall) {
 
 /** 只读视图仍可查看在线通话，但不显示接听/挂断 */
 const canOperate = computed(() => props.canCall && !props.readOnly)
+
+/** 会商控制室「结束并登记」：必须同时具备操作权与来电登记权 */
+const canEndAndRegister = computed(() => canOperate.value && props.canRegister)
 
 function counterpart(call: VoiceCall) {
   if (call.callDirection === 'CONFERENCE' || call.callDirection === 'GROUP_CALL') {
@@ -149,13 +154,13 @@ function muteAllRoom() {
   roomMuted.value = roomMuted.value.length === all.length ? [] : all
 }
 
-/** 结束并登记：先挂断，再请求父级打开该通话的登记弹窗 */
+/** 结束并登记：先挂断，再请求父级打开该通话的登记弹窗；直接携带通话对象防止挂断刷新后找不到 */
 function endAndRegister() {
   const call = roomCall.value
-  if (!call) return
+  if (!call || !canEndAndRegister.value) return
   emit('hangup', call.callId)
   roomVisible.value = false
-  emit('register', call.callId)
+  emit('register', call)
 }
 
 function roomElapsed() {
@@ -317,10 +322,16 @@ function roomElapsed() {
             <span class="room-count">{{ roomCall.participantCount }} 人在线</span>
           </div>
           <div class="room-actions">
-            <el-button size="small" plain @click="muteAllRoom">
+            <el-button v-if="canOperate" size="small" plain @click="muteAllRoom">
               {{ roomMuted.length ? '解除全员静音' : '全员静音' }}
             </el-button>
-            <el-button size="small" type="success" @click="endAndRegister">结束并登记</el-button>
+            <el-button
+              v-if="canEndAndRegister"
+              size="small"
+              type="success"
+              @click="endAndRegister"
+              >结束并登记</el-button
+            >
           </div>
         </div>
 
@@ -341,7 +352,7 @@ function roomElapsed() {
               <el-tag size="small" effect="light" :type="roomMuted.includes(person.phone) ? 'info' : 'success'">
                 {{ roomMuted.includes(person.phone) ? '已静音' : '已接入' }}
               </el-tag>
-              <el-button link size="small" @click="toggleRoomMute(person.phone)">
+              <el-button v-if="canOperate" link size="small" @click="toggleRoomMute(person.phone)">
                 {{ roomMuted.includes(person.phone) ? '解除' : '静音' }}
               </el-button>
             </div>
@@ -353,7 +364,9 @@ function roomElapsed() {
       </div>
       <template #footer>
         <el-button @click="roomVisible = false">关闭</el-button>
-        <el-button type="success" @click="endAndRegister">结束并登记</el-button>
+        <el-button v-if="canEndAndRegister" type="success" @click="endAndRegister"
+          >结束并登记</el-button
+        >
       </template>
     </el-drawer>
   </div>

@@ -566,9 +566,12 @@ function openCallPopup(call: VoiceCall) {
   popupDetail.value = null
 }
 
-/** 会商控制室「结束并登记」：定位该通话并打开登记弹窗 */
-function openRegisterFromActive(callId: number) {
+/** 会商控制室「结束并登记」：优先使用子组件直接传入的通话对象，兼容按 callId 回查，避免挂断刷新后丢失 */
+function openRegisterFromActive(callOrId: VoiceCall | number) {
+  if (!canRegister.value) return
+  const callId = typeof callOrId === 'number' ? callOrId : callOrId.callId
   const call =
+    (typeof callOrId === 'number' ? undefined : callOrId) ??
     activeCalls.value.find((item) => item.callId === callId) ??
     (calls.value.find((item) => item.callId === callId) as unknown as VoiceCall | undefined)
   if (call) openRegister(call as unknown as DutyCall)
@@ -938,6 +941,7 @@ function directionTagType(row: DutyCall) {
         :calls="activeCalls"
         :can-call="canCall"
         :can-monitor="canMonitor"
+        :can-register="canRegister"
         :read-only="authStore.readOnly"
         :now="now"
         @answer="handleAnswer"
