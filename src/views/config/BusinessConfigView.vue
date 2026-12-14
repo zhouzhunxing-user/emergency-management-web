@@ -39,6 +39,7 @@ import EvalSettingPanel from './panels/EvalSettingPanel.vue'
 import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
 import IntegrationPanel from './IntegrationPanel.vue'
+import ScheduledJobsPanel from './ScheduledJobsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
@@ -93,6 +94,7 @@ const activeTab = ref<
   | 'template'
   | 'plan'
   | 'integration'
+  | 'scheduler'
   | 'evalIndicator'
   | 'evalSetting'
 >('shifts')
@@ -117,6 +119,7 @@ const planSettings = ref<InstanceType<typeof PlanSettingsPanel>>()
 const resourceSettings = ref<InstanceType<typeof ResourceSettingsPanel>>()
 const templatePanel = ref<InstanceType<typeof TemplatePanel>>()
 const integrationPanel = ref<InstanceType<typeof IntegrationPanel>>()
+const scheduledJobsPanel = ref<InstanceType<typeof ScheduledJobsPanel>>()
 const shifts = ref<DutyShift[]>([])
 const specialDates = ref<DutySpecialDate[]>([])
 const groups = ref<DutyGroup[]>([])
@@ -161,6 +164,7 @@ type ConfigTabName =
   | 'template'
   | 'plan'
   | 'integration'
+  | 'scheduler'
   | 'evalIndicator'
   | 'evalSetting'
 
@@ -223,6 +227,12 @@ const CONFIG_TABS: ConfigTab[] = [
     label: '外部接入',
     group: 'integration',
     perm: 'emg:config:integration:view',
+  },
+  {
+    name: 'scheduler',
+    label: '定时任务',
+    group: 'integration',
+    perms: ['emg:config:job:view', 'emg:config:job:edit', 'emg:config:job:run'],
   },
 ]
 
@@ -467,6 +477,10 @@ async function refreshAll() {
   }
   if (activeTab.value === 'integration') {
     await integrationPanel.value?.load()
+    return
+  }
+  if (activeTab.value === 'scheduler') {
+    await scheduledJobsPanel.value?.load()
     return
   }
   if (activeTab.value === 'evalIndicator') {
@@ -900,6 +914,7 @@ function dateTypeLabel(type: string) {
           ref="integrationPanel"
           :key="authStore.scopeVersion"
         />
+        <ScheduledJobsPanel v-if="activeTab === 'scheduler'" ref="scheduledJobsPanel" />
         <PlanSettingsPanel
           v-if="activeTab === 'plan' && canPlanSetting"
           :key="authStore.scopeVersion"
@@ -1197,6 +1212,9 @@ function dateTypeLabel(type: string) {
         <span v-else-if="activeTab === 'patrol'">巡查计划用于生成日常巡查任务</span>
         <span v-else-if="activeTab === 'notice'">通知规则按场景匹配接收角色</span>
         <span v-else-if="activeTab === 'integration'">外部能力状态与同步记录按实际接入情况显示</span>
+        <span v-else-if="activeTab === 'scheduler'"
+          >任务按机构独立调度，配置保存后下一次心跳立即生效，执行时间为北京时间</span
+        >
         <span>{{ currentOrgName }}</span>
       </div>
     </div>
