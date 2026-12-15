@@ -21,7 +21,6 @@ export interface ResourceWarehouse {
   latitude: number | null
   area: number | null
   usedArea: number | null
-  temperatureType: string | null
   manager: string | null
   phone: string | null
   iotStatus: string
@@ -58,9 +57,6 @@ export interface ResourceMaterial {
   expireWarnDays?: number | null
   expireState?: 'NONE' | 'VALID' | 'EXPIRING' | 'EXPIRED'
   expireDaysLeft?: number | null
-  storageRequirement?: string | null
-  warehouseTemperatureType?: string | null
-  envMismatch?: boolean
   selfReserveQty?: number | null
   transferableQty?: number
 }

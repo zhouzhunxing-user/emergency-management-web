@@ -34,7 +34,6 @@ const DEFAULT_DICT_VALUES: Record<string, string[]> = {
   emg_material_unit: ['袋', '箱', '台', '套', '个', '部', '根', '副', '卷', '吨', '件'],
   emg_warehouse_type: ['综合仓库', '物资储备库', '设备库', '危化品库', '前置保障点'],
   emg_transfer_logistics: ['自有车辆', '应急运力调度', '外部物流', '快递专车'],
-  emg_storage_env: ['常温', '阴凉干燥', '冷藏', '防潮防爆'],
 }
 
 /** 轻量内存缓存：同一次会话内同一字典只请求一次 */

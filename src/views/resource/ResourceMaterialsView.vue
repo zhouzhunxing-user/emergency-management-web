@@ -129,7 +129,6 @@ const { dictOptions, loadDictOptions } = useDictOptions([
   'emg_material_unit',
   'emg_warehouse_type',
   'emg_transfer_logistics',
-  'emg_storage_env',
 ])
 
 const materialDialog = ref(false)
@@ -229,17 +228,6 @@ const showTransferReserve = computed(
   () => (transferMaterial.value?.selfReserveQty ?? 0) > 0 && transferCrossOrg.value,
 )
 
-const materialWarehouseTemp = computed(
-  () =>
-    warehouses.value.find((item) => item.warehouseId === materialForm.warehouseId)?.temperatureType ||
-    '',
-)
-const materialEnvMismatch = computed(() => {
-  const requirement = materialForm.storageRequirement?.trim()
-  const temp = materialWarehouseTemp.value.trim()
-  return Boolean(requirement && temp && requirement !== temp)
-})
-
 /** 负责人下拉：优先本机构用户，本机构无人时回退全部用户 */
 const localUserOptions = computed(() => {
   const scoped = userOptions.value.filter((item) => item.orgId === currentOrgId.value)
@@ -267,7 +255,6 @@ function openWarehouse(row?: ResourceWarehouse) {
     warehouseId: row?.warehouseId,
     warehouseName: row?.warehouseName || '',
     warehouseType: row?.warehouseType || '',
-    temperatureType: row?.temperatureType || '',
     address: row?.address || '',
     manager: row?.manager || '',
     phone: row?.phone || '',
@@ -550,7 +537,6 @@ function openMaterial(row?: ResourceMaterial) {
     productionDate: row?.productionDate || '',
     expireDate: row?.expireDate || '',
     expireWarnDays: row?.expireWarnDays ?? undefined,
-    storageRequirement: row?.storageRequirement || '',
     selfReserveQty: row?.selfReserveQty ?? undefined,
   })
   materialDialog.value = true
@@ -584,7 +570,6 @@ async function submitMaterial() {
       productionDate: materialForm.productionDate || null,
       expireDate: materialForm.expireDate || null,
       expireWarnDays: materialForm.expireWarnDays ?? null,
-      storageRequirement: materialForm.storageRequirement?.trim() || null,
       selfReserveQty: materialForm.selfReserveQty ?? null,
     })
     ElMessage.success(materialForm.materialId ? '物资已更新' : '物资已新增')
@@ -1361,7 +1346,6 @@ function isToOrg(row: ResourceTransfer) {
               <template #default="{ row }">
                 {{ row.warehouseName || warehouseName(row.warehouseId) }}
                 <span class="muted">｜{{ row.location || '—' }}</span>
-                <div v-if="row.envMismatch" class="env-warn-line">环境不匹配</div>
               </template>
             </el-table-column>
             <el-table-column label="效期" width="150">
@@ -1759,9 +1743,6 @@ function isToOrg(row: ResourceTransfer) {
           <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
             <el-table-column prop="warehouseName" label="仓库" min-width="180" />
             <el-table-column prop="warehouseType" label="类型" width="110" />
-            <el-table-column label="存储环境" width="110">
-              <template #default="{ row }">{{ row.temperatureType || '—' }}</template>
-            </el-table-column>
             <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
             <el-table-column label="物联网" width="90" align="center">
               <template #default="{ row }">
@@ -2050,7 +2031,7 @@ function isToOrg(row: ResourceTransfer) {
             <div class="lifecycle-block">
               <div class="lifecycle-title">以下为可选生命周期与调拨约束，不填则不限制</div>
               <el-row :gutter="16">
-                <el-col :span="8">
+                <el-col :span="12">
                   <el-form-item label="生产日期">
                     <el-date-picker
                       v-model="materialForm.productionDate"
@@ -2062,7 +2043,7 @@ function isToOrg(row: ResourceTransfer) {
                     />
                   </el-form-item>
                 </el-col>
-                <el-col :span="8">
+                <el-col :span="12">
                   <el-form-item label="有效期至">
                     <el-date-picker
                       v-model="materialForm.expireDate"
@@ -2074,7 +2055,7 @@ function isToOrg(row: ResourceTransfer) {
                     />
                   </el-form-item>
                 </el-col>
-                <el-col :span="8">
+                <el-col :span="12">
                   <el-form-item label="临期提醒天数">
                     <el-input-number
                       v-model="materialForm.expireWarnDays"
@@ -2083,26 +2064,6 @@ function isToOrg(row: ResourceTransfer) {
                       placeholder="默认 30 天"
                       style="width: 100%"
                     />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="12">
-                  <el-form-item label="存储环境要求">
-                    <el-select
-                      v-model="materialForm.storageRequirement"
-                      clearable
-                      filterable
-                      allow-create
-                      default-first-option
-                      placeholder="可选，不填不校验"
-                      style="width: 100%"
-                    >
-                      <el-option
-                        v-for="item in dictOptions.emg_storage_env"
-                        :key="item.value"
-                        :label="item.label"
-                        :value="item.value"
-                      />
-                    </el-select>
                   </el-form-item>
                 </el-col>
                 <el-col :span="12">
@@ -2118,11 +2079,6 @@ function isToOrg(row: ResourceTransfer) {
                   </el-form-item>
                 </el-col>
               </el-row>
-              <div v-if="materialEnvMismatch" class="env-mismatch-hint">
-                当前所选仓库的存储环境为「{{ materialWarehouseTemp }}」，与物资要求的「{{
-                  materialForm.storageRequirement
-                }}」不一致，请核实仓位安排（不影响保存）。
-              </div>
             </div>
           </el-col>
         </el-row>
@@ -2626,26 +2582,6 @@ function isToOrg(row: ResourceTransfer) {
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="存储环境">
-              <el-select
-                v-model="warehouseForm.temperatureType"
-                clearable
-                filterable
-                allow-create
-                default-first-option
-                placeholder="如 常温 / 阴凉干燥"
-                style="width: 100%"
-              >
-                <el-option
-                  v-for="item in dictOptions.emg_storage_env"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
             <el-form-item label="负责人">
               <el-select
                 v-model="warehouseForm.manager"
@@ -2854,20 +2790,6 @@ function isToOrg(row: ResourceTransfer) {
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-.env-mismatch-hint {
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  background: var(--el-color-warning-light-9);
-  color: var(--el-color-warning);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.env-warn-line {
-  color: var(--el-color-warning);
-  font-size: 12px;
-  line-height: 1.4;
 }
 .expire-tag {
   margin-left: 6px;
