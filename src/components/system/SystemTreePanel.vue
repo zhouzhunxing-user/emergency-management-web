@@ -1,64 +1,223 @@
 <script setup lang="ts">
+import { nextTick, onMounted, ref, watch } from 'vue'
+import { Collection, Document, Folder, Search, Tickets } from '@element-plus/icons-vue'
 import type { SystemTreeNode } from '@/utils/system'
 
-withDefaults(
+interface TreeStoreNode {
+  expanded: boolean
+  data: SystemTreeNode
+}
+
+interface TreeStore {
+  nodesMap?: Record<string, TreeStoreNode>
+}
+
+interface TreeInstance {
+  filter?: (value: string) => void
+  setCurrentKey?: (key?: string | number | null) => void
+  store?: TreeStore
+}
+
+const props = withDefaults(
   defineProps<{
     nodes: SystemTreeNode[]
     currentId?: number
     loading?: boolean
     title?: string
     emptyText?: string
+    searchable?: boolean
+    searchPlaceholder?: string
+    defaultExpandAll?: boolean
+    showRootAction?: boolean
+    rootActionLabel?: string
   }>(),
   {
     currentId: undefined,
     loading: false,
     title: '组织结构',
     emptyText: '暂无数据',
+    searchable: false,
+    searchPlaceholder: '搜索名称',
+    defaultExpandAll: true,
+    showRootAction: false,
+    rootActionLabel: '全部',
   },
 )
 
 const emit = defineEmits<{
   (e: 'select', id: number, node: SystemTreeNode): void
+  (e: 'clear'): void
 }>()
+
+const treeRef = ref<TreeInstance>()
+const keyword = ref('')
+const allExpanded = ref(props.defaultExpandAll)
+
+onMounted(async () => {
+  await nextTick()
+  if (!props.defaultExpandAll) {
+    expandTopLevel()
+  }
+  if (keyword.value) {
+    treeRef.value?.filter?.(keyword.value)
+  }
+})
+
+watch(keyword, (value) => {
+  treeRef.value?.filter?.(value)
+})
+
+watch(
+  () => props.nodes,
+  async () => {
+    await nextTick()
+    if (!props.defaultExpandAll) {
+      expandTopLevel()
+    }
+    if (keyword.value) {
+      treeRef.value?.filter?.(keyword.value)
+    }
+  },
+)
 
 function handleCurrentChange(node: SystemTreeNode | undefined) {
   if (node) {
     emit('select', node.id, node)
   }
 }
+
+function handleRootClick() {
+  treeRef.value?.setCurrentKey?.(undefined)
+  emit('clear')
+}
+
+function nodeIcon(type?: SystemTreeNode['nodeType']) {
+  if (type === 'D') return Folder
+  if (type === 'M') return Document
+  if (type === 'F') return Tickets
+  return null
+}
+
+function filterNode(value: string, data: SystemTreeNode) {
+  const target = value.trim().toLowerCase()
+  if (!target) return true
+  return data.label.toLowerCase().includes(target)
+}
+
+function treeNodesMap(): TreeStoreNode[] {
+  const nodesMap = treeRef.value?.store?.nodesMap
+  return nodesMap ? Object.values(nodesMap) : []
+}
+
+function expandTopLevel() {
+  const rootIds = new Set(props.nodes.map((node) => node.id))
+  const nodes = treeNodesMap()
+  if (nodes.length) {
+    nodes.forEach((node) => {
+      node.expanded = rootIds.has(node.data.id)
+    })
+  }
+  allExpanded.value = false
+}
+
+function setAllExpanded(value: boolean) {
+  treeNodesMap().forEach((node) => {
+    node.expanded = value
+  })
+  allExpanded.value = value
+}
+
+function expandAll() {
+  setAllExpanded(true)
+}
+
+function collapseAll() {
+  setAllExpanded(false)
+}
+
+function isAllExpanded() {
+  const parents = treeNodesMap().filter((node) => (node.data.children?.length ?? 0) > 0)
+  return parents.length > 0 && parents.every((node) => node.expanded)
+}
+
+function toggleExpandAll() {
+  if (isAllExpanded()) {
+    collapseAll()
+    return false
+  }
+  expandAll()
+  return true
+}
+
+defineExpose({
+  expandAll,
+  collapseAll,
+  toggleExpandAll,
+  expandTopLevel,
+  isAllExpanded,
+})
 </script>
 
 <template>
   <section class="tree-panel">
     <div class="tree-panel-header">
       <h2>{{ title }}</h2>
-      <slot name="extra" />
+      <div class="tree-panel-extra">
+        <slot name="extra" />
+      </div>
+    </div>
+    <div v-if="searchable" class="tree-search">
+      <el-input v-model="keyword" :placeholder="searchPlaceholder" clearable size="small">
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
     </div>
     <div v-loading="loading" class="tree-body">
-      <el-tree
-        v-if="nodes.length"
-        :data="nodes"
-        node-key="id"
-        :props="{ label: 'label', children: 'children' }"
-        :current-node-key="currentId"
-        highlight-current
-        default-expand-all
-        @current-change="handleCurrentChange"
-      >
-        <template #default="{ data }">
-          <div class="tree-node">
-            <span class="tree-label">{{ data.label }}</span>
-            <span
-              v-if="data.status !== undefined"
-              class="tree-status"
-              :class="{ 'is-off': data.status !== 1 }"
-            >
-              <i class="status-dot" />
-              {{ data.status === 1 ? '启用' : '停用' }}
-            </span>
-          </div>
-        </template>
-      </el-tree>
+      <template v-if="nodes.length">
+        <button
+          v-if="showRootAction"
+          type="button"
+          class="tree-root-row"
+          :class="{ 'is-active': currentId === undefined }"
+          @click="handleRootClick"
+        >
+          <span class="tree-node-main">
+            <el-icon class="tree-type-icon"><Collection /></el-icon>
+            <span class="tree-label">{{ rootActionLabel }}</span>
+          </span>
+        </button>
+        <el-tree
+          ref="treeRef"
+          :data="nodes"
+          node-key="id"
+          :props="{ label: 'label', children: 'children' }"
+          :current-node-key="currentId"
+          :default-expand-all="defaultExpandAll"
+          :filter-node-method="filterNode"
+          highlight-current
+          @current-change="handleCurrentChange"
+        >
+          <template #default="{ data }">
+            <div class="tree-node" :class="{ 'is-off': data.status === 0 }">
+              <span class="tree-node-main">
+                <el-icon v-if="data.nodeType" class="tree-type-icon">
+                  <component :is="nodeIcon(data.nodeType)" />
+                </el-icon>
+                <span class="tree-label">{{ data.label }}</span>
+              </span>
+              <span class="tree-node-meta">
+                <span v-if="data.status === 0" class="tree-off-badge">已停用</span>
+                <span
+                  v-if="data.badge !== undefined && data.badge !== null && data.badge !== ''"
+                  class="tree-count-badge"
+                  >{{ data.badge }}</span
+                >
+              </span>
+            </div>
+          </template>
+        </el-tree>
+      </template>
       <el-empty v-else :description="emptyText" :image-size="70" />
     </div>
   </section>
@@ -88,26 +247,95 @@ function handleCurrentChange(node: SystemTreeNode | undefined) {
   border-bottom: 1px solid var(--line-2);
 }
 
+.tree-panel-extra {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
 h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
 }
 
+.tree-search {
+  flex: 0 0 auto;
+  padding: 10px 10px 2px;
+}
+
+.tree-search :deep(.el-input__wrapper) {
+  border-radius: 6px;
+}
+
 .tree-body {
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 12px 8px;
+  padding: 8px 6px 12px;
+}
+
+.tree-root-row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 34px;
+  align-items: center;
+  margin: 0 0 2px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tree-root-row:hover {
+  background: var(--hover);
+}
+
+.tree-root-row.is-active {
+  background: var(--primary-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.tree-root-row.is-active::before {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--brand);
+  content: '';
 }
 
 .tree-node {
   display: flex;
   min-width: 0;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-right: 8px;
+}
+
+.tree-node-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.tree-type-icon {
+  flex: 0 0 auto;
+  color: var(--ink-4);
+  font-size: 15px;
 }
 
 .tree-label {
@@ -117,44 +345,51 @@ h2 {
   white-space: nowrap;
 }
 
-.tree-status {
-  display: inline-flex;
+.tree-node-meta {
+  display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 5px;
-  color: #6d8a75;
-  font-size: 11px;
-  font-weight: 500;
+  gap: 6px;
 }
 
-.status-dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #35a861;
-  box-shadow: 0 0 0 3px rgb(53 168 97 / 10%);
-}
-
-.tree-status.is-off {
+.tree-off-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--neutral-bg);
   color: var(--ink-4);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
-.tree-status.is-off .status-dot {
-  background: #c3ccd7;
-  box-shadow: none;
+.tree-count-badge {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--thead);
+  color: var(--ink-4);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .tree-panel :deep(.el-tree-node__content) {
-  height: 36px;
+  position: relative;
+  height: 34px;
   margin: 1px 0;
   border-radius: 6px;
 }
 
 .tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content) {
-  background: #eef7f9;
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
   color: var(--brand);
   font-weight: 600;
+}
+
+.tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content .tree-type-icon) {
+  color: var(--brand);
 }
 
 .tree-panel :deep(.el-tree-node__expand-icon) {

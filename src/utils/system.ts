@@ -3,6 +3,8 @@ export interface SystemTreeNode {
   id: number
   label: string
   status?: number
+  nodeType?: 'D' | 'M' | 'F'
+  badge?: number | string
   children?: SystemTreeNode[]
   raw?: unknown
 }

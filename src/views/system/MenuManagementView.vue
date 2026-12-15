@@ -44,7 +44,17 @@ const parentMenu = ref<MenuNode>()
 const submitting = ref(false)
 const operatingId = ref<number>()
 const formRef = ref<FormInstance>()
+const treePanelRef = ref<SystemTreePanelExpose>()
+const allExpanded = ref(false)
 const formData = reactive<MenuFormData>(createDefaultForm())
+
+interface SystemTreePanelExpose {
+  expandAll: () => void
+  collapseAll: () => void
+  toggleExpandAll: () => boolean
+  expandTopLevel: () => void
+  isAllExpanded: () => boolean
+}
 
 const rules: FormRules<MenuFormData> = {
   menuName: [
@@ -87,18 +97,24 @@ const rules: FormRules<MenuFormData> = {
   ],
 }
 const treeNodes = computed<SystemTreeNode[]>(() =>
-  menus.value.map((menu) => ({
-    id: menu.menuId,
-    label: menu.menuName,
-    status: menu.status,
-    raw: menu,
-    children: mapChildren(menu.children || []),
-  })),
+  menus.value
+    .map((menu) => mapTreeNode(menu))
+    .filter((node): node is SystemTreeNode => Boolean(node)),
 )
 const selectedMenu = computed(() =>
   selectedId.value === undefined ? undefined : findTree(menus.value, selectedId.value, 'menuId'),
 )
-const displayedMenus = computed(() => selectedMenu.value?.children || menus.value)
+const displayedMenus = computed(() => {
+  if (!selectedMenu.value) return menus.value
+  return selectedMenu.value.children || []
+})
+const panelTitle = computed(() => {
+  if (!selectedMenu.value) return '全部菜单'
+  return selectedMenu.value.menuType === 'M'
+    ? `${selectedMenu.value.menuName} - 按钮权限`
+    : `${selectedMenu.value.menuName} - 下级菜单`
+})
+const canCreateChild = computed(() => selectedMenu.value?.menuType === 'M')
 const parentOptions = computed(() =>
   flattenTree(menus.value, 'children')
     .filter(({ node }) => node.menuType !== 'F')
@@ -115,6 +131,11 @@ const typeOptions = [
 ] as const
 const typeLabel = (type: MenuNode['menuType']) =>
   typeOptions.find((item) => item.value === type)?.label || type
+const typeTagType = (type: MenuNode['menuType']): 'primary' | 'success' | 'info' => {
+  if (type === 'D') return 'primary'
+  if (type === 'M') return 'success'
+  return 'info'
+}
 
 onMounted(() => {
   void loadMenus()
@@ -137,14 +158,31 @@ function createDefaultForm(): MenuFormData {
   }
 }
 
-function mapChildren(children: MenuNode[]): SystemTreeNode[] {
-  return children.map((menu) => ({
+function mapTreeNode(menu: MenuNode): SystemTreeNode | null {
+  if (menu.menuType === 'F') return null
+  const childMenus = (menu.children || []).filter((child) => child.menuType !== 'F')
+  if (menu.menuType === 'D') {
+    return {
+      id: menu.menuId,
+      label: menu.menuName,
+      status: menu.status,
+      nodeType: 'D',
+      badge: (menu.children || []).filter((child) => child.menuType === 'M').length,
+      raw: menu,
+      children: childMenus
+        .map((child) => mapTreeNode(child))
+        .filter((node): node is SystemTreeNode => Boolean(node)),
+    }
+  }
+  return {
     id: menu.menuId,
     label: menu.menuName,
     status: menu.status,
+    nodeType: 'M',
+    badge: (menu.children || []).filter((child) => child.menuType === 'F').length,
     raw: menu,
-    children: mapChildren(menu.children || []),
-  }))
+    children: [],
+  }
 }
 
 async function loadMenus() {
@@ -153,7 +191,9 @@ async function loadMenus() {
   try {
     menus.value = await getMenuTree()
     if (selectedId.value !== undefined && !selectedMenu.value) selectedId.value = undefined
-    selectedId.value ??= menus.value[0]?.menuId
+    allExpanded.value = false
+    await nextTick()
+    treePanelRef.value?.expandTopLevel()
   } catch {
     menus.value = []
     selectedId.value = undefined
@@ -178,6 +218,19 @@ function openCreate(type: MenuNode['menuType'], parent?: MenuNode) {
   Object.assign(formData, createDefaultForm(), { menuType: type, parentId: parent?.menuId || 0 })
   formVisible.value = true
   void nextTick(() => formRef.value?.clearValidate())
+}
+
+function handlePrimaryCreate() {
+  if (selectedMenu.value?.menuType === 'M') {
+    openCreate('F', selectedMenu.value)
+    return
+  }
+  openCreate('M', selectedMenu.value?.menuType === 'D' ? selectedMenu.value : undefined)
+}
+
+function toggleExpandAll() {
+  if (!treePanelRef.value) return
+  allExpanded.value = treePanelRef.value.toggleExpandAll()
 }
 
 async function openEdit(menu: MenuNode) {
@@ -336,7 +389,7 @@ async function handleDelete(menu: MenuNode) {
   <section class="system-page app-page--fixed">
     <SystemPageHeader
       title="菜单管理"
-      description="维护目录、页面和按钮权限；其他业务模块保持原有停用状态。"
+      description="维护平台目录、页面路由与按钮权限配置，修改后实时同步导航菜单。"
     >
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadMenus" />
@@ -367,40 +420,43 @@ async function handleDelete(menu: MenuNode) {
 
     <div class="menu-layout">
       <SystemTreePanel
+        ref="treePanelRef"
         :nodes="treeNodes"
         :current-id="selectedId"
         :loading="loading"
         title="菜单树"
         empty-text="暂无菜单"
+        searchable
+        search-placeholder="搜索目录或页面"
+        :default-expand-all="false"
+        show-root-action
+        root-action-label="全部菜单"
         @select="(id) => (selectedId = id)"
-      />
+        @clear="selectedId = undefined"
+      >
+        <template #extra>
+          <el-button link type="primary" @click="toggleExpandAll">
+            {{ allExpanded ? '收起' : '展开' }}
+          </el-button>
+        </template>
+      </SystemTreePanel>
 
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
           <div class="panel-heading">
-          <div>
-            <h2>{{ selectedMenu ? `${selectedMenu.menuName} - 下级菜单` : '全部菜单' }}</h2>
-            <span class="panel-caption">共 {{ displayedMenus.length }} 条</span>
-          </div>
-          <div class="panel-actions">
-            <el-button v-permission="'sys:menu:create'" :icon="Plus" @click="openCreate('D')"
-              >新增目录</el-button
-            >
-            <el-button
-              v-permission="'sys:menu:create'"
-              :icon="Plus"
-              @click="openCreate('M', selectedMenu?.menuType !== 'F' ? selectedMenu : undefined)"
-              >新增页面</el-button
-            >
-            <el-button
-              v-if="selectedMenu?.menuType === 'M'"
-              v-permission="'sys:menu:create'"
-              type="primary"
-              :icon="Plus"
-              @click="openCreate('F', selectedMenu)"
-              >在页面下新增按钮</el-button
-            >
-          </div>
+            <div>
+              <h2>{{ panelTitle }}</h2>
+              <span class="panel-caption">共 {{ displayedMenus.length }} 条</span>
+            </div>
+            <div class="panel-actions">
+              <el-button
+                v-permission="'sys:menu:create'"
+                type="primary"
+                :icon="Plus"
+                @click="handlePrimaryCreate"
+                >{{ canCreateChild ? '新增按钮' : '新增页面' }}</el-button
+              >
+            </div>
           </div>
         </template>
         <el-table
@@ -411,20 +467,28 @@ async function handleDelete(menu: MenuNode) {
           empty-text="暂无菜单"
         >
           <el-table-column prop="menuName" label="菜单名称" min-width="180" show-overflow-tooltip />
-          <el-table-column label="类型" width="90"
-            ><template #default="{ row }"
-              ><el-tag effect="plain">{{ typeLabel(row.menuType) }}</el-tag></template
-            ></el-table-column
-          >
-          <el-table-column prop="route" label="路由" min-width="180" show-overflow-tooltip
-            ><template #default="{ row }">{{ row.route || '-' }}</template></el-table-column
-          >
-          <el-table-column prop="component" label="组件" min-width="190" show-overflow-tooltip
-            ><template #default="{ row }">{{ row.component || '-' }}</template></el-table-column
-          >
-          <el-table-column prop="perms" label="权限标识" min-width="200" show-overflow-tooltip
-            ><template #default="{ row }">{{ row.perms || '-' }}</template></el-table-column
-          >
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">
+              <el-tag :type="typeTagType(row.menuType)" effect="light">{{
+                typeLabel(row.menuType)
+              }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="route" label="路由" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono-cell">{{ row.route || '-' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="component" label="组件" min-width="190" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono-cell">{{ row.component || '-' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="perms" label="权限标识" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono-cell">{{ row.perms || '-' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="sortOrder" label="排序" width="85" />
           <el-table-column label="显示" width="85"
             ><template #default="{ row }"
@@ -676,6 +740,11 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.mono-cell {
+  color: var(--ink-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
 }
 .drawer-body {
   min-height: 340px;
