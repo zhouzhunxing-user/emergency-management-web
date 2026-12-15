@@ -17,6 +17,7 @@ import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import type { DictData, DictDataSaveData, DictType, DictTypeSaveData } from '@/types/system'
 import { statusLabel, statusTagType, type SystemTreeNode } from '@/utils/system'
+import { clearDictOptionsCache } from '@/composables/useDictOptions'
 
 interface DictTypeFormData {
   dictType: string
@@ -195,6 +196,7 @@ async function submitType() {
   try {
     if (typeEdit.value) await editDictType(payload)
     else await addDictType(payload)
+    clearDictOptionsCache()
     ElMessage.success(typeEdit.value ? '编辑字典类型成功' : '新增字典类型成功')
     typeFormVisible.value = false
     await loadTypes()
@@ -225,6 +227,7 @@ async function toggleTypeStatus(type: DictType) {
       dictName: type.dictName,
       status: nextStatus,
     })
+    clearDictOptionsCache()
     ElMessage.success(`${action}成功`)
     await loadTypes()
   } catch {
@@ -248,6 +251,7 @@ async function deleteType(type: DictType) {
   operatingTypeId.value = type.dictTypeId
   try {
     await deleteDictType(type.dictTypeId)
+    clearDictOptionsCache()
     ElMessage.success('删除成功')
     await loadTypes()
   } catch {
@@ -293,6 +297,7 @@ async function submitData() {
   try {
     if (dataEdit.value) await editDictData(payload)
     else await addDictData(payload)
+    clearDictOptionsCache()
     ElMessage.success(dataEdit.value ? '编辑字典数据成功' : '新增字典数据成功')
     dataFormVisible.value = false
     await loadData()
@@ -325,6 +330,7 @@ async function toggleDataStatus(item: DictData) {
       sortOrder: item.sortOrder,
       status: nextStatus,
     })
+    clearDictOptionsCache()
     ElMessage.success(`${action}成功`)
     await loadData()
   } catch {
@@ -347,6 +353,7 @@ async function deleteData(item: DictData) {
   operatingDataId.value = item.dictDataId
   try {
     await deleteDictData(item.dictDataId)
+    clearDictOptionsCache()
     ElMessage.success('删除成功')
     await loadData()
   } catch {

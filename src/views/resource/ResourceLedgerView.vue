@@ -135,6 +135,8 @@ const teamDialog = ref(false)
 const teamForm = reactive<Partial<RescueTeam>>({})
 const teamTypes = ['综合救援', '专业救援', '养护抢险', '医疗救援', '其他']
 const staff = ref<RescueStaff[]>([])
+// 全量人员：不受人员页签搜索与审核状态过滤影响，专供队长等表单下拉
+const allStaff = ref<RescueStaff[]>([])
 const staffKeyword = ref('')
 const staffCert = ref('')
 const staffAudit = ref('')
@@ -213,7 +215,7 @@ const teamEventOptions = computed(() =>
 )
 const teamExpertOptions = computed(() =>
   mergeSelected(
-    experts.value.map((item) => item.expertName).filter(Boolean),
+    allExperts.value.map((item) => item.expertName).filter(Boolean),
     splitMultiValue(teamForm.expertNames),
   ),
 )
@@ -224,11 +226,13 @@ const driverSkillOptions = computed(() =>
   ),
 )
 
-/** 队长下拉：优先本机构应急人员，同名去重 */
+/** 队长下拉：优先本机构应急人员，同名去重（基于全量人员，不受列表搜索影响） */
 const leaderOptions = computed(() => {
   const currentOrg = authStore.userInfo?.currentOrgId
-  const scoped = currentOrg ? staff.value.filter((item) => item.orgId === currentOrg) : staff.value
-  const source = scoped.length ? scoped : staff.value
+  const scoped = currentOrg
+    ? allStaff.value.filter((item) => item.orgId === currentOrg)
+    : allStaff.value
+  const source = scoped.length ? scoped : allStaff.value
   const seen = new Set<string>()
   const result: RescueStaff[] = []
   for (const item of source) {
@@ -244,18 +248,20 @@ function onTeamLeaderChange(name: string) {
   if (matched?.phone) teamForm.phone = matched.phone
 }
 
-/** 车辆驾驶员下拉：已选企业时优先展示该企业驾驶员，否则展示全部 */
+/** 车辆驾驶员下拉：已选企业时优先展示该企业驾驶员，否则展示全部（基于全量驾驶员） */
 const vehicleDriverOptions = computed(() => {
   const companyId = vehicleForm.companyId
   if (companyId != null) {
-    const scoped = drivers.value.filter((item) => item.companyId === companyId)
+    const scoped = allDrivers.value.filter((item) => item.companyId === companyId)
     if (scoped.length) return scoped
   }
-  return drivers.value
+  return allDrivers.value
 })
 
 // ------------------------------------------------------------------ 专家
 const experts = ref<EmergencyExpert[]>([])
+// 全量专家：不受专家页签搜索/审核状态/分页影响，专供队伍专家下拉
+const allExperts = ref<EmergencyExpert[]>([])
 const expertKeyword = ref('')
 const expertField = ref('')
 const expertAudit = ref('')
@@ -269,6 +275,8 @@ const expertForm = reactive<Partial<EmergencyExpert>>({})
 const companies = ref<TransportCompany[]>([])
 const vehicles = ref<TransportVehicle[]>([])
 const drivers = ref<TransportDriver[]>([])
+// 全量驾驶员：不受运力关键词与审核状态过滤影响，专供车辆驾驶员下拉
+const allDrivers = ref<TransportDriver[]>([])
 const transportKeyword = ref('')
 const transportAudit = ref('')
 // 全量企业：不受运输关键词过滤影响，专供车辆/驾驶员回显与编辑下拉
@@ -329,11 +337,14 @@ watch(
     allOrgs.value = []
     teams.value = []
     staff.value = []
+    allStaff.value = []
     experts.value = []
+    allExperts.value = []
     companies.value = []
     allCompanies.value = []
     vehicles.value = []
     drivers.value = []
+    allDrivers.value = []
     tasks.value = []
     orgLinks.value = []
     void reload()
@@ -343,7 +354,20 @@ watch(
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([loadOrgs(), loadAllOrgs(), loadTeams(), loadStaff(), loadExperts(), loadTransport(), loadTasks(), loadOrgLinks(), loadDictOptions()])
+    await Promise.all([
+      loadOrgs(),
+      loadAllOrgs(),
+      loadTeams(),
+      loadStaff(),
+      loadAllStaff(),
+      loadExperts(),
+      loadAllExperts(),
+      loadTransport(),
+      loadAllDrivers(),
+      loadTasks(),
+      loadOrgLinks(),
+      loadDictOptions(),
+    ])
   } finally {
     loading.value = false
   }
@@ -410,11 +434,19 @@ async function loadStaff() {
   }
 }
 
+async function loadAllStaff() {
+  try {
+    allStaff.value = await listRescueStaff({})
+  } catch {
+    allStaff.value = []
+  }
+}
+
 async function importStaffRows(options: UploadRequestOptions) {
   try {
     const count = await importStaffCsv(options.file)
     ElMessage.success(`已导入 ${count} 名人员，待审核`)
-    await loadStaff()
+    await Promise.all([loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   }
@@ -496,6 +528,16 @@ async function loadExperts(reset = true) {
   }
 }
 
+/** 全量专家（大页拉取），失败静默降级为当前已选值兜底 */
+async function loadAllExperts() {
+  try {
+    const page = await listExperts({ page: 1, pageSize: 500 })
+    allExperts.value = page.records
+  } catch {
+    allExperts.value = []
+  }
+}
+
 async function loadTransport() {
   const keyword = transportKeyword.value.trim()
   try {
@@ -514,6 +556,14 @@ async function loadTransport() {
     vehicles.value = []
     drivers.value = []
     allCompanies.value = []
+  }
+}
+
+async function loadAllDrivers() {
+  try {
+    allDrivers.value = await listDrivers({})
+  } catch {
+    allDrivers.value = []
   }
 }
 
@@ -782,7 +832,7 @@ async function submitStaff() {
     await saveRescueStaff(staffForm)
     ElMessage.success(staffForm.staffId ? '人员已更新，需重新审核' : '人员已提交审核')
     staffDialog.value = false
-    await loadStaff()
+    await Promise.all([loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -798,7 +848,7 @@ async function removeStaff(row: RescueStaff) {
   try {
     await deleteRescueStaff(row.staffId)
     ElMessage.success('已删除')
-    await loadStaff()
+    await Promise.all([loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   }
@@ -974,7 +1024,7 @@ async function submitExpert() {
     await saveExpert(expertForm)
     ElMessage.success(expertForm.expertId ? '专家已更新，需重新审核' : '专家已提交审核')
     expertDialog.value = false
-    await loadExperts()
+    await Promise.all([loadExperts(), loadAllExperts()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -990,7 +1040,7 @@ async function removeExpert(row: EmergencyExpert) {
   try {
     await deleteExpert(row.expertId)
     ElMessage.success('已删除')
-    await loadExperts()
+    await Promise.all([loadExperts(), loadAllExperts()])
   } catch {
     /* request 层提示 */
   }
@@ -1132,7 +1182,7 @@ async function submitDriver() {
     await saveDriver(driverForm)
     ElMessage.success(driverForm.driverId ? '驾驶员已更新，需重新审核' : '驾驶员已提交审核')
     driverDialog.value = false
-    await loadTransport()
+    await Promise.all([loadTransport(), loadAllDrivers()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -1148,7 +1198,7 @@ async function removeDriver(row: TransportDriver) {
   try {
     await deleteDriver(row.driverId)
     ElMessage.success('已删除')
-    await loadTransport()
+    await Promise.all([loadTransport(), loadAllDrivers()])
   } catch {
     /* request 层提示 */
   }

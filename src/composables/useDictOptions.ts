@@ -39,6 +39,7 @@ const DEFAULT_DICT_VALUES: Record<string, string[]> = {
 
 /** 轻量内存缓存：同一次会话内同一字典只请求一次 */
 const cache = new Map<string, DictOption[]>()
+/** 进行中的请求：按字典类型登记，避免并发重复拉取 */
 const pending = new Map<string, Promise<DictOption[]>>()
 
 function fallbackOptions(type: string): DictOption[] {
@@ -52,24 +53,9 @@ function toOptions(list: DictData[] | undefined): DictOption[] {
     .map((item) => ({ label: item.dictLabel || item.dictValue, value: item.dictValue }))
 }
 
-function loadType(type: string): Promise<DictOption[]> {
-  const cached = cache.get(type)
-  if (cached) return Promise.resolve(cached)
-  const running = pending.get(type)
-  if (running) return running
-  const task = getDictOptions([type])
-    .then((map) => {
-      const options = toOptions(map?.[type])
-      const resolved = options.length ? options : fallbackOptions(type)
-      cache.set(type, resolved)
-      return resolved
-    })
-    .catch(() => fallbackOptions(type))
-    .finally(() => {
-      pending.delete(type)
-    })
-  pending.set(type, task)
-  return task
+function resolveOptions(type: string, map: Record<string, DictData[]> | undefined): DictOption[] {
+  const options = toOptions(map?.[type])
+  return options.length ? options : fallbackOptions(type)
 }
 
 /** 读取某类字典的候选值列表（优先已缓存字典项，未加载时回落兜底默认值） */
@@ -96,8 +82,46 @@ export function useDictOptions(dictTypes: string[]) {
   async function loadDictOptions() {
     loading.value = true
     try {
+      const uniqueTypes = [...new Set(dictTypes)]
+      const missingTypes = uniqueTypes.filter((type) => !cache.has(type) && !pending.has(type))
+      if (missingTypes.length) {
+        const batchTask = getDictOptions(missingTypes)
+          .then((map) => {
+            const result = new Map<string, DictOption[]>()
+            for (const type of missingTypes) {
+              const options = resolveOptions(type, map)
+              cache.set(type, options)
+              result.set(type, options)
+            }
+            return result
+          })
+          .catch(() => {
+            const result = new Map<string, DictOption[]>()
+            for (const type of missingTypes) {
+              result.set(type, fallbackOptions(type))
+            }
+            return result
+          })
+          .finally(() => {
+            for (const type of missingTypes) {
+              pending.delete(type)
+            }
+          })
+        for (const type of missingTypes) {
+          pending.set(
+            type,
+            batchTask.then((result) => result.get(type) ?? fallbackOptions(type)),
+          )
+        }
+      }
       const entries = await Promise.all(
-        dictTypes.map(async (type) => [type, await loadType(type)] as const),
+        uniqueTypes.map(async (type) => {
+          const cached = cache.get(type)
+          if (cached) return [type, cached] as const
+          const running = pending.get(type)
+          if (running) return [type, await running] as const
+          return [type, fallbackOptions(type)] as const
+        }),
       )
       for (const [type, options] of entries) {
         dictOptions[type] = options

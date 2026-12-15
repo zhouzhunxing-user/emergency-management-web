@@ -240,13 +240,19 @@ const materialEnvMismatch = computed(() => {
   return Boolean(requirement && temp && requirement !== temp)
 })
 
+/** 负责人下拉：优先本机构用户，本机构无人时回退全部用户 */
+const localUserOptions = computed(() => {
+  const scoped = userOptions.value.filter((item) => item.orgId === currentOrgId.value)
+  return scoped.length ? scoped : userOptions.value
+})
+
 function onMaterialOwnerChange(name: string) {
-  const matched = userOptions.value.find((item) => item.nickName === name)
+  const matched = localUserOptions.value.find((item) => item.nickName === name)
   if (matched?.phone) materialForm.ownerPhone = matched.phone
 }
 
 function onWarehouseManagerChange(name: string) {
-  const matched = userOptions.value.find((item) => item.nickName === name)
+  const matched = localUserOptions.value.find((item) => item.nickName === name)
   if (matched?.phone) warehouseForm.phone = matched.phone
 }
 
@@ -583,7 +589,7 @@ async function submitMaterial() {
     })
     ElMessage.success(materialForm.materialId ? '物资已更新' : '物资已新增')
     materialDialog.value = false
-    await loadMaterials()
+    await Promise.all([loadMaterials(), loadActiveMaterials()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -599,7 +605,7 @@ async function removeMaterial(row: ResourceMaterial) {
   try {
     await deleteMaterial(row.materialId)
     ElMessage.success('已删除')
-    await loadMaterials()
+    await Promise.all([loadMaterials(), loadActiveMaterials()])
   } catch {
     /* request 层提示 */
   }
@@ -1753,6 +1759,9 @@ function isToOrg(row: ResourceTransfer) {
           <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
             <el-table-column prop="warehouseName" label="仓库" min-width="180" />
             <el-table-column prop="warehouseType" label="类型" width="110" />
+            <el-table-column label="存储环境" width="110">
+              <template #default="{ row }">{{ row.temperatureType || '—' }}</template>
+            </el-table-column>
             <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
             <el-table-column label="物联网" width="90" align="center">
               <template #default="{ row }">
@@ -2025,7 +2034,7 @@ function isToOrg(row: ResourceTransfer) {
                 @change="onMaterialOwnerChange"
               >
                 <el-option
-                  v-for="item in userOptions"
+                  v-for="item in localUserOptions"
                   :key="item.userId"
                   :label="item.phone ? `${item.nickName}（${item.phone}）` : item.nickName"
                   :value="item.nickName"
@@ -2076,7 +2085,7 @@ function isToOrg(row: ResourceTransfer) {
                     />
                   </el-form-item>
                 </el-col>
-                <el-col :span="8">
+                <el-col :span="12">
                   <el-form-item label="存储环境要求">
                     <el-select
                       v-model="materialForm.storageRequirement"
@@ -2096,14 +2105,14 @@ function isToOrg(row: ResourceTransfer) {
                     </el-select>
                   </el-form-item>
                 </el-col>
-                <el-col :span="8">
+                <el-col :span="12">
                   <el-form-item label="本级自留数量">
                     <el-input-number
                       v-model="materialForm.selfReserveQty"
                       :min="0"
                       :precision="2"
                       :controls="false"
-                      placeholder="留空不限，对外调拨将刨除此数量"
+                      placeholder="留空不限（对外调拨刨除此数）"
                       style="width: 100%"
                     />
                   </el-form-item>
@@ -2434,7 +2443,7 @@ function isToOrg(row: ResourceTransfer) {
                 style="width: 100%"
               >
                 <el-option
-                  v-for="item in userOptions"
+                  v-for="item in localUserOptions"
                   :key="item.userId"
                   :label="item.nickName"
                   :value="item.nickName"
@@ -2649,7 +2658,7 @@ function isToOrg(row: ResourceTransfer) {
                 @change="onWarehouseManagerChange"
               >
                 <el-option
-                  v-for="item in userOptions"
+                  v-for="item in localUserOptions"
                   :key="item.userId"
                   :label="item.phone ? `${item.nickName}（${item.phone}）` : item.nickName"
                   :value="item.nickName"
