@@ -1,8 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { Edit, Plus, Refresh } from '@element-plus/icons-vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { Edit, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { addMenu, deleteMenu, editMenu, getMenu, getMenuOptions, getMenuTree } from '@/api/system'
+import {
+  addMenu,
+  deleteMenu,
+  editMenu,
+  getMenu,
+  getMenuOptions,
+  getMenuTree,
+  resetMenuOverride,
+} from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
@@ -32,6 +40,19 @@ interface MenuFormData {
 
 const menus = ref<MenuNode[]>([])
 const authStore = useAuthStore()
+const CORE_MENU_IDS = new Set([1, 60, 63, 64])
+const isTenantReadOnly = computed(() => Boolean(authStore.isTenantReadOnly))
+const isPlatformMode = computed(() => Boolean(authStore.isPlatformAdmin) && !isTenantReadOnly.value)
+const isOrgAdminMode = computed(() => !authStore.isPlatformAdmin && !isTenantReadOnly.value)
+const pageDescription = computed(() =>
+  isOrgAdminMode.value
+    ? '自定义本机构菜单名称、排序、显隐与启停状态，仅在本机构生效，不影响其他机构。'
+    : '维护平台目录、页面路由与按钮权限配置，修改后实时同步导航菜单。',
+)
+const isCoreMenu = computed(
+  () => Boolean(editingMenu.value && CORE_MENU_IDS.has(editingMenu.value.menuId)),
+)
+const isCoreStatusLocked = computed(() => isOrgAdminMode.value && isCoreMenu.value)
 const menuOptions = ref<MenuOptions>({ components: [], icons: [] })
 const selectedId = ref<number>()
 const loading = ref(false)
@@ -141,6 +162,15 @@ onMounted(() => {
   void loadMenus()
   void loadMenuOptions()
 })
+
+watch(
+  () => authStore.scopeVersion,
+  () => void loadMenus(),
+)
+
+function isCoreLocked(menu: MenuNode): boolean {
+  return isOrgAdminMode.value && CORE_MENU_IDS.has(menu.menuId) && menu.status === 1
+}
 
 function createDefaultForm(): MenuFormData {
   return {
@@ -360,6 +390,29 @@ async function toggleStatus(menu: MenuNode) {
   }
 }
 
+async function handleResetOverride(menu: MenuNode) {
+  try {
+    await ElMessageBox.confirm(
+      `确定将菜单“${menu.menuName}”恢复为本机构默认配置吗？`,
+      '恢复默认确认',
+      { type: 'warning', confirmButtonText: '确定恢复', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  operatingId.value = menu.menuId
+  try {
+    await resetMenuOverride(menu.menuId)
+    ElMessage.success('已恢复默认配置')
+    await loadMenus()
+    await refreshSessionMenus()
+  } catch {
+    return
+  } finally {
+    operatingId.value = undefined
+  }
+}
+
 async function handleDelete(menu: MenuNode) {
   try {
     await ElMessageBox.confirm(
@@ -387,13 +440,11 @@ async function handleDelete(menu: MenuNode) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader
-      title="菜单管理"
-      description="维护平台目录、页面路由与按钮权限配置，修改后实时同步导航菜单。"
-    >
+    <SystemPageHeader title="菜单管理" :description="pageDescription">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadMenus" />
         <el-button
+          v-if="isPlatformMode"
           v-permission="'sys:menu:create'"
           type="primary"
           :icon="Plus"
@@ -404,6 +455,14 @@ async function handleDelete(menu: MenuNode) {
     </SystemPageHeader>
 
     <div class="app-page__body">
+    <el-alert
+      v-if="isTenantReadOnly"
+      class="readonly-banner"
+      type="info"
+      :closable="false"
+      show-icon
+      title="当前为上级监管只读视图，仅可查看该机构生效菜单配置"
+    />
     <div v-if="loadError || optionsError" class="page-error">
       <el-alert
         type="error"
@@ -450,6 +509,7 @@ async function handleDelete(menu: MenuNode) {
             </div>
             <div class="panel-actions">
               <el-button
+                v-if="isPlatformMode"
                 v-permission="'sys:menu:create'"
                 type="primary"
                 :icon="Plus"
@@ -466,7 +526,16 @@ async function handleDelete(menu: MenuNode) {
           height="100%"
           empty-text="暂无菜单"
         >
-          <el-table-column prop="menuName" label="菜单名称" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="menuName" label="菜单名称" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="menu-name-cell">
+                <span>{{ row.menuName }}</span>
+                <el-tag v-if="row.customized === true" type="warning" effect="light" size="small"
+                  >本级自定义</el-tag
+                >
+              </span>
+            </template>
+          </el-table-column>
           <el-table-column label="类型" width="90">
             <template #default="{ row }">
               <el-tag :type="typeTagType(row.menuType)" effect="light">{{
@@ -504,10 +573,10 @@ async function handleDelete(menu: MenuNode) {
               }}</el-tag></template
             ></el-table-column
           >
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="操作" width="290" fixed="right">
             <template #default="{ row }">
               <el-button
-                v-if="row.menuType !== 'F'"
+                v-if="isPlatformMode && row.menuType !== 'F'"
                 v-permission="'sys:menu:create'"
                 link
                 type="primary"
@@ -515,6 +584,7 @@ async function handleDelete(menu: MenuNode) {
                 >{{ row.menuType === 'D' ? '新增页面' : '新增按钮' }}</el-button
               >
               <el-button
+                v-if="!isTenantReadOnly"
                 v-permission="'sys:menu:edit'"
                 link
                 type="primary"
@@ -523,14 +593,28 @@ async function handleDelete(menu: MenuNode) {
                 >编辑</el-button
               >
               <el-button
+                v-if="!isTenantReadOnly"
                 v-permission="'sys:menu:edit'"
                 link
                 :type="row.status === 1 ? 'warning' : 'success'"
                 :loading="operatingId === row.menuId"
+                :disabled="isCoreLocked(row)"
+                :title="isCoreLocked(row) ? '核心管理菜单不能停用，以免锁定系统管理入口' : undefined"
                 @click="toggleStatus(row)"
                 >{{ row.status === 1 ? '停用' : '启用' }}</el-button
               >
               <el-button
+                v-if="!isTenantReadOnly && row.customized === true"
+                v-permission="'sys:menu:edit'"
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                :loading="operatingId === row.menuId"
+                @click="handleResetOverride(row)"
+                >恢复默认</el-button
+              >
+              <el-button
+                v-if="isPlatformMode"
                 v-permission="'sys:menu:delete'"
                 link
                 type="danger"
@@ -561,12 +645,20 @@ async function handleDelete(menu: MenuNode) {
     >
       <div v-loading="formLoading" class="drawer-body">
         <el-alert
-          v-if="isEdit"
+          v-if="isEdit && !isOrgAdminMode"
           class="form-tip"
           type="info"
           :closable="false"
           show-icon
           title="权限标识创建后只读，创建时必须保证全局唯一；编辑状态不会自动启用其他业务菜单。"
+        />
+        <el-alert
+          v-if="isOrgAdminMode"
+          class="form-tip"
+          type="info"
+          :closable="false"
+          show-icon
+          title="仅可自定义菜单名称、图标、排序、显隐与启停状态，路由、组件与权限标识由平台统一维护。"
         />
         <el-form
           ref="formRef"
@@ -579,7 +671,7 @@ async function handleDelete(menu: MenuNode) {
           <el-form-item label="父菜单">
             <el-select
               v-model="formData.parentId"
-              :disabled="isEdit"
+              :disabled="isEdit || isOrgAdminMode"
               clearable
               filterable
               placeholder="顶级目录无父菜单"
@@ -595,7 +687,7 @@ async function handleDelete(menu: MenuNode) {
           <el-form-item label="菜单类型">
             <el-radio-group
               v-model="formData.menuType"
-              :disabled="isEdit"
+              :disabled="isEdit || isOrgAdminMode"
               @change="handleTypeChange"
             >
               <el-radio-button value="D">目录</el-radio-button>
@@ -609,13 +701,13 @@ async function handleDelete(menu: MenuNode) {
           <el-form-item label="路由地址" prop="route"
             ><el-input
               v-model="formData.route"
-              :disabled="formData.menuType !== 'M'"
+              :disabled="isOrgAdminMode || formData.menuType !== 'M'"
               placeholder="如 /system/users"
           /></el-form-item>
           <el-form-item label="组件路径" prop="component">
             <el-select
               v-model="formData.component"
-              :disabled="formData.menuType !== 'M'"
+              :disabled="isOrgAdminMode || formData.menuType !== 'M'"
               filterable
               clearable
               placeholder="请选择页面组件"
@@ -631,14 +723,14 @@ async function handleDelete(menu: MenuNode) {
           <el-form-item label="权限标识" prop="perms"
             ><el-input
               v-model="formData.perms"
-              :disabled="isEdit || formData.menuType === 'D'"
+              :disabled="isEdit || isOrgAdminMode || formData.menuType === 'D'"
               maxlength="100"
               placeholder="如 sys:user:create，必须唯一"
           /></el-form-item>
           <el-form-item label="图标">
             <el-select
               v-model="formData.icon"
-              :disabled="formData.menuType === 'F'"
+              :disabled="!isOrgAdminMode && formData.menuType === 'F'"
               filterable
               clearable
               allow-create
@@ -666,16 +758,24 @@ async function handleDelete(menu: MenuNode) {
               ><el-radio-button :value="0">隐藏</el-radio-button></el-radio-group
             ></el-form-item
           >
-          <el-form-item label="菜单状态"
-            ><el-radio-group v-model="formData.status"
-              ><el-radio-button :value="1">启用</el-radio-button
-              ><el-radio-button :value="0">停用</el-radio-button></el-radio-group
-            ></el-form-item
-          >
+          <el-form-item label="菜单状态">
+            <el-radio-group v-model="formData.status">
+              <el-radio-button :value="1">启用</el-radio-button>
+              <el-tooltip
+                :disabled="!isCoreStatusLocked"
+                content="核心管理菜单不能停用，以免锁定系统管理入口"
+                placement="top"
+              >
+                <span class="status-radio-wrap">
+                  <el-radio-button :value="0" :disabled="isCoreStatusLocked">停用</el-radio-button>
+                </span>
+              </el-tooltip>
+            </el-radio-group>
+          </el-form-item>
           <el-form-item label="页面缓存"
             ><el-switch
               v-model="formData.isCache"
-              :disabled="formData.menuType !== 'M'"
+              :disabled="isOrgAdminMode || formData.menuType !== 'M'"
               inline-prompt
               active-text="缓存"
               inactive-text="不缓存"
@@ -751,6 +851,17 @@ h2 {
 }
 .form-tip {
   margin-bottom: 16px;
+}
+.readonly-banner {
+  flex: 0 0 auto;
+}
+.menu-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-radio-wrap {
+  display: inline-flex;
 }
 @media (max-width: 1100px) {
   .menu-layout {

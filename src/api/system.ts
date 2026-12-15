@@ -131,6 +131,10 @@ export function deleteMenu(id: number) {
   return request.delete<void>(`/sys/menu/${id}`)
 }
 
+export function resetMenuOverride(menuId: number) {
+  return request.delete<void>(`/sys/menu/override/${menuId}`)
+}
+
 export function getMenuOptions() {
   return request.get<MenuOptions>('/sys/menu/options')
 }
@@ -171,4 +175,8 @@ export function editDictData(data: DictDataSaveData) {
 
 export function deleteDictData(id: number) {
   return request.delete<void>(`/sys/dict/data/${id}`)
+}
+
+export function resetDictDataOverride(id: number) {
+  return request.delete<void>(`/sys/dict/data/${id}/reset`)
 }

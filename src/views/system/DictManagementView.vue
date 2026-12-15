@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { Edit, Plus, Refresh, Search, SwitchButton } from '@element-plus/icons-vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { Edit, Plus, Refresh, RefreshLeft, Search, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   addDictData,
@@ -11,10 +11,12 @@ import {
   editDictType,
   getDictData,
   getDictTypes,
+  resetDictDataOverride,
 } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
+import { useAuthStore } from '@/stores/auth'
 import type { DictData, DictDataSaveData, DictType, DictTypeSaveData } from '@/types/system'
 import { statusLabel, statusTagType, type SystemTreeNode } from '@/utils/system'
 import { clearDictOptionsCache } from '@/composables/useDictOptions'
@@ -33,6 +35,10 @@ interface DictDataFormData {
   status: number
 }
 
+const authStore = useAuthStore()
+const isTenantReadOnly = computed(() => Boolean(authStore.isTenantReadOnly))
+const isPlatformMode = computed(() => Boolean(authStore.isPlatformAdmin) && !isTenantReadOnly.value)
+const isOrgAdminMode = computed(() => !authStore.isPlatformAdmin && !isTenantReadOnly.value)
 const dictTypes = ref<DictType[]>([])
 const dictData = ref<DictData[]>([])
 const selectedType = ref<string>()
@@ -111,11 +117,40 @@ const filteredData = computed(() => {
 })
 const typeEdit = computed(() => Boolean(editingType.value))
 const dataEdit = computed(() => Boolean(editingData.value))
+const dataDrawerTitle = computed(() =>
+  dataEdit.value ? '编辑字典数据' : isOrgAdminMode.value ? '新增本级字典项' : '新增字典数据',
+)
+const dataValueLocked = computed(
+  () =>
+    dataEdit.value &&
+    isOrgAdminMode.value &&
+    (editingData.value?.sourceType === 'SYSTEM' || editingData.value?.sourceType === 'OVERRIDE'),
+)
+const sourceLabel = (sourceType?: DictData['sourceType']) => {
+  if (sourceType === 'SYSTEM') return '平台默认'
+  if (sourceType === 'OVERRIDE') return '本级覆盖'
+  if (sourceType === 'CUSTOM') return '本级新增'
+  return '-'
+}
+const sourceTagType = (sourceType?: DictData['sourceType']): 'info' | 'primary' | 'success' => {
+  if (sourceType === 'OVERRIDE') return 'primary'
+  if (sourceType === 'CUSTOM') return 'success'
+  return 'info'
+}
 
 onMounted(() => {
   void loadTypes()
   void loadData()
 })
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    clearDictOptionsCache()
+    void loadTypes()
+    void loadData()
+  },
+)
 
 function createDefaultTypeForm(): DictTypeFormData {
   return { dictType: '', dictName: '', status: 1 }
@@ -340,6 +375,29 @@ async function toggleDataStatus(item: DictData) {
   }
 }
 
+async function resetDataOverride(item: DictData) {
+  try {
+    await ElMessageBox.confirm(`确定将字典项“${item.dictLabel}”恢复为平台默认配置吗？`, '恢复默认确认', {
+      type: 'warning',
+      confirmButtonText: '确定恢复',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  operatingDataId.value = item.dictDataId
+  try {
+    await resetDictDataOverride(item.dictDataId)
+    clearDictOptionsCache()
+    ElMessage.success('已恢复默认配置')
+    await loadData()
+  } catch {
+    return
+  } finally {
+    operatingDataId.value = undefined
+  }
+}
+
 async function deleteData(item: DictData) {
   try {
     await ElMessageBox.confirm(`确定删除字典数据“${item.dictLabel}”吗？`, '删除确认', {
@@ -375,6 +433,7 @@ async function deleteData(item: DictData) {
           >刷新</el-button
         >
         <el-button
+          v-if="isPlatformMode"
           v-permission="'sys:dict:create'"
           type="primary"
           :icon="Plus"
@@ -385,6 +444,14 @@ async function deleteData(item: DictData) {
     </SystemPageHeader>
 
     <div class="app-page__body">
+    <el-alert
+      v-if="isTenantReadOnly"
+      class="readonly-banner"
+      type="info"
+      :closable="false"
+      show-icon
+      title="当前为上级监管只读视图，仅可查看该机构生效字典配置"
+    />
     <div v-if="typesError || dataError" class="page-error">
       <el-alert
         type="error"
@@ -414,7 +481,12 @@ async function deleteData(item: DictData) {
         "
       >
         <template #extra>
-          <el-button v-permission="'sys:dict:create'" link type="primary" @click="openCreateType"
+          <el-button
+            v-if="isPlatformMode"
+            v-permission="'sys:dict:create'"
+            link
+            type="primary"
+            @click="openCreateType"
             >新增</el-button
           >
         </template>
@@ -428,28 +500,30 @@ async function deleteData(item: DictData) {
               <span class="panel-caption">{{ currentType.dictType }}</span>
             </div>
             <div class="panel-actions">
-              <el-button
-                v-permission="'sys:dict:edit'"
-                :icon="Edit"
-                @click="openEditType(currentType)"
-                >编辑类型</el-button
-              >
-              <el-button
-                v-permission="'sys:dict:edit'"
-                :icon="SwitchButton"
-                :type="currentType.status === 1 ? 'warning' : 'success'"
-                :loading="operatingTypeId === currentType.dictTypeId"
-                @click="toggleTypeStatus(currentType)"
-                >{{ currentType.status === 1 ? '停用' : '启用' }}</el-button
-              >
-              <el-button
-                v-permission="'sys:dict:delete'"
-                type="danger"
-                plain
-                :loading="operatingTypeId === currentType.dictTypeId"
-                @click="deleteType(currentType)"
-                >删除类型</el-button
-              >
+              <template v-if="isPlatformMode">
+                <el-button
+                  v-permission="'sys:dict:edit'"
+                  :icon="Edit"
+                  @click="openEditType(currentType)"
+                  >编辑类型</el-button
+                >
+                <el-button
+                  v-permission="'sys:dict:edit'"
+                  :icon="SwitchButton"
+                  :type="currentType.status === 1 ? 'warning' : 'success'"
+                  :loading="operatingTypeId === currentType.dictTypeId"
+                  @click="toggleTypeStatus(currentType)"
+                  >{{ currentType.status === 1 ? '停用' : '启用' }}</el-button
+                >
+                <el-button
+                  v-permission="'sys:dict:delete'"
+                  type="danger"
+                  plain
+                  :loading="operatingTypeId === currentType.dictTypeId"
+                  @click="deleteType(currentType)"
+                  >删除类型</el-button
+                >
+              </template>
             </div>
           </div>
           <el-descriptions :column="3" border>
@@ -486,13 +560,14 @@ async function deleteData(item: DictData) {
             <el-button type="primary" plain :icon="Search" @click="loadData">查询</el-button>
             <el-button @click="resetDataQuery">重置</el-button>
             <el-button
+              v-if="!isTenantReadOnly"
               v-permission="'sys:dict:create'"
               type="primary"
               :icon="Plus"
               :disabled="!selectedType"
               class="toolbar-action"
               @click="openCreateData"
-              >新增字典数据</el-button
+              >{{ isOrgAdminMode ? '新增本级字典项' : '新增字典数据' }}</el-button
             >
           </template>
           <el-table
@@ -514,6 +589,13 @@ async function deleteData(item: DictData) {
               min-width="160"
               show-overflow-tooltip
             />
+            <el-table-column label="来源" width="110">
+              <template #default="{ row }">
+                <el-tag :type="sourceTagType(row.sourceType)" effect="light">{{
+                  sourceLabel(row.sourceType)
+                }}</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column prop="sortOrder" label="排序" width="100" />
             <el-table-column label="状态" width="100"
               ><template #default="{ row }"
@@ -522,9 +604,10 @@ async function deleteData(item: DictData) {
                 }}</el-tag></template
               ></el-table-column
             >
-            <el-table-column label="操作" width="190" fixed="right">
+            <el-table-column label="操作" width="250" fixed="right">
               <template #default="{ row }">
                 <el-button
+                  v-if="!isTenantReadOnly"
                   v-permission="'sys:dict:edit'"
                   link
                   type="primary"
@@ -533,6 +616,7 @@ async function deleteData(item: DictData) {
                   >编辑</el-button
                 >
                 <el-button
+                  v-if="!isTenantReadOnly"
                   v-permission="'sys:dict:edit'"
                   link
                   :type="row.status === 1 ? 'warning' : 'success'"
@@ -542,6 +626,19 @@ async function deleteData(item: DictData) {
                   >{{ row.status === 1 ? '停用' : '启用' }}</el-button
                 >
                 <el-button
+                  v-if="isOrgAdminMode && row.sourceType === 'OVERRIDE'"
+                  v-permission="'sys:dict:edit'"
+                  link
+                  type="primary"
+                  :icon="RefreshLeft"
+                  :loading="operatingDataId === row.dictDataId"
+                  @click="resetDataOverride(row)"
+                  >恢复默认</el-button
+                >
+                <el-button
+                  v-if="
+                    isPlatformMode || (isOrgAdminMode && row.sourceType === 'CUSTOM')
+                  "
                   v-permission="'sys:dict:delete'"
                   link
                   type="danger"
@@ -604,7 +701,7 @@ async function deleteData(item: DictData) {
 
     <el-drawer
       v-model="dataFormVisible"
-      :title="dataEdit ? '编辑字典数据' : '新增字典数据'"
+      :title="dataDrawerTitle"
       size="var(--drawer-sm)"
       :close-on-click-modal="false"
       :close-on-press-escape="!dataSubmitting"
@@ -638,7 +735,11 @@ async function deleteData(item: DictData) {
           ><el-input v-model="dataForm.dictLabel" maxlength="100" placeholder="请输入数据标签"
         /></el-form-item>
         <el-form-item label="数据键值" prop="dictValue"
-          ><el-input v-model="dataForm.dictValue" maxlength="100" placeholder="请输入数据键值"
+          ><el-input
+            v-model="dataForm.dictValue"
+            :disabled="dataValueLocked"
+            maxlength="100"
+            placeholder="请输入数据键值"
         /></el-form-item>
         <el-form-item label="排序" prop="sortOrder"
           ><el-input-number
@@ -752,6 +853,9 @@ h2 {
 }
 .drawer-form {
   padding: 4px 2px;
+}
+.readonly-banner {
+  flex: 0 0 auto;
 }
 @media (max-width: 1100px) {
   .dict-layout {

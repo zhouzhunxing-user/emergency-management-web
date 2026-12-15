@@ -11,6 +11,8 @@ export interface MenuNode {
   sortOrder: number
   status: number
   isCache: number
+  /** 当前查看机构是否覆盖了该菜单 */
+  customized?: boolean
   children: MenuNode[]
 }
 
@@ -97,6 +99,10 @@ export interface DictType {
 
 export interface DictData {
   dictDataId: number
+  /** 机构ID：0 平台公共默认项，>0 机构覆盖/自定义项 */
+  orgId?: number
+  /** 数据来源：SYSTEM 平台默认 / OVERRIDE 已本级覆盖 / CUSTOM 本级新增 */
+  sourceType?: 'SYSTEM' | 'OVERRIDE' | 'CUSTOM'
   dictType: string
   dictLabel: string
   dictValue: string

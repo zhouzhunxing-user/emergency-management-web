@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { getUserInfo, login, logout, switchOrg } from '@/api/auth'
+import { clearDictOptionsCache } from '@/composables/useDictOptions'
 import type { OrgOption, UserInfo } from '@/types/system'
 
 const TOKEN_KEY = 'emergency-token'
@@ -18,6 +19,11 @@ export const useAuthStore = defineStore('auth', () => {
   const includeChildren = computed(() => userInfo.value?.includeChildren ?? false)
   const hasChildren = computed(() => currentOrg.value?.hasChildren ?? false)
   const permissions = computed(() => userInfo.value?.permissions ?? [])
+  const isPlatformAdmin = computed(() => (userInfo.value?.roles ?? []).includes('SYS_ADMIN'))
+  const isViewingChildOrg = computed(() =>
+    Boolean(userInfo.value && userInfo.value.currentOrgId !== userInfo.value.user.orgId),
+  )
+  const isTenantReadOnly = computed(() => readOnly.value || isViewingChildOrg.value)
 
   function hasPermission(permission: string): boolean {
     return permissions.value.includes(permission)
@@ -47,6 +53,7 @@ export const useAuthStore = defineStore('auth', () => {
     const data = await switchOrg(orgId, includeChildren)
     setToken(data.token)
     await fetchUserInfo()
+    clearDictOptionsCache()
     scopeVersion.value += 1
   }
 
@@ -66,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = ''
     userInfo.value = undefined
     localStorage.removeItem(TOKEN_KEY)
+    clearDictOptionsCache()
   }
 
   return {
@@ -78,6 +86,9 @@ export const useAuthStore = defineStore('auth', () => {
     includeChildren,
     hasChildren,
     permissions,
+    isPlatformAdmin,
+    isViewingChildOrg,
+    isTenantReadOnly,
     hasPermission,
     fetchUserInfo,
     loginByPassword,
