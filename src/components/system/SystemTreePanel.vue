@@ -91,6 +91,12 @@ function handleRootClick() {
   emit('clear')
 }
 
+function nodeLevelClass(level?: number) {
+  if (!level || level <= 1) return 'is-level-1'
+  if (level === 2) return 'is-level-2'
+  return 'is-level-3'
+}
+
 function nodeIcon(type?: SystemTreeNode['nodeType']) {
   if (type === 'D') return Folder
   if (type === 'M') return Document
@@ -191,6 +197,7 @@ defineExpose({
           ref="treeRef"
           :data="nodes"
           node-key="id"
+          :indent="16"
           :props="{ label: 'label', children: 'children' }"
           :current-node-key="currentId"
           :default-expand-all="defaultExpandAll"
@@ -198,8 +205,15 @@ defineExpose({
           highlight-current
           @current-change="handleCurrentChange"
         >
-          <template #default="{ data }">
-            <div class="tree-node" :class="{ 'is-off': data.status === 0 }">
+          <template #default="{ node, data }">
+            <div
+              class="tree-node"
+              :class="[
+                nodeLevelClass(node?.level),
+                data.nodeType ? `is-type-${data.nodeType.toLowerCase()}` : '',
+                { 'is-off': data.status === 0 },
+              ]"
+            >
               <span class="tree-node-main">
                 <el-icon v-if="data.nodeType" class="tree-type-icon">
                   <component :is="nodeIcon(data.nodeType)" />
@@ -280,18 +294,25 @@ h2 {
   position: relative;
   display: flex;
   width: 100%;
-  height: 34px;
+  height: 36px;
   align-items: center;
-  margin: 0 0 2px;
-  padding: 0 8px 0 12px;
+  margin: 0 0 6px;
+  padding: 0 8px 0 10px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--ink-2);
+  color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tree-root-row + :deep(.el-tree) {
+  padding-top: 6px;
+  border-top: 1px solid var(--line-3);
 }
 
 .tree-root-row:hover {
@@ -300,18 +321,22 @@ h2 {
 
 .tree-root-row.is-active {
   background: var(--primary-soft);
-  color: var(--brand);
+  color: var(--primary);
   font-weight: 600;
+}
+
+.tree-root-row.is-active .tree-type-icon {
+  color: var(--primary);
 }
 
 .tree-root-row.is-active::before {
   position: absolute;
-  top: 6px;
-  bottom: 6px;
+  top: 7px;
+  bottom: 7px;
   left: 0;
   width: 3px;
   border-radius: 2px;
-  background: var(--brand);
+  background: var(--primary);
   content: '';
 }
 
@@ -335,7 +360,8 @@ h2 {
 .tree-type-icon {
   flex: 0 0 auto;
   color: var(--ink-4);
-  font-size: 15px;
+  font-size: 14px;
+  transition: color 0.15s ease;
 }
 
 .tree-label {
@@ -343,6 +369,63 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 树节点三级排版阶梯：一级加粗深色、二级常规中色、三级轻量浅色 */
+.tree-node.is-level-1 .tree-label {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.tree-node.is-level-1 .tree-type-icon {
+  color: #5a6c85;
+  font-size: 15px;
+}
+
+.tree-node.is-level-1.is-type-d .tree-type-icon {
+  color: #3b82f6;
+}
+
+.tree-node.is-level-2 .tree-label {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.tree-node.is-level-2 .tree-type-icon {
+  color: var(--ink-4);
+  font-size: 13.5px;
+}
+
+.tree-node.is-level-2.is-type-d .tree-label {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.tree-node.is-level-2.is-type-d .tree-type-icon {
+  color: #60a5fa;
+}
+
+.tree-node.is-level-3 .tree-label {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.tree-node.is-level-3 .tree-type-icon {
+  color: var(--ink-5);
+  font-size: 12.5px;
+}
+
+.tree-node.is-off .tree-label {
+  color: var(--ink-4);
+  opacity: 0.8;
+}
+
+.tree-node.is-off .tree-type-icon {
+  color: var(--ink-5);
 }
 
 .tree-node-meta {
@@ -374,25 +457,80 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+.tree-node.is-level-1 .tree-count-badge {
+  background: #edf2f8;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.tree-node.is-level-3 .tree-count-badge {
+  background: transparent;
+  color: var(--ink-4);
+  font-size: 10.5px;
+}
+
+.tree-panel :deep(.el-tree > .el-tree-node + .el-tree-node) {
+  margin-top: 3px;
+}
+
 .tree-panel :deep(.el-tree-node__content) {
   position: relative;
-  height: 34px;
+  height: 36px;
   margin: 1px 0;
   border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.tree-panel :deep(.el-tree-node__children .el-tree-node__content) {
+  height: 32px;
+}
+
+.tree-panel :deep(.el-tree-node__children .el-tree-node__children .el-tree-node__content) {
+  height: 29px;
+}
+
+.tree-panel :deep(.el-tree-node__children) {
+  position: relative;
+}
+
+.tree-panel :deep(.el-tree-node__children::before) {
+  position: absolute;
+  top: 4px;
+  bottom: 6px;
+  left: 11px;
+  width: 1px;
+  background: var(--line-3);
+  pointer-events: none;
+  content: '';
+}
+
+.tree-panel :deep(.el-tree-node__children .el-tree-node__children::before) {
+  left: 27px;
 }
 
 .tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content) {
   background: var(--primary-soft);
-  box-shadow: inset 3px 0 0 var(--brand);
-  color: var(--brand);
+  box-shadow: inset 3px 0 0 var(--primary);
+  color: var(--primary);
+}
+
+.tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content .tree-label) {
+  color: var(--primary);
   font-weight: 600;
 }
 
 .tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content .tree-type-icon) {
-  color: var(--brand);
+  color: var(--primary);
+}
+
+.tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content .tree-count-badge) {
+  background: #dbeafe;
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .tree-panel :deep(.el-tree-node__expand-icon) {
   flex: 0 0 auto;
+  color: var(--ink-4);
 }
 </style>

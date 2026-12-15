@@ -528,8 +528,8 @@ async function handleDelete(menu: MenuNode) {
         >
           <el-table-column prop="menuName" label="菜单名称" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="menu-name-cell">
-                <span>{{ row.menuName }}</span>
+              <span class="menu-name-cell" :class="`is-type-${row.menuType?.toLowerCase()}`">
+                <span class="menu-name-text">{{ row.menuName }}</span>
                 <el-tag v-if="row.customized === true" type="warning" effect="light" size="small"
                   >本级自定义</el-tag
                 >
@@ -859,6 +859,21 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.menu-name-cell.is-type-d .menu-name-text {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.menu-name-cell.is-type-m .menu-name-text {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.menu-name-cell.is-type-f .menu-name-text {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 .status-radio-wrap {
   display: inline-flex;

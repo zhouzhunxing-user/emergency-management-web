@@ -238,23 +238,24 @@ async function readAllNotices() {
     <section class="shift-strip">
       <template v-if="shift">
         <div class="ss-main">
-          <div class="ss-eyebrow">
-            <span class="live-dot"></span>当前班次 · {{ shift.name }} · {{ shift.groupName }}
-            <span class="ss-sep">|</span>值班长
-            <b>{{ shift.leaderName || '—' }}</b>
+          <div class="ss-head">
+            <span class="live-dot"></span>
+            <span class="ss-shift-title">{{ shift.name }} · {{ shift.groupName }}</span>
+            <span class="ss-time-range">{{ shift.start }}—{{ shift.end }}</span>
+            <span class="ss-elapsed">已运行 {{ shift.elapsedText }}</span>
           </div>
-          <div class="ss-time">
-            <b>{{ shift.start }}</b><span>—</span><b>{{ shift.end }}</b>
-            <em>已运行 {{ shift.elapsedText }}</em>
-          </div>
-          <div class="ss-track"><span :style="{ width: `${shift.progress}%` }"></span></div>
-          <div class="ss-meta">
-            <span>距交接 <b>{{ shift.remainText }}</b></span>
-            <span>在岗 {{ shift.staff.length }} 人</span>
+          <div class="ss-progress-row">
+            <div class="ss-track"><span :style="{ width: `${shift.progress}%` }"></span></div>
+            <span class="ss-remain">距交接 <b>{{ shift.remainText }}</b></span>
+            <span class="ss-sep">·</span>
+            <span class="ss-leader">值班长 <b>{{ shift.leaderName || '—' }}</b></span>
           </div>
         </div>
         <div class="ss-team">
-          <div class="ss-team-h">值班力量</div>
+          <div class="ss-team-h">
+            <span>值班力量</span>
+            <em>在岗 {{ shift.staff.length }} 人</em>
+          </div>
           <div class="ss-team-list">
             <span v-for="person in shift.staff" :key="person.name" class="ss-person">
               <i :class="{ lead: person.role === '值班长' }">{{ person.name.slice(0, 1) }}</i>
@@ -266,11 +267,15 @@ async function readAllNotices() {
         </div>
       </template>
       <div v-else class="ss-main ss-empty">
-        <div class="ss-eyebrow"><span class="live-dot off"></span>当前班次未就绪</div>
-        <p>{{ data?.shiftHint || '本月排班尚未发布' }}</p>
-        <el-button v-if="canViewScheduleList" link type="primary" @click="go('/duty/schedule')">
-          去值班安排<el-icon><ArrowRight /></el-icon>
-        </el-button>
+        <div class="ss-empty-row">
+          <span class="live-dot off"></span>
+          <b>当前班次未就绪</b>
+          <span class="ss-sep">·</span>
+          <span class="ss-empty-hint">{{ data?.shiftHint || '本月排班尚未发布' }}</span>
+          <el-button v-if="canViewScheduleList" link type="primary" @click="go('/duty/schedule')">
+            去值班安排<el-icon><ArrowRight /></el-icon>
+          </el-button>
+        </div>
       </div>
       <div class="ss-metrics">
         <div v-for="metric in data?.metrics || []" :key="metric.label" class="ss-metric">
@@ -501,25 +506,57 @@ async function readAllNotices() {
 
 .shift-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.8fr) minmax(300px, 0.9fr);
-  gap: 20px;
-  padding: 18px 22px;
-  margin-bottom: 16px;
+  grid-template-columns: minmax(290px, 1.15fr) minmax(240px, 1fr) minmax(300px, 1.05fr);
+  align-items: center;
+  padding: 10px 16px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: linear-gradient(135deg, var(--panel) 0%, var(--primary-soft) 100%);
+  background: linear-gradient(90deg, #f6faff 0%, var(--panel) 34%, var(--panel) 100%);
+  box-shadow: var(--shadow-card);
 }
 
-.ss-eyebrow {
+.ss-main {
   display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 16px;
+}
+
+.ss-head {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  color: var(--ink-3);
-  font-size: 12px;
+  min-width: 0;
 }
 
-.ss-eyebrow b {
+.ss-shift-title {
   color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ss-time-range {
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ss-elapsed {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 .ss-sep {
@@ -527,11 +564,12 @@ async function readAllNotices() {
 }
 
 .live-dot {
+  flex: 0 0 auto;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.15);
+  box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.16);
 }
 
 .live-dot.off {
@@ -539,35 +577,21 @@ async function readAllNotices() {
   box-shadow: 0 0 0 3px rgba(182, 193, 208, 0.2);
 }
 
-.ss-time {
+.ss-progress-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  margin: 10px 0 12px;
-}
-
-.ss-time b {
-  font-size: 30px;
-  line-height: 1;
-  color: var(--ink);
-}
-
-.ss-time span {
-  color: var(--ink-4);
-}
-
-.ss-time em {
-  margin-left: 10px;
-  color: var(--brand);
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 600;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
 }
 
 .ss-track {
-  height: 6px;
+  flex: 1 1 88px;
+  min-width: 64px;
+  height: 5px;
   border-radius: 999px;
-  background: var(--primary-soft);
+  background: #e6effc;
   overflow: hidden;
 }
 
@@ -579,63 +603,87 @@ async function readAllNotices() {
   transition: width 0.4s ease;
 }
 
-.ss-meta {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
+.ss-remain,
+.ss-leader {
+  white-space: nowrap;
 }
 
-.ss-meta b {
+.ss-remain b,
+.ss-leader b {
   color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-team {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 16px;
+  border-left: 1px solid var(--line-2);
 }
 
 .ss-team-h {
-  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.ss-team-h em {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--thead);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 17px;
 }
 
 .ss-team-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ss-person {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 9px 4px 4px;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 3px;
   border: 1px solid var(--line-2);
   border-radius: 999px;
-  background: var(--panel);
+  background: #fafcff;
   font-size: 12px;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
 .ss-person i {
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   place-items: center;
   border-radius: 50%;
   background: var(--primary-soft);
-  color: var(--brand);
+  color: var(--primary);
   font-size: 10px;
   font-style: normal;
   font-weight: 700;
 }
 
 .ss-person i.lead {
-  background: var(--brand);
+  background: var(--primary);
   color: var(--panel);
 }
 
 .ss-person em {
   color: var(--ink-4);
-  font-size: 10px;
+  font-size: 10.5px;
   font-style: normal;
 }
 
@@ -646,43 +694,70 @@ async function readAllNotices() {
 
 .ss-empty {
   grid-column: span 2;
+  padding-right: 16px;
 }
 
-.ss-empty p {
-  margin: 8px 0 4px;
+.ss-empty-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.ss-empty-hint {
   color: var(--text-secondary);
   font-size: 12px;
 }
 
 .ss-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  padding-left: 10px;
+  border-left: 1px solid var(--line-2);
 }
 
 .ss-metric {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: var(--panel);
+  gap: 2px;
+  padding: 2px 10px;
+  min-width: 0;
+}
+
+.ss-metric + .ss-metric::before {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 1px;
+  background: var(--line-3);
+  content: '';
 }
 
 .ss-metric span {
   color: var(--text-secondary);
   font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .ss-metric b {
-  font-size: 22px;
+  font-family: var(--num-font);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ss-metric b small {
-  margin-left: 3px;
+  margin-left: 2px;
   color: var(--ink-4);
+  font-family: inherit;
   font-size: 11px;
   font-weight: 500;
 }
@@ -986,13 +1061,26 @@ async function readAllNotices() {
   font-size: 11px;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1240px) {
   .shift-strip {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    row-gap: 10px;
   }
 
   .ss-empty {
-    grid-column: auto;
+    grid-column: span 2;
+    padding-right: 0;
+  }
+
+  .ss-team {
+    padding-right: 0;
+  }
+
+  .ss-metrics {
+    grid-column: span 2;
+    padding: 10px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line-2);
   }
 
   .wb-grid {
@@ -1000,7 +1088,33 @@ async function readAllNotices() {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
+  .shift-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .ss-main,
+  .ss-empty {
+    grid-column: auto;
+    padding-right: 0;
+  }
+
+  .ss-team {
+    padding: 10px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line-2);
+  }
+
+  .ss-metrics {
+    grid-column: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+
+  .ss-metric:nth-child(odd)::before {
+    display: none;
+  }
+
   .page-head {
     flex-direction: column;
     align-items: flex-start;
