@@ -121,7 +121,7 @@ const pagedOrgs = computed(() =>
 )
 const orgDialog = ref(false)
 const orgForm = reactive<Partial<EmergencyOrg>>({})
-const orgTypes = ['指挥机构', '救援机构', '医疗救援', '消防支队', '救援队伍', '养护单位', '其他']
+const orgTypes = ['指挥机构', '救援机构', '医疗救援', '消防支队', '养护单位', '其他']
 const orgLinks = ref<EmergencyOrgLink[]>([])
 const linkDialog = ref(false)
 const linkForm = reactive<Partial<EmergencyOrgLink>>({})
@@ -600,11 +600,17 @@ async function removeLink(row: EmergencyOrgLink) {
 
 // ------------------------------------------------------------------ 队伍
 
+function emergencyOrgName(id?: number | null) {
+  if (id === null || id === undefined) return '—'
+  return allOrgs.value.find((item) => item.emergencyOrgId === id)?.orgName || '—'
+}
+
 function openTeam(row?: RescueTeam) {
   Object.assign(teamForm, {
     teamId: row?.teamId,
     teamName: row?.teamName || '',
     teamType: row?.teamType || '综合救援',
+    emergencyOrgId: row?.emergencyOrgId ?? null,
     peopleCount: row?.peopleCount ?? 0,
     leader: row?.leader || '',
     phone: row?.phone || '',
@@ -1377,6 +1383,11 @@ function vehicleStatusLabel(status: string) {
               <el-table :data="teams" size="small" row-key="teamId" empty-text="暂无队伍">
                 <el-table-column prop="teamName" label="队伍名称" min-width="220" />
                 <el-table-column prop="teamType" label="类型" width="110" />
+                <el-table-column label="所属应急机构" min-width="180" show-overflow-tooltip>
+                  <template #default="{ row }">{{
+                    row.emergencyOrgName || emergencyOrgName(row.emergencyOrgId)
+                  }}</template>
+                </el-table-column>
                 <el-table-column prop="leader" label="队长 / 电话" width="160">
                   <template #default="{ row }">{{ row.leader || '—' }} / {{ row.phone || '—' }}</template>
                 </el-table-column>
@@ -1997,6 +2008,23 @@ function vehicleStatusLabel(status: string) {
                 <el-option v-for="item in teamTypes" :key="item" :label="item" :value="item" />
               </el-select></el-form-item
           ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="所属应急机构（可选）">
+              <el-select
+                v-model="teamForm.emergencyOrgId"
+                clearable
+                filterable
+                placeholder="请选择所属应急机构"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in allOrgs"
+                  :key="item.emergencyOrgId"
+                  :label="item.orgName"
+                  :value="item.emergencyOrgId"
+                />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="8"
             ><el-form-item label="队长"><el-input v-model="teamForm.leader" /></el-form-item
           ></el-col>
@@ -2317,7 +2345,10 @@ function vehicleStatusLabel(status: string) {
             ><el-form-item label="车牌号" required><el-input v-model="vehicleForm.plate" /></el-form-item
           ></el-col>
           <el-col :span="14"
-            ><el-form-item label="车辆类型" required><el-input v-model="vehicleForm.vehicleType" /></el-form-item
+            ><el-form-item label="车辆类型" required
+              ><el-input
+                v-model="vehicleForm.vehicleType"
+                placeholder="如 大型应急客车 / 固定班线旅游客车 / 厢式物资运输车 / 重型平板运输车" /></el-form-item
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="载重/能力"><el-input v-model="vehicleForm.capacity" /></el-form-item

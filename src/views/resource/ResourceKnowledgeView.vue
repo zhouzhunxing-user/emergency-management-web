@@ -368,7 +368,20 @@ function docStatusLabel(status: string) {
         <el-table-column prop="downloads" label="查看" width="70" align="center" />
         <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="!isOwnDoc(row) || readOnly" link type="primary" @click="openDetail(row)"
+            <el-button
+              v-if="
+                !isOwnDoc(row) ||
+                readOnly ||
+                !(
+                  (canEditRow(row) && row.docStatus !== 'PENDING') ||
+                  canSubmitRow(row) ||
+                  canReviewRow(row) ||
+                  canDeleteRow(row)
+                )
+              "
+              link
+              type="primary"
+              @click="openDetail(row)"
               >查看</el-button
             >
             <el-button

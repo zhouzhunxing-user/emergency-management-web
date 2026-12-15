@@ -195,6 +195,8 @@ export interface RescueTeam {
   teamStatus: string
   auditStatus: AuditStatus
   auditRemark?: string | null
+  emergencyOrgId?: number | null
+  emergencyOrgName?: string | null
 }
 
 export interface RescueStaff {
