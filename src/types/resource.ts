@@ -52,6 +52,17 @@ export interface ResourceMaterial {
   warehouseName?: string
   orgName?: string
   warn?: boolean
+  /** 以下为可选生命周期与调拨约束字段（未填写为 null / 不生效） */
+  productionDate?: string | null
+  expireDate?: string | null
+  expireWarnDays?: number | null
+  expireState?: 'NONE' | 'VALID' | 'EXPIRING' | 'EXPIRED'
+  expireDaysLeft?: number | null
+  storageRequirement?: string | null
+  warehouseTemperatureType?: string | null
+  envMismatch?: boolean
+  selfReserveQty?: number | null
+  transferableQty?: number
 }
 
 export interface ResourceStockMove {

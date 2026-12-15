@@ -70,6 +70,7 @@ export interface UserOption {
   nickName: string
   orgId: number
   deptId: number | null
+  phone?: string | null
 }
 
 export interface Role {

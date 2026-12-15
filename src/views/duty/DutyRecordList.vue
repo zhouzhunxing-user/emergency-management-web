@@ -1260,7 +1260,13 @@ function formatFileSize(size: number) {
             </el-select>
           </el-form-item>
           <el-form-item label="发生时间">
-            <el-input v-model="form.happenTime" placeholder="如 2026-11-30 10:20:00" />
+            <el-date-picker
+              v-model="form.happenTime"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="请选择发生时间"
+              style="width: 100%"
+            />
           </el-form-item>
         </div>
         <el-form-item label="事项标题" required>
@@ -1642,7 +1648,19 @@ function formatFileSize(size: number) {
             </el-col>
             <el-col :span="8">
               <el-form-item label="方向">
-                <el-input v-model="linkForm.direction" placeholder="如 双向 / 北京方向" maxlength="20" />
+                <el-select
+                  v-model="linkForm.direction"
+                  filterable
+                  clearable
+                  allow-create
+                  default-first-option
+                  placeholder="请选择或录入方向"
+                  style="width: 100%"
+                >
+                  <el-option label="双向" value="双向" />
+                  <el-option label="上行（北京方向）" value="上行（北京方向）" />
+                  <el-option label="下行（石家庄方向）" value="下行（石家庄方向）" />
+                </el-select>
               </el-form-item>
             </el-col>
             <el-col :span="8">

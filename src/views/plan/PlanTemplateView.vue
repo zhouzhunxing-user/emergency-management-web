@@ -22,6 +22,7 @@ import {
   publishPlanTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import { useDictOptions } from '@/composables/useDictOptions'
 import {
   PLAN_EVENT_TYPES,
   type PlanLinkOptions,
@@ -37,6 +38,7 @@ import {
 import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
 const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
@@ -180,6 +182,7 @@ const feedbackForm = reactive<PlanTemplateFeedback>({
 })
 
 onMounted(() => {
+  void loadDictOptions()
   void loadTemplates()
   if (canCreate.value || canEdit.value) {
     void loadLinkOptions()
@@ -1049,7 +1052,22 @@ async function submitFeedback() {
               </el-table-column>
               <el-table-column label="岗位" width="170">
                 <template #default="{ row }">
-                  <el-input v-model="row.post" placeholder="如 抢险队员" />
+                  <el-select
+                    v-model="row.post"
+                    filterable
+                    clearable
+                    allow-create
+                    default-first-option
+                    placeholder="如 抢险队员"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in dictOptions.emg_rescue_post"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
                 </template>
               </el-table-column>
               <el-table-column label="说明" min-width="240">

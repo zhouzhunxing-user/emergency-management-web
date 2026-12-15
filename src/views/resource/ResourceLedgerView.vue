@@ -50,7 +50,6 @@ import {
   saveStaffCert,
   saveVehicle,
 } from '@/api/resource'
-import { PLAN_EVENT_TYPES } from '@/types/plan'
 import { useAuthStore } from '@/stores/auth'
 import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -70,6 +69,8 @@ import type {
   TransportVehicle,
 } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
+import { useDictOptions } from '@/composables/useDictOptions'
+import { joinMultiValue, splitMultiValue } from '@/utils/multiValue'
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -139,7 +140,6 @@ const staffCert = ref('')
 const staffAudit = ref('')
 const staffDialog = ref(false)
 const staffForm = reactive<Partial<RescueStaff>>({})
-const posts = ['现场指挥员', '抢险队员', '通信保障员', '急救医生', '驾驶员', '后台调度员', '技术专家', '清障操作员']
 const staffStatuses = [
   { value: 'ON_DUTY', label: '在岗' },
   { value: 'STANDBY', label: '备勤' },
@@ -156,8 +156,103 @@ const taskDialog = ref(false)
 const taskForm = reactive<Partial<RescueTask>>({})
 const matchRows = ref<Array<Record<string, unknown>>>([])
 const matching = ref(false)
-// 全站统一事件类别字典，避免台账与预案/事件中心口径不一致
-const eventTypes: string[] = [...PLAN_EVENT_TYPES]
+// 业务枚举统一走数据字典（离线自动兜底默认选项）
+const { dictOptions, loadDictOptions } = useDictOptions([
+  'emg_event_type',
+  'emg_rescue_post',
+  'emg_team_tech_level',
+  'emg_driver_license_type',
+  'emg_driver_skill_type',
+  'emg_transport_vehicle_type',
+])
+
+const orgEventValues = computed({
+  get: () => splitMultiValue(orgForm.eventTypes),
+  set: (val: string[]) => {
+    orgForm.eventTypes = joinMultiValue(val)
+  },
+})
+const teamEventValues = computed({
+  get: () => splitMultiValue(teamForm.eventTypes),
+  set: (val: string[]) => {
+    teamForm.eventTypes = joinMultiValue(val)
+  },
+})
+const teamExpertValues = computed({
+  get: () => splitMultiValue(teamForm.expertNames),
+  set: (val: string[]) => {
+    teamForm.expertNames = joinMultiValue(val)
+  },
+})
+const driverSkillValues = computed({
+  get: () => splitMultiValue(driverForm.skillType),
+  set: (val: string[]) => {
+    driverForm.skillType = joinMultiValue(val)
+  },
+})
+
+function mergeSelected(values: string[], extra: string[]): string[] {
+  const result = [...values]
+  for (const value of extra) {
+    if (value && !result.includes(value)) result.push(value)
+  }
+  return result
+}
+
+const orgEventOptions = computed(() =>
+  mergeSelected(
+    dictOptions.emg_event_type.map((item) => item.value),
+    splitMultiValue(orgForm.eventTypes),
+  ),
+)
+const teamEventOptions = computed(() =>
+  mergeSelected(
+    dictOptions.emg_event_type.map((item) => item.value),
+    splitMultiValue(teamForm.eventTypes),
+  ),
+)
+const teamExpertOptions = computed(() =>
+  mergeSelected(
+    experts.value.map((item) => item.expertName).filter(Boolean),
+    splitMultiValue(teamForm.expertNames),
+  ),
+)
+const driverSkillOptions = computed(() =>
+  mergeSelected(
+    dictOptions.emg_driver_skill_type.map((item) => item.value),
+    splitMultiValue(driverForm.skillType),
+  ),
+)
+
+/** 队长下拉：优先本机构应急人员，同名去重 */
+const leaderOptions = computed(() => {
+  const currentOrg = authStore.userInfo?.currentOrgId
+  const scoped = currentOrg ? staff.value.filter((item) => item.orgId === currentOrg) : staff.value
+  const source = scoped.length ? scoped : staff.value
+  const seen = new Set<string>()
+  const result: RescueStaff[] = []
+  for (const item of source) {
+    if (!item.staffName || seen.has(item.staffName)) continue
+    seen.add(item.staffName)
+    result.push(item)
+  }
+  return result
+})
+
+function onTeamLeaderChange(name: string) {
+  const matched = leaderOptions.value.find((item) => item.staffName === name)
+  if (matched?.phone) teamForm.phone = matched.phone
+}
+
+/** 车辆驾驶员下拉：已选企业时优先展示该企业驾驶员，否则展示全部 */
+const vehicleDriverOptions = computed(() => {
+  const companyId = vehicleForm.companyId
+  if (companyId != null) {
+    const scoped = drivers.value.filter((item) => item.companyId === companyId)
+    if (scoped.length) return scoped
+  }
+  return drivers.value
+})
 
 // ------------------------------------------------------------------ 专家
 const experts = ref<EmergencyExpert[]>([])
@@ -248,7 +343,7 @@ watch(
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([loadOrgs(), loadAllOrgs(), loadTeams(), loadStaff(), loadExperts(), loadTransport(), loadTasks(), loadOrgLinks()])
+    await Promise.all([loadOrgs(), loadAllOrgs(), loadTeams(), loadStaff(), loadExperts(), loadTransport(), loadTasks(), loadOrgLinks(), loadDictOptions()])
   } finally {
     loading.value = false
   }
@@ -1948,9 +2043,20 @@ function vehicleStatusLabel(status: string) {
             ><el-form-item label="覆盖范围"><el-input v-model="orgForm.coverage" /></el-form-item
           ></el-col>
           <el-col :span="16"
-            ><el-form-item label="事件类型"
-              ><el-input v-model="orgForm.eventTypes" placeholder="逗号分隔"
-            /></el-form-item>
+            ><el-form-item label="事件类型">
+              <el-select
+                v-model="orgEventValues"
+                multiple
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择事件类型"
+                style="width: 100%"
+              >
+                <el-option v-for="item in orgEventOptions" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
           </el-col>
           <el-col :span="8"
             ><el-form-item label="人员规模"
@@ -2026,7 +2132,24 @@ function vehicleStatusLabel(status: string) {
               </el-select></el-form-item
           ></el-col>
           <el-col :span="8"
-            ><el-form-item label="队长"><el-input v-model="teamForm.leader" /></el-form-item
+            ><el-form-item label="队长">
+              <el-select
+                v-model="teamForm.leader"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择本机构应急人员"
+                style="width: 100%"
+                @change="onTeamLeaderChange"
+              >
+                <el-option
+                  v-for="item in leaderOptions"
+                  :key="item.staffName"
+                  :label="item.phone ? `${item.staffName}（${item.phone}）` : item.staffName"
+                  :value="item.staffName"
+                />
+              </el-select></el-form-item
           ></el-col>
           <el-col :span="8"
             ><el-form-item label="联系电话"><el-input v-model="teamForm.phone" /></el-form-item
@@ -2066,18 +2189,49 @@ function vehicleStatusLabel(status: string) {
             /></el-form-item>
           </el-col>
           <el-col :span="24"
-            ><el-form-item label="处置事件类型"
-              ><el-input v-model="teamForm.eventTypes" placeholder="逗号分隔"
-            /></el-form-item>
+            ><el-form-item label="处置事件类型">
+              <el-select
+                v-model="teamEventValues"
+                multiple
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择处置事件类型"
+                style="width: 100%"
+              >
+                <el-option v-for="item in teamEventOptions" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
           </el-col>
           <el-col :span="24"
             ><el-form-item label="主要装备"><el-input v-model="teamForm.equipment" /></el-form-item
           ></el-col>
           <el-col :span="12"
-            ><el-form-item label="专家名单"><el-input v-model="teamForm.expertNames" /></el-form-item
+            ><el-form-item label="专家名单">
+              <el-select
+                v-model="teamExpertValues"
+                multiple
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="从专家库选择或临时录入"
+                style="width: 100%"
+              >
+                <el-option v-for="item in teamExpertOptions" :key="item" :label="item" :value="item" />
+              </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
-            ><el-form-item label="技术水平"><el-input v-model="teamForm.techLevel" /></el-form-item
+            ><el-form-item label="技术水平">
+              <el-select v-model="teamForm.techLevel" clearable placeholder="请选择技术水平" style="width: 100%">
+                <el-option
+                  v-for="item in dictOptions.emg_team_tech_level"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select></el-form-item
           ></el-col>
         </el-row>
       </el-form>
@@ -2101,10 +2255,15 @@ function vehicleStatusLabel(status: string) {
               </el-select></el-form-item
           ></el-col>
           <el-col :span="7"
-            ><el-form-item label="出生年月"
-              ><el-input v-model="staffForm.birthMonth" placeholder="选择年月，如 2026-12"
-            /></el-form-item>
-          </el-col>
+            ><el-form-item label="出生年月">
+              <el-date-picker
+                v-model="staffForm.birthMonth"
+                type="month"
+                value-format="YYYY-MM"
+                placeholder="选择年月"
+                style="width: 100%"
+              /></el-form-item
+          ></el-col>
           <el-col :span="12"
             ><el-form-item label="所属队伍">
               <el-select v-model="staffForm.teamId" clearable style="width: 100%">
@@ -2113,8 +2272,21 @@ function vehicleStatusLabel(status: string) {
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="岗位">
-              <el-select v-model="staffForm.post" filterable allow-create style="width: 100%">
-                <el-option v-for="item in posts" :key="item" :label="item" :value="item" />
+              <el-select
+                v-model="staffForm.post"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择岗位"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_rescue_post"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
@@ -2211,7 +2383,12 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="12"
             ><el-form-item label="事件类型" required>
               <el-select v-model="taskForm.eventType" style="width: 100%">
-                <el-option v-for="item in eventTypes" :key="item" :label="item" :value="item" />
+                <el-option
+                  v-for="item in dictOptions.emg_event_type"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
@@ -2269,7 +2446,14 @@ function vehicleStatusLabel(status: string) {
               </el-select></el-form-item
           ></el-col>
           <el-col :span="8"
-            ><el-form-item label="出生年月"><el-input v-model="expertForm.birthMonth" /></el-form-item
+            ><el-form-item label="出生年月">
+              <el-date-picker
+                v-model="expertForm.birthMonth"
+                type="month"
+                value-format="YYYY-MM"
+                placeholder="选择年月"
+                style="width: 100%"
+              /></el-form-item
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="联系电话"><el-input v-model="expertForm.phone" /></el-form-item
@@ -2345,10 +2529,23 @@ function vehicleStatusLabel(status: string) {
             ><el-form-item label="车牌号" required><el-input v-model="vehicleForm.plate" /></el-form-item
           ></el-col>
           <el-col :span="14"
-            ><el-form-item label="车辆类型" required
-              ><el-input
+            ><el-form-item label="车辆类型" required>
+              <el-select
                 v-model="vehicleForm.vehicleType"
-                placeholder="如 大型应急客车 / 固定班线旅游客车 / 厢式物资运输车 / 重型平板运输车" /></el-form-item
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择车辆类型"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_transport_vehicle_type"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="载重/能力"><el-input v-model="vehicleForm.capacity" /></el-form-item
@@ -2360,7 +2557,23 @@ function vehicleStatusLabel(status: string) {
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
-            ><el-form-item label="驾驶员"><el-input v-model="vehicleForm.driver" /></el-form-item
+            ><el-form-item label="驾驶员">
+              <el-select
+                v-model="vehicleForm.driver"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择或录入驾驶员"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in vehicleDriverOptions"
+                  :key="item.driverId"
+                  :label="item.driverName"
+                  :value="item.driverName"
+                />
+              </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="车辆状态">
@@ -2432,13 +2645,31 @@ function vehicleStatusLabel(status: string) {
             ><el-form-item label="联系电话"><el-input v-model="driverForm.phone" /></el-form-item
           ></el-col>
           <el-col :span="12"
-            ><el-form-item label="准驾车型"><el-input v-model="driverForm.licenseType" /></el-form-item
+            ><el-form-item label="准驾车型">
+              <el-select v-model="driverForm.licenseType" clearable placeholder="请选择准驾车型" style="width: 100%">
+                <el-option
+                  v-for="item in dictOptions.emg_driver_license_type"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select></el-form-item
           ></el-col>
           <el-col :span="12"
-            ><el-form-item label="技能分类"
-              ><el-input v-model="driverForm.skillType" placeholder="如 危化品运输 / 长距离客运"
-            /></el-form-item>
-          </el-col>
+            ><el-form-item label="技能分类">
+              <el-select
+                v-model="driverSkillValues"
+                multiple
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择技能分类"
+                style="width: 100%"
+              >
+                <el-option v-for="item in driverSkillOptions" :key="item" :label="item" :value="item" />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="12"
             ><el-form-item label="驾驶证号"><el-input v-model="driverForm.licenseNo" /></el-form-item
           ></el-col>

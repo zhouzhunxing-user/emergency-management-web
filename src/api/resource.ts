@@ -378,12 +378,14 @@ export function listMaterials(params: {
   categoryId?: number
   warehouseId?: number
   warnOnly?: boolean
+  expireState?: string
 }) {
   const query = new URLSearchParams()
   if (params.keyword) query.set('keyword', params.keyword)
   if (params.categoryId) query.set('categoryId', String(params.categoryId))
   if (params.warehouseId) query.set('warehouseId', String(params.warehouseId))
   if (params.warnOnly) query.set('warnOnly', 'true')
+  if (params.expireState) query.set('expireState', params.expireState)
   return request.get<ResourceMaterial[]>(
     `/emgResourceMaterial/materials${qs(query)}`,
   )

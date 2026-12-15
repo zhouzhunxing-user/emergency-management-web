@@ -57,6 +57,9 @@ import type {
   ResourceWarehouse,
 } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
+import { getUserOptions } from '@/api/system'
+import type { UserOption } from '@/types/system'
+import { useDictOptions } from '@/composables/useDictOptions'
 
 const route = useRoute()
 const router = useRouter()
@@ -120,6 +123,14 @@ const moveKeyword = ref('')
 const transferStatus = ref('')
 const transferKeyword = ref('')
 const checkStatus = ref('')
+const materialExpireState = ref('')
+const userOptions = ref<UserOption[]>([])
+const { dictOptions, loadDictOptions } = useDictOptions([
+  'emg_material_unit',
+  'emg_warehouse_type',
+  'emg_transfer_logistics',
+  'emg_storage_env',
+])
 
 const materialDialog = ref(false)
 const materialForm = reactive<Partial<ResourceMaterial>>({})
@@ -160,6 +171,84 @@ const transferMaterial = computed(
     activeMaterials.value.find((item) => item.materialId === transferForm.materialId) ||
     materials.value.find((item) => item.materialId === transferForm.materialId),
 )
+const moveMaterial = computed(
+  () =>
+    activeMaterials.value.find((item) => item.materialId === moveForm.materialId) ||
+    materials.value.find((item) => item.materialId === moveForm.materialId),
+)
+
+/** 效期排序：临期（剩余天数升序）→ 效期正常（到期日升序）→ 未设效期 → 已过期 */
+function expireOrderOf(item: ResourceMaterial): number {
+  if (item.expireState === 'EXPIRING') return 0
+  if (item.expireState === 'VALID') return 1
+  if (item.expireState === 'EXPIRED') return 3
+  if (!item.expireDate) return 2
+  return item.expireState === 'NONE' ? 2 : 1
+}
+
+function expireSortValue(item: ResourceMaterial): number {
+  if (!item.expireDate) return Number.MAX_SAFE_INTEGER
+  const time = new Date(item.expireDate).getTime()
+  return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time
+}
+
+const sortedActiveMaterials = computed(() =>
+  [...activeMaterials.value].sort((a, b) => {
+    const orderDiff = expireOrderOf(a) - expireOrderOf(b)
+    if (orderDiff !== 0) return orderDiff
+    const timeDiff = expireSortValue(a) - expireSortValue(b)
+    if (timeDiff !== 0) return timeDiff
+    return a.materialId - b.materialId
+  }),
+)
+
+function materialOptionLabel(item: ResourceMaterial): string {
+  const suffix =
+    item.expireState === 'EXPIRING'
+      ? ` [临期·优先使用·剩${item.expireDaysLeft ?? 0}天]`
+      : item.expireState === 'EXPIRED'
+        ? ' [已过期]'
+        : ''
+  return `${item.materialName}${item.spec ? ` ${item.spec}` : ''}（库存 ${item.quantity}${item.unit}）${suffix}`
+}
+
+function transferableOf(item: ResourceMaterial): number {
+  if (item.transferableQty != null) return Number(item.transferableQty)
+  const reserve = Number(item.selfReserveQty || 0)
+  if (reserve <= 0) return Math.max(0, Number(item.quantity || 0))
+  return Math.max(0, Number(item.quantity || 0) - reserve)
+}
+
+const transferCrossOrg = computed(
+  () =>
+    transferForm.toOrgId != null &&
+    currentOrgId.value != null &&
+    transferForm.toOrgId !== currentOrgId.value,
+)
+const showTransferReserve = computed(
+  () => (transferMaterial.value?.selfReserveQty ?? 0) > 0 && transferCrossOrg.value,
+)
+
+const materialWarehouseTemp = computed(
+  () =>
+    warehouses.value.find((item) => item.warehouseId === materialForm.warehouseId)?.temperatureType ||
+    '',
+)
+const materialEnvMismatch = computed(() => {
+  const requirement = materialForm.storageRequirement?.trim()
+  const temp = materialWarehouseTemp.value.trim()
+  return Boolean(requirement && temp && requirement !== temp)
+})
+
+function onMaterialOwnerChange(name: string) {
+  const matched = userOptions.value.find((item) => item.nickName === name)
+  if (matched?.phone) materialForm.ownerPhone = matched.phone
+}
+
+function onWarehouseManagerChange(name: string) {
+  const matched = userOptions.value.find((item) => item.nickName === name)
+  if (matched?.phone) warehouseForm.phone = matched.phone
+}
 
 // ------------------------------------------------------------------ 仓库与分类就地维护
 const warehouseDialog = ref(false)
@@ -172,6 +261,7 @@ function openWarehouse(row?: ResourceWarehouse) {
     warehouseId: row?.warehouseId,
     warehouseName: row?.warehouseName || '',
     warehouseType: row?.warehouseType || '',
+    temperatureType: row?.temperatureType || '',
     address: row?.address || '',
     manager: row?.manager || '',
     phone: row?.phone || '',
@@ -328,6 +418,8 @@ async function reload() {
   try {
     await Promise.all([
       loadBase(),
+      loadDictOptions(),
+      loadUserOptions(),
       loadMaterials(),
       loadActiveMaterials(),
       loadMoves(),
@@ -359,11 +451,20 @@ async function loadBase() {
   }
 }
 
+async function loadUserOptions() {
+  try {
+    userOptions.value = await getUserOptions()
+  } catch {
+    userOptions.value = []
+  }
+}
+
 function resetMaterials() {
   materialKeyword.value = ''
   materialCategory.value = undefined
   materialWarehouse.value = undefined
   materialWarnOnly.value = false
+  materialExpireState.value = ''
   void loadMaterials()
 }
 
@@ -375,6 +476,7 @@ async function loadMaterials() {
       categoryId: materialCategory.value,
       warehouseId: materialWarehouse.value,
       warnOnly: materialWarnOnly.value,
+      expireState: materialExpireState.value || undefined,
     })
   } catch {
     materials.value = []
@@ -439,6 +541,11 @@ function openMaterial(row?: ResourceMaterial) {
     refPrice: row?.refPrice ?? undefined,
     returnable: row?.returnable ?? 0,
     status: row?.status ?? 1,
+    productionDate: row?.productionDate || '',
+    expireDate: row?.expireDate || '',
+    expireWarnDays: row?.expireWarnDays ?? undefined,
+    storageRequirement: row?.storageRequirement || '',
+    selfReserveQty: row?.selfReserveQty ?? undefined,
   })
   materialDialog.value = true
 }
@@ -448,9 +555,32 @@ async function submitMaterial() {
     ElMessage.warning('请填写物资名称、分类和计量单位')
     return
   }
+  if (
+    materialForm.productionDate &&
+    materialForm.expireDate &&
+    materialForm.expireDate < materialForm.productionDate
+  ) {
+    ElMessage.warning('有效期不能早于生产日期')
+    return
+  }
+  if ((materialForm.expireWarnDays ?? 0) < 0) {
+    ElMessage.warning('临期提醒天数不能小于0')
+    return
+  }
+  if ((materialForm.selfReserveQty ?? 0) < 0) {
+    ElMessage.warning('本级自留数量不能小于0')
+    return
+  }
   submitting.value = true
   try {
-    await saveMaterial(materialForm)
+    await saveMaterial({
+      ...materialForm,
+      productionDate: materialForm.productionDate || null,
+      expireDate: materialForm.expireDate || null,
+      expireWarnDays: materialForm.expireWarnDays ?? null,
+      storageRequirement: materialForm.storageRequirement?.trim() || null,
+      selfReserveQty: materialForm.selfReserveQty ?? null,
+    })
     ElMessage.success(materialForm.materialId ? '物资已更新' : '物资已新增')
     materialDialog.value = false
     await loadMaterials()
@@ -649,6 +779,16 @@ async function submitTransfer() {
     ElMessage.warning('请选择调入机构并填写调入位置')
     return
   }
+  if (
+    showTransferReserve.value &&
+    transferMaterial.value &&
+    transferForm.quantity > transferableOf(transferMaterial.value)
+  ) {
+    ElMessage.warning(
+      `超出对外可调拨数量（当前库存 ${transferMaterial.value.quantity}，本级自留 ${transferMaterial.value.selfReserveQty}，可调拨 ${transferableOf(transferMaterial.value)}${transferMaterial.value.unit}）`,
+    )
+    return
+  }
   submitting.value = true
   try {
     await createTransfer(transferForm)
@@ -810,7 +950,7 @@ function openCheck() {
   checkForm.warehouseId = undefined
   checkForm.checkDate = today()
   checkForm.checkMethod = 'FULL'
-  checkForm.assignee = ''
+  checkForm.assignee = authStore.userInfo?.user?.nickName || ''
   checkForm.note = ''
   checkItems.value = []
   checkDialog.value = true
@@ -1178,6 +1318,16 @@ function isToOrg(row: ResourceTransfer) {
                 :value="item.warehouseId"
               />
             </el-select>
+            <el-select
+              v-model="materialExpireState"
+              placeholder="效期状态"
+              clearable
+              style="width: 130px"
+            >
+              <el-option label="全部" value="" />
+              <el-option label="临期" value="EXPIRING" />
+              <el-option label="已过期" value="EXPIRED" />
+            </el-select>
             <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
             <el-button type="primary" plain :icon="Search" @click="loadMaterials">查询</el-button>
             <el-button @click="resetMaterials">重置</el-button>
@@ -1205,10 +1355,39 @@ function isToOrg(row: ResourceTransfer) {
               <template #default="{ row }">
                 {{ row.warehouseName || warehouseName(row.warehouseId) }}
                 <span class="muted">｜{{ row.location || '—' }}</span>
+                <div v-if="row.envMismatch" class="env-warn-line">环境不匹配</div>
               </template>
             </el-table-column>
-            <el-table-column label="库存 / 阈值" width="130">
-              <template #default="{ row }">{{ row.quantity }} / {{ row.warnThreshold }} {{ row.unit }}</template>
+            <el-table-column label="效期" width="150">
+              <template #default="{ row }">
+                <template v-if="row.expireDate">
+                  <span>{{ row.expireDate }}</span>
+                  <el-tag
+                    v-if="row.expireState === 'EXPIRED'"
+                    type="danger"
+                    size="small"
+                    effect="light"
+                    class="expire-tag"
+                    >已过期</el-tag
+                  >
+                  <el-tag
+                    v-else-if="row.expireState === 'EXPIRING'"
+                    type="warning"
+                    size="small"
+                    effect="light"
+                    class="expire-tag"
+                    >临期·剩{{ row.expireDaysLeft ?? 0 }}天</el-tag
+                  >
+                </template>
+              </template>
+            </el-table-column>
+            <el-table-column label="库存 / 阈值" width="150">
+              <template #default="{ row }">
+                {{ row.quantity }} / {{ row.warnThreshold }} {{ row.unit }}
+                <div v-if="(row.selfReserveQty ?? 0) > 0" class="muted stock-sub">
+                  自留 {{ row.selfReserveQty }} / 可调拨 {{ row.transferableQty ?? 0 }}
+                </div>
+              </template>
             </el-table-column>
             <el-table-column label="参考单价" width="100" align="right">
               <template #default="{ row }">
@@ -1740,10 +1919,24 @@ function isToOrg(row: ResourceTransfer) {
             /></el-form-item>
           </el-col>
           <el-col :span="8"
-            ><el-form-item label="计量单位" required
-              ><el-input v-model="materialForm.unit" placeholder="如 袋 / 台 / 套"
-            /></el-form-item>
-          </el-col>
+            ><el-form-item label="计量单位" required>
+              <el-select
+                v-model="materialForm.unit"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择或录入计量单位"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_material_unit"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="8">
             <el-form-item label="是否可回收">
               <div class="switch-line">
@@ -1820,14 +2013,108 @@ function isToOrg(row: ResourceTransfer) {
             /></el-form-item>
           </el-col>
           <el-col :span="12"
-            ><el-form-item label="负责人"
-              ><el-input v-model="materialForm.ownerName" placeholder="请输入负责人"
-            /></el-form-item>
-          </el-col>
+            ><el-form-item label="负责人">
+              <el-select
+                v-model="materialForm.ownerName"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择或录入负责人"
+                style="width: 100%"
+                @change="onMaterialOwnerChange"
+              >
+                <el-option
+                  v-for="item in userOptions"
+                  :key="item.userId"
+                  :label="item.phone ? `${item.nickName}（${item.phone}）` : item.nickName"
+                  :value="item.nickName"
+                />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="12"
             ><el-form-item label="联系方式"
               ><el-input v-model="materialForm.ownerPhone" placeholder="请输入联系电话"
             /></el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <div class="lifecycle-block">
+              <div class="lifecycle-title">以下为可选生命周期与调拨约束，不填则不限制</div>
+              <el-row :gutter="16">
+                <el-col :span="8">
+                  <el-form-item label="生产日期">
+                    <el-date-picker
+                      v-model="materialForm.productionDate"
+                      type="date"
+                      value-format="YYYY-MM-DD"
+                      placeholder="可选"
+                      clearable
+                      style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="有效期至">
+                    <el-date-picker
+                      v-model="materialForm.expireDate"
+                      type="date"
+                      value-format="YYYY-MM-DD"
+                      placeholder="可选"
+                      clearable
+                      style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="临期提醒天数">
+                    <el-input-number
+                      v-model="materialForm.expireWarnDays"
+                      :min="0"
+                      :controls="false"
+                      placeholder="默认 30 天"
+                      style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="存储环境要求">
+                    <el-select
+                      v-model="materialForm.storageRequirement"
+                      clearable
+                      filterable
+                      allow-create
+                      default-first-option
+                      placeholder="可选，不填不校验"
+                      style="width: 100%"
+                    >
+                      <el-option
+                        v-for="item in dictOptions.emg_storage_env"
+                        :key="item.value"
+                        :label="item.label"
+                        :value="item.value"
+                      />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="本级自留数量">
+                    <el-input-number
+                      v-model="materialForm.selfReserveQty"
+                      :min="0"
+                      :precision="2"
+                      :controls="false"
+                      placeholder="留空不限，对外调拨将刨除此数量"
+                      style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <div v-if="materialEnvMismatch" class="env-mismatch-hint">
+                当前所选仓库的存储环境为「{{ materialWarehouseTemp }}」，与物资要求的「{{
+                  materialForm.storageRequirement
+                }}」不一致，请核实仓位安排（不影响保存）。
+              </div>
+            </div>
           </el-col>
         </el-row>
       </el-form>
@@ -1843,12 +2130,20 @@ function isToOrg(row: ResourceTransfer) {
         <el-form-item label="物资" required>
           <el-select v-model="moveForm.materialId" filterable style="width: 100%">
             <el-option
-              v-for="item in activeMaterials"
+              v-for="item in sortedActiveMaterials"
               :key="item.materialId"
-              :label="`${item.materialName} ${item.spec || ''}（库存 ${item.quantity}${item.unit}）`"
+              :label="materialOptionLabel(item)"
               :value="item.materialId"
             />
           </el-select>
+          <el-alert
+            v-if="moveMaterial?.expireState === 'EXPIRED'"
+            class="expire-alert"
+            title="所选物资已过期，请核实后谨慎使用"
+            type="error"
+            :closable="false"
+            show-icon
+          />
         </el-form-item>
         <el-row :gutter="12">
           <el-col :span="12"
@@ -1906,13 +2201,26 @@ function isToOrg(row: ResourceTransfer) {
             style="width: 100%"
           >
             <el-option
-              v-for="item in activeMaterials"
+              v-for="item in sortedActiveMaterials"
               :key="item.materialId"
-              :label="`${item.materialName} ${item.spec || ''}（库存 ${item.quantity}${item.unit}）`"
+              :label="materialOptionLabel(item)"
               :value="item.materialId"
             />
           </el-select>
-          <div v-if="transferMaterial" class="field-hint">
+          <el-alert
+            v-if="transferMaterial?.expireState === 'EXPIRED'"
+            class="expire-alert"
+            title="所选物资已过期，请核实后谨慎使用"
+            type="error"
+            :closable="false"
+            show-icon
+          />
+          <div v-if="showTransferReserve && transferMaterial" class="reserve-hint">
+            当前库存 {{ transferMaterial.quantity }}{{ transferMaterial.unit }} · 本级自留
+            {{ transferMaterial.selfReserveQty }}{{ transferMaterial.unit }} · 对外可调拨
+            <b>{{ transferableOf(transferMaterial) }}{{ transferMaterial.unit }}</b>
+          </div>
+          <div v-else-if="transferMaterial" class="field-hint">
             当前库存
             <b>{{ transferMaterial.quantity }}{{ transferMaterial.unit }}</b>
             <span v-if="transferMaterial.warehouseName">
@@ -2003,7 +2311,22 @@ function isToOrg(row: ResourceTransfer) {
           </el-col>
           <el-col :span="8">
             <el-form-item label="运输方式">
-              <el-input v-model="transferForm.logistics" placeholder="自有车辆 / 外协" />
+              <el-select
+                v-model="transferForm.logistics"
+                clearable
+                filterable
+                allow-create
+                default-first-option
+                placeholder="请选择运输方式"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_transfer_logistics"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="8">
@@ -2101,7 +2424,22 @@ function isToOrg(row: ResourceTransfer) {
           ></el-col>
           <el-col :span="6"
             ><el-form-item label="盘点负责人">
-              <el-input v-model="checkForm.assignee" placeholder="默认当前操作人" /></el-form-item
+              <el-select
+                v-model="checkForm.assignee"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="默认当前操作人"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in userOptions"
+                  :key="item.userId"
+                  :label="item.nickName"
+                  :value="item.nickName"
+                />
+              </el-select></el-form-item
           ></el-col>
         </el-row>
         <el-form-item label="备注">
@@ -2260,12 +2598,63 @@ function isToOrg(row: ResourceTransfer) {
           </el-col>
           <el-col :span="12">
             <el-form-item label="仓库类型">
-              <el-input v-model="warehouseForm.warehouseType" maxlength="40" placeholder="如 物资储备库" />
+              <el-select
+                v-model="warehouseForm.warehouseType"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择仓库类型"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_warehouse_type"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="存储环境">
+              <el-select
+                v-model="warehouseForm.temperatureType"
+                clearable
+                filterable
+                allow-create
+                default-first-option
+                placeholder="如 常温 / 阴凉干燥"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_storage_env"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="负责人">
-              <el-input v-model="warehouseForm.manager" maxlength="40" />
+              <el-select
+                v-model="warehouseForm.manager"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="请选择或录入负责人"
+                style="width: 100%"
+                @change="onWarehouseManagerChange"
+              >
+                <el-option
+                  v-for="item in userOptions"
+                  :key="item.userId"
+                  :label="item.phone ? `${item.nickName}（${item.phone}）` : item.nickName"
+                  :value="item.nickName"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -2443,5 +2832,50 @@ function isToOrg(row: ResourceTransfer) {
 
 .page-card :deep(.app-pagination) {
   flex: 0 0 auto;
+}
+
+.lifecycle-block {
+  margin-top: 4px;
+  padding: 10px 12px 2px;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+.lifecycle-title {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.env-mismatch-hint {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.env-warn-line {
+  color: var(--el-color-warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.expire-tag {
+  margin-left: 6px;
+}
+.stock-sub {
+  line-height: 1.4;
+}
+.reserve-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.expire-alert {
+  margin-top: 6px;
 }
 </style>

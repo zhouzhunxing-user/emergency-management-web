@@ -8,6 +8,7 @@ import {
   exportShareResources,
   generateShareText,
   getShareTargets,
+  listCategories,
   listMaterials,
   listShareRecords,
   listShareRules,
@@ -19,9 +20,15 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import type { ResourceMaterial, ResourceShareRecord, ResourceShareRule } from '@/types/resource'
+import type {
+  ResourceCategory,
+  ResourceMaterial,
+  ResourceShareRecord,
+  ResourceShareRule,
+} from '@/types/resource'
 import { downloadBlob, exportTextFile } from '@/utils/download'
 import { groupShareTargets, resolveShareTargets } from '@/utils/share'
+import { joinMultiValue, splitMultiValue } from '@/utils/multiValue'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -37,6 +44,7 @@ const canManageTarget = computed(
 )
 
 const materials = ref<ResourceMaterial[]>([])
+const categoryOptions = ref<ResourceCategory[]>([])
 const shareSelection = ref<ResourceMaterial[]>([])
 const shareKeyword = ref('')
 // 仅展示启用物资：停用物资后端也会拒绝共享，避免勾选后报错
@@ -96,6 +104,19 @@ const rules = ref<ResourceShareRule[]>([])
 const ruleDialog = ref(false)
 const ruleSaving = ref(false)
 const ruleForm = ref<Partial<ResourceShareRule>>({})
+
+const ruleTargetValues = computed({
+  get: () => splitMultiValue(ruleForm.value.target),
+  set: (val: string[]) => {
+    ruleForm.value.target = joinMultiValue(val, '、')
+  },
+})
+const ruleCategoryValues = computed({
+  get: () => splitMultiValue(ruleForm.value.categories),
+  set: (val: string[]) => {
+    ruleForm.value.categories = joinMultiValue(val, ',')
+  },
+})
 
 function openRule(row?: ResourceShareRule) {
   ruleForm.value = {
@@ -178,6 +199,7 @@ watch(
     shareSelection.value = []
     selectedTargets.value = []
     targetDirectory.value = { internalOrgs: [], externalTargets: [] }
+    categoryOptions.value = []
     tableRef.value?.clearSelection()
     void reload()
   },
@@ -186,7 +208,7 @@ watch(
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([loadMaterials(), loadRecords(), loadRules(), loadTargets()])
+    await Promise.all([loadMaterials(), loadRecords(), loadRules(), loadTargets(), loadCategories()])
   } finally {
     loading.value = false
   }
@@ -221,6 +243,14 @@ async function loadTargets() {
     targetDirectory.value = await getShareTargets()
   } catch {
     targetDirectory.value = { internalOrgs: [], externalTargets: [] }
+  }
+}
+
+async function loadCategories() {
+  try {
+    categoryOptions.value = await listCategories()
+  } catch {
+    categoryOptions.value = []
   }
 }
 
@@ -551,10 +581,50 @@ async function submitTarget() {
           <el-input v-model="ruleForm.ruleName" maxlength="80" />
         </el-form-item>
         <el-form-item label="共享对象">
-          <el-input v-model="ruleForm.target" maxlength="120" placeholder="如 邻省交通厅 / 外部协作单位" />
+          <el-select
+            v-model="ruleTargetValues"
+            multiple
+            filterable
+            clearable
+            allow-create
+            default-first-option
+            collapse-tags
+            collapse-tags-tooltip
+            placeholder="请选择平台内单位 / 外部协作单位，可临时补充"
+            style="width: 100%"
+          >
+            <el-option-group
+              v-for="group in targetGroups"
+              :key="group.key"
+              :label="group.label"
+            >
+              <el-option
+                v-for="name in group.names"
+                :key="`${group.key}-${name}`"
+                :label="name"
+                :value="name"
+              />
+            </el-option-group>
+          </el-select>
         </el-form-item>
         <el-form-item label="物资分类">
-          <el-input v-model="ruleForm.categories" maxlength="120" placeholder="多个分类用逗号分隔" />
+          <el-select
+            v-model="ruleCategoryValues"
+            multiple
+            filterable
+            clearable
+            collapse-tags
+            collapse-tags-tooltip
+            placeholder="请选择物资分类"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in categoryOptions"
+              :key="item.categoryId"
+              :label="item.categoryName"
+              :value="item.categoryName"
+            />
+          </el-select>
         </el-form-item>
         <el-row :gutter="16">
           <el-col :span="12">

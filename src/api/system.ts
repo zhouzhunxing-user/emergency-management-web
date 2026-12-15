@@ -151,6 +151,12 @@ export function deleteDictType(id: number) {
   return request.delete<void>(`/sys/dict/type/${id}`)
 }
 
+export function getDictOptions(dictTypes: string[]) {
+  return request.get<Record<string, DictData[]>>(
+    `/sys/dict/options?dictTypes=${encodeURIComponent(dictTypes.join(','))}`,
+  )
+}
+
 export function getDictData() {
   return request.get<DictData[]>('/sys/dict/data/list')
 }

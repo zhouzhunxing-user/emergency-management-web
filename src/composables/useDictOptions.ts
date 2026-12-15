@@ -1,0 +1,111 @@
+import { reactive, ref } from 'vue'
+import { getDictOptions } from '@/api/system'
+import type { DictData } from '@/types/system'
+
+export interface DictOption {
+  label: string
+  value: string
+}
+
+/** 兜底默认选项：离线/单测或字典暂未配置时仍可正常下拉，不阻断页面 */
+const DEFAULT_DICT_VALUES: Record<string, string[]> = {
+  emg_event_type: ['交通事故', '恶劣天气', '道路抢通', '危险货物运输', '设施抢修', '人员受伤', '其他'],
+  emg_rescue_post: [
+    '现场指挥员',
+    '抢险队员',
+    '通信保障员',
+    '急救医生',
+    '驾驶员',
+    '后台调度员',
+    '技术专家',
+    '清障操作员',
+  ],
+  emg_team_tech_level: ['一级', '二级', '三级', '专业级'],
+  emg_driver_license_type: ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2'],
+  emg_driver_skill_type: ['客运疏散', '应急物资货运', '危化品运输', '大件平板托运', '恶劣天气及山区驾驶'],
+  emg_transport_vehicle_type: [
+    '大型应急客车',
+    '固定班线旅游客车',
+    '厢式物资运输车',
+    '重型平板运输车',
+    '高栏物资运输车',
+    '冷链应急车',
+  ],
+  emg_material_unit: ['袋', '箱', '台', '套', '个', '部', '根', '副', '卷', '吨', '件'],
+  emg_warehouse_type: ['综合仓库', '物资储备库', '设备库', '危化品库', '前置保障点'],
+  emg_transfer_logistics: ['自有车辆', '应急运力调度', '外部物流', '快递专车'],
+  emg_storage_env: ['常温', '阴凉干燥', '冷藏', '防潮防爆'],
+}
+
+/** 轻量内存缓存：同一次会话内同一字典只请求一次 */
+const cache = new Map<string, DictOption[]>()
+const pending = new Map<string, Promise<DictOption[]>>()
+
+function fallbackOptions(type: string): DictOption[] {
+  return (DEFAULT_DICT_VALUES[type] ?? []).map((value) => ({ label: value, value }))
+}
+
+function toOptions(list: DictData[] | undefined): DictOption[] {
+  if (!list?.length) return []
+  return list
+    .filter((item) => item.dictValue)
+    .map((item) => ({ label: item.dictLabel || item.dictValue, value: item.dictValue }))
+}
+
+function loadType(type: string): Promise<DictOption[]> {
+  const cached = cache.get(type)
+  if (cached) return Promise.resolve(cached)
+  const running = pending.get(type)
+  if (running) return running
+  const task = getDictOptions([type])
+    .then((map) => {
+      const options = toOptions(map?.[type])
+      const resolved = options.length ? options : fallbackOptions(type)
+      cache.set(type, resolved)
+      return resolved
+    })
+    .catch(() => fallbackOptions(type))
+    .finally(() => {
+      pending.delete(type)
+    })
+  pending.set(type, task)
+  return task
+}
+
+/** 读取某类字典的候选值列表（优先已缓存字典项，未加载时回落兜底默认值） */
+export function dictValues(type: string): string[] {
+  return (cache.get(type) ?? fallbackOptions(type)).map((item) => item.value)
+}
+
+export function clearDictOptionsCache() {
+  cache.clear()
+  pending.clear()
+}
+
+/**
+ * 字典批量加载：返回响应式字典选项表与加载方法。
+ * 页面初始化时调用 loadDictOptions()，离线或接口异常自动回落兜底默认值。
+ */
+export function useDictOptions(dictTypes: string[]) {
+  const dictOptions = reactive<Record<string, DictOption[]>>({})
+  for (const type of dictTypes) {
+    dictOptions[type] = cache.get(type) ?? fallbackOptions(type)
+  }
+  const loading = ref(false)
+
+  async function loadDictOptions() {
+    loading.value = true
+    try {
+      const entries = await Promise.all(
+        dictTypes.map(async (type) => [type, await loadType(type)] as const),
+      )
+      for (const [type, options] of entries) {
+        dictOptions[type] = options
+      }
+    } finally {
+      loading.value = false
+    }
+  }
+
+  return { dictOptions, loading, loadDictOptions }
+}
