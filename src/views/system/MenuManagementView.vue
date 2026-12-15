@@ -730,7 +730,7 @@ async function handleDelete(menu: MenuNode) {
           <el-form-item label="图标">
             <el-select
               v-model="formData.icon"
-              :disabled="!isOrgAdminMode && formData.menuType === 'F'"
+              :disabled="formData.menuType === 'F'"
               filterable
               clearable
               allow-create
@@ -753,7 +753,7 @@ async function handleDelete(menu: MenuNode) {
               controls-position="right"
           /></el-form-item>
           <el-form-item label="显示状态"
-            ><el-radio-group v-model="formData.visible"
+            ><el-radio-group v-model="formData.visible" :disabled="formData.menuType === 'F'"
               ><el-radio-button :value="1">显示</el-radio-button
               ><el-radio-button :value="0">隐藏</el-radio-button></el-radio-group
             ></el-form-item
