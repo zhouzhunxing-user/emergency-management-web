@@ -191,9 +191,9 @@ async function loadMenus() {
   try {
     menus.value = await getMenuTree()
     if (selectedId.value !== undefined && !selectedMenu.value) selectedId.value = undefined
-    allExpanded.value = false
     await nextTick()
     treePanelRef.value?.expandTopLevel()
+    allExpanded.value = Boolean(treePanelRef.value?.isAllExpanded())
   } catch {
     menus.value = []
     selectedId.value = undefined

@@ -117,7 +117,7 @@ function expandTopLevel() {
       node.expanded = rootIds.has(node.data.id)
     })
   }
-  allExpanded.value = false
+  allExpanded.value = isAllExpanded()
 }
 
 function setAllExpanded(value: boolean) {
