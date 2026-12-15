@@ -368,6 +368,9 @@ function docStatusLabel(status: string) {
         <el-table-column prop="downloads" label="查看" width="70" align="center" />
         <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
+            <el-button v-if="!isOwnDoc(row) || readOnly" link type="primary" @click="openDetail(row)"
+              >查看</el-button
+            >
             <el-button
               v-if="canEditRow(row) && row.docStatus !== 'PENDING'"
               link
@@ -506,7 +509,7 @@ function docStatusLabel(status: string) {
           </el-timeline-item>
         </el-timeline>
 
-        <el-collapse class="approval-collapse">
+        <el-collapse v-if="isOwnDoc(detailDoc)" class="approval-collapse">
           <el-collapse-item title="审批留痕" name="approval">
             <AppApprovalHistory
               biz-type="KNOWLEDGE_DOC"
