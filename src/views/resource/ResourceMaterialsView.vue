@@ -146,6 +146,7 @@ const transferForm = reactive<Partial<ResourceTransfer>>({})
 const transferMode = ref<'outbound' | 'inbound'>('outbound')
 const transferSupplyOptions = ref<TransferSupplyOption[]>([])
 const transferSupplyLoading = ref(false)
+const supplyFallbackHint = ref('')
 const selectedSupply = computed(() =>
   transferSupplyOptions.value.find((item) => item.materialId === transferForm.materialId),
 )
@@ -843,6 +844,7 @@ function selectTransferSupply(supply?: TransferSupplyOption) {
 function openInboundTransfer(query: { materialName?: string; qty?: number; eventId?: number }) {
   transferMode.value = 'inbound'
   transferSupplyOptions.value = []
+  supplyFallbackHint.value = ''
   Object.assign(transferForm, {
     materialId: undefined,
     fromOrgId: undefined,
@@ -859,7 +861,13 @@ function openInboundTransfer(query: { materialName?: string; qty?: number; event
   transferEventOptions.value = eventOptions.value
   void loadTransferEvents(currentOrgId.value)
   transferDialog.value = true
-  void loadTransferSupplyOptions(query.materialName || '').then(() => {
+  void loadTransferSupplyOptions(query.materialName || '').then(async () => {
+    if (query.materialName && !transferSupplyOptions.value.length) {
+      await loadTransferSupplyOptions('')
+      if (transferSupplyOptions.value.length) {
+        supplyFallbackHint.value = '未按名称精确匹配到外部物资，已加载全部外部可调拨物资供选择'
+      }
+    }
     if (transferSupplyOptions.value.length) {
       selectTransferSupply(transferSupplyOptions.value[0])
     }
@@ -869,6 +877,7 @@ function openInboundTransfer(query: { materialName?: string; qty?: number; event
 function handleTransferModeChange(value: string | number | boolean | undefined) {
   const mode = value === 'inbound' ? 'inbound' : 'outbound'
   transferMode.value = mode
+  supplyFallbackHint.value = ''
   transferForm.materialId = undefined
   transferForm.fromOrgId = undefined
   transferForm.toOrgId = currentOrgId.value
@@ -876,6 +885,11 @@ function handleTransferModeChange(value: string | number | boolean | undefined) 
   if (mode === 'inbound') {
     void loadTransferSupplyOptions('')
   }
+}
+
+function handleTransferToOrgChange(orgId?: number) {
+  transferForm.eventId = undefined
+  void loadTransferEvents(orgId)
 }
 
 async function submitTransfer() {
@@ -1256,11 +1270,17 @@ async function submitException() {
     ElMessage.warning('请填写异常说明')
     return
   }
+  const targetId = progressRow.value.transferId
   try {
-    await markTransferException(progressRow.value.transferId, exceptionNote.value.trim())
+    await markTransferException(targetId, exceptionNote.value.trim())
     ElMessage.success('异常已登记')
-    await openProgress(progressRow.value)
     await loadTransfers()
+    const latest = transfers.value.find((item) => item.transferId === targetId)
+    if (latest) {
+      await openProgress(latest)
+    } else if (progressRow.value) {
+      await openProgress(progressRow.value)
+    }
   } catch {
     /* request 层提示 */
   }
@@ -2361,6 +2381,14 @@ function canCancelTransfer(row: ResourceTransfer) {
               />
             </el-select>
             <el-alert
+              v-if="supplyFallbackHint && transferSupplyOptions.length"
+              class="expire-alert"
+              :title="supplyFallbackHint"
+              type="info"
+              :closable="false"
+              show-icon
+            />
+            <el-alert
               v-if="!transferSupplyLoading && !transferSupplyOptions.length"
               class="expire-alert"
               title="暂无可供调拨的外部物资，无法提交调入申请"
@@ -2447,7 +2475,7 @@ function canCancelTransfer(row: ResourceTransfer) {
             filterable
             placeholder="请选择调入机构（支持跨集团）"
             style="width: 100%"
-            @change="(val: number) => loadTransferEvents(val)"
+            @change="(val: number) => handleTransferToOrgChange(val)"
           >
             <el-option
               v-for="item in transferTargets"

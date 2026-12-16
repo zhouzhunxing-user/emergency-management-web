@@ -304,7 +304,6 @@ async function loadFormDepartments(orgId: number, preserveDeptId?: number | null
   departmentLoading.value = true
   departmentError.value = false
   formDeptOptions.value = []
-  formData.deptId = null
   try {
     const options = await getDeptOptions(orgId)
     if (version === departmentRequestVersion) {

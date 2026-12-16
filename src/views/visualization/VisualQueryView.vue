@@ -49,7 +49,7 @@ const chartType = ref<'bar' | 'line' | 'pie'>('pie')
 
 function defaultChartOf(index: number): 'bar' | 'line' | 'pie' {
   const chart = GROUP_BY_OPTIONS[index]?.chart
-  return chart === 'line' ? 'line' : chart === 'bar' ? 'bar' : 'pie'
+  return chart === 'line' ? 'line' : chart === 'bar' || chart === 'stack' ? 'bar' : 'pie'
 }
 
 function onDimensionChange() {
@@ -232,7 +232,7 @@ function openRow(row: StatGroupRow) {
   } else if (dimension.value === 'TIME') {
     narrowPeriod(query, periodRange(row.group, dimension.granularity || 'MONTH'))
   } else if (dimension.value === 'REGION') {
-    query.region = row.group === '未填写' ? '__EMPTY__' : row.group === '其他' ? '__OTHER__' : row.group
+    query.region = row.group === '未填写' ? '__EMPTY__' : row.group
   } else if (dimension.value === 'LEVEL') {
     query.level = row.group === '未定级' ? '__UNGRADED__' : row.group
   } else if (dimension.value === 'TIME_TYPE') {
@@ -240,7 +240,7 @@ function openRow(row: StatGroupRow) {
     // TIME_TYPE 下 subGroup 恒为事件类别，null/'' 专指未填写类别，必须走哨兵而不是查全量
     query.category = row.subGroup && row.subGroup !== '未填写' ? row.subGroup : '__EMPTY__'
   } else if (dimension.value === 'REGION_LEVEL') {
-    query.region = row.group === '未填写' ? '__EMPTY__' : row.group === '其他' ? '__OTHER__' : row.group
+    query.region = row.group === '未填写' ? '__EMPTY__' : row.group
     query.level = row.subGroup
       ? row.subGroup === '未定级'
         ? '__UNGRADED__'

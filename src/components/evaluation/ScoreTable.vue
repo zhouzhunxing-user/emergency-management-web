@@ -120,6 +120,8 @@ function toggleNa(indicator: EvalIndicatorNode, value: boolean) {
     score.score = null
     score.gradeLabel = null
     score.manualFlag = 0
+  } else if (indicator.scoreType === 'FORMULA' && score.autoScore != null) {
+    score.score = score.autoScore
   }
   emit('change')
 }

@@ -211,6 +211,9 @@ watch(
     selectedTargets.value = []
     targetDirectory.value = { internalOrgs: [], externalTargets: [] }
     categoryOptions.value = []
+    ruleDialog.value = false
+    targetDialog.value = false
+    shareDialog.value = false
     tableRef.value?.clearSelection()
     void reload()
   },
