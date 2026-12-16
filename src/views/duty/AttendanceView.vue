@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
 import { Clock, Collection, Download, Refresh, Tickets, TrendCharts, Upload } from '@element-plus/icons-vue'
@@ -93,7 +94,14 @@ watch(filtered, () => {
   attendancePage.value = 1
 })
 const dates = computed(() => attendanceDates(month.value))
-const summary = computed(() => {
+type SummaryTone = 'danger' | 'warning' | 'muted'
+interface SummaryStat {
+  label: string
+  value: number | string
+  tone?: SummaryTone
+}
+const rateHint = '出勤率按已核实考勤班次计算（不含请假及无打卡记录）；尚无已核实记录时显示“—”'
+const summary = computed<SummaryStat[]>(() => {
   const counts = dailySummary.value
   const isResolvedNormal = (row: DutyAttendance) =>
     row.attendanceStatus === 'NORMAL' || row.appealPassed === 1 || row.makeupFlag === 1
@@ -102,22 +110,35 @@ const summary = computed(() => {
       (row) => row.attendanceStatus === status && row.appealPassed !== 1 && row.makeupFlag !== 1,
     ).length
   if (mode.value === 'daily') {
+    const late = counts?.late ?? countRaw('LATE')
+    const early = counts?.early ?? countRaw('EARLY')
+    const absent = counts?.absent ?? countRaw('ABSENT')
     return [
       { label: '在岗', value: counts?.normal ?? records.value.filter(isResolvedNormal).length },
-      { label: '迟到', value: counts?.late ?? countRaw('LATE') },
-      { label: '早退', value: counts?.early ?? countRaw('EARLY') },
-      { label: '缺勤', value: counts?.absent ?? countRaw('ABSENT') },
-      { label: '请假中', value: counts?.leave ?? records.value.filter((row) => row.attendanceStatus === 'LEAVE').length },
+      { label: '迟到', value: late, tone: late > 0 ? 'danger' : undefined },
+      { label: '早退', value: early, tone: early > 0 ? 'danger' : undefined },
+      { label: '缺勤', value: absent, tone: absent > 0 ? 'danger' : undefined },
+      {
+        label: '请假中',
+        value: counts?.leave ?? records.value.filter((row) => row.attendanceStatus === 'LEAVE').length,
+      },
     ]
   }
-  const syncedApplicable = records.value.filter(
-    (row) => row.attendanceStatus !== 'LEAVE' && row.attendanceStatus !== 'NOT_SYNCED',
-  )
+  const unrecordedCount = records.value.filter(
+    (row) => effectiveAttendanceStatus(row) === 'NOT_SYNCED',
+  ).length
+  const exceptionCount = countRaw('LATE') + countRaw('EARLY') + countRaw('ABSENT')
   return [
-    { label: '应考勤班次', value: syncedApplicable.length },
-    { label: '正常出勤', value: syncedApplicable.filter(isResolvedNormal).length },
-    { label: '迟到 / 早退', value: countRaw('LATE') + countRaw('EARLY') },
-    { label: '缺勤班次', value: countRaw('ABSENT') },
+    {
+      label: '无打卡记录',
+      value: unrecordedCount,
+      tone: unrecordedCount > 0 ? 'warning' : undefined,
+    },
+    {
+      label: '异常',
+      value: exceptionCount,
+      tone: exceptionCount > 0 ? 'danger' : 'muted',
+    },
     { label: '出勤率', value: formatAttendanceRate(records.value) },
   ]
 })
@@ -321,8 +342,34 @@ async function loadAssessment() {
   }
 }
 
+type AssessmentStatus = AttendanceAssessment['assessmentStatus']
+
+function resolvedAssessmentStatus(row: AttendanceAssessment): AssessmentStatus {
+  if (row.assessmentStatus) return row.assessmentStatus
+  if (row.attendanceRate == null) return 'PENDING'
+  return row.pass ? 'PASS' : 'FAIL'
+}
+
+function assessmentLabel(row: AttendanceAssessment) {
+  const status = resolvedAssessmentStatus(row)
+  if (status === 'PASS') return '达标'
+  if (status === 'FAIL') return '未达标'
+  return '待统计'
+}
+
+function assessmentTagType(row: AttendanceAssessment): 'success' | 'danger' | 'info' {
+  const status = resolvedAssessmentStatus(row)
+  if (status === 'PASS') return 'success'
+  if (status === 'FAIL') return 'danger'
+  return 'info'
+}
+
+function formatAssessmentRate(rate: number | null) {
+  return rate == null ? '—' : `${rate}%`
+}
+
 function exportAssessment() {
-  const header = ['人员', '机构', '应出勤', '正常', '迟到', '早退', '缺勤', '请假', '出勤率', '是否达标']
+  const header = ['人员', '机构', '应出勤', '正常', '迟到', '早退', '缺勤', '请假', '无打卡', '出勤率', '考核']
   const lines = assessmentRows.value.map((row) => [
     row.nickName,
     row.orgName,
@@ -332,8 +379,9 @@ function exportAssessment() {
     row.early,
     row.absent,
     row.leave,
-    `${row.attendanceRate}%`,
-    row.pass ? '达标' : '未达标',
+    row.unrecorded,
+    formatAssessmentRate(row.attendanceRate),
+    assessmentLabel(row),
   ])
   const csv = [header, ...lines]
     .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
@@ -460,7 +508,11 @@ function exportCurrent() {
           v-for="stat in summary"
           :key="stat.label"
           class="summary-stat"
-          :class="{ 'summary-stat--attention': ['迟到', '早退', '缺勤', '迟到 / 早退', '缺勤班次'].includes(stat.label) && Number(stat.value) > 0 }"
+          :class="{
+            'summary-stat--attention': stat.tone === 'danger',
+            'summary-stat--warning': stat.tone === 'warning',
+            'summary-stat--muted': stat.tone === 'muted',
+          }"
         >
           <span>{{ stat.label }}</span><strong>{{ loading || failed ? '—' : stat.value }}</strong>
         </span>
@@ -626,10 +678,10 @@ function exportCurrent() {
             v-model:page-size="attendancePageSize"
             :total="filtered.length"
           >
-            共 {{ filtered.length }} 条明细，出勤率按已同步的非请假班次计算
+            共 {{ filtered.length }} 条明细 · {{ rateHint }}
           </AppPagination>
           <template v-else>
-            <span>{{ matrix.length }} 人</span><span>出勤率按已同步的非请假班次计算</span>
+            <span>{{ matrix.length }} 人</span><span>{{ rateHint }}</span>
           </template>
         </template>
       </AppWorkspaceCard>
@@ -737,7 +789,7 @@ function exportCurrent() {
       </el-table>
     </el-dialog>
 
-    <el-dialog v-model="assessmentVisible" title="月度出勤考核汇总" width="min(920px, 96vw)">
+    <el-dialog v-model="assessmentVisible" title="月度出勤考核汇总" width="min(1000px, 96vw)">
       <div class="assessment-tools">
         <el-date-picker
           v-model="assessmentMonth"
@@ -767,14 +819,13 @@ function exportCurrent() {
         <el-table-column prop="early" label="早退" width="70" />
         <el-table-column prop="absent" label="缺勤" width="70" />
         <el-table-column prop="leave" label="请假" width="70" />
-        <el-table-column label="出勤率" width="100"
-          ><template #default="{ row }">{{ row.attendanceRate }}%</template></el-table-column
+        <el-table-column prop="unrecorded" label="无打卡" width="70" />
+        <el-table-column label="出勤率" width="90"
+          ><template #default="{ row }">{{ formatAssessmentRate(row.attendanceRate) }}</template></el-table-column
         >
         <el-table-column label="考核" width="90">
           <template #default="{ row }">
-            <el-tag :type="row.pass ? 'success' : 'danger'" effect="light">{{
-              row.pass ? '达标' : '未达标'
-            }}</el-tag>
+            <AppStatusTag :status="assessmentLabel(row)" :type="assessmentTagType(row)" />
           </template>
         </el-table-column>
       </el-table>
@@ -868,6 +919,16 @@ function exportCurrent() {
 }
 .summary-stat--attention strong {
   color: var(--danger);
+}
+.summary-stat--warning strong {
+  color: var(--warning, #d97706);
+}
+.summary-stat--muted strong,
+.summary-stat--muted span {
+  color: var(--ink-4);
+}
+.summary-stat--muted strong {
+  font-weight: 500;
 }
 :deep(.app-workspace-card__toolbar .el-date-editor) {
   width: 158px;

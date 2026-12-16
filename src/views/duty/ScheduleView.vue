@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
@@ -188,6 +188,7 @@ const metaLoading = ref(false)
 const checking = ref(false)
 const publishing = ref(false)
 const selectedDayIndex = ref<number>()
+const flashDayIndex = ref<number>()
 
 const assignVisible = ref(false)
 const assignDayIndex = ref<number>()
@@ -268,13 +269,22 @@ const warningCount = computed(() => warningIssues.value.length)
 const missingCount = computed(
   () => blockerIssues.value.filter((issue) => issue.code === 'MISSING_GROUP').length,
 )
-const conflictCount = computed(
+const conflictIssues = computed(
   () => blockerIssues.value.filter((issue) =>
     issue.code === 'GROUP_DUPLICATE'
     || issue.code === 'TIME_OVERLAP'
-    || issue.code === 'LEAVE_EMPTY_GROUP').length,
+    || issue.code === 'LEAVE_EMPTY_GROUP'),
 )
-const coveragePercent = computed(() => schedule.value?.coveragePercent || 0)
+const conflictCount = computed(() => conflictIssues.value.length)
+/** 当月排班矩阵中受已批准请假影响的班格总数 */
+const leaveAffectedCellCount = computed(() =>
+  scheduleDays.value.reduce(
+    (total, day) =>
+      total +
+      displayShiftDefinitions.value.filter((shift) => cellLeaveCount(day, shift.shiftId) > 0).length,
+    0,
+  ),
+)
 /** 发布前检查无任何阻断/预警时视为健康 */
 const checkHealthy = computed(() => blockerIssues.value.length === 0 && warningIssues.value.length === 0)
 /** 用户手动展开/收起；未生成或已发布且无风险时恒为收起 */
@@ -466,6 +476,7 @@ async function loadMeta() {
 async function loadSchedule() {
   loading.value = true
   selectedDayIndex.value = undefined
+  flashDayIndex.value = undefined
   checkPanelOverride.value = null
   try {
     schedule.value = await getDutySchedule(activeMonth.value)
@@ -591,6 +602,53 @@ function cellLeaveCount(day: ScheduleDay, shiftId: number) {
 function cellLeaveNotes(day: ScheduleDay, shiftId: number) {
   return scheduleCell(day, shiftId)?.leaveNotes || []
 }
+
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+
+function firstConflictDayIndex() {
+  return scheduleDays.value.findIndex((day) =>
+    conflictIssues.value.some((issue) => issue.dutyDate === day.date),
+  )
+}
+
+function firstLeaveAffectedDayIndex() {
+  return scheduleDays.value.findIndex((day) =>
+    displayShiftDefinitions.value.some((shift) => cellLeaveCount(day, shift.shiftId) > 0),
+  )
+}
+
+/** 定位到首个受影响的日期并短暂高亮：矩阵滚动到日期行，月历滚动到日期格 */
+function focusScheduleDay(dayIndex: number) {
+  if (dayIndex < 0) return
+  selectedDayIndex.value = dayIndex
+  flashDayIndex.value = dayIndex
+  if (flashTimer) clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => {
+    flashDayIndex.value = undefined
+    flashTimer = undefined
+  }, 1800)
+  void nextTick(() => {
+    const targetId = viewMode.value === 'calendar'
+      ? `calendar-day-${dayIndex}`
+      : `schedule-day-${dayIndex}`
+    globalThis.document.getElementById(targetId)?.scrollIntoView({
+      block: 'center',
+      behavior: 'smooth',
+    })
+  })
+}
+
+function focusConflicts() {
+  focusScheduleDay(firstConflictDayIndex())
+}
+
+function focusLeaveAffected() {
+  focusScheduleDay(firstLeaveAffectedDayIndex())
+}
+
+onBeforeUnmount(() => {
+  if (flashTimer) clearTimeout(flashTimer)
+})
 
 function specialDateTagType(day: ScheduleDay) {
   return day.specialDate?.dateType === 'REST' ? 'warning' : 'primary'
@@ -1304,29 +1362,48 @@ function groupMemberCount(groupId: number) {
         class="workbar-month"
         @change="loadSchedule"
       />
-      <el-tag :type="published ? 'success' : 'info'" effect="plain" class="workbar-status">
+      <el-tag :type="published ? 'success' : 'info'" effect="light" class="workbar-status">
         {{ schedule ? (published ? '已发布' : '编制中') : '未生成' }}
       </el-tag>
       <div class="workbar-metrics">
-        <span class="workbar-metric">
-          <em>覆盖率</em>
-          <strong>{{ coveragePercent }}%</strong>
-          <el-progress
-            :percentage="coveragePercent"
-            :show-text="false"
-            :stroke-width="4"
-            color="#1677ff"
-            class="workbar-progress"
-          />
-        </span>
-        <span class="workbar-metric">
-          <em>未排班次</em>
-          <strong :class="{ danger: missingCount > 0 }">{{ missingCount }}</strong>
-        </span>
-        <span class="workbar-metric">
-          <em>人员冲突</em>
-          <strong :class="{ danger: conflictCount > 0 }">{{ conflictCount }}</strong>
-        </span>
+        <template v-if="!published">
+          <span v-if="missingCount > 0" class="workbar-metric">
+            <em>未排班次</em>
+            <strong class="danger">{{ missingCount }}</strong>
+          </span>
+          <span v-if="conflictCount > 0" class="workbar-metric">
+            <em>人员冲突</em>
+            <strong class="danger">{{ conflictCount }}</strong>
+          </span>
+        </template>
+        <template v-else>
+          <el-tag
+            v-if="conflictCount > 0"
+            type="danger"
+            effect="light"
+            class="workbar-badge"
+            role="button"
+            tabindex="0"
+            @click="focusConflicts"
+            @keydown.enter.prevent="focusConflicts"
+            @keydown.space.prevent="focusConflicts"
+          >
+            人员冲突 {{ conflictCount }}
+          </el-tag>
+          <el-tag
+            v-if="leaveAffectedCellCount > 0"
+            type="warning"
+            effect="light"
+            class="workbar-badge"
+            role="button"
+            tabindex="0"
+            @click="focusLeaveAffected"
+            @keydown.enter.prevent="focusLeaveAffected"
+            @keydown.space.prevent="focusLeaveAffected"
+          >
+            请假影响 {{ leaveAffectedCellCount }} 班
+          </el-tag>
+        </template>
       </div>
       <el-button
         v-if="nextMonthNotice"
@@ -1420,7 +1497,10 @@ function groupMemberCount(groupId: number) {
                   v-for="day in scheduleDays"
                   :id="`schedule-day-${day.index}`"
                   :key="day.date"
-                  :class="{ 'is-selected': selectedDayIndex === day.index }"
+                  :class="{
+                    'is-selected': selectedDayIndex === day.index,
+                    'is-flash': flashDayIndex === day.index,
+                  }"
                 >
                   <td class="date-cell">
                     <strong>{{ day.date.slice(5) }}</strong>
@@ -1493,7 +1573,10 @@ function groupMemberCount(groupId: number) {
                 :key="day.date"
                 type="button"
                 class="calendar-day"
-                :class="{ 'is-selected': selectedDayIndex === day.index }"
+                :class="{
+                  'is-selected': selectedDayIndex === day.index,
+                  'is-flash': flashDayIndex === day.index,
+                }"
                 @click="selectedDayIndex = day.index"
               >
                 <span class="calendar-date">
@@ -2405,9 +2488,18 @@ function groupMemberCount(groupId: number) {
   color: var(--danger);
 }
 
-.workbar-progress {
-  width: 64px;
-  align-self: center;
+.workbar-badge {
+  cursor: pointer;
+  user-select: none;
+}
+
+.workbar-badge + .workbar-badge {
+  margin-left: 6px;
+}
+
+.workbar-badge:hover,
+.workbar-badge:focus-visible {
+  filter: brightness(0.97);
 }
 
 .workbar-next {
@@ -2591,6 +2683,25 @@ function groupMemberCount(groupId: number) {
 
 .coverage-table tbody tr.is-selected td {
   background: var(--primary-soft);
+}
+
+.coverage-table tbody tr.is-flash td {
+  animation: schedule-row-flash 1.8s ease;
+}
+
+.calendar-day.is-flash {
+  animation: schedule-row-flash 1.8s ease;
+}
+
+@keyframes schedule-row-flash {
+  0%,
+  35% {
+    background-color: var(--warning-bg);
+  }
+
+  100% {
+    background-color: var(--primary-soft);
+  }
 }
 
 .date-cell {

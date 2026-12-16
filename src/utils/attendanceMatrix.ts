@@ -2,13 +2,14 @@ import type { DutyAttendance } from '@/types/dutyAttendance'
 
 /**
  * 出勤率口径与后端 `DutyAttendanceServiceImpl.assessment()` / 排班台账完全一致：
- * 分母只含应出勤状态（NORMAL/LATE/EARLY/ABSENT），分子为正常或已补签/申诉通过。
+ * 分母只含应出勤状态（NORMAL/LATE/EARLY/ABSENT），分子为正常或已补签/申诉通过；
+ * 无任何已核实班次时返回 null（前端展示“—”），绝不返回虚假的 100。
  */
-export function attendanceRate(records: DutyAttendance[]) {
+export function attendanceRate(records: DutyAttendance[]): number | null {
   const applicable = records.filter(({ attendanceStatus }) =>
     ['NORMAL', 'LATE', 'EARLY', 'ABSENT'].includes(attendanceStatus),
   )
-  if (!applicable.length) return 100
+  if (!applicable.length) return null
   const normalCount = applicable.filter(
     ({ attendanceStatus, appealPassed, makeupFlag }) =>
       attendanceStatus === 'NORMAL' || appealPassed === 1 || makeupFlag === 1,
@@ -42,8 +43,9 @@ export const attendanceLabels: Record<DutyAttendance['attendanceStatus'], string
   NOT_SYNCED: '未打卡',
 }
 
-export function formatAttendanceRate(records: DutyAttendance[]) {
-  return `${attendanceRate(records).toFixed(1)}%`
+export function formatAttendanceRate(records: DutyAttendance[]): string {
+  const rate = attendanceRate(records)
+  return rate == null ? '—' : `${rate.toFixed(1)}%`
 }
 
 export function buildAttendanceMatrix(records: DutyAttendance[]) {

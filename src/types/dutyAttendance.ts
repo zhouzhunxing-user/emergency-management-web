@@ -40,8 +40,13 @@ export interface AttendanceAssessment {
   early: number
   absent: number
   leave: number
+  /** 无打卡记录/待同步班次 */
+  unrecorded: number
   exceptionCount: number
-  attendanceRate: number
+  /** 出勤率百分比；无应出勤班次时为 null */
+  attendanceRate: number | null
+  /** 考核状态：PASS 达标、FAIL 未达标、PENDING 待统计 */
+  assessmentStatus: 'PASS' | 'FAIL' | 'PENDING'
   pass: boolean
   /** 机构配置的达标线（百分比），缺省按 95 兜底 */
   passRate?: number | null
