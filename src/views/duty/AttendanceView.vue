@@ -125,22 +125,23 @@ const summary = computed<SummaryStat[]>(() => {
     ]
   }
   const unrecordedCount = records.value.filter(
-    (row) => effectiveAttendanceStatus(row) === 'NOT_SYNCED',
+    (row) =>
+      effectiveAttendanceStatus(row) === 'NOT_SYNCED' && row.businessStatus === '无打卡记录',
   ).length
   const exceptionCount = countRaw('LATE') + countRaw('EARLY') + countRaw('ABSENT')
-  return [
-    {
-      label: '无打卡记录',
-      value: unrecordedCount,
-      tone: unrecordedCount > 0 ? 'warning' : undefined,
-    },
+  const stats: SummaryStat[] = []
+  if (unrecordedCount > 0) {
+    stats.push({ label: '无打卡记录', value: unrecordedCount, tone: 'warning' })
+  }
+  stats.push(
     {
       label: '异常',
       value: exceptionCount,
       tone: exceptionCount > 0 ? 'danger' : 'muted',
     },
     { label: '出勤率', value: formatAttendanceRate(records.value) },
-  ]
+  )
+  return stats
 })
 
 let generation = 0
