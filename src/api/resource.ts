@@ -345,8 +345,10 @@ export function auditResource(data: AuditPayload) {
 
 // ------------------------------------------------------------------ 物资
 
-export function listCategories() {
-  return request.get<ResourceCategory[]>('/emgResourceMaterial/categories')
+export function listCategories(params?: { includeDisabled?: boolean }) {
+  const query = new URLSearchParams()
+  if (params?.includeDisabled) query.set('includeDisabled', 'true')
+  return request.get<ResourceCategory[]>(`/emgResourceMaterial/categories${qs(query)}`)
 }
 
 export function saveCategory(data: Partial<ResourceCategory>) {

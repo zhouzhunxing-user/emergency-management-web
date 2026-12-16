@@ -76,7 +76,7 @@ async function load() {
       ? getResourceSetting().then((data) => Object.assign(setting, data))
       : Promise.resolve(),
     canViewCategory.value
-      ? listCategories().then((rows) => {
+      ? listCategories({ includeDisabled: true }).then((rows) => {
           categories.value = rows
         })
       : Promise.resolve(),

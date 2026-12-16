@@ -128,7 +128,7 @@ function sizeText(size: number) {
       <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
-          <el-button v-if="row.canDelete" link type="danger" @click="remove(row)">删除</el-button>
+          <el-button v-if="row.canDelete && !authStore.readOnly" link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

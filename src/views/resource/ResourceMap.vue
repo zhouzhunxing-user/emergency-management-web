@@ -40,7 +40,7 @@ const markers = computed<BaseMapMarker[]>(() =>
       tooltipHtml:
         `<div class="rm-tip__title">${escapeHtml(point.name)}</div>` +
         `<div class="rm-tip__sub">${escapeHtml(point.sub)}</div>` +
-        `<div class="rm-tip__meta">${style.label}${point.warn ? ' · 库存预警' : ''}</div>`,
+        `<div class="rm-tip__meta">${style.label}${point.warn ? ` · ${point.layer === 'warehouse' ? '仓库告警' : '库存预警'}` : ''}</div>`,
       data: point,
     }
   }),

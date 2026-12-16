@@ -172,12 +172,23 @@ const SHARE_MODE: Record<string, string> = {
   AGREEMENT: '协议推送',
   PUSH: '一键推送',
 }
+const SHARE_FORMAT: Record<string, string> = {
+  TEXT: '文本',
+  CSV: '表格',
+  EXCEL: '表格',
+  XLSX: '表格',
+  API: '接口',
+  JSON: '接口',
+}
 
 function shareStatusLabel(status: string) {
   return SHARE_STATUS[status] || status
 }
 function shareModeLabel(mode: string) {
   return SHARE_MODE[mode] || mode
+}
+function shareFormatLabel(format: string) {
+  return SHARE_FORMAT[format] || format || '—'
 }
 function shareStatusType(status: string): 'success' | 'info' | 'warning' | 'danger' {
   if (status === 'RECEIVED' || status === 'SENT') return 'success'
@@ -504,7 +515,9 @@ async function submitTarget() {
               <template #default="{ row }">{{ shareModeLabel(row.shareMode) }}</template>
             </el-table-column>
             <el-table-column prop="scope" label="共享内容" min-width="240" show-overflow-tooltip />
-            <el-table-column prop="format" label="格式" width="70" align="center" />
+            <el-table-column label="格式" width="80" align="center">
+              <template #default="{ row }">{{ shareFormatLabel(row.format) }}</template>
+            </el-table-column>
             <el-table-column prop="operator" label="操作人" width="90" />
             <el-table-column label="状态" width="120" align="center">
               <template #default="{ row }">

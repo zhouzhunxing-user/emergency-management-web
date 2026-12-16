@@ -129,6 +129,8 @@ const linkForm = reactive<Partial<EmergencyOrgLink>>({})
 
 // ------------------------------------------------------------------ 队伍人员
 const teams = ref<RescueTeam[]>([])
+// 全量队伍：不受队伍页签搜索/审核状态过滤影响，专供人员表单所属队伍下拉与名称回显
+const allTeams = ref<RescueTeam[]>([])
 const teamKeyword = ref('')
 const teamAudit = ref('')
 const teamDialog = ref(false)
@@ -158,6 +160,12 @@ const taskDialog = ref(false)
 const taskForm = reactive<Partial<RescueTask>>({})
 const matchRows = ref<Array<Record<string, unknown>>>([])
 const matching = ref(false)
+// 记录当前编辑对象原为已审核且操作人具备审核权，保存后后端自动复核保持生效
+const editingApproved = ref(false)
+
+function markApprovedEdit(row: { auditStatus?: string | null } | undefined, canAudit: boolean) {
+  editingApproved.value = Boolean(row && row.auditStatus === 'APPROVED' && canAudit)
+}
 // 业务枚举统一走数据字典（离线自动兜底默认选项）
 const { dictOptions, loadDictOptions } = useDictOptions([
   'emg_event_type',
@@ -336,6 +344,7 @@ watch(
     orgs.value = []
     allOrgs.value = []
     teams.value = []
+    allTeams.value = []
     staff.value = []
     allStaff.value = []
     experts.value = []
@@ -347,6 +356,22 @@ watch(
     allDrivers.value = []
     tasks.value = []
     orgLinks.value = []
+    certs.value = []
+    certStaff.value = undefined
+    matchRows.value = []
+    orgDialog.value = false
+    linkDialog.value = false
+    teamDialog.value = false
+    staffDialog.value = false
+    certDrawer.value = false
+    certDialog.value = false
+    taskDialog.value = false
+    expertDialog.value = false
+    companyDialog.value = false
+    vehicleDialog.value = false
+    driverDialog.value = false
+    historyVisible.value = false
+    editingApproved.value = false
     void reload()
   },
 )
@@ -358,6 +383,7 @@ async function reload() {
       loadOrgs(),
       loadAllOrgs(),
       loadTeams(),
+      loadAllTeams(),
       loadStaff(),
       loadAllStaff(),
       loadExperts(),
@@ -419,6 +445,14 @@ async function loadTeams() {
     })
   } catch {
     teams.value = []
+  }
+}
+
+async function loadAllTeams() {
+  try {
+    allTeams.value = await listRescueTeams({})
+  } catch {
+    allTeams.value = []
   }
 }
 
@@ -591,11 +625,13 @@ function resetOrgForm() {
 
 function openOrgCreate() {
   resetOrgForm()
+  markApprovedEdit(undefined, false)
   orgDialog.value = true
 }
 
 function openOrgEdit(row: EmergencyOrg) {
   Object.assign(orgForm, row)
+  markApprovedEdit(row, canOrgAudit.value)
   orgDialog.value = true
 }
 
@@ -607,7 +643,13 @@ async function submitOrg() {
   submitting.value = true
   try {
     await saveResourceOrg(orgForm)
-    ElMessage.success(orgForm.emergencyOrgId ? '机构已更新，需重新审核' : '机构已提交审核')
+    ElMessage.success(
+      orgForm.emergencyOrgId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '机构已更新，需重新审核'
+        : '机构已提交审核',
+    )
     orgDialog.value = false
     await Promise.all([loadOrgs(), loadAllOrgs()])
   } catch {
@@ -768,6 +810,7 @@ function openTeam(row?: RescueTeam) {
     techLevel: row?.techLevel || '',
     teamStatus: row?.teamStatus || 'ON_DUTY',
   })
+  markApprovedEdit(row, canTeamAudit.value)
   teamDialog.value = true
 }
 
@@ -779,9 +822,15 @@ async function submitTeam() {
   submitting.value = true
   try {
     await saveRescueTeam(teamForm)
-    ElMessage.success(teamForm.teamId ? '队伍已更新，需重新审核' : '队伍已提交审核')
+    ElMessage.success(
+      teamForm.teamId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '队伍已更新，需重新审核'
+        : '队伍已提交审核',
+    )
     teamDialog.value = false
-    await loadTeams()
+    await Promise.all([loadTeams(), loadAllTeams()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -797,7 +846,7 @@ async function removeTeam(row: RescueTeam) {
   try {
     await deleteRescueTeam(row.teamId)
     ElMessage.success('已删除')
-    await loadTeams()
+    await Promise.all([loadTeams(), loadAllTeams()])
   } catch {
     /* request 层提示 */
   }
@@ -819,6 +868,7 @@ function openStaff(row?: RescueStaff) {
     leaveEndDate: row?.leaveEndDate || '',
     taskBusy: row?.taskBusy ?? 0,
   })
+  markApprovedEdit(row, canStaffAudit.value)
   staffDialog.value = true
 }
 
@@ -830,7 +880,13 @@ async function submitStaff() {
   submitting.value = true
   try {
     await saveRescueStaff(staffForm)
-    ElMessage.success(staffForm.staffId ? '人员已更新，需重新审核' : '人员已提交审核')
+    ElMessage.success(
+      staffForm.staffId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '人员已更新，需重新审核'
+        : '人员已提交审核',
+    )
     staffDialog.value = false
     await Promise.all([loadStaff(), loadAllStaff()])
   } catch {
@@ -888,7 +944,13 @@ async function submitCert() {
   }
   submitting.value = true
   try {
-    await saveStaffCert(certForm)
+    await saveStaffCert({
+      ...certForm,
+      certNo: certForm.certNo?.trim() || null,
+      issuedDate: certForm.issuedDate || null,
+      expireDate: certForm.expireDate || null,
+      issuer: certForm.issuer?.trim() || null,
+    })
     ElMessage.success('资质已保存')
     certDialog.value = false
     if (certStaff.value) await loadCerts(certStaff.value.staffId)
@@ -1011,6 +1073,7 @@ function openExpert(row?: EmergencyExpert) {
     field: row?.field || '',
     specialties: row?.specialties || '',
   })
+  markApprovedEdit(row, canExpertAudit.value)
   expertDialog.value = true
 }
 
@@ -1022,7 +1085,13 @@ async function submitExpert() {
   submitting.value = true
   try {
     await saveExpert(expertForm)
-    ElMessage.success(expertForm.expertId ? '专家已更新，需重新审核' : '专家已提交审核')
+    ElMessage.success(
+      expertForm.expertId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '专家已更新，需重新审核'
+        : '专家已提交审核',
+    )
     expertDialog.value = false
     await Promise.all([loadExperts(), loadAllExperts()])
   } catch {
@@ -1067,9 +1136,12 @@ function openCompany(row?: TransportCompany) {
     contact: row?.contact || '',
     phone: row?.phone || '',
     address: row?.address || '',
+    longitude: row?.longitude ?? undefined,
+    latitude: row?.latitude ?? undefined,
     vehicleCount: row?.vehicleCount ?? 0,
     driverCount: row?.driverCount ?? 0,
   })
+  markApprovedEdit(row, canTransportAudit.value)
   companyDialog.value = true
 }
 
@@ -1081,7 +1153,13 @@ async function submitCompany() {
   submitting.value = true
   try {
     await saveCompany(companyForm)
-    ElMessage.success(companyForm.companyId ? '企业已更新，需重新审核' : '企业已提交审核')
+    ElMessage.success(
+      companyForm.companyId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '企业已更新，需重新审核'
+        : '企业已提交审核',
+    )
     companyDialog.value = false
     await loadTransport()
   } catch {
@@ -1121,6 +1199,7 @@ function openVehicle(row?: TransportVehicle) {
     insuranceExpire: row?.insuranceExpire || '',
     inspectionExpire: row?.inspectionExpire || '',
   })
+  markApprovedEdit(row, canTransportAudit.value)
   vehicleDialog.value = true
 }
 
@@ -1132,7 +1211,13 @@ async function submitVehicle() {
   submitting.value = true
   try {
     await saveVehicle(vehicleForm)
-    ElMessage.success(vehicleForm.vehicleId ? '车辆已更新，需重新审核' : '车辆已提交审核')
+    ElMessage.success(
+      vehicleForm.vehicleId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '车辆已更新，需重新审核'
+        : '车辆已提交审核',
+    )
     vehicleDialog.value = false
     await loadTransport()
   } catch {
@@ -1169,6 +1254,7 @@ function openDriver(row?: TransportDriver) {
     driverStatus: row?.driverStatus || 'ON_DUTY',
     trips: row?.trips ?? 0,
   })
+  markApprovedEdit(row, canTransportAudit.value)
   driverDialog.value = true
 }
 
@@ -1180,7 +1266,13 @@ async function submitDriver() {
   submitting.value = true
   try {
     await saveDriver(driverForm)
-    ElMessage.success(driverForm.driverId ? '驾驶员已更新，需重新审核' : '驾驶员已提交审核')
+    ElMessage.success(
+      driverForm.driverId
+        ? editingApproved.value
+          ? '已更新并自动复核生效'
+          : '驾驶员已更新，需重新审核'
+        : '驾驶员已提交审核',
+    )
     driverDialog.value = false
     await Promise.all([loadTransport(), loadAllDrivers()])
   } catch {
@@ -1282,7 +1374,7 @@ function companyName(id: number | null | undefined) {
 }
 
 function teamName(id: number | null | undefined) {
-  return teams.value.find((item) => item.teamId === id)?.teamName || '—'
+  return allTeams.value.find((item) => item.teamId === id)?.teamName || '—'
 }
 
 function taskStatusLabel(status: string) {
@@ -2317,7 +2409,7 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="12"
             ><el-form-item label="所属队伍">
               <el-select v-model="staffForm.teamId" clearable style="width: 100%">
-                <el-option v-for="item in teams" :key="item.teamId" :label="item.teamName" :value="item.teamId" />
+                <el-option v-for="item in allTeams" :key="item.teamId" :label="item.teamName" :value="item.teamId" />
               </el-select></el-form-item
           ></el-col>
           <el-col :span="12"

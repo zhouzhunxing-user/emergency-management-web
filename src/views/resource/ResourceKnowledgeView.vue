@@ -50,7 +50,8 @@ const canSubmitRow = (row: KnowledgeDoc) =>
   ['DRAFT', 'REJECTED'].includes(row.docStatus)
 const canReviewRow = (row: KnowledgeDoc) =>
   canReview.value && isOwnDoc(row) && row.docStatus === 'PENDING'
-const canDeleteRow = (row: KnowledgeDoc) => canDelete.value && isOwnDoc(row)
+const canDeleteRow = (row: KnowledgeDoc) =>
+  canDelete.value && isOwnDoc(row) && row.docStatus !== 'PENDING'
 const docCategories = ['处置经验', '技术规范', '案例汇编', '管理制度', '培训教材', '其他']
 const docKeyword = ref('')
 const docCategory = ref('')
@@ -67,11 +68,11 @@ const detailVisible = ref(false)
 const detailDoc = ref<KnowledgeDoc>()
 const detailVersions = ref<KnowledgeVersion[]>([])
 const detailAttachments = ref<CommonAttachment[]>([])
-// 附件写操作：本机构文献、非待审核、且具备文献维护类权限
+// 附件写操作：本机构文献且仅草稿/已驳回状态可维护附件
 const canWriteAttachment = computed(
   () =>
     isOwnDoc(detailDoc.value) &&
-    detailDoc.value?.docStatus !== 'PENDING' &&
+    ['DRAFT', 'REJECTED'].includes(detailDoc.value?.docStatus || '') &&
     (canCreate.value || canEdit.value || canDelete.value),
 )
 const reviewDialog = ref(false)
@@ -96,6 +97,12 @@ watch(
   () => authStore.scopeVersion,
   () => {
     docs.value = []
+    detailVisible.value = false
+    docDialog.value = false
+    reviewDialog.value = false
+    detailDoc.value = undefined
+    detailVersions.value = []
+    detailAttachments.value = []
     void reload()
   },
 )

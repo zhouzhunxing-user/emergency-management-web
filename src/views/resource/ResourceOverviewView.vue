@@ -142,6 +142,7 @@ const topUsage = computed(() => {
     materialName: item.materialName,
     categoryName: item.categoryName || '',
     monthUse: item.monthUse || 0,
+    unit: item.unit || '',
     ratio: Math.max(6, Math.round(((item.monthUse || 0) / max) * 100)),
   }))
 })
@@ -216,7 +217,7 @@ function iotTag(status: string) {
 }
 
 function warningText() {
-  ElMessage.info('地图底图服务未接入，当前以仓库与资源分布清单展示；接入 GIS 后可直接替换为一张图。')
+  ElMessage.info('当前使用离线行政区划底图展示仓库与资源分布，点位取自资源台账坐标；未接入在线 GIS 与实时坐标，接入后可叠加实时轨迹。')
 }
 </script>
 
@@ -350,7 +351,7 @@ function warningText() {
     <section v-if="canMaterialList" class="page-card">
       <div class="card-title">
         <span>物资调度使用热度排行 Top 8</span>
-        <small>本月出库与调拨频次</small>
+        <small>本月出库与调拨消耗量</small>
       </div>
       <div v-if="topUsage.length" class="usage-list">
         <div v-for="(item, index) in topUsage" :key="item.materialId" class="usage-row">
@@ -360,7 +361,7 @@ function warningText() {
             <small>{{ item.categoryName }}</small>
           </span>
           <span class="usage-bar"><i :style="{ width: `${item.ratio}%` }" /></span>
-          <b class="usage-count">{{ item.monthUse }} 次</b>
+          <b class="usage-count">{{ item.monthUse }} {{ item.unit || '' }}</b>
         </div>
       </div>
       <div v-else class="app-inline-empty">本月暂无物资调度使用记录</div>

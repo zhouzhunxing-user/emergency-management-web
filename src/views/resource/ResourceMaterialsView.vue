@@ -93,7 +93,11 @@ const canWarehouseManage = computed(() => canWrite('resource:warehouse:edit'))
 const canCategoryManage = computed(() => canWrite('resource:category:edit'))
 
 const categories = ref<ResourceCategory[]>([])
+// 业务表单只展示启用分类；分类管理列表展示全部状态以便重新启用
+const activeCategories = computed(() => categories.value.filter((item) => item.status === 1))
 const warehouses = ref<ResourceWarehouse[]>([])
+// 业务表单只能选择启用仓库，停用仓库仅保留在仓库管理列表
+const activeWarehouses = computed(() => warehouses.value.filter((item) => item.status === 1))
 const materials = ref<ResourceMaterial[]>([])
 // 出入库/调拨下拉专用：不受台账 Tab 的搜索与「只看预警」过滤影响，只保留启用物资
 const activeMaterials = ref<ResourceMaterial[]>([])
@@ -258,6 +262,10 @@ function openWarehouse(row?: ResourceWarehouse) {
     address: row?.address || '',
     manager: row?.manager || '',
     phone: row?.phone || '',
+    longitude: row?.longitude ?? undefined,
+    latitude: row?.latitude ?? undefined,
+    area: row?.area ?? undefined,
+    usedArea: row?.usedArea ?? undefined,
     status: row?.status ?? 1,
   })
   warehouseDialog.value = true
@@ -303,6 +311,19 @@ async function submitCategory() {
     await saveCategory({ ...categoryForm, categoryName: categoryForm.categoryName.trim() })
     ElMessage.success(categoryForm.categoryId ? '分类已更新' : '分类已新增')
     categoryDialog.value = false
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function enableCategory(row: ResourceCategory) {
+  submitting.value = true
+  try {
+    await saveCategory({ ...row, status: 1 })
+    ElMessage.success('分类已启用')
     await loadBase()
   } catch {
     /* request 层提示 */
@@ -379,6 +400,9 @@ watch(
     progressVisible.value = false
     reportVisible.value = false
     attachmentVisible.value = false
+    auditVisible.value = false
+    warehouseDialog.value = false
+    categoryDialog.value = false
     editingCheckId.value = undefined
     busyIds.value = new Set()
     void reload()
@@ -427,7 +451,7 @@ async function reload() {
 async function loadBase() {
   try {
     const [categoryRows, warehouseRows, targetRows, eventRows] = await Promise.all([
-      listCategories(),
+      listCategories({ includeDisabled: true }),
       listWarehouses(),
       listTransferTargets(),
       listResourceEvents(),
@@ -618,7 +642,7 @@ async function importMaterialFile(options: UploadRequestOptions) {
   try {
     const count = await importMaterials(options.file)
     ElMessage.success(`已导入 ${count} 条物资`)
-    await loadMaterials()
+    await Promise.all([loadMaterials(), loadActiveMaterials()])
   } catch {
     /* request 层提示 */
   }
@@ -874,7 +898,7 @@ async function doRejectOutbound(row: ResourceTransfer) {
 async function doSign(row: ResourceTransfer) {
   if (row.fromOrgId !== row.toOrgId) {
     signTarget.value = row
-    signForm.receiveWarehouseId = warehouses.value[0]?.warehouseId
+    signForm.receiveWarehouseId = activeWarehouses.value[0]?.warehouseId
     signForm.receiveLocation = row.toLocation || '调拨接收'
     signDialog.value = true
     return
@@ -1295,7 +1319,7 @@ function isToOrg(row: ResourceTransfer) {
             />
             <el-select v-model="materialCategory" placeholder="分类" clearable style="width: 140px">
               <el-option
-                v-for="item in categories"
+                v-for="item in activeCategories"
                 :key="item.categoryId"
                 :label="item.categoryName"
                 :value="item.categoryId"
@@ -1399,7 +1423,7 @@ function isToOrg(row: ResourceTransfer) {
                 <el-button
                   link
                   type="primary"
-                  @click="openAttachments('MATERIAL', row.materialId, canMaterialEdit || canStockIn, '物资图片与资料')"
+                  @click="openAttachments('MATERIAL', row.materialId, canMaterialCreate || canMaterialEdit, '物资图片与资料')"
                   >附件</el-button
                 >
                 <el-button
@@ -1792,15 +1816,21 @@ function isToOrg(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="canCategoryManage" label="操作" width="80" fixed="right">
+            <el-table-column label="状态" width="90" align="center">
               <template #default="{ row }">
-                <el-button
-                  v-if="row.orgId !== 0"
-                  link
-                  type="primary"
-                  @click="openCategory(row)"
-                  >编辑</el-button
-                >
+                <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">{{
+                  row.status === 1 ? '启用' : '停用'
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="canCategoryManage" label="操作" width="120" fixed="right">
+              <template #default="{ row }">
+                <template v-if="row.orgId !== 0">
+                  <el-button link type="primary" @click="openCategory(row)">编辑</el-button>
+                  <el-button v-if="row.status !== 1" link type="success" @click="enableCategory(row)"
+                    >启用</el-button
+                  >
+                </template>
                 <span v-else class="muted">只读</span>
               </template>
             </el-table-column>
@@ -1896,7 +1926,7 @@ function isToOrg(row: ResourceTransfer) {
             ><el-form-item label="分类" required>
               <el-select v-model="materialForm.categoryId" placeholder="请选择分类" style="width: 100%">
                 <el-option
-                  v-for="item in categories"
+                  v-for="item in activeCategories"
                   :key="item.categoryId"
                   :label="item.categoryName"
                   :value="item.categoryId"
@@ -1990,7 +2020,7 @@ function isToOrg(row: ResourceTransfer) {
                 style="width: 100%"
               >
                 <el-option
-                  v-for="item in warehouses"
+                  v-for="item in activeWarehouses"
                   :key="item.warehouseId"
                   :label="item.warehouseName"
                   :value="item.warehouseId"
@@ -2331,7 +2361,7 @@ function isToOrg(row: ResourceTransfer) {
             style="width: 100%"
           >
             <el-option
-              v-for="item in warehouses"
+              v-for="item in activeWarehouses"
               :key="item.warehouseId"
               :label="item.warehouseName"
               :value="item.warehouseId"
@@ -2361,7 +2391,7 @@ function isToOrg(row: ResourceTransfer) {
                 @change="loadCheckItems"
               >
                 <el-option
-                  v-for="item in warehouses"
+                  v-for="item in activeWarehouses"
                   :key="item.warehouseId"
                   :label="item.warehouseName"
                   :value="item.warehouseId"
@@ -2510,7 +2540,7 @@ function isToOrg(row: ResourceTransfer) {
         type="warning"
         :closable="false"
       />
-      <div v-if="canTransferException" class="exception-box">
+      <div v-if="canTransferException && progressRow && ['APPROVED', 'OUTBOUND'].includes(progressRow.status)" class="exception-box">
         <el-input
           v-model="exceptionNote"
           type="textarea"
