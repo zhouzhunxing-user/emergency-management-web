@@ -9,7 +9,7 @@ import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import { getEvalLossDetail, getEvalOverview, pageEvalTasks } from '@/api/evaluation'
+import { getEvalOverview, pageEvalTasks } from '@/api/evaluation'
 import { pageReports } from '@/api/visualization'
 import type { Report } from '@/types/visualization'
 import { reportStatusLabel, reportTypeLabel } from '@/utils/visualization'
@@ -39,8 +39,16 @@ const coverageTasks = ref<EvalTask[]>([])
 const coveragePage = reactive({ page: 1, pageSize: 20, total: 0 })
 const onlyOverdue = ref(false)
 const recentReports = ref<Report[]>([])
-/** 灾害损失卡片数据：已核定数 / 损失总额（万元） */
-const lossSummary = ref<{ confirmed: number; total: number | null }>({ confirmed: 0, total: null })
+/** 灾害损失卡片数据：直接消费后端聚合的已核定任务数与损失总额（万元） */
+const lossSummary = computed<{ confirmed: number; total: number | null }>(() => {
+  if (!canOpenType('LOSS')) {
+    return { confirmed: 0, total: null }
+  }
+  return {
+    confirmed: overview.value?.lossConfirmed ?? 0,
+    total: overview.value?.lossTotalAmount ?? null,
+  }
+})
 
 const typeOrder = ['SYSTEM', 'CAPABILITY', 'PLAN', 'EFFECT', 'LOSS']
 
@@ -177,49 +185,14 @@ async function load() {
     todoTasks.value = todoPage.records
     recentReports.value = reportPage.records
     await loadCoverage()
-    void loadLossSummary()
   } catch {
     overview.value = null
     todoTasks.value = []
     coverageTasks.value = []
     coveragePage.total = 0
     recentReports.value = []
-    lossSummary.value = { confirmed: 0, total: null }
   } finally {
     loading.value = false
-  }
-}
-
-/** 灾害损失卡片：已核定任务数 + 直接损失总额（万元），取损失任务明细汇总 */
-async function loadLossSummary() {
-  if (!canOpenType('LOSS')) {
-    lossSummary.value = { confirmed: 0, total: null }
-    return
-  }
-  try {
-    const page = await pageEvalTasks({
-      page: 1,
-      pageSize: 100,
-      evalType: 'LOSS',
-      period: filter.period || undefined,
-    })
-    const confirmed = page.records.filter(
-      (task) => task.lossStatus === 'CONFIRMED' && task.taskId,
-    )
-    const details = await Promise.allSettled(
-      confirmed.slice(0, 20).map((task) => getEvalLossDetail(task.taskId!)),
-    )
-    let total = 0
-    let hasAmount = false
-    details.forEach((item) => {
-      if (item.status === 'fulfilled') {
-        total += Number(item.value.directLossAmount || 0)
-        hasAmount = true
-      }
-    })
-    lossSummary.value = { confirmed: confirmed.length, total: hasAmount ? total : null }
-  } catch {
-    lossSummary.value = { confirmed: 0, total: null }
   }
 }
 

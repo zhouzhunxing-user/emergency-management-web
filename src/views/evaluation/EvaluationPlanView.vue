@@ -83,6 +83,7 @@ watch(
   () => {
     selectedPlanId.value = undefined
     detail.value = null
+    lastReportId.value = undefined
     void loadAll()
   },
 )
@@ -193,6 +194,7 @@ async function selectPlan(plan: EvalObject, preferredTaskId?: number) {
     if (!leave) return
   }
   selectedPlanId.value = plan.objectId
+  lastReportId.value = undefined
   dirty.value = false
   try {
     planDoc.value = await getPlanDoc(plan.objectId)
@@ -218,6 +220,7 @@ async function selectPlan(plan: EvalObject, preferredTaskId?: number) {
 }
 
 async function loadDetail(taskId: number) {
+  lastReportId.value = undefined
   try {
     detail.value = await getEvalTaskDetail(taskId)
     conclusion.value = detail.value.task.conclusion ?? ''
@@ -330,6 +333,7 @@ async function revoke() {
   if (!confirmed) return
   try {
     await revokeEvalTask(detail.value.task.taskId)
+    lastReportId.value = undefined
     ElMessage.success('已撤回确认')
     await loadAll()
   } catch {
@@ -345,6 +349,7 @@ async function cancel() {
   if (!result) return
   try {
     await cancelEvalTask(detail.value.task.taskId, result.value.trim())
+    lastReportId.value = undefined
     ElMessage.success('评估任务已取消')
     await loadAll()
   } catch {
@@ -611,7 +616,7 @@ async function recalculate() {
                   >
                     转办改进建议
                   </el-button>
-                  <el-button v-if="editable" type="primary" :loading="saving" @click="save()">
+                  <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
                     保存草稿
                   </el-button>
                 </div>

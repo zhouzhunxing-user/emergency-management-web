@@ -129,7 +129,11 @@ const canScore = computed(
 const canCreateEventTask = computed(() => canScore.value)
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canReplay = computed(() => !readOnly.value && authStore.hasPermission('eval:replay:edit'))
-const canViewReport = computed(() => authStore.hasPermission('visual:report:list'))
+const canViewReport = computed(
+  () =>
+    authStore.hasPermission('visual:report:list') ||
+    authStore.hasPermission('emg:visual:report:list'),
+)
 const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
 const costEditable = computed(
   () => editable.value && canCostEdit.value && detail.value?.costStatus !== 'CONFIRMED',
@@ -234,21 +238,16 @@ watch(
   },
 )
 
-/** 站内信/总览带 taskId 进入时定位损失任务；列表没拉到就直接按 ID 加载详情。 */
+/** 站内信/总览带 taskId 进入时定位损失任务；列表没拉到就直接按 ID 加载详情并完整回填表单。 */
 async function locateFromRoute() {
   const taskId = Number(route.query.taskId)
   if (!taskId || selectedId.value === taskId) return
-  if (tasks.value.some((item) => item.taskId === taskId)) {
-    selectedId.value = taskId
-    await loadDetail()
+  const target = tasks.value.find((item) => item.taskId === taskId)
+  if (target) {
+    await selectTask(target)
     return
   }
-  try {
-    detail.value = await getEvalLossDetail(taskId)
-    selectedId.value = taskId
-  } catch {
-    /* request 层提示 */
-  }
+  await loadDetail(taskId)
 }
 
 async function loadTasks() {
@@ -274,16 +273,14 @@ async function selectTask(task: EvalTask) {
   await loadDetail()
 }
 
-async function loadDetail() {
-  if (!selectedId.value) return
+async function loadDetail(taskId?: number) {
+  const id = taskId ?? selectedId.value
+  if (!id) return
   loading.value = true
   try {
-    detail.value = await getEvalLossDetail(selectedId.value)
-    costRows.value = detail.value.costItems.map(mapCost)
-    lossRows.value = detail.value.lossItems.map(mapLoss)
-    conclusion.value = detail.value.task.conclusion ?? ''
-    problems.value = detail.value.task.problems ?? ''
-    suggestions.value = detail.value.task.suggestions ?? ''
+    const data = await getEvalLossDetail(id)
+    selectedId.value = id
+    applyDetail(data)
     if (!standards.value.length) {
       standards.value = await listEvalLossStandards()
     }
@@ -293,6 +290,16 @@ async function loadDetail() {
     loading.value = false
   }
   void loadEffectSummary()
+}
+
+/** 详情统一回填：成本/损失明细行、结论问题建议一次同步，避免只换 detail 漏刷表单。 */
+function applyDetail(data: EvalLossDetail) {
+  detail.value = data
+  costRows.value = data.costItems.map(mapCost)
+  lossRows.value = data.lossItems.map(mapLoss)
+  conclusion.value = data.task.conclusion ?? ''
+  problems.value = data.task.problems ?? ''
+  suggestions.value = data.task.suggestions ?? ''
 }
 
 // ------------------------------------------------------------------ 处置效果摘要与辅助建议
@@ -418,6 +425,11 @@ async function costReason() {
   return result ? result.value.trim() : null
 }
 
+/** 可空文本：空白统一转 null，编辑清空后后端可真正置空落库。 */
+function nullableText(value?: string | null) {
+  return value && value.trim() ? value : null
+}
+
 async function saveCost() {
   if (!selectedId.value) return
   const reason = await costReason()
@@ -425,7 +437,20 @@ async function saveCost() {
   saving.value = true
   try {
     await saveEvalCost(selectedId.value, {
-      items: costRows.value as unknown as EvalCostItem[],
+      items: costRows.value.map((row) => ({
+        costItemId: row.costItemId,
+        category: row.category,
+        itemName: row.itemName,
+        spec: nullableText(row.spec),
+        quantity: row.quantity,
+        unit: nullableText(row.unit),
+        unitPrice: row.unitPrice,
+        amount: Number(rowAmount(row).toFixed(2)),
+        sourceType: (row.sourceType || 'MANUAL') as 'AUTO' | 'MANUAL',
+        sourceRef: nullableText(row.sourceRef),
+        editedFlag: row.editedFlag,
+        note: nullableText(row.note),
+      })),
       reason,
     })
     ElMessage.success('处置成本已保存')
@@ -557,7 +582,18 @@ async function saveLoss() {
   saving.value = true
   try {
     await saveEvalLoss(selectedId.value, {
-      items: lossRows.value as unknown as EvalLossItem[],
+      items: lossRows.value.map((row) => ({
+        lossItemId: row.lossItemId,
+        category: row.category,
+        itemName: row.itemName,
+        degree: nullableText(row.degree),
+        quantity: row.quantity,
+        unit: nullableText(row.unit),
+        amount: row.amount,
+        standardId: row.standardId ?? null,
+        basis: nullableText(row.basis),
+        note: nullableText(row.note),
+      })),
       reason,
     })
     ElMessage.success('灾害损失已保存')
@@ -801,6 +837,12 @@ async function submitReward() {
 
 async function confirmReward(reward: EvalReward) {
   if (!reward.rewardId) return
+  const confirmed = await ElMessageBox.confirm(
+    `确认${REWARD_KIND_LABELS[reward.kind] || '建议'}「${reward.targetName}」？确认后将作为奖惩依据。`,
+    '确认建议',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
   try {
     await confirmEvalReward(reward.rewardId)
     ElMessage.success('建议已确认')
@@ -1280,18 +1322,21 @@ async function submitCreateEventTask() {
                 <span class="muted">{{ effectSummary.taskNo || '' }} {{ effectSummary.title || '' }}</span>
               </div>
               <div class="effect-summary__weak">
-                <template v-if="effectSummary.weakDimensions?.length">
-                  <span class="muted">薄弱维度</span>
-                  <el-tag
-                    v-for="name in effectSummary.weakDimensions"
-                    :key="name"
-                    size="small"
-                    type="danger"
-                    effect="light"
-                    >{{ name }}</el-tag
-                  >
+                <template v-if="effectSummary.dimensions?.length">
+                  <template v-if="effectSummary.weakDimensions?.length">
+                    <span class="muted">薄弱维度</span>
+                    <el-tag
+                      v-for="name in effectSummary.weakDimensions"
+                      :key="name"
+                      size="small"
+                      type="danger"
+                      effect="light"
+                      >{{ name }}</el-tag
+                    >
+                  </template>
+                  <span v-else class="muted">各维度均达到 70% 以上</span>
                 </template>
-                <span v-else class="muted">各维度均达到 70% 以上</span>
+                <span v-else class="muted">暂无维度评分</span>
               </div>
             </div>
             <div class="tab-toolbar">
@@ -1448,7 +1493,11 @@ async function submitCreateEventTask() {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="rewardDialogVisible" :title="`新增${REWARD_KIND_LABELS[rewardKind]}`" width="560px">
+    <el-dialog
+      v-model="rewardDialogVisible"
+      :title="`${editingRewardId ? '编辑' : '新增'}${REWARD_KIND_LABELS[rewardKind]}`"
+      width="560px"
+    >
       <el-form label-position="top">
         <div class="form-grid">
           <el-form-item label="对象类型">

@@ -76,7 +76,12 @@ const improvementVisible = ref(false)
 const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
 
 const changeText = computed(() => {
-  if (!detail.value?.task.totalScore || previous.value?.totalScore === null || previous.value?.totalScore === undefined) {
+  if (
+    detail.value?.task.totalScore === null ||
+    detail.value?.task.totalScore === undefined ||
+    previous.value?.totalScore === null ||
+    previous.value?.totalScore === undefined
+  ) {
     return '—'
   }
   const diff = Number(detail.value.task.totalScore) - Number(previous.value.totalScore)
@@ -98,11 +103,12 @@ watch(
   () => {
     selectedId.value = undefined
     detail.value = null
+    lastReportId.value = undefined
     void loadTasks()
   },
 )
 
-/** 站内信/总览带 taskId 进入时定位任务；列表没拉到就直接按 ID 加载详情，绝不静默丢弃。 */
+/** 站内信/总览带 taskId 进入时定位任务；列表没拉到就直接按 ID 加载详情并完整回填表单。 */
 async function locateFromRoute() {
   const taskId = Number(route.query.taskId)
   if (!taskId || selectedId.value === taskId) return
@@ -111,12 +117,7 @@ async function locateFromRoute() {
     await selectTask(target, true)
     return
   }
-  try {
-    detail.value = await getEvalTaskDetail(taskId)
-    selectedId.value = taskId
-  } catch {
-    /* request 层提示 */
-  }
+  await loadDetail(taskId)
 }
 
 async function loadTasks() {
@@ -166,21 +167,31 @@ async function selectTask(task: EvalTask, force = false) {
     }).catch(() => false)
     if (!leave) return
   }
-  selectedId.value = task.taskId
+  await loadDetail(task.taskId!)
+}
+
+/** 按任务ID加载详情并统一回填页面表单、处置结果与上期对比。 */
+async function loadDetail(taskId: number) {
+  selectedId.value = taskId
+  lastReportId.value = undefined
   try {
-    detail.value = await getEvalTaskDetail(task.taskId!)
-    conclusion.value = detail.value.task.conclusion ?? ''
-    problems.value = detail.value.task.problems ?? ''
-    suggestions.value = detail.value.task.suggestions ?? ''
-    dirty.value = false
-    const prev = await getPreviousEvalTask(task.taskId!)
+    const data = await getEvalTaskDetail(taskId)
+    applyDetail(data)
+    const prev = await getPreviousEvalTask(taskId)
     previous.value = prev.task ?? null
-    outcome.value = detail.value.task.eventId
-      ? await listEvalOutcome(detail.value.task.eventId)
-      : null
+    outcome.value = data.task.eventId ? await listEvalOutcome(data.task.eventId) : null
   } catch {
     detail.value = null
   }
+}
+
+/** 详情统一回填：结论/问题/建议与未保存标记同步刷新。 */
+function applyDetail(data: EvalTaskDetail) {
+  detail.value = data
+  conclusion.value = data.task.conclusion ?? ''
+  problems.value = data.task.problems ?? ''
+  suggestions.value = data.task.suggestions ?? ''
+  dirty.value = false
 }
 
 function markDirty() {
@@ -258,6 +269,7 @@ async function revoke() {
   if (!confirmed) return
   try {
     await revokeEvalTask(selectedId.value)
+    lastReportId.value = undefined
     ElMessage.success('已撤回确认')
     await loadTasks()
   } catch {
@@ -273,6 +285,7 @@ async function cancel() {
   if (!result) return
   try {
     await cancelEvalTask(selectedId.value, result.value.trim())
+    lastReportId.value = undefined
     ElMessage.success('评估任务已取消')
     await loadTasks()
   } catch {

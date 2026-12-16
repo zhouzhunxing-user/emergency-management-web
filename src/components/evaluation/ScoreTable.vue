@@ -118,6 +118,7 @@ function toggleNa(indicator: EvalIndicatorNode, value: boolean) {
   score.notApplicable = value ? 1 : 0
   if (value) {
     score.score = null
+    score.gradeLabel = null
     score.manualFlag = 0
   }
   emit('change')

@@ -60,7 +60,8 @@ onMounted(async () => {
 watch(
   () => authStore.scopeVersion,
   () => {
-    selectedId.value = undefined
+    // 切换机构先清空表单与差异分析，列表返回为空时保持新建态，杜绝残留旧机构策略
+    newStrategy()
     void Promise.all([load(), loadPlans()])
   },
 )
@@ -77,14 +78,19 @@ async function load() {
   loading.value = true
   try {
     strategies.value = await listEvalStrategies()
-    if (!selectedId.value && strategies.value.length) {
-      selectStrategy(strategies.value[0])
-    } else if (selectedId.value) {
-      const current = strategies.value.find((item) => item.strategyId === selectedId.value)
-      if (current) selectStrategy(current)
+    if (!strategies.value.length) {
+      newStrategy()
+      return
     }
+    if (!selectedId.value) {
+      selectStrategy(strategies.value[0])
+      return
+    }
+    const current = strategies.value.find((item) => item.strategyId === selectedId.value)
+    selectStrategy(current ?? strategies.value[0])
   } catch {
     strategies.value = []
+    newStrategy()
   } finally {
     loading.value = false
   }
@@ -106,6 +112,7 @@ function selectStrategy(strategy: EvalStrategy) {
   form.recover = metricValue(strategy, 'RECOVER')
   form.range = metricValue(strategy, 'RANGE')
   form.cost = metricValue(strategy, 'COST')
+  diff.value = null
   void loadDiff()
 }
 

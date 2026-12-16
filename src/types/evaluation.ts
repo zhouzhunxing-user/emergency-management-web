@@ -237,6 +237,10 @@ export interface EvalOverview {
   shouldEvaluate: number
   confirmedEffect: number
   coverageRate: number | null
+  /** 已核定灾害损失任务数（全量，不受前端分页限制） */
+  lossConfirmed?: number
+  /** 灾害损失总额（万元，全部损失明细合计，口径与损失明细页一致） */
+  lossTotalAmount?: number | null
   /** 分机构评估对比排行（含下级视角自然展开） */
   orgRankings?: Array<{
     orgId?: number
