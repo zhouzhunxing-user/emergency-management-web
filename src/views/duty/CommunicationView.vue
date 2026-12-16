@@ -63,6 +63,10 @@ const tab = ref<CommTab>('VOICE')
 const channelFilter = ref<DutyCallChannel | ''>('')
 const shiftOnly = ref(false)
 const complaintFocus = ref<string>()
+const complaintId = computed(() => {
+  const value = Number(route.query.complaintId)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+})
 const range = ref<[string, string]>([daysAgo(29), today()])
 const keywordInput = ref('')
 const keyword = ref('')
@@ -169,8 +173,9 @@ watch(allowedTabs, (tabs) => {
 
 onMounted(() => {
   const tabQuery = String(route.query.tab || '')
-  // 兼容旧链接：?tab=CUSTOMER 归并到客服工单
-  const mapped = tabQuery === 'CUSTOMER' ? 'COMPLAINTS' : tabQuery
+  // 兼容旧链接：?tab=CUSTOMER 归并到客服工单；带 complaintId 直接落到客服工单
+  const mapped =
+    complaintId.value !== undefined ? 'COMPLAINTS' : tabQuery === 'CUSTOMER' ? 'COMPLAINTS' : tabQuery
   if (canViewCalls.value && route.query.callStatus) {
     callStatus.value = String(route.query.callStatus)
   }
@@ -191,6 +196,16 @@ onBeforeUnmount(() => {
   stopRealtime()
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
+
+watch(
+  () => route.query.complaintId,
+  (value) => {
+    const id = Number(value)
+    if (!Number.isSafeInteger(id) || id <= 0 || !canViewComplaints.value) return
+    tab.value = 'COMPLAINTS'
+    changeTab()
+  },
+)
 
 watch(
   () => authStore.scopeVersion,
@@ -842,7 +857,7 @@ function transferToComplaint(row: DutyCall) {
 
 /** 转接咨诉：带入来电信息与 callId，复用原通话生成转接任务 */
 function transferToTransfer(row: DutyCall) {
-  if (!canRegister.value) return
+  if (!canRegister.value || !authStore.hasPermission('emg:duty:transfer:dispatch')) return
   tab.value = 'TRANSFER'
   changeTab()
   const summary = row.callSummary || row.aiSummary || ''
@@ -867,6 +882,7 @@ async function ignoreCall(call: DutyCall) {
     await ignoreDutyCall(call.callId, result.value?.trim() || undefined)
     ElMessage.success('已忽略该来电')
     await loadCalls()
+    await loadActive()
   } catch {
     /* request 层统一提示 */
   }
@@ -1024,6 +1040,7 @@ function directionTagType(row: DutyCall) {
           v-if="tab === 'COMPLAINTS'"
           ref="complaintsPanel"
           :focus="complaintFocus"
+          :complaint-id="complaintId"
         />
         <DutyTransferPanel
           v-else-if="tab === 'TRANSFER'"
@@ -1152,7 +1169,9 @@ function directionTagType(row: DutyCall) {
                           <el-dropdown-item @click="transferToComplaint(row)"
                             >转投诉工单</el-dropdown-item
                           >
-                          <el-dropdown-item @click="transferToTransfer(row)"
+                          <el-dropdown-item
+                            v-if="authStore.hasPermission('emg:duty:transfer:dispatch')"
+                            @click="transferToTransfer(row)"
                             >转接咨诉</el-dropdown-item
                           >
                           <el-dropdown-item divided @click="ignoreCall(row)">忽略</el-dropdown-item>

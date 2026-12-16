@@ -59,6 +59,8 @@ export interface DutyRecord {
   sourceNo: string | null
   sourceSummary: string | null
   sourceRefId: number | null
+  /** 后端下发的当前用户可写标识 */
+  operable?: boolean
   ownerId: number
   ownerName: string | null
   assigneeId: number | null
@@ -278,6 +280,7 @@ export interface DutyPatrolTask {
   executorName: string | null
   executable: boolean
   reviewable: boolean
+  cameraOffline?: boolean
   cameraCode: string | null
   cameraName: string | null
   videoSource: string | null

@@ -77,7 +77,7 @@ const manualVerified = ref(false)
 const streamUnavailable = computed(() => {
   const task = detailTask.value
   if (!task?.cameraCode) return false
-  return !task.playbackPath || videoQuality.value === 'OFFLINE'
+  return !task.playbackPath || videoQuality.value === 'OFFLINE' || Boolean(task.cameraOffline)
 })
 const qualityLabels: Record<DutyVideoQuality, string> = {
   CLEAR: '清晰',
@@ -541,6 +541,7 @@ async function saveCreate() {
     const planDate = createForm.planTime.slice(0, 10)
     if (planDate !== date.value) {
       date.value = planDate
+      if (rangeMode.value === 'shift') rangeMode.value = 'date'
     }
     createVisible.value = false
     await loadTasks()
@@ -637,7 +638,19 @@ function viewRecord(recordId: number | null) {
 }
 
 const canStats = computed(
-  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:stats'),
+  () => authStore.hasPermission('emg:duty:patrol:stats'),
+)
+
+const assignableSelected = computed(() =>
+  selectedTasks.value.filter(
+    (task) =>
+      canAssign.value &&
+      task.taskStatus === 'TODO' &&
+      !['PENDING', 'RETURNED'].includes(task.planReviewStatus || ''),
+  ),
+)
+const reviewableSelected = computed(() =>
+  selectedTasks.value.filter((task) => canReview.value && task.reviewable),
 )
 
 function handleSelection(rows: DutyPatrolTask[]) {
@@ -661,8 +674,8 @@ function checkAllItems() {
 }
 
 function openBatchAssign() {
-  if (!selectedTasks.value.length) {
-    ElMessage.warning('请先勾选巡查任务')
+  if (!assignableSelected.value.length) {
+    ElMessage.warning('所选任务没有可分配的待巡查任务')
     return
   }
   batchOwnerId.value = undefined
@@ -677,31 +690,26 @@ async function submitBatchAssign() {
   submitting.value = true
   let count = 0
   try {
-    for (const task of selectedTasks.value) {
-      // 仅跳过未审批（PENDING）与被退回（RETURNED）的计划，其余 TODO 任务均可改派
-      if (
-        task.taskStatus !== 'TODO' ||
-        task.planReviewStatus === 'PENDING' ||
-        task.planReviewStatus === 'RETURNED'
-      )
-        continue
+    for (const task of assignableSelected.value) {
       await assignDutyPatrolTask(task.taskId, { ownerId: batchOwnerId.value })
       count++
     }
     batchAssignVisible.value = false
-    patrolTableRef.value?.clearSelection()
-    selectedTasks.value = []
-    await loadTasks()
     ElMessage.success(count ? `已分配 ${count} 个巡查任务` : '所选任务当前不可分配')
   } catch {
-    return
+    /* 统一提示，已成功的任务在 finally 中刷新 */
   } finally {
     submitting.value = false
+    if (count > 0) {
+      patrolTableRef.value?.clearSelection()
+      selectedTasks.value = []
+      await loadTasks()
+    }
   }
 }
 
 async function batchApprove() {
-  const targets = selectedTasks.value.filter((task) => task.reviewable)
+  const targets = reviewableSelected.value
   if (!targets.length) {
     ElMessage.warning('所选任务没有待审批项')
     return
@@ -714,18 +722,22 @@ async function batchApprove() {
     return
   }
   submitting.value = true
+  let count = 0
   try {
     for (const task of targets) {
       await reviewDutyPatrolTask(task.taskId, 'APPROVED', '批量审批通过')
+      count++
     }
-    patrolTableRef.value?.clearSelection()
-    selectedTasks.value = []
-    await loadTasks()
-    ElMessage.success(`已审批通过 ${targets.length} 个任务`)
+    ElMessage.success(`已审批通过 ${count} 个任务`)
   } catch {
-    return
+    /* 统一提示，已成功的任务在 finally 中刷新 */
   } finally {
     submitting.value = false
+    if (count > 0) {
+      patrolTableRef.value?.clearSelection()
+      selectedTasks.value = []
+      await loadTasks()
+    }
   }
 }
 
@@ -809,7 +821,7 @@ async function openStats() {
         <span>待审批</span><strong class="warning">{{ summary.approval }}</strong>
       </div>
       <div class="summary-item">
-        <span>所选日期任务</span><strong>{{ summary.total }}</strong>
+        <span>{{ rangeMode === 'shift' ? '当前班次任务' : '所选日期任务' }}</span><strong>{{ summary.total }}</strong>
       </div>
       <div class="summary-item">
         <span>待巡查</span><strong class="warning">{{ summary.todo }}</strong>
@@ -842,18 +854,18 @@ async function openStats() {
           v-if="canAssign"
           size="small"
           :icon="User"
-          :disabled="!selectedTasks.length"
+          :disabled="!assignableSelected.length"
           @click="openBatchAssign"
-          >批量分配{{ selectedTasks.length ? `（${selectedTasks.length}）` : '' }}</el-button
+          >批量分配{{ assignableSelected.length ? `（${assignableSelected.length}）` : '' }}</el-button
         >
         <el-button
           v-if="canReview"
           size="small"
           type="primary"
           plain
-          :disabled="!selectedTasks.length"
+          :disabled="!reviewableSelected.length"
           @click="batchApprove"
-          >批量审批{{ selectedTasks.length ? `（${selectedTasks.length}）` : '' }}</el-button
+          >批量审批{{ reviewableSelected.length ? `（${reviewableSelected.length}）` : '' }}</el-button
         >
         <el-select
           v-model="statusFilter"
@@ -1177,7 +1189,7 @@ async function openStats() {
             </section>
 
             <section
-              v-if="detailTask.executable && canReport && streamUnavailable"
+              v-if="detailTask.executable && canReport && (streamUnavailable || detailTask.cameraOffline)"
               class="manual-verify"
             >
               <el-checkbox v-model="manualVerified"
@@ -1475,7 +1487,7 @@ async function openStats() {
     </el-dialog>
 
     <el-dialog v-model="batchAssignVisible" title="批量分配巡查任务" width="480px">
-      <p class="muted">已选 {{ selectedTasks.length }} 个任务；仅待巡查且未提交审批的任务会被分配。</p>
+      <p class="muted">已选 {{ assignableSelected.length }} 个可分配任务；仅待巡查且免审/已审批通过的任务会被分配。</p>
       <el-select v-model="batchOwnerId" class="full-width" filterable placeholder="选择责任人">
         <el-option v-for="user in users" :key="user.userId" :label="user.nickName" :value="user.userId" />
       </el-select>
@@ -1494,6 +1506,7 @@ async function openStats() {
             <div><span>整改中</span><strong>{{ stats.rectifying }}</strong></div>
             <div><span>待复核</span><strong>{{ stats.pendingReview }}</strong></div>
             <div><span>已验收</span><strong>{{ stats.accepted }}</strong></div>
+            <div><span>巡查正常</span><strong>{{ stats.normal }}</strong></div>
             <div><span>已逾期</span><strong class="danger">{{ stats.overdue }}</strong></div>
             <div><span>高优先级</span><strong>{{ stats.highPriority }}</strong></div>
             <div><span>完成率</span><strong>{{ stats.completionRate }}%</strong></div>

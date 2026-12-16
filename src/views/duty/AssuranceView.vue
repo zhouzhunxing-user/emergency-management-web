@@ -132,10 +132,11 @@ const activeBadge = computed<'' | 'todo' | 'accept' | 'completed'>(() => {
 const conflictStatuses: DutyAssuranceStatus[] = ['COMPLETED', 'CANCELLED', 'PENDING_ACCEPT']
 
 watch(actionProgress, (value) => {
-  if (value >= 100) actionResolve.value = true
+  if (value < 100) actionResolve.value = false
+  else actionResolve.value = true
 })
 watch(actionResolve, (value) => {
-  if (!value && actionProgress.value >= 100) actionProgress.value = 99
+  if (value) actionProgress.value = 100
 })
 
 onMounted(() => {
@@ -208,14 +209,13 @@ function resetFilters() {
   search()
 }
 
-/** 顶部统计徽章快捷筛选：再次点击取消 */
+/** 顶部统计徽章快捷筛选：我的待办始终清空状态筛选并只看本人待办；其余徽章再次点击取消 */
 function toggleBadge(badge: 'todo' | 'accept' | 'completed') {
-  if (activeBadge.value === badge) {
-    if (badge === 'todo') query.todo = false
-    else query.status = ''
-  } else if (badge === 'todo') {
+  if (badge === 'todo') {
+    query.status = ''
     query.todo = true
-    if (conflictStatuses.includes(query.status as DutyAssuranceStatus)) query.status = ''
+  } else if (activeBadge.value === badge) {
+    query.status = ''
   } else {
     query.status = badge === 'accept' ? 'PENDING_ACCEPT' : 'COMPLETED'
     query.todo = false
@@ -349,7 +349,7 @@ function isOwner(task: DutyAssuranceTask) {
 }
 
 function canStart(task: DutyAssuranceTask) {
-  return canWork.value && isOwner(task) && ['ASSIGNED', 'RETURNED'].includes(task.status)
+  return canWork.value && isOwner(task) && task.status === 'ASSIGNED'
 }
 
 /** 办理中或已退回的承办人可更新进度 / 提交验收 */
@@ -493,37 +493,55 @@ async function submitAssign() {
     return
   }
   submitting.value = true
-  const count = assignTargets.value.length
+  let count = 0
   try {
     for (const task of assignTargets.value) {
       await assignDutyAssurance(task.taskId, assignOwnerId.value)
+      count++
     }
     assignVisible.value = false
-    tableRef.value?.clearSelection()
-    selectedRows.value = []
-    if (detail.value) await refreshDetail()
-    else await load()
     ElMessage.success(`已分配 ${count} 项任务`)
   } catch {
-    /* 统一提示 */
+    /* 统一提示，已成功的任务在 finally 中刷新 */
   } finally {
     submitting.value = false
+    if (count > 0) {
+      tableRef.value?.clearSelection()
+      selectedRows.value = []
+      if (detail.value) await refreshDetail()
+      else await load()
+    }
   }
 }
 
 async function cancelTask(task: DutyAssuranceTask) {
+  if (submitting.value) return
+  let reason: string
   try {
-    await ElMessageBox.confirm(`确定取消保障任务“${task.title}”吗？`, '取消任务', { type: 'warning' })
+    const result = await ElMessageBox.prompt('请输入取消原因', '取消任务', {
+      confirmButtonText: '确认取消',
+      cancelButtonText: '取消',
+      inputType: 'textarea',
+      inputPlaceholder: '请填写取消原因',
+      inputValidator: (value: string) => Boolean(value && value.trim()),
+      inputErrorMessage: '请填写取消原因',
+      type: 'warning',
+    })
+    reason = result.value.trim()
   } catch {
     return
   }
+  if (!reason) return
+  submitting.value = true
   try {
-    const result = await actDutyAssurance(task.taskId, { action: 'CANCEL', remark: '任务取消' })
+    const result = await actDutyAssurance(task.taskId, { action: 'CANCEL', remark: reason })
     if (detailVisible.value && detail.value?.task.taskId === task.taskId) detail.value = result
     ElMessage.success('任务已取消')
     await load()
   } catch {
     /* 统一提示 */
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -595,7 +613,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
           :class="{ 'is-active': activeBadge === 'todo' }"
           @click="toggleBadge('todo')"
         >
-          待办 {{ summary.todo }}
+          我的待办 {{ summary.todo }}
         </button>
         <button
           type="button"

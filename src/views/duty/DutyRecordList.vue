@@ -261,6 +261,32 @@ watch(
   },
 )
 
+// 切换机构或进入只读监管视图时，关闭抽屉并清空旧机构缓存后重新拉取
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    detailVisible.value = false
+    formVisible.value = false
+    linkDialog.value = false
+    processVisible.value = false
+    reviewVisible.value = false
+    assignVisible.value = false
+    detailRecord.value = undefined
+    records.value = []
+    total.value = 0
+    Object.assign(summary, { today: 0, pending: 0, mine: 0, unclosed: 0, focus: 0 })
+    Object.assign(typeCounts, { total: 0, open: 0, focus: 0, reviewPending: 0, counts: {} })
+    if (viewTab.value === 'documents') {
+      void documentsPanel.value?.refresh()
+    }
+    if (canViewRecords.value) {
+      void loadRecords()
+      void loadSummary()
+      void loadCounts()
+    }
+  },
+)
+
 function todayString() {
   const now = new Date()
   const month = String(now.getMonth() + 1).padStart(2, '0')
@@ -491,9 +517,10 @@ async function submitLinkEvent() {
 function openCreate(type: DutyRecordType = 'VISITOR') {
   formMode.value = 'create'
   editingId.value = undefined
+  const safeType: DutyRecordType = type === 'PHONE' ? 'VISITOR' : type
   Object.assign(form, {
-    type,
-    title: type === 'SHIFT_LOG' ? `值班日志 ${todayString()}` : '',
+    type: safeType,
+    title: safeType === 'SHIFT_LOG' ? `值班日志 ${todayString()}` : '',
     content: '',
     happenTime: nowString(),
     location: '',
@@ -851,8 +878,25 @@ function printRecord(record: DutyRecord) {
 
 function openSource(record: DutyRecord) {
   detailVisible.value = false
-  const path = record.source === 'PATROL' ? '/duty/patrols' : '/duty/communications'
-  void router.push({ path, query: { recordId: String(record.recordId) } })
+  switch (record.source) {
+    case 'CUSTOMER':
+      void router.push({ path: '/duty/communications', query: { tab: 'COMPLAINTS' } })
+      return
+    case 'TRANSFER':
+      void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
+      return
+    case 'DOCUMENT':
+      void router.push({ path: '/duty/records', query: { documents: '1' } })
+      return
+    case 'ASSURANCE':
+      void router.push({ path: '/duty/assurance' })
+      return
+    case 'PATROL':
+      void router.push({ path: '/duty/patrols' })
+      return
+    default:
+      void router.push({ path: '/duty/communications', query: { tab: 'VOICE' } })
+  }
 }
 
 function recordDate(record: DutyRecord) {
@@ -938,6 +982,9 @@ function isMine(record: DutyRecord) {
 }
 
 function canOperate(record: DutyRecord) {
+  if (record.operable !== undefined && record.operable !== null) return record.operable
+  // 兜底：待处理阶段对方尚未接手时，创建人仍可修改/转派/删除自救
+  if (record.recordStatus === 'PENDING' && record.ownerId === currentUserId.value) return true
   if (record.assigneeId != null && record.assigneeId !== record.ownerId) {
     return record.assigneeId === currentUserId.value
   }
@@ -1004,7 +1051,7 @@ function formatFileSize(size: number) {
           v-permission="'emg:duty:record:create'"
           type="primary"
           :icon="Plus"
-          @click="openCreate(query.recordType || 'VISITOR')"
+          @click="openCreate(query.recordType && query.recordType !== 'PHONE' ? query.recordType : 'VISITOR')"
           >登记</el-button
         >
         <el-button
@@ -1051,7 +1098,11 @@ function formatFileSize(size: number) {
           <span class="rn">{{ item.label }}</span>
           <b>{{ typeCounts.counts[item.value] || 0 }}</b>
           <span
-            v-if="!authStore.readOnly && item.value !== 'PHONE'"
+            v-if="
+              !authStore.readOnly &&
+              authStore.hasPermission('emg:duty:record:create') &&
+              item.value !== 'PHONE'
+            "
             class="radd"
             title="登记该类事项"
             @click.stop="openCreate(item.value)"
@@ -1112,9 +1163,13 @@ function formatFileSize(size: number) {
             v-permission="'emg:duty:record:create'"
             type="primary"
             :icon="Plus"
-            @click="openCreate(query.recordType || 'VISITOR')"
+            @click="openCreate(query.recordType && query.recordType !== 'PHONE' ? query.recordType : 'VISITOR')"
           >
-            {{ query.recordType ? `登记${getTypeLabel(query.recordType)}` : '登记事项' }}
+            {{
+              query.recordType && query.recordType !== 'PHONE'
+                ? `登记${getTypeLabel(query.recordType)}`
+                : '登记事项'
+            }}
           </el-button>
           <span v-else class="ds-hint">当前为只读监管视图</span>
         </div>
@@ -1178,7 +1233,12 @@ function formatFileSize(size: number) {
                   <el-tag size="small" :type="getStatusTagType(record.recordStatus)">
                     {{ getStatusLabel(record.recordStatus) }}
                   </el-tag>
-                  <el-tag v-if="record.reviewStatus === 'PENDING'" size="small" type="warning" effect="light">
+                  <el-tag
+                    v-if="record.reviewStatus === 'PENDING' && record.recordStatus !== 'PENDING_REVIEW'"
+                    size="small"
+                    type="warning"
+                    effect="light"
+                  >
                     待复核
                   </el-tag>
                   <el-tag v-if="record.reviewStatus === 'RETURNED'" size="small" type="danger" effect="plain">
@@ -1317,7 +1377,14 @@ function formatFileSize(size: number) {
               </el-select>
             </el-form-item>
             <el-form-item label="要求完成时间" required>
-              <el-input v-model="form.extraFields.taskDeadline" placeholder="选择日期时间" />
+              <el-date-picker
+                v-model="form.extraFields.taskDeadline"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                format="YYYY-MM-DD HH:mm"
+                placeholder="选择日期时间"
+                style="width: 100%"
+              />
             </el-form-item>
           </div>
           <el-form-item label="验收标准" required>
@@ -1392,7 +1459,7 @@ function formatFileSize(size: number) {
                 事件 {{ detailRecord.eventNo }}
               </el-tag>
               <el-button
-                v-if="canLinkEvent && !detailRecord.eventId"
+                v-if="canLinkEvent && !detailRecord.eventId && detailRecord.recordStatus !== 'ARCHIVED'"
                 size="small"
                 @click="openLinkEvent"
                 >关联事件</el-button

@@ -50,10 +50,25 @@ const statusLabels: Record<DutyTransferStatus, string> = { PENDING_APPROVAL: '�
 const priorityLabels: Record<string, string> = { LOW: '低', NORMAL: '普通', HIGH: '高', URGENT: '紧急' }
 const statusType: Record<string, string> = { PENDING_APPROVAL: 'warning', RETURNED: 'danger', ASSIGNED: 'info', IN_PROGRESS: 'primary', RESOLVED: 'success', CLOSED: 'info', CANCELLED: 'info' }
 const actionTitle: Record<string, string> = { APPROVE: '审批通过', RETURN: '退回', RESUBMIT: '修正后重新提交', START: '开始办理', PROGRESS: '记录进展', RESOLVE: '提交处理结果', CLOSE: '完成回访并办结', CANCEL: '取消转办', REASSIGN: '改派承办人' }
+const flowActionLabels: Record<string, string> = {
+  CREATE: '创建任务',
+  APPROVE: '审批通过',
+  RETURN: '退回',
+  RESUBMIT: '修正后重新提交',
+  START: '开始办理',
+  PROGRESS: '记录进展',
+  REASSIGN: '改派承办人',
+  RESOLVE: '提交处理结果',
+  CLOSE: '完成回访并办结',
+  CANCEL: '取消转办',
+}
 /** 已办结任务的 RETURN 语义是「退回重办」，其余场景为审批退回 */
 function actionLabel(action: string) {
   if (action === 'RETURN' && detail.value?.task.status === 'RESOLVED') return '退回重办'
   return actionTitle[action]
+}
+function flowActionLabel(action: string) {
+  return flowActionLabels[action] || action
 }
 const overdue = (task: DutyTransferTask) => !['CLOSED', 'CANCELLED'].includes(task.status) && new Date(task.dueAt).getTime() < Date.now()
 
@@ -83,6 +98,7 @@ function localDateTime(date: Date) { const pad = (n: number) => String(n).padSta
  * @param prefill 从通信受理一键转接时带入的来电信息与 callId
  */
 async function openCreate(prefill?: { title?: string; description?: string; callId?: number }) {
+  if (!canDispatch.value) return
   resetCreate()
   if (prefill) {
     Object.assign(form, {
@@ -95,9 +111,13 @@ async function openCreate(prefill?: { title?: string; description?: string; call
   try { candidates.value = await getDutyTransferCandidates() } catch { candidates.value = [] }
 }
 async function submitCreate() {
+  if (!canDispatch.value) return
+  if (!form.title.trim()) return ElMessage.warning('请填写任务主题')
+  if (!form.description.trim()) return ElMessage.warning('请填写事项描述')
   if (!form.assigneeId) return ElMessage.warning('请选择承办人')
+  if (!form.dueAt) return ElMessage.warning('请选择完成时限')
   createLoading.value = true
-  try { await createDutyTransfer({ callId: form.callId, taskType: form.taskType, title: form.title, description: form.description, priority: form.priority, dueAt: form.dueAt, assigneeId: form.assigneeId }); ElMessage.success('转接任务已提交审批'); createVisible.value = false; await load() }
+  try { await createDutyTransfer({ callId: form.callId, taskType: form.taskType, title: form.title.trim(), description: form.description.trim(), priority: form.priority, dueAt: form.dueAt, assigneeId: form.assigneeId }); ElMessage.success('转接任务已提交审批'); createVisible.value = false; await load() }
   finally { createLoading.value = false }
 }
 async function openDetail(task: DutyTransferTask) {
@@ -117,6 +137,7 @@ function availableActions(task: DutyTransferTask) {
   if (task.status === 'RESOLVED' && canDispatch.value) actions.push('CLOSE', 'RETURN')
   // 发起人可取消未闭环任务，有审批权限的人员也可代为取消
   if (
+    !auth.readOnly &&
     ['PENDING_APPROVAL', 'RETURNED', 'ASSIGNED', 'IN_PROGRESS'].includes(task.status) &&
     (isRequester(task) || canApprove.value)
   )
@@ -212,7 +233,7 @@ defineExpose({ openCreate })
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
       <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
+      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -272,7 +293,7 @@ defineExpose({ openCreate })
             <el-timeline>
               <el-timeline-item v-for="item in detail.timeline" :key="item.logId">
                 <div class="log-head">
-                  <b>{{ item.actorName }} · {{ item.action }}</b>
+                  <b>{{ item.actorName }} · {{ flowActionLabel(item.action) }}</b>
                   <span class="log-time">{{ formatTime(item.createTime) }}</span>
                 </div>
                 <p class="log-remark">{{ item.remark || '状态更新' }}</p>
@@ -291,7 +312,8 @@ defineExpose({ openCreate })
             v-for="action in availableActions(detail.task)"
             :key="action"
             :type="actionButtonType(action)"
-            @click="openAction(action)"
+            :loading="actionLoading && action === 'CANCEL'"
+            @click="action === 'CANCEL' ? cancelTask(detail.task) : openAction(action)"
             >{{ actionLabel(action) }}</el-button
           >
         </div>

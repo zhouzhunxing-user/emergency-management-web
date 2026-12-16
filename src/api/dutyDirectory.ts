@@ -21,6 +21,12 @@ export interface PersonalContact extends ContactInput {
   dataSource: string
   version: number
 }
+export interface UpcomingBirthday {
+  contactId: number
+  displayName: string
+  birthday: string
+  days: number
+}
 interface DirectoryPage<T> {
   records: T[]
   total: number
@@ -46,6 +52,8 @@ export const directory = {
   personal: (filter: DirectoryFilter) =>
     request.get<DirectoryPage<PersonalContact>>(`${root}/contacts?${query(filter)}`),
   categories: () => request.get<string[]>(`${root}/categories`),
+  birthdays: (days = 30) =>
+    request.get<UpcomingBirthday[]>(`${root}/contacts/birthdays?days=${days}`),
   create: (form: ContactInput) => request.post<PersonalContact>(`${root}/contacts`, form),
   update: (row: PersonalContact, form: ContactInput) =>
     request.put<PersonalContact>(`${root}/contacts/${row.contactId}?version=${row.version}`, form),

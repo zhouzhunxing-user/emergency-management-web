@@ -125,7 +125,9 @@ const canArchive = computed(
 )
 const canEditDoc = computed(
   () =>
-    canCreateDoc.value && ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
+    canCreateDoc.value &&
+    isCreator.value &&
+    ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
 )
 const canExportDoc = computed(() => authStore.hasPermission('emg:duty:document:export'))
 const canAttach = computed(
@@ -133,7 +135,7 @@ const canAttach = computed(
     !authStore.readOnly &&
     authStore.hasPermission('emg:duty:document:attachment') &&
     isCreator.value &&
-    selected.value?.status !== 'ARCHIVED',
+    ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
 )
 
 function resetFilter() {
@@ -173,6 +175,18 @@ function load() {
 watch([docPage, docPageSize], () => {
   void fetchPage()
 })
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    visible.value = false
+    selected.value = null
+    formVisible.value = false
+    distributeVisible.value = false
+    docPage.value = 1
+    void fetchPage()
+  },
+)
 
 async function detail(id: number) {
   selected.value = await getDocument(id)
@@ -323,6 +337,13 @@ async function ack() {
 
 async function archive() {
   if (!selected.value) return
+  try {
+    await ElMessageBox.confirm('归档后公文将永久只读，确认归档？', '归档确认', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
   await archiveDocument(selected.value.documentId, selected.value.version)
   ElMessage.success('已归档')
   await detail(selected.value.documentId)
@@ -408,6 +429,7 @@ defineExpose({ open, openCreate, refresh })
             <el-option
               v-for="(v, k) in {
                 DRAFT: '草稿',
+                CANCELLED: '已撤销',
                 PENDING_APPROVAL: '待审批',
                 APPROVED: '已批准',
                 RETURNED: '已退回',

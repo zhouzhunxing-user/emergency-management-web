@@ -62,22 +62,25 @@ const upload = ref<HTMLInputElement>()
 const importOpen = ref(false)
 const importRows = ref<ContactInput[]>([])
 const downloading = ref(false)
-const upcomingBirthdays = computed(() =>
-  contacts.value
-    .filter((item) => item.birthday)
-    .map((item) => {
-      const date = new Date(`${item.birthday}T00:00:00`)
-      const now = new Date()
-      // 以今天零点为基准比较，生日当天才会算出 0 天而不是被推到明年
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-      date.setFullYear(now.getFullYear())
-      if (date.getTime() < todayStart) date.setFullYear(now.getFullYear() + 1)
-      const days = Math.round((date.getTime() - todayStart) / 86400000)
-      return { name: item.displayName, birthday: item.birthday, days }
-    })
-    .filter((item) => item.days <= 30)
-    .sort((a, b) => a.days - b.days),
-)
+const upcomingBirthdays = ref<{ name: string; birthday: string; days: number }[]>([])
+async function loadBirthdays() {
+  if (!personal.value || auth.readOnly) {
+    upcomingBirthdays.value = []
+    return
+  }
+  const stamp = context
+  try {
+    const rows = await directory.birthdays(30)
+    if (stamp !== context) return
+    upcomingBirthdays.value = rows.map((item) => ({
+      name: item.displayName,
+      birthday: item.birthday,
+      days: item.days,
+    }))
+  } catch {
+    if (stamp === context) upcomingBirthdays.value = []
+  }
+}
 
 watch(
   () => auth.scopeVersion,
@@ -107,7 +110,12 @@ function resetDirectory() {
   total.value = 0
   Object.assign(filter, { keyword: '', department: '', category: '' })
   search()
-  if (personal.value && !auth.readOnly) void loadCategories()
+  if (personal.value && !auth.readOnly) {
+    void loadCategories()
+    void loadBirthdays()
+  } else {
+    upcomingBirthdays.value = []
+  }
 }
 
 /** 行内「语音呼叫」：交给父级切回语音台并走融合通信外呼 */
@@ -257,6 +265,7 @@ function refreshPersonal(adjustPage: boolean) {
   if (adjustPage) page.value = 1
   void load()
   void loadCategories()
+  void loadBirthdays()
 }
 
 async function previewImport(event: Event) {

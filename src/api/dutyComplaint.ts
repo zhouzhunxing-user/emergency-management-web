@@ -112,6 +112,7 @@ export function listComplaints(
   status: string,
   keyword: string,
   mine: boolean,
+  slaFilter?: string,
 ) {
   const query = new URLSearchParams({
     page: String(page),
@@ -120,7 +121,26 @@ export function listComplaints(
     keyword,
     mine: String(mine),
   })
+  if (slaFilter) query.set('slaFilter', slaFilter)
   return request.get<{ records: Complaint[]; total: number }>(`/emgDutyComplaint/list?${query}`)
+}
+
+export interface ComplaintSummary {
+  all: number
+  pending: number
+  processing: number
+  soon: number
+  overdue: number
+  closed: number
+}
+
+export function getComplaintSummary(params: { keyword?: string; mine?: boolean; sourceChannel?: string } = {}) {
+  const query = new URLSearchParams({
+    keyword: params.keyword || '',
+    mine: String(Boolean(params.mine)),
+  })
+  if (params.sourceChannel) query.set('sourceChannel', params.sourceChannel)
+  return request.get<ComplaintSummary>(`/emgDutyComplaint/summary?${query}`)
 }
 
 export function getComplaint(id: number) {

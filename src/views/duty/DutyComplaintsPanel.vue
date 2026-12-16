@@ -11,6 +11,7 @@ import {
   complaintStatuses,
   getComplaint,
   getComplaintCandidates,
+  getComplaintSummary,
   listComplaints,
   registerDirectComplaint,
   simulateComplaintPush,
@@ -19,6 +20,7 @@ import {
   type ComplaintCandidate,
   type ComplaintDetail,
   type ComplaintDirectInput,
+  type ComplaintSummary,
 } from '@/api/dutyComplaint'
 import { getVoiceIntegrationMode, type VoiceIntegrationMode } from '@/api/dutyVoice'
 import {
@@ -31,8 +33,6 @@ import {
   complaintSla,
   hasCallback,
   hasRevisit,
-  isPendingAccept,
-  isProcessing,
   revisitReady,
   satisfactionText,
   showRevisit as revisitVisible,
@@ -41,7 +41,7 @@ import {
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{ focus?: string }>()
+const props = defineProps<{ focus?: string; complaintId?: number }>()
 const router = useRouter()
 const auth = useAuthStore()
 const rows = ref<Complaint[]>([])
@@ -49,9 +49,18 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = 20
 const status = ref('')
+const slaFilter = ref<'' | 'SOON' | 'OVERDUE'>('')
 const keywordInput = ref('')
 const keyword = ref('')
 const mine = ref(false)
+const summary = ref<ComplaintSummary>({
+  all: 0,
+  pending: 0,
+  processing: 0,
+  soon: 0,
+  overdue: 0,
+  closed: 0,
+})
 const loading = ref(false)
 let listRequest = 0
 let detailRequest = 0
@@ -124,53 +133,40 @@ function slaOf(row: Complaint) {
   return complaintSla(row, slaNow.value)
 }
 
-/** 对外状态条计数：基于当前已加载列表，保证与表格口径一致 */
-const statItems = computed(() => {
-  const counts = { PENDING: 0, PROCESSING: 0, SOON: 0, OVERDUE: 0, CLOSED: 0 }
-  for (const row of rows.value) {
-    const sla = slaOf(row)
-    if (row.status === 'CLOSED') counts.CLOSED += 1
-    if (isPendingAccept(row.status)) counts.PENDING += 1
-    if (isProcessing(row.status)) counts.PROCESSING += 1
-    if (sla.soon) counts.SOON += 1
-    if (sla.overdue) counts.OVERDUE += 1
-  }
-  return [
-    { key: 'ALL' as StatKey, label: '全部', count: rows.value.length },
-    { key: 'PENDING' as StatKey, label: '待受理', count: counts.PENDING },
-    { key: 'PROCESSING' as StatKey, label: '办理中', count: counts.PROCESSING },
-    { key: 'SOON' as StatKey, label: '即将超时', count: counts.SOON },
-    { key: 'OVERDUE' as StatKey, label: '已超时', count: counts.OVERDUE },
-    { key: 'CLOSED' as StatKey, label: '已办结', count: counts.CLOSED },
-  ]
-})
+/** 顶部统计条：直接消费服务端全量统计，与列表/分页同源 */
+const statItems = computed(() => [
+  { key: 'ALL' as StatKey, label: '全部', count: summary.value.all },
+  { key: 'PENDING' as StatKey, label: '待受理', count: summary.value.pending },
+  { key: 'PROCESSING' as StatKey, label: '办理中', count: summary.value.processing },
+  { key: 'SOON' as StatKey, label: '即将超时', count: summary.value.soon },
+  { key: 'OVERDUE' as StatKey, label: '已超时', count: summary.value.overdue },
+  { key: 'CLOSED' as StatKey, label: '已办结', count: summary.value.closed },
+])
 
-const displayRows = computed(() => {
-  switch (statFilter.value) {
-    case 'PENDING':
-      return rows.value.filter((row) => isPendingAccept(row.status))
-    case 'PROCESSING':
-      return rows.value.filter((row) => isProcessing(row.status))
-    case 'SOON':
-      return rows.value.filter((row) => slaOf(row).soon)
-    case 'OVERDUE':
-      return rows.value.filter((row) => slaOf(row).overdue)
-    case 'CLOSED':
-      return rows.value.filter((row) => row.status === 'CLOSED')
-    default:
-      return rows.value
-  }
-})
+const statusOptions = computed(() => ({
+  PENDING: '待受理',
+  PROCESSING: '办理中',
+  ...complaintStatuses,
+}))
 
 function applyStat(key: StatKey) {
   statFilter.value = key
-  if (key !== 'ALL' && status.value) status.value = ''
+  slaFilter.value = ''
+  if (key === 'ALL') {
+    status.value = ''
+  } else if (key === 'SOON' || key === 'OVERDUE') {
+    status.value = ''
+    slaFilter.value = key
+  } else {
+    status.value = key
+  }
   page.value = 1
   void load()
 }
 
 function onStatusChange() {
   statFilter.value = 'ALL'
+  slaFilter.value = ''
   search()
 }
 
@@ -217,16 +213,21 @@ async function load() {
   const id = ++listRequest
   loading.value = true
   try {
-    const result = await listComplaints(
-      page.value,
-      pageSize,
-      status.value || '',
-      keyword.value,
-      mine.value,
-    )
+    const [result, stats] = await Promise.all([
+      listComplaints(
+        page.value,
+        pageSize,
+        status.value || '',
+        keyword.value,
+        mine.value,
+        slaFilter.value || undefined,
+      ),
+      getComplaintSummary({ keyword: keyword.value, mine: mine.value }),
+    ])
     if (id !== listRequest) return
     rows.value = result.records
     total.value = result.total
+    summary.value = stats
   } catch {
     if (id !== listRequest) return
     rows.value = []
@@ -243,6 +244,7 @@ function search() {
 
 function resetFilters() {
   status.value = ''
+  slaFilter.value = ''
   keywordInput.value = ''
   keyword.value = ''
   statFilter.value = 'ALL'
@@ -289,6 +291,17 @@ function open(row: Complaint) {
   drawer.value = true
   void loadDetail(row.complaintId)
 }
+
+/** 按工单ID直接打开详情抽屉（通知/路由 query 跳转） */
+function openById(id: number) {
+  lookupCode.value = ''
+  detail.value = undefined
+  resetAction()
+  revisitScore.value = 0
+  revisitNote.value = ''
+  drawer.value = true
+  void loadDetail(id)
+}
 async function selectAction(next: ComplaintAction) {
   resetAction()
   action.value = next
@@ -334,6 +347,20 @@ async function submit(next = action.value) {
     return ElMessage.warning(`请填写${noteLabel.value}`)
   }
   const scope = auth.scopeVersion
+  if (next === 'CANCEL' || next === 'FEEDBACK') {
+    try {
+      await ElMessageBox.confirm(
+        next === 'CANCEL'
+          ? '作废后工单将不再进入办理且不可恢复，确认作废？'
+          : '确认已完成对外反馈并办结该工单？',
+        next === 'CANCEL' ? '作废确认' : '办结确认',
+        { type: 'warning' },
+      )
+    } catch {
+      return
+    }
+  }
+  if (scope !== auth.scopeVersion || saving.value) return
   saving.value = true
   try {
     const response = await actOnComplaint(ticket.complaintId, next, ticket.version, {
@@ -519,6 +546,15 @@ function syncFocus() {
 }
 watch(() => props.focus, syncFocus)
 watch(
+  () => props.complaintId,
+  (id) => {
+    if (id && Number.isSafeInteger(id) && id > 0) {
+      openById(id)
+    }
+  },
+  { immediate: true },
+)
+watch(
   () => auth.scopeVersion,
   () => {
     drawer.value = false
@@ -526,6 +562,8 @@ watch(
     lookupCode.value = ''
     directVisible.value = false
     statFilter.value = 'ALL'
+    slaFilter.value = ''
+    summary.value = { all: 0, pending: 0, processing: 0, soon: 0, overdue: 0, closed: 0 }
     clearReceipt()
     ++detailRequest
     resetAction()
@@ -549,7 +587,7 @@ onBeforeUnmount(() => {
 })
 
 // 供外部（含单测）按工单打开详情抽屉、或从通信受理带入来电信息直接转投诉
-defineExpose({ open, openDirect })
+defineExpose({ open, openDirect, openById })
 </script>
 
 <template>
@@ -598,7 +636,7 @@ defineExpose({ open, openDirect })
         @change="onStatusChange"
       >
         <el-option
-          v-for="(label, value) in complaintStatuses"
+          v-for="(label, value) in statusOptions"
           :key="value"
           :label="label"
           :value="value"
@@ -622,7 +660,7 @@ defineExpose({ open, openDirect })
     <div class="complaint-table">
       <el-table
         v-loading="loading"
-        :data="displayRows"
+        :data="rows"
         row-key="complaintId"
         height="100%"
         stripe
@@ -999,7 +1037,12 @@ defineExpose({ open, openDirect })
             @click="openRecord(detail.ticket.recordId)"
             >查看信息记录</el-button
           >
-          <el-button v-if="canDispatch" :disabled="saving" @click="issueLookup">签发查询码</el-button>
+          <el-button
+            v-if="canDispatch && detail.ticket.status !== 'CANCELLED'"
+            :disabled="saving"
+            @click="issueLookup"
+            >签发查询码</el-button
+          >
         </div>
         <div class="drawer-footer-side">
           <el-button @click="drawer = false">关闭</el-button>
