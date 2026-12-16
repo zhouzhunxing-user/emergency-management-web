@@ -149,8 +149,9 @@ const router = useRouter()
 const activeMonth = ref(currentMonth())
 const activeTab = ref<ScheduleTab>('month')
 const viewMode = ref<ViewMode>('matrix')
-const todayText = ref(localDateText(new Date()))
+const todayText = ref(beijingNow().date)
 const isHistoryMonth = computed(() => activeMonth.value < currentMonth())
+const isFutureMonth = computed(() => activeMonth.value > currentMonth())
 // F-01：普通值班员没有排班列表权限，只能看「我的值班」，不能请求任何管理接口
 const canManageList = computed(() => authStore.hasPermission('emg:duty:schedule:list'))
 const versionLabel = computed(() => schedule.value?.version ? `v${schedule.value.version}` : '')
@@ -276,11 +277,26 @@ const conflictCount = computed(
 const coveragePercent = computed(() => schedule.value?.coveragePercent || 0)
 /** 发布前检查无任何阻断/预警时视为健康 */
 const checkHealthy = computed(() => blockerIssues.value.length === 0 && warningIssues.value.length === 0)
-/** 用户手动展开/收起；未手动时按「已发布且健康」自动折叠 */
+/** 用户手动展开/收起；未生成或已发布且无风险时恒为收起 */
 const checkPanelOverride = ref<boolean | null>(null)
-const checkPanelOpen = computed(
-  () => checkPanelOverride.value ?? !(published.value && checkHealthy.value),
-)
+const checkPanelOpen = computed(() => {
+  if (!schedule.value) return false
+  if (published.value && allIssues.value.length === 0) return false
+  return checkPanelOverride.value ?? true
+})
+const showCheckToggle = computed(() => {
+  if (!schedule.value) return false
+  if (published.value) return allIssues.value.length > 0
+  return !checkPanelOpen.value
+})
+const checkToggleText = computed(() => {
+  if (published.value) return `运行预警（${allIssues.value.length}）`
+  return checkHealthy.value ? '检查通过' : '查看检查项'
+})
+const checkToggleType = computed<'success' | 'warning' | 'danger'>(() => {
+  if (published.value) return blockerIssues.value.length ? 'danger' : 'warning'
+  return checkHealthy.value ? 'success' : 'warning'
+})
 
 function toggleCheckPanel() {
   checkPanelOverride.value = !checkPanelOpen.value
@@ -413,11 +429,15 @@ watch(
     assignVisible.value = false
     leaderVisible.value = false
     generateVisible.value = false
+    adjustVisible.value = false
+    logsVisible.value = false
     if (!canManageList.value) {
       void loadMy()
       return
     }
     void Promise.all([loadMeta(), loadSchedule()])
+    if (activeTab.value === 'ledger') void loadLedger()
+    else if (activeTab.value === 'my') void loadMy()
   },
 )
 
@@ -517,15 +537,28 @@ function formatMonth(month: string) {
   return `${year}年${Number(monthNumber)}月`
 }
 
+/** 北京时间当前日期与时刻，避免浏览器时区偏差导致班次锁定判断错位 */
+function beijingNow() {
+  const text = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(new Date())
+  return { date: text.slice(0, 10), time: text.slice(11, 19) }
+}
+
 function currentMonth() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  return beijingNow().date.slice(0, 7)
 }
 
 function nextMonth() {
-  const now = new Date()
-  // 显式以次月 1 号构造，避免 1 月 31 日等月末调用 setMonth 跳月
-  const date = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+  const [year, month] = currentMonth().split('-').map(Number)
+  const date = new Date(year, month, 1)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
@@ -533,10 +566,6 @@ function firstWeekdayOffset(month: string) {
   const [year, monthNumber] = month.split('-').map(Number)
   const first = new Date(year, monthNumber - 1, 1)
   return (first.getDay() + 6) % 7
-}
-
-function localDateText(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
 function scheduleCell(day: ScheduleDay, shiftId: number): DutyScheduleCell | undefined {
@@ -618,8 +647,8 @@ function openAdjust(day: ScheduleDay, shiftId: number) {
     ElMessage.info('当前角色只能查看排班，不能调班')
     return
   }
-  if (day.isPast) {
-    ElMessage.info('历史日期已锁定，不可修改')
+  if (isCellPast(day, shiftId)) {
+    ElMessage.info(day.isPast ? '历史日期已锁定，不可修改' : '该班次已结束，不能再修改或调班')
     return
   }
   const shift = displayShiftDefinitions.value.find((item) => item.shiftId === shiftId)
@@ -680,6 +709,43 @@ function logActionLabel(action: string) {
   return ({ GENERATE: '生成', PUBLISH: '发布', WITHDRAW: '撤回', ADJUST: '临时调班' } as Record<string, string>)[action] || action
 }
 
+function logActionTagType(action: string): 'info' | 'success' | 'warning' | 'primary' {
+  return ({ GENERATE: 'info', PUBLISH: 'success', WITHDRAW: 'warning', ADJUST: 'primary' } as const)[action] || 'info'
+}
+
+const DEFAULT_LOG_REASONS: Record<string, string> = {
+  GENERATE: '生成月度排班草稿',
+  PUBLISH: '发布月度排班',
+  WITHDRAW: '撤回月度排班',
+}
+
+function isDefaultLogReason(log: DutyScheduleLog) {
+  return DEFAULT_LOG_REASONS[log.action] === log.reason
+}
+
+/** 历史日期或今日已结束班次锁定不可点击；跨夜班 endTime <= startTime 当日未结束 */
+function isCellPast(day: ScheduleDay, shift: ShiftDefinition | number) {
+  const shiftDef = typeof shift === 'number'
+    ? displayShiftDefinitions.value.find((item) => item.shiftId === shift)
+    : shift
+  const now = beijingNow()
+  if (day.date < now.date) return true
+  if (day.date > now.date) return false
+  if (!shiftDef) return false
+  const raw = schedule.value?.shifts?.find((item) => item.shiftId === shiftDef.shiftId)
+  let start = raw?.startTime?.slice(0, 5) || ''
+  let end = raw?.endTime?.slice(0, 5) || ''
+  if (!start || !end) {
+    const [startPart, endPart] = shiftDef.time.split(' - ')
+    start = startPart?.trim() || ''
+    end = endPart?.trim() || ''
+  }
+  if (!start || !end) return false
+  // 跨夜班结束在次日，当日尚未结束
+  if (end <= start) return false
+  return now.time.slice(0, 5) >= end
+}
+
 function isCellIssue(day: ScheduleDay, shiftId: number) {
   return blockerIssues.value.some(
     (issue) => (issue.dutyDate === day.date && issue.shiftId === shiftId)
@@ -715,8 +781,8 @@ const adjustSwapHint = computed(() => {
 
 function openAssign(day: ScheduleDay, shiftId: number) {
   if (!schedule.value) return
-  if (day.isPast) {
-    ElMessage.info('历史日期已锁定，不可修改')
+  if (isCellPast(day, shiftId)) {
+    ElMessage.info(day.isPast ? '历史日期已锁定，不可修改' : '该班次已结束，不能再修改或调班')
     return
   }
   if (published.value) {
@@ -797,6 +863,26 @@ async function refreshChecks() {
 
 async function publishSchedule() {
   if (!schedule.value || publishing.value) return
+  if (published.value) {
+    try {
+      await ElMessageBox.confirm(
+        '撤回后排班将变为草稿，值班人员暂不可见，修改后需重新发布，确认撤回？',
+        '撤回草稿确认',
+        { type: 'warning' },
+      )
+    } catch {
+      return
+    }
+  } else {
+    const message = warningCount.value > 0
+      ? `当前仍有 ${warningCount.value} 条预警提醒，发布后将向全部值班人员发送通知，确认发布？`
+      : '发布后将向全部值班人员发送通知并激活考勤与交接班联动，确认发布本月排班？'
+    try {
+      await ElMessageBox.confirm(message, '发布排班确认', { type: 'warning' })
+    } catch {
+      return
+    }
+  }
   publishing.value = true
   try {
     if (published.value) {
@@ -1173,7 +1259,7 @@ function groupMemberCount(groupId: number) {
             v-if="schedule"
             :icon="Refresh"
             @click="openLogs()"
-            >{{ schedule.changeCount ? `变更记录（${schedule.changeCount}）` : '变更记录' }}</el-button
+            >{{ schedule.changeCount ? `变更记录（含 ${schedule.changeCount} 次调班）` : '变更记录' }}</el-button
           >
           <el-button
             v-if="!authStore.readOnly && !isHistoryMonth && !published"
@@ -1184,7 +1270,7 @@ function groupMemberCount(groupId: number) {
             >生成排班</el-button
           >
           <el-button
-            v-if="schedule && !authStore.readOnly && !isHistoryMonth"
+            v-if="schedule && !authStore.readOnly && (published ? isFutureMonth : !isHistoryMonth)"
             v-permission="published ? 'emg:duty:schedule:withdraw' : 'emg:duty:schedule:publish'"
             :type="published ? 'warning' : 'success'"
             :plain="published"
@@ -1254,18 +1340,18 @@ function groupMemberCount(groupId: number) {
       </el-button>
       <div class="workbar-right">
         <el-button
-          v-if="!checkPanelOpen"
+          v-if="showCheckToggle"
           size="small"
           plain
-          :type="checkHealthy ? 'success' : 'warning'"
+          :type="checkToggleType"
           class="check-toggle-btn"
           @click="toggleCheckPanel"
         >
           <el-icon>
-            <CircleCheck v-if="checkHealthy" />
+            <CircleCheck v-if="!published && checkHealthy" />
             <Warning v-else />
           </el-icon>
-          {{ checkHealthy ? '检查通过' : '查看检查项' }}
+          {{ checkToggleText }}
         </el-button>
         <el-radio-group v-model="viewMode" size="small">
           <el-radio-button value="matrix">编制矩阵</el-radio-button>
@@ -1351,7 +1437,7 @@ function groupMemberCount(groupId: number) {
                     :class="{
                       'is-issue': isCellIssue(day, shift.shiftId),
                       'is-selected': selectedDayIndex === day.index,
-                      'is-past': day.isPast,
+                      'is-past': isCellPast(day, shift),
                     }"
                     @click="openAssign(day, shift.shiftId)"
                   >
@@ -1379,7 +1465,7 @@ function groupMemberCount(groupId: number) {
                     >
                       <span class="leave-badge">请假 {{ cellLeaveCount(day, shift.shiftId) }} 人</span>
                     </el-tooltip>
-                    <el-icon v-if="day.isPast" class="cell-lock"><Lock /></el-icon>
+                    <el-icon v-if="isCellPast(day, shift)" class="cell-lock"><Lock /></el-icon>
                     <ArrowRight v-else class="cell-arrow" />
                   </td>
                   <td class="rest-cell">
@@ -1422,7 +1508,7 @@ function groupMemberCount(groupId: number) {
                   v-for="shift in displayShiftDefinitions"
                   :key="shift.shiftId"
                   class="calendar-shift"
-                  :class="{ 'is-issue': isCellIssue(day, shift.shiftId), 'is-past': day.isPast }"
+                  :class="{ 'is-issue': isCellIssue(day, shift.shiftId), 'is-past': isCellPast(day, shift) }"
                   @click.stop="openAssign(day, shift.shiftId)"
                 >
                   <i />
@@ -1452,15 +1538,25 @@ function groupMemberCount(groupId: number) {
       <aside v-if="checkPanelOpen" class="white-card issue-card">
         <div class="issue-head">
           <div>
-            <strong>发布前检查</strong>
-            <span>覆盖班次、班组、人员和已批准请假</span>
+            <strong>{{ published ? '运行预警' : '发布前检查' }}</strong>
+            <span>{{
+              published
+                ? '以下为今日及后续值守风险，可点击直接临时调班'
+                : '覆盖班次、班组、人员和已批准请假'
+            }}</span>
           </div>
           <el-tag
             v-if="schedule"
-            :type="blockerIssues.length ? 'danger' : warningCount ? 'warning' : 'success'"
+            :type="published
+              ? (blockerIssues.length ? 'danger' : 'warning')
+              : (blockerIssues.length ? 'danger' : warningCount ? 'warning' : 'success')"
             effect="plain"
           >
-            {{ blockerIssues.length ? `${blockerIssues.length} 个阻塞` : warningCount ? `可发布 · ${warningCount} 条提醒` : '可发布' }}
+            {{
+              published
+                ? (blockerIssues.length ? `${blockerIssues.length} 个高危` : `${warningCount} 条提醒`)
+                : (blockerIssues.length ? `${blockerIssues.length} 个阻塞` : warningCount ? `可发布 · ${warningCount} 条提醒` : '可发布')
+            }}
           </el-tag>
           <el-button
             v-if="!blockerIssues.length && !warningIssues.length"
@@ -1476,11 +1572,6 @@ function groupMemberCount(groupId: number) {
             <el-icon><Warning /></el-icon>
             <strong>尚未生成排班</strong>
             <span>先选择月份和班组生成草稿</span>
-          </div>
-          <div v-else-if="published && warningIssues.length === 0" class="issue-empty">
-            <el-icon><CircleCheck /></el-icon>
-            <strong>排班已发布</strong>
-            <span>校验适用于草稿；已发布记录不会自动撤回</span>
           </div>
           <div v-else-if="allIssues.length === 0" class="issue-empty">
             <el-icon><CircleCheck /></el-icon>
@@ -1511,9 +1602,7 @@ function groupMemberCount(groupId: number) {
         <div class="issue-footer">
           <span>{{
             published
-              ? warningIssues.length
-                ? '已发布：请假预警仅提示，未来日期可临时调班'
-                : '已发布排班；历史日期锁定，未来日期可临时调班'
+              ? '今日及后续风险可点击直接临时调班；历史日期已锁定'
               : '发布时服务端再次检查'
           }}</span>
           <el-button
@@ -1555,7 +1644,12 @@ function groupMemberCount(groupId: number) {
               <el-option v-for="user in memberOptions" :key="user.userId" :label="user.nickName" :value="user.userId" />
             </el-select>
           </div>
-          <el-button :icon="Download" @click="exportLedger">导出年度台账</el-button>
+          <el-button
+            v-permission="'emg:duty:schedule:export'"
+            :icon="Download"
+            @click="exportLedger"
+            >导出年度台账</el-button
+          >
         </div>
         <div class="ledger-summary">
           <div><span>排班月份</span><strong>{{ ledger?.summary.totalMonths || 0 }}</strong></div>
@@ -1718,23 +1812,27 @@ function groupMemberCount(groupId: number) {
     <el-drawer v-model="logsVisible" title="排班变更记录" size="var(--drawer-md)">
       <div v-loading="logsLoading">
         <el-empty v-if="!logs.length" description="暂无变更记录" />
-        <el-timeline v-else>
-          <el-timeline-item
-            v-for="log in logs"
-            :key="log.logId"
-            :timestamp="log.occurredAt"
-            placement="top"
-          >
+        <el-timeline v-else class="log-timeline">
+          <el-timeline-item v-for="log in logs" :key="log.logId">
             <div class="log-item">
               <div class="log-head">
-                <strong>{{ logActionLabel(log.action) }} · v{{ log.version }}</strong>
-                <span>{{ log.operatorName || '系统' }}</span>
+                <span class="log-main">
+                  <el-tag size="small" effect="plain" :type="logActionTagType(log.action)">
+                    {{ logActionLabel(log.action) }}
+                  </el-tag>
+                  <span class="log-version">v{{ log.version }}</span>
+                  <span class="log-operator">{{ log.operatorName || '系统' }}</span>
+                </span>
+                <span class="log-time">{{ formatDateTime(log.occurredAt) }}</span>
               </div>
-              <p v-if="log.action === 'ADJUST'">
-                {{ log.dutyDate }} {{ log.shiftName }}：{{ log.beforeGroupName || '空' }} → {{ log.afterGroupName || '空' }}
-                <span v-if="log.swappedShiftName">（与 {{ log.swappedShiftName }} 互换）</span>
-              </p>
-              <p v-if="log.reason" class="log-reason">{{ log.reason }}</p>
+              <template v-if="log.action === 'ADJUST'">
+                <p class="log-detail">
+                  {{ log.dutyDate }} {{ log.shiftName }}：{{ log.beforeGroupName || '空' }} → {{ log.afterGroupName || '空' }}
+                  <span v-if="log.swappedShiftName">（与 {{ log.swappedShiftName }} 互换）</span>
+                </p>
+                <p v-if="log.reason" class="log-reason">{{ log.reason }}</p>
+              </template>
+              <p v-else-if="log.reason && !isDefaultLogReason(log)" class="log-reason">{{ log.reason }}</p>
             </div>
           </el-timeline-item>
         </el-timeline>
@@ -3551,6 +3649,14 @@ function groupMemberCount(groupId: number) {
   margin-top: 4px;
 }
 
+.log-timeline :deep(.el-timeline-item) {
+  padding-bottom: 10px;
+}
+
+.log-timeline :deep(.el-timeline-item:last-child) {
+  padding-bottom: 0;
+}
+
 .log-head {
   display: flex;
   align-items: center;
@@ -3558,14 +3664,28 @@ function groupMemberCount(groupId: number) {
   gap: 12px;
 }
 
-.log-head span,
+.log-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.log-version,
+.log-operator,
+.log-time,
 .log-reason {
   color: var(--text-secondary);
   font-size: 12px;
 }
 
 .log-item p {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
+}
+
+.log-detail {
+  margin: 3px 0 0;
+  font-size: 12px;
 }
 
 .lock-icon,

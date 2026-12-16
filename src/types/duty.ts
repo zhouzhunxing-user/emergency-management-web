@@ -480,6 +480,8 @@ export interface DutyHandoverStats {
   /** 待接班确认 */
   pendingConfirm?: number
   returned: number
+  /** 草稿 */
+  draft?: number
   overdue: number
   avgConfirmHours: number
   monthly: { month: string; total: number; confirmed: number }[]
@@ -493,6 +495,7 @@ export interface DutyHandoverTrack {
   shiftName: string | null
   confirmedAt: string | null
   recordId: number | null
+  sourceRefId?: number | null
   recordNo: string | null
   recordTitle: string
   source: DutySourceType | null

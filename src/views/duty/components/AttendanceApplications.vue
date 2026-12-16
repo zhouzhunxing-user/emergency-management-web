@@ -95,7 +95,10 @@ watch(
 
 function open(record?: DutyAttendance, options?: { team?: boolean; status?: AttendanceApplicationStatus | '' }) {
   visible.value = true
-  team.value = options?.team === true && canApprove.value
+  team.value =
+    options?.team !== undefined
+      ? options.team && canApprove.value
+      : !canApply.value && canApprove.value
   month.value = currentMonth()
   status.value = options?.status ?? ''
   if (record) startForm(record)
@@ -167,6 +170,8 @@ function mayRevoke(row: AttendanceApplication) {
     row.orgId === auth.userInfo?.currentOrgId &&
     row.applicationType === 'LEAVE' &&
     row.status === 'APPROVED' &&
+    !!row.endTime &&
+    new Date(row.endTime) > new Date() &&
     (row.applicantId === userId.value || canApprove.value)
   )
 }

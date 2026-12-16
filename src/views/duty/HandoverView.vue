@@ -59,6 +59,37 @@ const PATROL_TODO_STATUS: Record<string, string> = {
   RECTIFYING: '整改中',
   ACCEPTED: '已验收',
 }
+const CALL_STATUS_LABELS: Record<string, string> = {
+  WAITING: '待登记',
+  REGISTERED: '已登记',
+}
+const ASSURANCE_STATUS_LABELS: Record<string, string> = {
+  ASSIGNED: '已派发',
+  IN_PROGRESS: '处理中',
+  PENDING_ACCEPT: '待验收',
+  RETURNED: '已退回',
+  COMPLETED: '已完成',
+  ACCEPTED: '已验收',
+  CANCELLED: '已取消',
+}
+const TRANSFER_STATUS_LABELS: Record<string, string> = {
+  PENDING_APPROVAL: '待审批',
+  RETURNED: '已退回',
+  ASSIGNED: '待处理',
+  IN_PROGRESS: '处理中',
+  RESOLVED: '已解决',
+  CLOSED: '已闭环',
+  CANCELLED: '已取消',
+}
+const DOCUMENT_STATUS_LABELS: Record<string, string> = {
+  DRAFT: '草稿',
+  PENDING_APPROVAL: '待审批',
+  APPROVED: '已审批',
+  DISTRIBUTED: '已分发',
+  RETURNED: '已退回',
+  ARCHIVED: '已归档',
+  CANCELLED: '已取消',
+}
 
 /** 已到时未执行的巡查任务也会进交接单：来源是巡查且没有台账记录，用任务ID回指。 */
 function isPatrolTodo(item: HandoverItemLike) {
@@ -159,6 +190,7 @@ const eventLabels: Record<string, string> = {
   CONFIRM: '账号密码确认',
   RESYNC: '重新汇总未闭环事项',
   FEEDBACK: '交接反馈',
+  ITEM_CLOSE: '标记事项闭环',
 }
 const assignForm = reactive({ assigneeId: undefined as number | undefined })
 
@@ -428,7 +460,32 @@ function resetTracking() {
 function openTrackRecord(row: DutyHandoverTrack) {
   if (row.recordId) {
     void router.push({ path: '/duty/records', query: { recordId: String(row.recordId) } })
+    return
   }
+  if (row.source === 'CALL') {
+    void router.push({ path: '/duty/communications', query: { tab: 'VOICE', callStatus: 'WAITING' } })
+    return
+  }
+  if (row.source === 'ASSURANCE') {
+    void router.push({ path: '/duty/assurance', query: { taskId: String(row.sourceRefId ?? '') } })
+    return
+  }
+  if (row.source === 'TRANSFER') {
+    void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
+    return
+  }
+  if (row.source === 'DOCUMENT') {
+    void router.push({ path: '/duty/records', query: { documents: '1' } })
+    return
+  }
+  if (row.source === 'PATROL') {
+    void router.push({ path: '/duty/patrols' })
+  }
+}
+
+function trackHasSourceJump(row: DutyHandoverTrack) {
+  return Boolean(row.recordId) ||
+    ['CALL', 'ASSURANCE', 'TRANSFER', 'DOCUMENT', 'PATROL'].includes(row.source ?? '')
 }
 
 async function createDraft() {
@@ -666,6 +723,7 @@ async function saveDecision() {
     decisionVisible.value = false
     await loadHistory()
     await loadMyHandovers()
+    await loadPendingShifts()
     ElMessage.success(returning ? '已退回交班人补正' : '审核通过，等待接班人确认')
   } catch {
     return
@@ -678,7 +736,7 @@ async function handleWithdraw() {
   if (!active.value) return
   try {
     await ElMessageBox.confirm(
-      `撤回后交接单 ${active.value.handoverNo} 回到草稿状态，可修改接班人或值班记事后重新提交。审核人已处理的交接单不能撤回。`,
+      '撤回后交接单将退回草稿状态，需修改后重新提交，确认撤回？',
       '撤回交接单',
       { type: 'warning', confirmButtonText: '确认撤回', cancelButtonText: '取消' },
     )
@@ -691,7 +749,8 @@ async function handleWithdraw() {
     notesDraft.value = active.value.notes || notesDraft.value
     await loadHistory()
     await loadMyHandovers()
-    ElMessage.success('交接单已撤回，可修改后重新提交审核')
+    await loadPendingShifts()
+    ElMessage.success('已撤回为草稿，请修改后重新提交')
   } catch {
     return
   } finally {
@@ -849,10 +908,35 @@ async function openDetail(id: number) {
 }
 
 function currentStatusText(item: DutyHandoverItem) {
-  if (item.source === 'CALL') {
-    return item.recordId ? getStatusLabel(item.currentRecordStatus ?? null) : '待登记来电'
+  if (item.manualFlag) {
+    return item.currentRecordStatus ? getStatusLabel(item.currentRecordStatus) : '手工补充，无关联台账'
   }
-  if (!item.recordId) return '手工补充，无关联台账'
+  if (item.source === 'CALL') {
+    return item.currentRecordStatus
+      ? (CALL_STATUS_LABELS[item.currentRecordStatus] ?? getStatusLabel(item.currentRecordStatus))
+      : '待登记来电'
+  }
+  if (item.source === 'ASSURANCE') {
+    return item.currentRecordStatus
+      ? (ASSURANCE_STATUS_LABELS[item.currentRecordStatus] ?? item.currentRecordStatus)
+      : '关联任务不可用'
+  }
+  if (item.source === 'TRANSFER') {
+    return item.currentRecordStatus
+      ? (TRANSFER_STATUS_LABELS[item.currentRecordStatus] ?? item.currentRecordStatus)
+      : '关联任务不可用'
+  }
+  if (item.source === 'DOCUMENT') {
+    return item.currentRecordStatus
+      ? (DOCUMENT_STATUS_LABELS[item.currentRecordStatus] ?? item.currentRecordStatus)
+      : '关联公文不可用'
+  }
+  if (item.source === 'PATROL' && !item.recordId) {
+    return item.currentRecordStatus
+      ? (PATROL_TODO_STATUS[item.currentRecordStatus] ?? item.currentRecordStatus)
+      : '关联巡查不可用'
+  }
+  if (!item.recordId) return '关联台账不可用'
   if (!item.currentRecordStatus) return '关联台账不可用'
   return item.currentReviewStatus === 'RETURNED'
     ? '退回整改'
@@ -1135,7 +1219,7 @@ function formatFileSize(size: number) {
         </el-table-column>
         <el-table-column label="操作" width="100" align="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="handlePendingShift(row)">
+            <el-button v-if="canManageOwn" link type="primary" @click="handlePendingShift(row)">
               {{ pendingActionLabel(row) }}
             </el-button>
           </template>
@@ -1360,40 +1444,52 @@ function formatFileSize(size: number) {
                 }}
               </el-button>
             </template>
-            <template v-else-if="canReview || canSign">
-              <el-button @click="openDecision('return')">{{
-                canSign ? '接班退回' : '退回补正'
-              }}</el-button>
-              <el-button v-if="canReview" type="primary" @click="openDecision('approve')"
-                >审核通过</el-button
+            <template v-else>
+              <template v-if="canReview || canSign">
+                <el-button @click="openDecision('return')">{{
+                  canSign ? '接班退回' : '退回补正'
+                }}</el-button>
+                <el-button v-if="canReview" type="primary" @click="openDecision('approve')"
+                  >审核通过</el-button
+                >
+                <el-button v-else type="primary" @click="openConfirm">确认并归档</el-button>
+              </template>
+              <div v-if="canWithdraw" class="withdraw-actions">
+                <p class="muted">
+                  {{
+                    active.handoverStatus === 'REVIEW'
+                      ? '等待授权主管审核，签字前可撤回修改。'
+                      : '已提交待接班确认，签字前可撤回修改。'
+                  }}
+                </p>
+                <el-button :icon="RefreshLeft" :loading="submitting" @click="handleWithdraw"
+                  >撤回修改</el-button
+                >
+              </div>
+              <p
+                v-if="!canReview && !canSign && !canWithdraw && active.handoverStatus === 'REVIEW'"
+                class="muted"
               >
-              <el-button v-else type="primary" @click="openConfirm">确认并归档</el-button>
-            </template>
-            <div v-else-if="canWithdraw" class="withdraw-actions">
-              <p class="muted">
                 {{
-                  active.handoverStatus === 'REVIEW'
-                    ? '等待授权主管审核，签字前可撤回修改。'
-                    : '已提交待接班确认，签字前可撤回修改。'
+                  active.incomingLeaderId === myId
+                    ? '待主管审核，通过后由你接班确认。'
+                    : '等待授权主管审核；你无需操作。'
                 }}
               </p>
-              <el-button :icon="RefreshLeft" :loading="submitting" @click="handleWithdraw"
-                >撤回修改</el-button
+              <p
+                v-else-if="!canReview && !canSign && !canWithdraw && active.handoverStatus === 'PENDING'"
+                class="muted"
               >
-            </div>
-            <p v-else-if="active.handoverStatus === 'REVIEW'" class="muted">
-              {{
-                active.incomingLeaderId === myId
-                  ? '待主管审核，通过后由你接班确认。'
-                  : '等待授权主管审核；你无需操作。'
-              }}
-            </p>
-            <p v-else-if="active.handoverStatus === 'PENDING'" class="muted">
-              等待接班人 {{ active.incomingLeaderName || '指定人员' }} 核对签字；你无需操作。
-            </p>
-            <p v-else-if="active.handoverStatus === 'CONFIRMED'" class="muted">
-              已确认归档，可继续指派未闭环事项。
-            </p>
+                等待接班人 {{ active.incomingLeaderName || '指定人员' }} 核对签字；你无需操作。
+              </p>
+              <p v-else-if="active.handoverStatus === 'CONFIRMED'" class="muted">
+                {{
+                  canAssign
+                    ? '已确认归档，可继续指派未闭环事项。'
+                    : '已确认归档，事项由接班值班长指派处理。'
+                }}
+              </p>
+            </template>
           </section>
         </aside>
       </div>
@@ -1504,14 +1600,18 @@ function formatFileSize(size: number) {
             <el-table-column label="签字时间" width="160">
               <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="90" fixed="right">
+            <el-table-column label="操作" width="110" fixed="right">
               <template #default="{ row }">
-                <el-button v-if="row.recordId" link type="primary" @click="openTrackRecord(row)"
-                  >查看台账</el-button
+                <el-button
+                  v-if="trackHasSourceJump(row)"
+                  link
+                  type="primary"
+                  @click="openTrackRecord(row)"
+                  >{{ row.recordId ? '查看台账' : '查看原单' }}</el-button
                 >
                 <el-button
-                  v-else-if="
-                    row.source !== 'PATROL' &&
+                  v-if="
+                    row.manualFlag &&
                     !row.closed &&
                     !authStore.readOnly &&
                     (authStore.hasPermission('emg:duty:handover:create') ||
@@ -1522,7 +1622,9 @@ function formatFileSize(size: number) {
                   @click="closeTrackItem(row)"
                   >标记闭环</el-button
                 >
-                <span v-else class="muted">{{ row.closed ? '已闭环' : '巡查事项' }}</span>
+                <span v-if="!trackHasSourceJump(row) && !(row.manualFlag && !row.closed)" class="muted">{{
+                  row.closed ? '已闭环' : '—'
+                }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -1578,12 +1680,13 @@ function formatFileSize(size: number) {
           <template #default="{ row }">
             <el-button
               v-if="
-                row.pendingAction ||
-                canAssignHandover(row) ||
-                canFeedbackFor(row) ||
-                (['DRAFT', 'REVIEW', 'PENDING'].includes(row.handoverStatus) &&
-                  row.outgoingLeaderId === myId &&
-                  !authStore.readOnly)
+                canManageOwn &&
+                (row.pendingAction ||
+                  canAssignHandover(row) ||
+                  canFeedbackFor(row) ||
+                  (['DRAFT', 'REVIEW', 'PENDING'].includes(row.handoverStatus) &&
+                    row.outgoingLeaderId === myId &&
+                    !authStore.readOnly))
               "
               link
               type="primary"
@@ -1834,7 +1937,7 @@ function formatFileSize(size: number) {
             >{{ detailData.checkedTotal ?? 0 }} /
             {{ detailData.itemTotal }} 项</el-descriptions-item
           >
-          <el-descriptions-item label="生成时间">{{
+          <el-descriptions-item label="提交时间">{{
             formatDateTime(detailData.submittedAt)
           }}</el-descriptions-item>
           <el-descriptions-item label="签字时间">{{
@@ -1973,19 +2076,20 @@ function formatFileSize(size: number) {
       </template>
     </el-drawer>
 
-    <el-drawer v-model="statsVisible" title="交接班统计" size="var(--drawer-md)">
+    <el-drawer v-model="statsVisible" title="交接班统计（近 6 个月统计）" size="var(--drawer-md)">
       <div v-loading="statsLoading" class="handover-stats">
         <template v-if="stats">
           <div class="stats-grid">
-            <div><span>交接单总数</span><strong>{{ stats.total }}</strong></div>
+            <div><span>交接单总数（近 6 个月）</span><strong>{{ stats.total }}</strong></div>
             <div><span>已签字归档</span><strong>{{ stats.confirmed }}</strong></div>
             <div><span>待审核</span><strong>{{ stats.pendingReview }}</strong></div>
             <div><span>待接班确认</span><strong>{{ stats.pendingConfirm || 0 }}</strong></div>
             <div><span>退回补正</span><strong>{{ stats.returned }}</strong></div>
+            <div><span>草稿</span><strong>{{ stats.draft || 0 }}</strong></div>
             <div><span>超期未确认</span><strong class="danger">{{ stats.overdue }}</strong></div>
             <div><span>平均确认耗时</span><strong>{{ stats.avgConfirmHours }} 小时</strong></div>
           </div>
-          <h4>近六个月趋势</h4>
+          <h4>近 6 个月趋势</h4>
           <el-table :data="stats.monthly" size="small" row-key="month">
             <el-table-column prop="month" label="月份" width="120" />
             <el-table-column prop="total" label="交接单数" width="110" />

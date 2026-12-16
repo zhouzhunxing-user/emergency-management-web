@@ -460,7 +460,7 @@ function exportCurrent() {
           v-for="stat in summary"
           :key="stat.label"
           class="summary-stat"
-          :class="{ 'summary-stat--attention': ['迟到', '早退', '缺勤'].includes(stat.label) && Number(stat.value) > 0 }"
+          :class="{ 'summary-stat--attention': ['迟到', '早退', '缺勤', '迟到 / 早退', '缺勤班次'].includes(stat.label) && Number(stat.value) > 0 }"
         >
           <span>{{ stat.label }}</span><strong>{{ loading || failed ? '—' : stat.value }}</strong>
         </span>
@@ -721,7 +721,11 @@ function exportCurrent() {
         <el-table-column prop="batchNo" label="批次" min-width="150" show-overflow-tooltip />
         <el-table-column label="来源" width="90">
           <template #default="{ row }">{{
-            row.source === 'DEMO' ? '初始化' : '外部同步'
+            row.source === 'DEMO'
+              ? '模拟同步'
+              : row.source === 'IMPORT'
+                ? '手工导入'
+                : '外部同步'
           }}</template>
         </el-table-column>
         <el-table-column prop="successCount" label="成功" width="80" />
