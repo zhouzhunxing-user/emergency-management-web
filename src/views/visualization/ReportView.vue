@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* global File, FormData */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
@@ -261,6 +261,7 @@ const confirmNote = ref('')
 const uploadVisible = ref(false)
 const uploadTitle = ref('')
 const uploadFile = ref<File | null>(null)
+const uploadRef = ref<{ clearFiles: () => void }>()
 const uploadReportType = ref('EXTERNAL')
 /** 外部报告可归档的类型：6 类评估报告 + EXTERNAL */
 const UPLOAD_TYPE_OPTIONS = [
@@ -398,6 +399,19 @@ async function openGenerate() {
   generateForm.summary = ''
   generateVisible.value = true
   await loadGenerateTasks()
+}
+
+/** 评估任务是否已生成对应类型报告：事件流程再现报告单独按 replayReportId 判断 */
+function isGenerateTaskReported(task: EvalTask): boolean {
+  if (generateForm.reportType === 'EVAL_REPLAY') {
+    return task.replayReportId != null && Number(task.replayReportId) > 0
+  }
+  return Boolean(task.reportId)
+}
+
+function generateTaskLabel(task: EvalTask): string {
+  const suffix = isGenerateTaskReported(task) ? '（已生成报告）' : ''
+  return `${task.taskNo} · ${task.title}${suffix}`
 }
 
 /** 按所选报告类型拉取可选任务：再现报告要已完成的再现，其它按评估类型取已确认/已出报告 */
@@ -631,10 +645,23 @@ function openUpload() {
   uploadFile.value = null
   uploadReportType.value = 'EXTERNAL'
   uploadVisible.value = true
+  void nextTick(() => uploadRef.value?.clearFiles())
 }
 
 function onUploadChange(file: { raw?: File }) {
   uploadFile.value = file.raw || null
+}
+
+function onUploadExceed(files: File[]) {
+  const next = files[0]
+  if (!next) return
+  uploadRef.value?.clearFiles()
+  uploadFile.value = next
+}
+
+function resetUploadDialog() {
+  uploadRef.value?.clearFiles()
+  uploadFile.value = null
 }
 
 async function submitUpload() {
@@ -1097,9 +1124,9 @@ function changePageSize(value: number) {
             <el-option
               v-for="task in confirmedTasks"
               :key="task.taskId"
-              :label="`${task.taskNo} · ${task.title}${task.reportId ? '（已生成报告）' : ''}`"
+              :label="generateTaskLabel(task)"
               :value="task.taskId"
-              :disabled="Boolean(task.reportId)"
+              :disabled="isGenerateTaskReported(task)"
             />
           </el-select>
         </el-form-item>
@@ -1204,7 +1231,13 @@ function changePageSize(value: number) {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="uploadVisible" title="上传外部报告" width="520px">
+    <el-dialog
+      v-model="uploadVisible"
+      title="上传外部报告"
+      width="520px"
+      destroy-on-close
+      @closed="resetUploadDialog"
+    >
       <el-form label-position="top">
         <el-form-item label="报告标题" required>
           <el-input v-model="uploadTitle" maxlength="200" />
@@ -1220,12 +1253,20 @@ function changePageSize(value: number) {
           </el-select>
         </el-form-item>
         <el-form-item label="报告文件" required>
-          <el-upload :auto-upload="false" :limit="1" :on-change="onUploadChange" :on-remove="() => (uploadFile = null)">
+          <el-upload
+            ref="uploadRef"
+            :auto-upload="false"
+            :limit="1"
+            :on-change="onUploadChange"
+            :on-remove="() => (uploadFile = null)"
+            :on-exceed="onUploadExceed"
+          >
             <el-button>选择文件</el-button>
             <template #tip>
               <div class="muted">支持 PDF、Word 等格式，上传后报告状态为草稿。</div>
             </template>
           </el-upload>
+          <div v-if="uploadFile" class="muted">已选择：{{ uploadFile.name }}</div>
         </el-form-item>
       </el-form>
       <template #footer>

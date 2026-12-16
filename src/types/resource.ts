@@ -106,6 +106,7 @@ export interface ResourceTransfer {
   reason: string | null
   priority: string
   applicant: string | null
+  applicantId?: number | null
   approver: string | null
   status: string
   planTime: string | null

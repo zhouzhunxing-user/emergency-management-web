@@ -291,7 +291,7 @@ function openEdit(user: UserVO) {
     status: user.status,
   })
   formVisible.value = true
-  void loadFormDepartments(user.orgId)
+  void loadFormDepartments(user.orgId, user.deptId)
   nextTickClearValidation()
 }
 
@@ -299,7 +299,7 @@ function nextTickClearValidation() {
   void nextTick(() => formRef.value?.clearValidate())
 }
 
-async function loadFormDepartments(orgId: number) {
+async function loadFormDepartments(orgId: number, preserveDeptId?: number | null) {
   const version = ++departmentRequestVersion
   departmentLoading.value = true
   departmentError.value = false
@@ -309,6 +309,10 @@ async function loadFormDepartments(orgId: number) {
     const options = await getDeptOptions(orgId)
     if (version === departmentRequestVersion) {
       formDeptOptions.value = options
+      formData.deptId =
+        preserveDeptId != null && options.some((item) => item.deptId === preserveDeptId)
+          ? preserveDeptId
+          : null
     }
   } catch {
     if (version === departmentRequestVersion) {
@@ -322,14 +326,13 @@ async function loadFormDepartments(orgId: number) {
 }
 
 async function handleFormOrgChange(orgId: number) {
-  if (isEdit.value && orgId === editingUser.value?.orgId) {
-    formData.deptId = editingUser.value.deptId
-  }
+  const preserveDeptId =
+    isEdit.value && orgId === editingUser.value?.orgId ? editingUser.value.deptId : null
   const allowedRoleIds = new Set(
     roles.value.filter((role) => role.orgId === orgId).map((role) => role.roleId),
   )
   formData.roleIds = formData.roleIds.filter((roleId) => allowedRoleIds.has(roleId))
-  await loadFormDepartments(orgId)
+  await loadFormDepartments(orgId, preserveDeptId)
 }
 
 async function handleSubmit() {

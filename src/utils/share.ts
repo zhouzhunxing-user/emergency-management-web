@@ -61,16 +61,27 @@ export function resolveShareTargets(
  *
  * @param shortfall 缺口明细
  */
-export function buildTransferRoute(shortfall: { materialId: number; gap: number }): {
+export function buildTransferRoute(shortfall: {
+  materialId: number
+  gap: number
+  materialName?: string
+  eventId?: number
+}): {
   path: string
   query: Record<string, string>
 } {
+  const query: Record<string, string> = {
+    tab: 'transfer',
+    materialId: String(shortfall.materialId),
+    mode: 'inbound',
+    materialName: shortfall.materialName || '',
+    qty: String(Math.max(0, Math.ceil(shortfall.gap))),
+  }
+  if (shortfall.eventId != null) {
+    query.eventId = String(shortfall.eventId)
+  }
   return {
     path: '/resource/materials',
-    query: {
-      tab: 'transfer',
-      materialId: String(shortfall.materialId),
-      qty: String(Math.max(0, Math.ceil(shortfall.gap))),
-    },
+    query,
   }
 }

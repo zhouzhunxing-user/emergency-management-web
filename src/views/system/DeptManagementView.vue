@@ -94,12 +94,22 @@ const departmentUsers = computed(() =>
 const leaderOptions = computed(() =>
   userOptions.value.filter((user) => user.orgId === formData.orgId),
 )
-const parentOptions = computed(() =>
-  flattenTree(departments.value, 'children').map(({ node, depth }) => ({
-    deptId: node.deptId,
-    deptName: `${'　'.repeat(depth)}${node.deptName}`,
-  })),
-)
+const parentOptions = computed(() => {
+  const excluded = new Set<number>()
+  if (editingDept.value) {
+    const collect = (dept: Dept) => {
+      excluded.add(dept.deptId)
+      ;(dept.children || []).forEach(collect)
+    }
+    collect(editingDept.value)
+  }
+  return flattenTree(departments.value, 'children')
+    .filter(({ node }) => !excluded.has(node.deptId))
+    .map(({ node, depth }) => ({
+      deptId: node.deptId,
+      deptName: `${'　'.repeat(depth)}${node.deptName}`,
+    }))
+})
 const isEdit = computed(() => Boolean(editingDept.value))
 
 watch(selectedOrgId, (orgId) => {

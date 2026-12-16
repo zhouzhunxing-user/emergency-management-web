@@ -89,13 +89,14 @@ watch(
 )
 
 // 该预案全部非取消任务（多期复评切换用）
-const planTasks = computed(() =>
-  tasks.value.filter(
+const planTasks = computed(() => {
+  if (!selectedPlanId.value) return []
+  return tasks.value.filter(
     (item) =>
       (item.planId === selectedPlanId.value || item.objectId === selectedPlanId.value)
       && item.status !== 'CANCELLED',
-  ),
-)
+  )
+})
 
 /** 工作台/总览跳转带 ?taskId=：先定位任务所属预案，再加载该期详情。 */
 async function bootstrap() {
@@ -111,9 +112,28 @@ async function locateTask(taskId: number) {
   const plan = plans.value.find((item) => item.objectId === planId)
   if (plan) {
     await selectPlan(plan, taskId)
-  } else {
-    await loadDetail(taskId)
+    return
   }
+  // 已修订/废止预案不在已发布预案列表中：清空其他预案的选中态与关联信息，
+  // 按任务对应预案加载历史快照抬头，避免把别的预案信息和当前任务得分混在一起
+  selectedPlanId.value = undefined
+  planDoc.value = null
+  relatedEvents.value = []
+  lastReportId.value = undefined
+  dirty.value = false
+  if (planId != null) {
+    try {
+      planDoc.value = await getPlanDoc(planId)
+    } catch {
+      planDoc.value = null
+    }
+    try {
+      relatedEvents.value = await listEvalPlanEvents(planId)
+    } catch {
+      relatedEvents.value = []
+    }
+  }
+  await loadDetail(taskId)
 }
 
 /** 多期复评：切换到该预案的其他评估期间。 */
@@ -544,12 +564,14 @@ async function recalculate() {
             <el-empty v-if="!loading && !plans.length" description="暂无已发布预案" :image-size="60" />
           </template>
 
-          <div v-if="selectedPlan" class="plan-detail">
+          <div v-if="selectedPlan || detail" class="plan-detail">
             <div class="summary">
               <div class="summary-main">
-                <div class="summary-title">{{ selectedPlan.name }}</div>
+                <div class="summary-title">
+                  {{ selectedPlan?.name || planDoc?.planName || detail?.task.title || '历史预案' }}
+                </div>
                 <div class="summary-meta">
-                  <span>版本：{{ planDoc?.version || selectedPlan.sub || '—' }}</span>
+                  <span>版本：{{ planDoc?.version || selectedPlan?.sub || '—' }}</span>
                   <span>编制人：{{ planDoc?.ownerName || '—' }}</span>
                   <span>适用类别：{{ planDoc?.category || '—' }}</span>
                   <span>适用级别：{{ planDoc?.levels || '—' }}</span>

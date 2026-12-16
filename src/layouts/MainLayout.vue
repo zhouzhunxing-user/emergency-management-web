@@ -281,7 +281,7 @@ watch(
         </el-select>
 
         <el-radio-group
-          v-if="authStore.hasChildren && !isPlainRoute"
+          v-if="authStore.hasChildren && (!isPlainRoute || authStore.includeChildren)"
           :model-value="authStore.includeChildren"
           size="small"
           :disabled="switching"
@@ -290,9 +290,7 @@ watch(
           <el-radio-button :value="false">本级</el-radio-button>
           <el-radio-button :value="true">含下级</el-radio-button>
         </el-radio-group>
-        <el-tag v-else-if="authStore.readOnly && !isPlainRoute" type="info" effect="plain" size="small"
-          >只读</el-tag
-        >
+        <el-tag v-if="authStore.readOnly" type="info" effect="plain" size="small">只读</el-tag>
         <el-tag v-if="isDev" type="warning" effect="plain" size="small">开发环境</el-tag>
 
         <el-badge

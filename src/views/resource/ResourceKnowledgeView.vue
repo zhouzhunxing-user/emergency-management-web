@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
@@ -25,6 +26,7 @@ import type { CommonAttachment, KnowledgeDoc, KnowledgeVersion } from '@/types/r
 import { downloadBlob } from '@/utils/download'
 
 const authStore = useAuthStore()
+const route = useRoute()
 const loading = ref(false)
 const submitting = ref(false)
 const uploading = ref(false)
@@ -90,8 +92,23 @@ const DOC_STATUS: Record<string, string> = {
 }
 
 onMounted(() => {
-  void reload()
+  void reload().then(() => openDetailFromRoute())
 })
+
+watch(
+  () => route.query.docId,
+  () => {
+    openDetailFromRoute()
+  },
+)
+
+function openDetailFromRoute() {
+  const raw = route.query.docId
+  const docId = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (Number.isFinite(docId) && docId > 0) {
+    void openDetailById(docId)
+  }
+}
 
 watch(
   () => authStore.scopeVersion,
@@ -219,13 +236,17 @@ async function confirmPublishDoc() {
 }
 
 async function openDetail(row: KnowledgeDoc) {
+  await openDetailById(row.docId)
+}
+
+async function openDetailById(docId: number) {
   try {
-    const data = await getKnowledgeDoc(row.docId)
+    const data = await getKnowledgeDoc(docId)
     detailDoc.value = data.doc
     detailVersions.value = data.versions
     detailAttachments.value = data.attachments || []
     detailVisible.value = true
-    await markKnowledgeDownload(row.docId)
+    await markKnowledgeDownload(docId)
   } catch {
     /* request 层提示 */
   }

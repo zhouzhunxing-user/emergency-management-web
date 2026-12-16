@@ -84,6 +84,7 @@ export interface EvalTask {
   confirmedAt?: string | null
   cancelReason?: string | null
   reportId?: number | null
+  replayReportId?: number | null
   orgName?: string | null
   overdue?: boolean | null
   eventLevel?: string | null

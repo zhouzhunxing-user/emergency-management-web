@@ -482,6 +482,26 @@ export function createTransfer(data: Partial<ResourceTransfer>) {
   return request.post<number>('/emgResourceMaterial/transfers', data)
 }
 
+export interface TransferSupplyOption {
+  materialId: number
+  orgId: number
+  orgName: string
+  materialName: string
+  categoryName: string
+  unit: string | null
+  location: string | null
+  availableQty: number
+}
+
+export function listTransferSupplyOptions(params: { keyword?: string; fromOrgId?: number } = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.fromOrgId) query.set('fromOrgId', String(params.fromOrgId))
+  return request.get<TransferSupplyOption[]>(
+    `/emgResourceMaterial/transfers/supplyOptions${qs(query)}`,
+  )
+}
+
 export function listTransferTargets() {
   return request.get<Array<{ orgId: number; orgName: string; parentId?: number; orgLevel?: number }>>(
     '/emgResourceMaterial/transfers/targets',

@@ -828,9 +828,14 @@ const shortfalls = ref<
   Array<{ materialId: number; materialName: string; unit?: string; need: number; gap: number }>
 >([])
 
-/** 发起调拨：跳转物资页并自动打开调拨弹窗、预填物资与缺口数量 */
-function goTransfer(shortfall: { materialId: number; gap: number }) {
-  void router.push(buildTransferRoute(shortfall))
+/** 发起调拨：跳转物资页并自动打开外机构调入申请、预填物资名称与缺口数量 */
+function goTransfer(shortfall: { materialId: number; gap: number; materialName?: string }) {
+  void router.push(
+    buildTransferRoute({
+      ...shortfall,
+      eventId: currentEvent.value?.eventId,
+    }),
+  )
 }
 
 async function requestStockMoves() {
