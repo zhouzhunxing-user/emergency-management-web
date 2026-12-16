@@ -154,7 +154,9 @@ const templates = ref<PlanTemplate[]>([])
 const templateLoading = ref(false)
 
 const editingPublished = computed(() => planStatus.value === 'PUBLISHED')
-const abolished = computed(() => planStatus.value === 'ABOLISHED')
+const lockedStatus = computed(() =>
+  ['PENDING', 'TO_PUBLISH', 'ABOLISHED'].includes(planStatus.value),
+)
 const canEditCurrent = computed(() => (form.value.planId ? canEdit.value : canCreate.value))
 const noPermission = computed(() => !hasEditorPermission.value)
 
@@ -479,8 +481,8 @@ function buildPayload(): PlanDoc {
 
 async function savePlan(withSubmit: boolean) {
   if (withSubmit ? !validateAll() : !validateDraft()) return
-  if (abolished.value) {
-    ElMessage.warning('已废止预案不能修改')
+  if (lockedStatus.value) {
+    ElMessage.warning(`当前状态为「${statusLabel(planStatus.value)}」，不可直接编辑`)
     return
   }
   submitting.value = true
@@ -496,9 +498,13 @@ async function savePlan(withSubmit: boolean) {
         planId = savedId
         form.value.planId = savedId
       }
-      ElMessage.success(
-        editingPublished.value ? '已生成修订稿，原版本继续生效，请提交审核' : '预案已保存',
-      )
+      const wasPublished = editingPublished.value
+      planStatus.value = 'DRAFT'
+      if (!withSubmit) {
+        ElMessage.success(
+          wasPublished ? '已生成修订稿，原版本继续生效，请提交审核' : '预案已保存',
+        )
+      }
     } else {
       if (!canCreate.value) {
         ElMessage.warning('当前账号没有新增预案权限')
@@ -662,7 +668,14 @@ const summaryRows = computed(() => [
 
     <template v-else>
       <el-alert
-        v-if="form.planId && editingPublished"
+        v-if="lockedStatus"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="`当前预案状态为「${statusLabel(planStatus)}」，不可直接编辑，请等待审核发布完成或撤回后再修改。`"
+      />
+      <el-alert
+        v-else-if="form.planId && editingPublished"
         type="warning"
         :closable="false"
         show-icon
@@ -1090,7 +1103,7 @@ const summaryRows = computed(() => [
             <div class="footer-right">
               <el-button
                 :loading="submitting"
-                :disabled="!canEditCurrent || authStore.readOnly"
+                :disabled="!canEditCurrent || authStore.readOnly || lockedStatus"
                 @click="savePlan(false)"
                 >保存草稿</el-button
               >
@@ -1098,7 +1111,7 @@ const summaryRows = computed(() => [
                 v-if="step === 4"
                 type="primary"
                 :loading="submitting"
-                :disabled="!canEditCurrent || !canSubmit || authStore.readOnly"
+                :disabled="!canEditCurrent || !canSubmit || authStore.readOnly || lockedStatus"
                 :icon="Check"
                 @click="savePlan(true)"
                 >保存并提交审核</el-button
@@ -1253,7 +1266,7 @@ const summaryRows = computed(() => [
               show-icon
               :title="`已生成 ${batchResult.length} 份预案草稿，请到预案库逐条审核。`"
             >
-              <span class="muted">预案编号：{{ batchResult.join('、') }}</span>
+              <span class="muted">预案 ID：{{ batchResult.join('、') }}</span>
               <el-button size="small" type="primary" plain @click="router.push('/plan/library')"
                 >去预案库审核</el-button
               >

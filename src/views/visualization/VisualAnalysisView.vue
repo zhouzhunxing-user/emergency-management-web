@@ -18,8 +18,10 @@ import {
   startOfDay,
 } from '@/utils/visualization'
 import { exportCsvFile } from '@/utils/download'
+import { useAuthStore } from '@/stores/auth'
 import type { AnalysisResult, AnalysisRequest, MetricCompare } from '@/types/visualization'
 
+const authStore = useAuthStore()
 const currentYear = new Date().getFullYear()
 const period = ref<[string, string]>([`${currentYear}-01-01`, formatDate(new Date())])
 const baselineMode = ref<'PREVIOUS' | 'YEAR_AGO'>('PREVIOUS')
@@ -291,7 +293,12 @@ function exportAnalysis() {
       description="当期与基准期对比、趋势与短期预测、类型与区域变化，并自动生成分析结论。"
     >
       <template #actions>
-        <el-button :disabled="!result" @click="exportAnalysis">导出分析结果</el-button>
+        <el-button
+          v-if="authStore.hasPermission('visual:export')"
+          :disabled="!result"
+          @click="exportAnalysis"
+          >导出分析结果</el-button
+        >
       </template>
     </AppPageHeader>
 

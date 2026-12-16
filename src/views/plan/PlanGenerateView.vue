@@ -70,6 +70,7 @@ const DISPOSAL_STATUS: Record<string, string> = {
   DRAFT: '草稿',
   PUSHED: '已推送',
   CLOSED: '已闭环',
+  CANCELED: '已作废',
 }
 const MOVE_STATUS: Record<string, string> = {
   PENDING: '待审批',
@@ -270,6 +271,11 @@ watch(
     adjustDialogVisible.value = false
     outcomeDialog.value = false
     levelDialogVisible.value = false
+    registerVisible.value = false
+    editingEventId.value = null
+    synergyLinks.value = []
+    expertOptions.value = []
+    shortfalls.value = []
     linkOptions.value = { materials: [], staff: [], teams: [] }
     void reloadAll()
   },
@@ -377,6 +383,7 @@ async function selectEvent(row: PlanEvent) {
   matches.value = undefined
   selectedCandidateKey.value = undefined
   adjustNote.value = ''
+  shortfalls.value = []
   await loadDetail(row.eventId!)
   await loadMatches()
 }

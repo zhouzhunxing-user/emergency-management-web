@@ -84,7 +84,7 @@ const router = createRouter({
       component: () => import('@/views/visualization/ReportPrintView.vue'),
       meta: {
         title: '报告打印',
-        permission: ['visual:report:export', 'visual:report:list', 'emg:visual:report:list'],
+        permission: ['visual:report:export'],
       },
     },
     {

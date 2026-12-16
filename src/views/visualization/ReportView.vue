@@ -97,6 +97,8 @@ const statRange = ref<[string, string]>([`${currentYear}-01-01`, formatDate(new 
 const customDimension = ref('TYPE')
 const customMetrics = ref<string[]>(['eventCount', 'majorCount', 'directLoss'])
 const preview = ref<StatReportPreview | null>(null)
+/** 最近一次成功预览的请求快照：导出、打印与文件名必须与所见结果同源 */
+const previewRequest = ref<StatReportRequest | null>(null)
 const statLoading = ref(false)
 const statExporting = ref(false)
 
@@ -145,6 +147,10 @@ async function loadPreview() {
   statLoading.value = true
   try {
     preview.value = await previewStatReport(request)
+    previewRequest.value = {
+      ...request,
+      metrics: request.metrics ? [...request.metrics] : undefined,
+    }
   } catch {
     preview.value = null
   } finally {
@@ -153,16 +159,14 @@ async function loadPreview() {
 }
 
 async function exportStat() {
-  if (template.value === 'STAT_CUSTOM' && !customMetrics.value.length) {
-    ElMessage.warning('统计指标至少选择一项')
+  if (!preview.value || !previewRequest.value) {
+    ElMessage.warning('请先查询统计结果再导出')
     return
   }
-  const request = statRequest()
-  if (!request) return
   statExporting.value = true
   try {
-    const blob = await exportStatReport(request)
-    saveBlob(blob, `${preview.value?.title || '统计报表'}-${formatDate(new Date())}.xlsx`)
+    const blob = await exportStatReport(previewRequest.value)
+    saveBlob(blob, `${preview.value.title || '统计报表'}-${formatDate(new Date())}.xlsx`)
   } finally {
     statExporting.value = false
   }
@@ -203,9 +207,9 @@ const canResyncDraft = computed(
     (selected.value?.relatedType === 'EVAL_TASK' || selected.value?.relatedType === 'EVAL_REPLAY'),
 )
 
-/** 生成弹窗可选报告类型：只列 6 类评估报告，统计报表与外部报告不在此生成 */
+/** 生成弹窗可选报告类型：只列 6 类评估报告（排除无任务可生成的资源评估），统计报表与外部报告不在此生成 */
 const GENERATE_TYPE_OPTIONS = Object.entries(REPORT_TYPE_LABELS)
-  .filter(([value]) => value.startsWith('EVAL_'))
+  .filter(([value]) => value.startsWith('EVAL_') && value !== 'EVAL_RESOURCE')
   .map(([value, label]) => ({ value, label }))
 /** 列表筛选类型：去掉不能存库的 STAT_* 与外部上传 */
 const FILTER_TYPE_OPTIONS = Object.entries(REPORT_TYPE_LABELS)
@@ -282,10 +286,15 @@ const dataStatuses = computed(() => {
   }
 })
 
-onMounted(() => {
-  void openFromQuery()
+onMounted(async () => {
+  const rawTab = route.query.tab
+  const tabValue = String(Array.isArray(rawTab) ? rawTab[0] : rawTab || '')
+  if (tabValue === 'report' || tabValue === 'stat') {
+    activeTab.value = tabValue
+  }
+  await openFromQuery()
+  await loadReports()
   void loadPreview()
-  void loadReports()
 })
 
 /** 从其它页面带 ?reportId= 跳转：切到报告页签并定位该报告 */
@@ -317,6 +326,7 @@ watch(
   () => {
     selected.value = null
     preview.value = null
+    previewRequest.value = null
     reportFilter.pageNum = 1
     void loadPreview()
     void loadReports()
@@ -337,12 +347,8 @@ async function loadReports() {
     reports.value = page.records
     reportTotal.value = page.total
     draftTotal.value = draftPage.total
-    if (!selected.value || !page.records.some((item) => item.reportId === selected.value?.reportId)) {
-      if (page.records.length) {
-        await selectReport(page.records[0])
-      } else {
-        selected.value = null
-      }
+    if (!selected.value && page.records.length) {
+      await selectReport(page.records[0])
     }
   } catch {
     reports.value = []
@@ -1029,7 +1035,13 @@ function changePageSize(value: number) {
                       {{ file.fileName }}
                     </el-button>
                   </div>
-                  <p v-else class="muted">系统生成的报告不附带文件，可直接导出 Word</p>
+                  <p v-else class="muted">
+                    {{
+                      isUploaded
+                        ? '暂未上传原件附件'
+                        : '系统生成的报告不附带原件，可直接导出 Word / PDF 或打印'
+                    }}
+                  </p>
                 </div>
 
                 <div class="detail-section">
@@ -1085,8 +1097,9 @@ function changePageSize(value: number) {
             <el-option
               v-for="task in confirmedTasks"
               :key="task.taskId"
-              :label="`${task.taskNo} · ${task.title}`"
+              :label="`${task.taskNo} · ${task.title}${task.reportId ? '（已生成报告）' : ''}`"
               :value="task.taskId"
+              :disabled="Boolean(task.reportId)"
             />
           </el-select>
         </el-form-item>

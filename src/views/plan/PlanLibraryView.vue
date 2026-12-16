@@ -68,7 +68,7 @@ const canDocAbolish = computed(() => canWrite('plan:doc:abolish'))
 const canDocExport = computed(() => can('plan:doc:export'))
 const canRefEdit = computed(() => canWrite('plan:ref:edit'))
 const canDrillEdit = computed(() => canWrite('plan:drill:edit'))
-const canMatch = computed(() => can('plan:event:match'))
+const canMatch = computed(() => can('plan:doc:list') || can('plan:event:match'))
 
 const PLAN_CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
 const EVENT_TYPES = PLAN_EVENT_TYPES
@@ -207,6 +207,16 @@ watch(
     drills.value = []
     planPage.value = 1
     Object.assign(summary, createSummary())
+    detailVisible.value = false
+    reviewVisible.value = false
+    auditVisible.value = false
+    publishVisible.value = false
+    refDialog.value = false
+    drillDialog.value = false
+    finishVisible.value = false
+    attachmentVisible.value = false
+    guidanceVisible.value = false
+    matchVisible.value = false
     void reload()
   },
 )
@@ -497,6 +507,7 @@ async function abolishDoc(row: PlanDoc) {
     await abolishPlanDoc(planId, result.value.trim())
     ElMessage.success('预案已废止')
     await loadDocs()
+    await loadPublishedPlans()
     await loadSummary()
   } catch {
     /* request 层提示 */

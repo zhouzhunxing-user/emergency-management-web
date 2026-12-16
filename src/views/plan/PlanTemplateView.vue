@@ -80,10 +80,8 @@ const canDelete = computed(() => writable.value && can('plan:template:delete'))
 const canPublish = computed(() => writable.value && can('plan:template:publish'))
 const canFeedback = computed(() => writable.value && can('plan:template:feedback'))
 const canExport = computed(() => can('plan:template:export'))
-/** 用模板编制预案：需预案创建或编制权限，且当前为可写本级视图 */
-const canCompose = computed(
-  () => writable.value && (can('plan:doc:create') || can('plan:doc:compose')),
-)
+/** 用模板编制预案：需预案创建权限，且当前为可写本级视图 */
+const canCompose = computed(() => writable.value && can('plan:doc:create'))
 
 /** 行内直通编制：跳到预案编辑器并自动进入模板模式、回填该模板 */
 function composeFromTemplate(row: { templateId?: number }) {
@@ -193,6 +191,11 @@ watch(
   () => authStore.scopeVersion,
   () => {
     templatePage.value = 1
+    viewVisible.value = false
+    dialogVisible.value = false
+    logsVisible.value = false
+    feedbackVisible.value = false
+    publishVisible.value = false
     void loadTemplates()
     if (canCreate.value || canEdit.value) {
       void loadLinkOptions()

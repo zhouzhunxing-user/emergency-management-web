@@ -124,6 +124,28 @@ const STOCK_MOVE_STATUS: Record<string, string> = {
   ACCEPTED: '已验收',
   REJECTED: '已驳回',
 }
+const TRACE_ACTION_LABELS: Record<string, string> = {
+  REPORT: '事件上报',
+  EDIT: '编辑事件',
+  CONFIRM: '人工确认',
+  GENERATE: '生成处置方案',
+  PUSH: '推送协同调度',
+  PUSH_UPDATE: '外部事件更新',
+  START: '启动处置',
+  CLOSE: '事件闭环',
+  CANCEL: '事件作废',
+  TO_CASE: '沉淀历史案例',
+  TO_TEMPLATE: '沉淀预案模板',
+  UPGRADE: '调整事件级别',
+  ADJUST: '调整处置方案',
+  OUTCOME_CONFIRM: '确认处置结果',
+  REVIEW: '专家评价',
+}
+
+function traceActionLabel(action?: string) {
+  if (!action) return '—'
+  return TRACE_ACTION_LABELS[action] || action
+}
 const disposalStaffList = computed(() => eventDetail.value?.disposal?.staff || [])
 const eventStockMoves = computed(() => eventDetail.value?.stockMoves || [])
 
@@ -188,6 +210,11 @@ watch(
     eventDetail.value = undefined
     eventOutcome.value = null
     compare.value = undefined
+    compareCaseId.value = undefined
+    timelineRows.value = []
+    versions.value = []
+    caseDialog.value = false
+    attachmentVisible.value = false
     casePage.value = 1
     void reload()
   },
@@ -739,7 +766,7 @@ function templateName(id?: number) {
                       :timestamp="formatDateTime(log.logTime)"
                     >
                       <b>{{ log.title }}</b>
-                      <span class="muted"> · {{ log.action }} · {{ text(log.operator) }}</span>
+                      <span class="muted"> · {{ traceActionLabel(log.action) }} · {{ text(log.operator) }}</span>
                       <div v-if="log.content" class="muted">{{ log.content }}</div>
                     </el-timeline-item>
                   </el-timeline>
