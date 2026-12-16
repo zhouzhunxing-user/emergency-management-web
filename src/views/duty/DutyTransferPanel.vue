@@ -165,27 +165,49 @@ async function openAction(action: string) {
 async function submitAction() {
   const task = detail.value?.task
   if (!task) return
+  const action = actionType.value
+  if (action === 'RETURN' && !actionRemark.value.trim()) return ElMessage.warning('请填写退回原因')
+  if (action === 'PROGRESS' && !actionRemark.value.trim()) return ElMessage.warning('请填写进展说明')
+  if (action === 'RESOLVE' && !actionResolution.value.trim()) return ElMessage.warning('请填写处理结果')
+  if (action === 'REASSIGN' && !actionForm.assigneeId) return ElMessage.warning('请选择新承办人')
+  if (action === 'CLOSE' && !actionFeedback.value.trim()) return ElMessage.warning('请填写回访记录')
+  if (action === 'CLOSE' && (!satisfaction.value || satisfaction.value < 1)) return ElMessage.warning('请选择满意度')
   actionLoading.value = true
   try {
-    const editable = actionType.value === 'RESUBMIT'
+    const editable = action === 'RESUBMIT'
     detail.value = await actDutyTransfer(task.taskId, {
-      action: actionType.value,
+      action,
       version: task.version,
-      remark: actionRemark.value || undefined,
-      resolution: actionResolution.value || undefined,
-      customerFeedback: actionFeedback.value || undefined,
-      satisfaction: actionType.value === 'CLOSE' ? satisfaction.value : undefined,
+      remark: actionRemark.value.trim() || undefined,
+      resolution: actionResolution.value.trim() || undefined,
+      customerFeedback: actionFeedback.value.trim() || undefined,
+      satisfaction: action === 'CLOSE' ? satisfaction.value : undefined,
       title: editable ? actionForm.title : undefined,
       description: editable ? actionForm.description : undefined,
       priority: editable ? actionForm.priority : undefined,
       dueAt: editable && actionForm.dueAt ? actionForm.dueAt : undefined,
-      assigneeId: (editable || actionType.value === 'REASSIGN') ? actionForm.assigneeId : undefined,
+      assigneeId: (editable || action === 'REASSIGN') ? actionForm.assigneeId : undefined,
     })
     actionVisible.value = false; ElMessage.success('流程已更新'); await load()
   } finally { actionLoading.value = false }
 }
 async function cancelTask(task: DutyTransferTask) {
-  try { await ElMessageBox.confirm(`确认取消“${task.title}”吗？取消后不再进入办理。`, '取消转办任务', { type: 'warning' }); await actDutyTransfer(task.taskId, { action: 'CANCEL', version: task.version, remark: '发起人取消任务' }); ElMessage.success('任务已撤回'); await load() } catch { /* user cancelled */ }
+  const defaultRemark = isRequester(task) ? '发起人取消任务' : '审批人代取消任务'
+  const result = await ElMessageBox.prompt(`确认取消“${task.title}”吗？取消后不再进入办理。`, '取消转办任务', {
+    type: 'warning',
+    confirmButtonText: '确认取消',
+    cancelButtonText: '再想想',
+    inputType: 'textarea',
+    inputPlaceholder: `${defaultRemark}（可填写具体原因）`,
+  }).catch(() => undefined)
+  if (!result) return
+  const remark = result.value?.trim() || defaultRemark
+  await actDutyTransfer(task.taskId, { action: 'CANCEL', version: task.version, remark })
+  ElMessage.success('任务已撤回')
+  await load()
+  if (detailVisible.value && detail.value?.task.taskId === task.taskId) {
+    try { detail.value = await getDutyTransfer(task.taskId) } catch { detailVisible.value = false; detail.value = undefined }
+  }
 }
 function statusText(value: string) { return statusLabels[value as DutyTransferStatus] || value }
 function formatTime(value?: string | null) { return formatDateTime(value) }
@@ -202,6 +224,19 @@ watch(
   ([nextStatus, nextMine]) => {
     status.value = nextStatus ?? ''
     mine.value = nextMine === true
+    page.value = 1
+    void load()
+  },
+)
+// 切换机构或只读监管视图时收起弹窗与抽屉，清空缓存数据后重新加载
+watch(
+  () => auth.scopeVersion,
+  () => {
+    createVisible.value = false
+    actionVisible.value = false
+    detailVisible.value = false
+    detail.value = undefined
+    candidates.value = []
     page.value = 1
     void load()
   },

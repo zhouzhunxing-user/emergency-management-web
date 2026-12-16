@@ -209,11 +209,15 @@ function resetFilters() {
   search()
 }
 
-/** 顶部统计徽章快捷筛选：我的待办始终清空状态筛选并只看本人待办；其余徽章再次点击取消 */
+/** 顶部统计徽章快捷筛选：我的待办首次点击清空状态筛选并只看本人待办，再次点击取消；其余徽章再次点击取消 */
 function toggleBadge(badge: 'todo' | 'accept' | 'completed') {
   if (badge === 'todo') {
-    query.status = ''
-    query.todo = true
+    if (activeBadge.value === 'todo') {
+      query.todo = false
+    } else {
+      query.status = ''
+      query.todo = true
+    }
   } else if (activeBadge.value === badge) {
     query.status = ''
   } else {
