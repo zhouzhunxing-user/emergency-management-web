@@ -15,6 +15,7 @@ export const useAuthStore = defineStore('auth', () => {
   const currentOrg = computed<OrgOption | undefined>(() =>
     userInfo.value?.orgOptions.find((item) => item.orgId === userInfo.value?.currentOrgId),
   )
+  const user = computed(() => userInfo.value?.user)
   const readOnly = computed(() => userInfo.value?.readOnly ?? false)
   const includeChildren = computed(() => userInfo.value?.includeChildren ?? false)
   const hasChildren = computed(() => currentOrg.value?.hasChildren ?? false)
@@ -79,6 +80,7 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     token,
     userInfo,
+    user,
     loading,
     scopeVersion,
     currentOrg,

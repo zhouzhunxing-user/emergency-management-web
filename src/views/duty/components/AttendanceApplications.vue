@@ -51,7 +51,7 @@ const detail = ref<AttendanceApplication>()
 const reviewRemark = ref('')
 const saving = ref(false)
 const userId = computed(() => auth.userInfo?.user.userId)
-const canApply = computed(() => auth.hasPermission('emg:duty:attendance:apply'))
+const canApply = computed(() => Boolean(auth.user) && !auth.readOnly)
 const canApprove = computed(() => auth.hasPermission('emg:duty:attendance:approve'))
 const maySubmit = computed(
   () =>

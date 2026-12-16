@@ -62,7 +62,7 @@ const logs = ref<AttendanceSyncLog[]>([])
 const registry = ref<InstanceType<typeof AttendanceRegistry>>()
 const applications = ref<InstanceType<typeof AttendanceApplications>>()
 const canHandle = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:attendance:handle'))
-const canApply = computed(() => auth.hasPermission('emg:duty:attendance:apply'))
+const canApply = computed(() => Boolean(auth.user) && !auth.readOnly)
 const canSync = computed(() => auth.hasPermission('emg:duty:attendance:sync-log'))
 const canAssess = computed(() => auth.hasPermission('emg:duty:attendance:assess'))
 const canMakeup = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:attendance:makeup'))
@@ -438,7 +438,7 @@ function exportCurrent() {
         >
         <el-button v-if="canAssess" :icon="TrendCharts" @click="openAssessment">考核汇总</el-button>
         <el-button
-          v-if="canApply || auth.hasPermission('emg:duty:attendance:approve')"
+          v-if="Boolean(auth.user)"
           type="primary"
           :icon="Tickets"
           @click="applications?.open()"

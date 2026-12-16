@@ -1219,7 +1219,7 @@ function formatFileSize(size: number) {
         </el-table-column>
         <el-table-column label="操作" width="100" align="right">
           <template #default="{ row }">
-            <el-button v-if="canManageOwn" link type="primary" @click="handlePendingShift(row)">
+            <el-button v-if="row.handoverId || canManageOwn" link type="primary" @click="handlePendingShift(row)">
               {{ pendingActionLabel(row) }}
             </el-button>
           </template>
@@ -1680,13 +1680,13 @@ function formatFileSize(size: number) {
           <template #default="{ row }">
             <el-button
               v-if="
-                canManageOwn &&
+                !authStore.readOnly &&
                 (row.pendingAction ||
                   canAssignHandover(row) ||
                   canFeedbackFor(row) ||
-                  (['DRAFT', 'REVIEW', 'PENDING'].includes(row.handoverStatus) &&
-                    row.outgoingLeaderId === myId &&
-                    !authStore.readOnly))
+                  (canManageOwn &&
+                    ['DRAFT', 'REVIEW', 'PENDING'].includes(row.handoverStatus) &&
+                    row.outgoingLeaderId === myId))
               "
               link
               type="primary"

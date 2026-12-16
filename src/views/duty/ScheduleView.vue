@@ -286,7 +286,7 @@ const checkPanelOpen = computed(() => {
 })
 const showCheckToggle = computed(() => {
   if (!schedule.value) return false
-  if (published.value) return allIssues.value.length > 0
+  if (published.value) return allIssues.value.length > 0 && !checkPanelOpen.value
   return !checkPanelOpen.value
 })
 const checkToggleText = computed(() => {
@@ -1559,7 +1559,7 @@ function groupMemberCount(groupId: number) {
             }}
           </el-tag>
           <el-button
-            v-if="!blockerIssues.length && !warningIssues.length"
+            v-if="published || (!blockerIssues.length && !warningIssues.length)"
             link
             type="primary"
             class="issue-collapse"
