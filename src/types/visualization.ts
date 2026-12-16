@@ -171,8 +171,8 @@ export interface RegressionSummary {
 
 export interface StructureChange {
   group: string
-  currentRate: number
-  baselineRate: number
+  currentRate: number | null
+  baselineRate: number | null
   newType: boolean
 }
 

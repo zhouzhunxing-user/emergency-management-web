@@ -354,6 +354,16 @@ export interface PlanScopeSummary {
   includeChildren: boolean
 }
 
+/** 事件数量轻量统计，用于页面 KPI，避免拉取全量事件 */
+export interface PlanEventStats {
+  total: number
+  pending: number
+  generated: number
+  pushed: number
+  closed: number
+  canceled: number
+}
+
 /** 机构协同联动参考：来自应急机构协同台账，matched 表示触发条件命中当前事件 */
 export interface PlanSynergyLink {
   linkId: number

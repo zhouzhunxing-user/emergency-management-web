@@ -15,6 +15,7 @@ import {
   generatePlanDisposal,
   getPlanEvent,
   getPlanEventMatches,
+  getPlanEventStats,
   getPlanLinkOptions,
   getPlanScopeSummary,
   listPlanEventReviews,
@@ -26,6 +27,7 @@ import {
 } from '@/api/plan'
 import { createMovesFromEvent } from '@/api/resource'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { listExperts } from '@/api/resource'
@@ -38,6 +40,7 @@ import {
   type PlanEvent,
   type PlanEventDetail,
   type PlanEventMatches,
+  type PlanEventStats,
   type PlanLinkOptions,
   type PlanMatchCandidate,
   type PlanReview,
@@ -126,7 +129,7 @@ const canTemplate = computed(() => writable.value && can('plan:template:create')
 
 const filters = reactive({ status: '', category: '', keyword: '' })
 const events = ref<PlanEvent[]>([])
-const allEvents = ref<PlanEvent[]>([])
+const eventStats = ref<PlanEventStats>()
 const currentEvent = ref<PlanEvent>()
 const detail = ref<PlanEventDetail>()
 const matches = ref<PlanEventMatches>()
@@ -188,15 +191,12 @@ const registerForm = reactive({
   vehicles: '',
 })
 
-const kpi = computed(() => {
-  const active = allEvents.value.filter((item) => item.status !== 'CANCELED')
-  return {
-    pending: active.filter((item) => item.status === 'PENDING').length,
-    generated: active.filter((item) => item.status === 'GENERATED').length,
-    pushed: active.filter((item) => item.status === 'PUSHED' || item.status === 'HANDLING').length,
-    closed: active.filter((item) => item.status === 'CLOSED').length,
-  }
-})
+const kpiItems = computed(() => [
+  { label: '待生成方案', value: eventStats.value?.pending || 0, tone: 'warning' as const },
+  { label: '已生成初稿', value: eventStats.value?.generated || 0 },
+  { label: '已推送', value: eventStats.value?.pushed || 0 },
+  { label: '已闭环', value: eventStats.value?.closed || 0 },
+])
 
 const selectedCandidate = computed<PlanMatchCandidate | undefined>(() =>
   matches.value?.candidates.find((item) => item.candidateKey === selectedCandidateKey.value),
@@ -371,9 +371,9 @@ async function loadEvents() {
 
 async function loadKpi() {
   try {
-    allEvents.value = await listPlanEvents({})
+    eventStats.value = await getPlanEventStats()
   } catch {
-    allEvents.value = []
+    eventStats.value = undefined
   }
 }
 
@@ -1117,21 +1117,7 @@ async function sinkTemplate() {
       title="当前为含下级监管视图，事件处置为只读，如需办理请切换到本级。"
     />
 
-    <div class="kpi-strip">
-      <div class="kpi-item">
-        <span>待生成方案</span><strong class="warning">{{ kpi.pending }}</strong>
-      </div>
-      <div class="kpi-item">
-        <span>已生成初稿</span><strong>{{ kpi.generated }}</strong>
-      </div>
-      <div class="kpi-item">
-        <span>已推送</span><strong>{{ kpi.pushed }}</strong>
-      </div>
-      <div class="kpi-item">
-        <span>已闭环</span><strong>{{ kpi.closed }}</strong>
-      </div>
-      <span class="kpi-note">按当前可见机构范围统计</span>
-    </div>
+    <AppKpiStrip compact :items="kpiItems" />
 
     <div class="workspace">
       <!-- 事件列表 -->
@@ -2508,44 +2494,6 @@ async function sinkTemplate() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.kpi-strip {
-  display: flex;
-  flex: 0 0 auto;
-  height: 44px;
-  align-items: center;
-  gap: 0;
-  padding: 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-.kpi-item {
-  display: inline-flex;
-  height: 26px;
-  align-items: baseline;
-  gap: 6px;
-  padding: 0 12px;
-  border-left: 1px solid var(--line-2);
-  color: var(--ink-3);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.kpi-item strong {
-  color: var(--ink);
-  font-family: var(--num-font);
-  font-size: 17px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.kpi-item strong.warning {
-  color: var(--warning);
-}
-.kpi-note {
-  margin-left: auto;
-  color: var(--ink-4);
-  font-size: 12px;
 }
 .workspace {
   display: flex;

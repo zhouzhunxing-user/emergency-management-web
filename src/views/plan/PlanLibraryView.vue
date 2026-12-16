@@ -1821,36 +1821,6 @@ function text(value?: string | number | null) {
   margin-bottom: 10px;
 }
 
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 12px;
-}
-.kpi-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  background: var(--el-bg-color);
-}
-.kpi-card span {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-.kpi-card b {
-  font-size: 24px;
-  font-weight: 600;
-}
-.kpi-card b small {
-  margin-left: 4px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-.kpi-card.warn b {
-  color: var(--el-color-warning);
-}
 .detail-body {
   display: flex;
   flex-direction: column;

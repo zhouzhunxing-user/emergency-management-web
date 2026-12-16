@@ -11,6 +11,7 @@ import type {
   PlanEventDetail,
   PlanEventLog,
   PlanEventMatches,
+  PlanEventStats,
   PlanLinkOptions,
   PlanReview,
   PlanScopeSummary,
@@ -270,6 +271,11 @@ export function listPlanSynergyLinks(eventId: number) {
 
 export function getPlanScopeSummary() {
   return request.get<PlanScopeSummary>('/emgPlanEvent/scope-summary')
+}
+
+/** 事件数量轻量统计，KPI 直接取数，不再拉全量事件 */
+export function getPlanEventStats() {
+  return request.get<PlanEventStats>('/emgPlanEvent/stats')
 }
 
 export function addPlanEvent(data: PlanEvent) {

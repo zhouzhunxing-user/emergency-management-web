@@ -2087,7 +2087,7 @@ function formatFileSize(size: number) {
             <div><span>退回补正</span><strong>{{ stats.returned }}</strong></div>
             <div><span>草稿</span><strong>{{ stats.draft || 0 }}</strong></div>
             <div><span>超期未确认</span><strong class="danger">{{ stats.overdue }}</strong></div>
-            <div><span>平均确认耗时</span><strong>{{ stats.avgConfirmHours }} 小时</strong></div>
+            <div><span>平均确认耗时</span><strong>{{ stats.avgConfirmHours == null ? '—' : stats.avgConfirmHours + ' 小时' }}</strong></div>
           </div>
           <h4>近 6 个月趋势</h4>
           <el-table :data="stats.monthly" size="small" row-key="month">
@@ -2095,9 +2095,9 @@ function formatFileSize(size: number) {
             <el-table-column prop="total" label="交接单数" width="110" />
             <el-table-column prop="confirmed" label="已确认" width="100" />
             <el-table-column label="确认率">
-              <template #default="{ row }"
-                >{{ row.total ? ((row.confirmed * 100) / row.total).toFixed(1) : '0.0' }}%</template
-              >
+              <template #default="{ row }">{{
+                row.total > 0 ? ((row.confirmed * 100) / row.total).toFixed(1) + '%' : '—'
+              }}</template>
             </el-table-column>
           </el-table>
           <el-empty v-if="!stats.total" description="暂无可统计的交接单" :image-size="56" />

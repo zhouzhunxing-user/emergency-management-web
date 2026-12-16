@@ -1509,9 +1509,9 @@ async function openStats() {
             <div><span>巡查正常</span><strong>{{ stats.normal }}</strong></div>
             <div><span>已逾期</span><strong class="danger">{{ stats.overdue }}</strong></div>
             <div><span>高优先级</span><strong>{{ stats.highPriority }}</strong></div>
-            <div><span>完成率</span><strong>{{ stats.completionRate }}%</strong></div>
-            <div><span>问题占比</span><strong>{{ stats.issueRate }}%</strong></div>
-            <div><span>整改均耗时</span><strong>{{ stats.avgRectifyHours }} 小时</strong></div>
+            <div><span>完成率</span><strong>{{ stats.completionRate == null ? '—' : stats.completionRate + '%' }}</strong></div>
+            <div><span>问题占比</span><strong>{{ stats.issueRate == null ? '—' : stats.issueRate + '%' }}</strong></div>
+            <div><span>整改均耗时</span><strong>{{ stats.avgRectifyHours == null ? '—' : stats.avgRectifyHours + ' 小时' }}</strong></div>
           </div>
           <h4>近六个月趋势</h4>
           <el-table :data="stats.monthly" size="small" row-key="month">
@@ -1519,9 +1519,9 @@ async function openStats() {
             <el-table-column prop="total" label="任务数" width="100" />
             <el-table-column prop="accepted" label="已完成" width="100" />
             <el-table-column label="完成率">
-              <template #default="{ row }"
-                >{{ row.total ? ((row.accepted * 100) / row.total).toFixed(1) : '0.0' }}%</template
-              >
+              <template #default="{ row }">{{
+                row.total > 0 ? ((row.accepted * 100) / row.total).toFixed(1) + '%' : '—'
+              }}</template>
             </el-table-column>
           </el-table>
           <el-empty v-if="!stats.total" description="暂无可统计的巡查任务" :image-size="56" />

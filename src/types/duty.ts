@@ -347,9 +347,9 @@ export interface DutyPatrolStats {
   pendingReview: number
   overdue: number
   highPriority: number
-  completionRate: number
-  issueRate: number
-  avgRectifyHours: number
+  completionRate: number | null
+  issueRate: number | null
+  avgRectifyHours: number | null
   monthly: { month: string; total: number; accepted: number }[]
 }
 
@@ -486,7 +486,7 @@ export interface DutyHandoverStats {
   /** 草稿 */
   draft?: number
   overdue: number
-  avgConfirmHours: number
+  avgConfirmHours: number | null
   monthly: { month: string; total: number; confirmed: number }[]
 }
 

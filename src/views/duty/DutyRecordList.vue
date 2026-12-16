@@ -1153,11 +1153,6 @@ function formatFileSize(size: number) {
               <span>今日新增 {{ summary.today }} · 待处理 {{ summary.pending }} · 我的 {{ summary.mine }}</span>
             </div>
           </div>
-          <div class="ds-stats">
-            <div><b>{{ typeCounts.total }}</b><span>登记总数</span></div>
-            <div><b class="warn">{{ typeCounts.open }}</b><span>未闭环</span></div>
-            <div><b class="ok">{{ typeCounts.total - typeCounts.open }}</b><span>已闭环</span></div>
-          </div>
           <el-button
             v-if="!authStore.readOnly"
             v-permission="'emg:duty:record:create'"
@@ -2348,35 +2343,6 @@ function formatFileSize(size: number) {
   border-radius: 50%;
   background: #17a05e;
   box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.15);
-}
-
-.ds-stats {
-  display: flex;
-  gap: 18px;
-}
-
-.ds-stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.ds-stats b {
-  color: var(--ink);
-  font-size: 18px;
-}
-
-.ds-stats b.warn {
-  color: #b97a12;
-}
-
-.ds-stats b.ok {
-  color: #17a05e;
-}
-
-.ds-stats span {
-  color: var(--ink-4);
-  font-size: 10.5px;
 }
 
 .desk-summary .el-button {

@@ -2,11 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Box, Download, OfficeBuilding, Plus, Refresh, WarningFilled } from '@element-plus/icons-vue'
+import { Box, Download, OfficeBuilding, Plus, Refresh } from '@element-plus/icons-vue'
 import { exportResourceOverview, getResourceDistribution, getResourceSummary, listMaterials } from '@/api/resource'
 import ResourceMap from './ResourceMap.vue'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type { ResourceMapPoint, ResourceMaterial, ResourceSummary } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
@@ -128,7 +129,15 @@ const todoItems = computed(() => {
   // 无目标菜单权限的待办直接隐藏，避免点击跳 /403
   return items.filter((item) => authStore.hasPermission(item.perm))
 })
-const todoTotal = computed(() => todoItems.value.reduce((sum, item) => sum + (item.value || 0), 0))
+
+const kpiItems = computed(() => [
+  { label: '资源品类', value: `${summary.value.categories.length} 类` },
+  { label: '物资台账', value: `${summary.value.kpi.materialCount || 0} 条` },
+  { label: '库存预警', value: `${summary.value.kpi.warnCount || 0} 项`, tone: 'warning' as const },
+  { label: '物联接入', value: `${summary.value.kpi.warehouseIotConnected || 0}/${summary.value.kpi.warehouseIotTotal || 0} 仓` },
+  { label: '技术保障物资', value: `${summary.value.kpi.techSupportCount || 0} 项` },
+  { label: '救援力量', value: `${summary.value.kpi.teamCount || 0} 队 / ${summary.value.kpi.staffCount || 0} 人` },
+])
 
 /** 本月物资调度使用热度排行 Top 8（出库+调拨频次 monthUse） */
 const topUsage = computed(() => {
@@ -239,36 +248,7 @@ function warningText() {
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <div v-loading="loading" class="kpi-grid">
-      <div class="kpi-card">
-        <span>资源品类</span>
-        <b>{{ summary.categories.length }}<small>类</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>物资台账</span>
-        <b>{{ summary.kpi.materialCount || 0 }}<small>条</small></b>
-      </div>
-      <div class="kpi-card warn">
-        <span><el-icon><WarningFilled /></el-icon>库存预警</span>
-        <b>{{ summary.kpi.warnCount || 0 }}<small>项</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>资源待办</span>
-        <b>{{ todoTotal }}<small>项</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>物联接入</span>
-        <b>{{ summary.kpi.warehouseIotConnected || 0 }}/{{ summary.kpi.warehouseIotTotal || 0 }}<small>仓</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>技术保障物资</span>
-        <b>{{ summary.kpi.techSupportCount || 0 }}<small>项</small></b>
-      </div>
-      <div class="kpi-card">
-        <span>救援力量</span>
-        <b>{{ summary.kpi.teamCount || 0 }}<small>队</small> / {{ summary.kpi.staffCount || 0 }}<small>人</small></b>
-      </div>
-    </div>
+    <AppKpiStrip v-loading="loading" :items="kpiItems" />
 
     <section class="page-card map-panel">
       <div class="map-panel__head">
@@ -524,39 +504,6 @@ function warningText() {
 }
 .map-panel .map-note {
   color: rgb(140 180 210 / 72%);
-}
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
-}
-.kpi-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  background: var(--el-bg-color);
-}
-.kpi-card span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-.kpi-card b {
-  font-size: 24px;
-  font-weight: 600;
-}
-.kpi-card b small {
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-.kpi-card.warn b {
-  color: var(--el-color-warning);
 }
 .content-grid {
   display: grid;
