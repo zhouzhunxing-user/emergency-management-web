@@ -9,9 +9,22 @@ export const TYPE_OPTIONS = [
   { label: '值班日志', value: 'SHIFT_LOG' },
 ] as const
 
-/** 已停用的历史记录类型，仅用于旧数据显示 */
+/** 已停用或历史/跨模块兼容的记录类型，仅用于列表和工作台中文展示 */
 const LEGACY_TYPE_LABELS: Record<string, string> = {
   ASSURANCE_TASK: '保障任务（历史）',
+  VISIT: '来访人员',
+  PATROL: '巡查发现',
+  DOCUMENT: '收发文',
+}
+
+/** 历史数据兼容来源标签，不重复暴露到表单下拉项 */
+const LEGACY_SOURCE_LABELS: Record<string, string> = {
+  PHONE: '电话来电',
+}
+
+/** 历史数据兼容状态标签 */
+const LEGACY_STATUS_LABELS: Record<string, string> = {
+  CLOSED: '已闭环',
 }
 
 export const SOURCE_OPTIONS = [
@@ -46,11 +59,21 @@ export function getTypeLabel(value: string | null): string {
 }
 
 export function getSourceLabel(value: string | null): string {
-  return SOURCE_OPTIONS.find((item) => item.value === value)?.label || value || '-'
+  return (
+    SOURCE_OPTIONS.find((item) => item.value === value)?.label ||
+    LEGACY_SOURCE_LABELS[value || ''] ||
+    value ||
+    '-'
+  )
 }
 
 export function getStatusLabel(value: string | null): string {
-  return STATUS_OPTIONS.find((item) => item.value === value)?.label || value || '-'
+  return (
+    STATUS_OPTIONS.find((item) => item.value === value)?.label ||
+    LEGACY_STATUS_LABELS[value || ''] ||
+    value ||
+    '-'
+  )
 }
 
 export function formatDateTime(value: string | null | undefined): string {

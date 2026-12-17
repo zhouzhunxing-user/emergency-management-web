@@ -20,6 +20,7 @@ import { getWorkbench } from '@/api/dashboard'
 import { markAllNoticesRead, markNoticeRead } from '@/api/notice'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import { getSourceLabel, getStatusLabel, getTypeLabel } from '@/config/duty'
 import { useAuthStore } from '@/stores/auth'
 import { findMenuTitleByRoute } from '@/utils/menu'
 import type { Workbench, WorkbenchNotice, WorkbenchRecord } from '@/types/dashboard'
@@ -257,10 +258,16 @@ async function readAllNotices() {
             <em>在岗 {{ shift.staff.length }} 人</em>
           </div>
           <div class="ss-team-list">
-            <span v-for="person in shift.staff" :key="person.name" class="ss-person">
+            <span
+              v-for="person in shift.staff"
+              :key="person.name"
+              class="ss-person"
+              :class="{ 'is-lead': person.role === '值班长' }"
+              :title="`${person.name}（${person.role}）`"
+            >
               <i :class="{ lead: person.role === '值班长' }">{{ person.name.slice(0, 1) }}</i>
               <span>{{ person.name }}</span>
-              <em>{{ person.role }}</em>
+              <em v-if="person.role === '值班长'">值班长</em>
             </span>
             <span v-if="!shift.staff.length" class="ss-empty-text">班组未配置人员</span>
           </div>
@@ -308,12 +315,12 @@ async function readAllNotices() {
             <div class="fr-time">{{ formatDateTime(item.happenAt) }}</div>
             <div class="fr-body">
               <div class="fr-top">
-                <el-tag size="small" effect="plain">{{ item.typeLabel || item.type }}</el-tag>
+                <el-tag size="small" effect="plain">{{ getTypeLabel(item.typeLabel || item.type) }}</el-tag>
                 <el-tag size="small" effect="plain" type="info">
-                  {{ item.sourceLabel || item.source }}
+                  {{ getSourceLabel(item.sourceLabel || item.source) }}
                 </el-tag>
                 <el-tag size="small" :type="statusTone(item.status)">
-                  {{ item.statusLabel || item.status }}
+                  {{ getStatusLabel(item.statusLabel || item.status) }}
                 </el-tag>
                 <el-tag v-if="item.focus" size="small" type="warning" effect="light">关注</el-tag>
                 <el-tag v-if="item.overdue" size="small" type="danger" effect="light">逾期</el-tag>
@@ -506,9 +513,9 @@ async function readAllNotices() {
 
 .shift-strip {
   display: grid;
-  grid-template-columns: minmax(290px, 1.15fr) minmax(240px, 1fr) minmax(300px, 1.05fr);
+  grid-template-columns: minmax(280px, 1.1fr) minmax(260px, 1.05fr) minmax(290px, 1fr);
   align-items: center;
-  padding: 10px 16px;
+  padding: 9px 14px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-card);
   background: linear-gradient(90deg, #f6faff 0%, var(--panel) 34%, var(--panel) 100%);
@@ -619,8 +626,8 @@ async function readAllNotices() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 6px;
-  padding: 0 16px;
+  gap: 5px;
+  padding: 0 14px;
   border-left: 1px solid var(--line-2);
 }
 
@@ -640,33 +647,41 @@ async function readAllNotices() {
   color: var(--ink-3);
   font-size: 11px;
   font-style: normal;
-  line-height: 17px;
+  line-height: 16px;
 }
 
 .ss-team-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
 }
 
 .ss-person {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px 0 3px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px 0 3px;
   border: 1px solid var(--line-2);
   border-radius: 999px;
   background: #fafcff;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--ink-2);
   white-space: nowrap;
 }
 
+.ss-person.is-lead {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+  color: var(--ink);
+  font-weight: 500;
+}
+
 .ss-person i {
   display: grid;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   place-items: center;
   border-radius: 50%;
   background: var(--primary-soft);
@@ -682,9 +697,10 @@ async function readAllNotices() {
 }
 
 .ss-person em {
-  color: var(--ink-4);
-  font-size: 10.5px;
+  color: var(--primary);
+  font-size: 10px;
   font-style: normal;
+  font-weight: 600;
 }
 
 .ss-empty-text {
@@ -746,7 +762,7 @@ async function readAllNotices() {
 
 .ss-metric b {
   font-family: var(--num-font);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.15;
   color: var(--ink);

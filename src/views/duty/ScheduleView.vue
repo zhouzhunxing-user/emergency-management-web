@@ -2154,7 +2154,7 @@ function groupMemberCount(groupId: number) {
                 <span class="group-color" />
                 <div class="group-select-copy">
                   <strong>{{ group.groupName }}</strong>
-                  <small>
+                  <small :title="`${group.memberNames.length} 人 · ${group.memberNames.join('、') || '暂无组员'}`">
                     {{ group.memberNames.length }} 人 ·
                     {{ group.memberNames.join('、') || '暂无组员' }}
                   </small>
@@ -3248,83 +3248,100 @@ function groupMemberCount(groupId: number) {
 }
 
 .generate-panel {
-  padding: 0 2px;
+  padding: 0;
 }
 
 .generate-steps {
-  margin-bottom: 18px;
+  margin-bottom: 10px;
 }
 
 .generate-block {
-  margin-bottom: 18px;
-  padding: 16px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
+  border-radius: 6px;
   background: #fff;
+}
+
+.generate-block:last-child {
+  margin-bottom: 0;
 }
 
 .block-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .block-heading > div {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 
 .block-heading strong {
-  color: var(--ink-2);
-  font-size: 14px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .block-heading span {
   color: var(--ink-4);
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .month-picker {
-  width: 240px;
+  width: 170px;
 }
 
 .shift-select-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
 .shift-select-card {
   display: flex;
-  min-width: 150px;
+  min-width: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--r-card);
+  border-radius: 6px;
   background: #fff;
   text-align: left;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.shift-select-card:hover {
+  border-color: var(--primary-line);
 }
 
 .shift-select-card span {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .shift-select-card strong {
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .shift-select-card small {
   color: var(--ink-4);
-  font-size: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .shift-select-card.is-selected {
@@ -3333,24 +3350,29 @@ function groupMemberCount(groupId: number) {
 }
 
 .shift-select-card :deep(.el-icon) {
-  color: var(--brand);
+  flex: 0 0 auto;
+  color: var(--primary);
+  font-size: 14px;
 }
 
 .group-select-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .group-select-card {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
-  padding: 12px;
+  gap: 7px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--r-card);
+  border-radius: 6px;
   background: #fff;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .group-select-card:hover {
@@ -3360,7 +3382,13 @@ function groupMemberCount(groupId: number) {
 .group-select-card.is-selected {
   border-color: var(--primary);
   background: var(--primary-soft);
-  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.group-select-card .group-color {
+  width: 3px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 2px;
 }
 
 .group-select-copy {
@@ -3368,81 +3396,89 @@ function groupMemberCount(groupId: number) {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .group-select-copy strong {
-  color: var(--ink-2);
-  font-size: 13px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .group-select-copy small {
+  overflow: hidden;
   color: var(--ink-4);
-  font-size: 10px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .leader-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 0;
+  margin-top: 1px;
   border: 0;
   background: transparent;
-  color: var(--brand);
+  color: var(--primary);
   font-size: 11px;
   text-align: left;
   cursor: pointer;
 }
 
 .check-icon {
-  color: var(--brand);
+  flex: 0 0 auto;
+  color: var(--primary);
+  font-size: 14px;
 }
 
 .template-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .template-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   background: #fff;
   cursor: pointer;
   text-align: left;
   transition:
     border-color 0.15s ease,
-    background 0.15s ease;
+    background-color 0.15s ease;
 }
 
 .template-card strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .template-card small {
-  color: var(--text-secondary);
+  color: var(--ink-4);
   font-size: 11px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .template-card:hover {
-  border-color: var(--brand);
+  border-color: var(--primary-line);
 }
 
 .template-card.is-selected {
-  border-color: var(--brand);
-  background: #eef6f9;
+  border-color: var(--primary);
+  background: var(--primary-soft);
 }
 
 .template-alert {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .rotation-params {
@@ -3653,7 +3689,7 @@ function groupMemberCount(groupId: number) {
 }
 
 .inherit-alert {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .adjust-swap-hint {
@@ -3669,7 +3705,7 @@ function groupMemberCount(groupId: number) {
 .inherit-alert :deep(.el-alert__content) {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .preview-matrix .rest-cell {
