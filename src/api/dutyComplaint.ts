@@ -183,3 +183,7 @@ export function simulateComplaintPush() {
 export function lookupComplaint(code: string) {
   return request.post<ComplaintProgress>('/open/complaints/progress', { code })
 }
+
+export function deleteComplaint(id: number, version: number) {
+  return request.delete<void>(`/emgDutyComplaint/${id}?version=${version}`)
+}

@@ -3,7 +3,7 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
-import { actDutyTransfer, createDutyTransfer, getDutyTransfer, getDutyTransferCandidates, listDutyTransfers } from '@/api/duty'
+import { actDutyTransfer, createDutyTransfer, deleteDutyTransfer, getDutyTransfer, getDutyTransferCandidates, listDutyTransfers } from '@/api/duty'
 import { useAuthStore } from '@/stores/auth'
 import AppPagination from '@/components/common/AppPagination.vue'
 import type { DutyTransferCandidate, DutyTransferDetail, DutyTransferStatus, DutyTransferTask } from '@/types/duty'
@@ -41,6 +41,39 @@ const actionForm = reactive({ title: '', description: '', priority: 'NORMAL', du
 const canDispatch = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:dispatch'))
 const canApprove = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:approve'))
 const canWork = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:work'))
+const canDelete = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:delete'))
+function canDeleteTask(task: DutyTransferTask) {
+  return canDelete.value && ['PENDING_APPROVAL', 'RETURNED', 'CANCELLED'].includes(task.status)
+}
+async function removeTask(task: DutyTransferTask) {
+  if (actionLoading.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除转接任务「${task.title}」？删除后将无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  actionLoading.value = true
+  try {
+    await deleteDutyTransfer(task.taskId)
+    if (detailVisible.value && detail.value?.task.taskId === task.taskId) {
+      detailVisible.value = false
+      detail.value = undefined
+    }
+    if (tasks.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    ElMessage.success('已删除转接任务')
+    await load()
+  } catch {
+    /* 统一提示 */
+  } finally {
+    actionLoading.value = false
+  }
+}
 const currentUserId = computed(() => auth.userInfo?.user.userId)
 const isAssignee = computed(() => !!detail.value && detail.value.task.assigneeId === currentUserId.value)
 const isRequester = (task: DutyTransferTask) => task.requesterId != null && task.requesterId === currentUserId.value
@@ -283,7 +316,7 @@ defineExpose({ openCreate })
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
       <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button></template></el-table-column>
+      <el-table-column label="操作" width="180" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button><el-button v-if="canDeleteTask(row)" link type="danger" @click.stop="removeTask(row)">删除</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -356,6 +389,7 @@ defineExpose({ openCreate })
       <template v-if="detail" #footer>
         <div class="footer-left">
           <el-button @click="detailVisible = false">关闭</el-button>
+          <el-button v-if="canDeleteTask(detail.task)" type="danger" text :disabled="actionLoading" @click="removeTask(detail.task)">删除任务</el-button>
         </div>
         <div class="footer-right">
           <el-button

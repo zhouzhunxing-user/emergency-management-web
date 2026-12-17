@@ -22,6 +22,7 @@ import {
   archiveDocument,
   cancelDocument,
   createDocument,
+  deleteDocument,
   distributeDocument,
   updateDocument,
   downloadDocumentAttachment,
@@ -128,6 +129,12 @@ const canEditDoc = computed(
     canCreateDoc.value &&
     isCreator.value &&
     ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
+)
+const canDeleteDoc = computed(
+  () =>
+    !authStore.readOnly &&
+    authStore.hasPermission('emg:duty:document:delete') &&
+    ['DRAFT', 'RETURNED', 'CANCELLED'].includes(selected.value?.status ?? ''),
 )
 const canExportDoc = computed(() => authStore.hasPermission('emg:duty:document:export'))
 const canAttach = computed(
@@ -350,6 +357,28 @@ async function archive() {
   await load()
 }
 
+async function removeDoc() {
+  const doc = selected.value
+  if (!doc) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除收发文「${doc.title}」？删除后将无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteDocument(doc.documentId, doc.version)
+    selected.value = null
+    ElMessage.success('已删除收发文')
+    await load()
+  } catch {
+    /* 统一提示 */
+  }
+}
+
 async function uploadDocAttachment(options: UploadRequestOptions) {
   if (!selected.value) return
   selected.value = await uploadDocumentAttachment(
@@ -504,6 +533,7 @@ defineExpose({ open, openCreate, refresh })
           <div class="actions-sub">
             <el-button v-if="canEditDoc" link type="primary" @click="openFormForEdit">编辑</el-button>
             <el-button v-if="canEditDoc" link type="danger" @click="cancelDoc">撤销</el-button>
+            <el-button v-if="canDeleteDoc" link type="danger" @click="removeDoc">删除</el-button>
           </div>
         </div>
         <span v-if="canArchive && pendingRecipients.length" class="doc-hint"

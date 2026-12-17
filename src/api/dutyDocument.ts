@@ -28,3 +28,4 @@ export const acknowledgeDocument=(id:number,remark:string)=>request.post<DutyDoc
 export const archiveDocument=(id:number,version:number)=>request.post<DutyDocument>(`/emgDutyDocument/${id}/archive`,{version})
 export const uploadDocumentAttachment=(id:number,file:File)=>{const form=new FormData();form.append('file',file);return request.upload<DutyDocument>(`/emgDutyDocument/${id}/attachment`,form)}
 export const downloadDocumentAttachment=(id:number)=>request.download(`/emgDutyDocument/attachment/${id}/download`)
+export const deleteDocument=(id:number,version:number)=>request.delete<void>(`/emgDutyDocument/${id}?version=${version}`)

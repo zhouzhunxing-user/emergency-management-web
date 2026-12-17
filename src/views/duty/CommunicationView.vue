@@ -13,6 +13,7 @@ import { clampPersonName } from './components/voiceUi'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
+  deleteDutyCall,
   getDutyAssigneeOptions,
   ignoreDutyCall,
   listDutyCalls,
@@ -113,6 +114,44 @@ const canCall = computed(
 const canMonitor = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:monitor'),
 )
+const canDeleteCall = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:delete'),
+)
+function canDeleteCallRow(row: DutyCall) {
+  if (!canDeleteCall.value) return false
+  if (
+    row.voiceState === 'RINGING' ||
+    row.voiceState === 'ACTIVE' ||
+    (row.voiceState as string) === 'IN_CALL'
+  ) {
+    return false
+  }
+  return row.callStatus === 'IGNORED' || !row.recordId
+}
+async function removeCall(row: DutyCall) {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除来电记录「${row.callerName || row.contactNumber || row.callId}」？删除后将无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteDutyCall(row.callId)
+    if (detailVisible.value && detailCallId.value === row.callId) {
+      detailVisible.value = false
+    }
+    if (calls.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    ElMessage.success('已删除来电记录')
+    await loadCalls()
+  } catch {
+    /* 统一提示 */
+  }
+}
 /** 客服工单分派权：决定「演练仿真」里是否出现模拟接收客服工单 */
 const canDispatch = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:complaint:dispatch'),
@@ -1217,6 +1256,14 @@ function directionTagType(row: DutyCall) {
                     size="small"
                     @click="openVoiceDetail(row.callId)"
                     >详情 / 录音</el-button
+                  >
+                  <el-button
+                    v-if="canDeleteCallRow(row)"
+                    link
+                    type="danger"
+                    size="small"
+                    @click="removeCall(row)"
+                    >删除</el-button
                   >
                 </template>
               </el-table-column>

@@ -9,6 +9,7 @@ import {
   actOnComplaint,
   complaintActions,
   complaintStatuses,
+  deleteComplaint,
   getComplaint,
   getComplaintCandidates,
   getComplaintSummary,
@@ -127,6 +128,41 @@ const canWork = computed(
     auth.hasPermission('emg:duty:complaint:work') &&
     auth.userInfo?.user.userId === detail.value?.ticket.assigneeId,
 )
+const canDelete = computed(
+  () => !auth.readOnly && auth.hasPermission('emg:duty:complaint:delete'),
+)
+function canDeleteComplaint(ticket: Complaint) {
+  return canDelete.value && ['ACCEPTED', 'CANCELLED'].includes(ticket.status)
+}
+async function removeComplaint(ticket: Complaint) {
+  if (saving.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除客服工单「${ticket.title}」？删除后将无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    await deleteComplaint(ticket.complaintId, ticket.version)
+    if (drawer.value && detail.value?.ticket.complaintId === ticket.complaintId) {
+      drawer.value = false
+      detail.value = undefined
+    }
+    if (rows.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    ElMessage.success('已删除客服工单')
+    await load()
+  } catch {
+    /* 统一提示 */
+  } finally {
+    saving.value = false
+  }
+}
 
 /** 单条工单 SLA 展示态 */
 function slaOf(row: Complaint) {
@@ -730,10 +766,17 @@ defineExpose({ open, openDirect, openById })
         <el-table-column label="承办人" width="104"
           ><template #default="{ row }">{{ row.assigneeName || '—' }}</template></el-table-column
         >
-        <el-table-column label="操作" width="90" fixed="right">
-          <template #default="{ row }"
-            ><el-button link type="primary" @click="open(row)">查看</el-button></template
-          >
+        <el-table-column label="操作" width="130" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="open(row)">查看</el-button>
+            <el-button
+              v-if="canDeleteComplaint(row)"
+              link
+              type="danger"
+              @click="removeComplaint(row)"
+              >删除</el-button
+            >
+          </template>
         </el-table-column>
       </el-table>
     </div>
@@ -1042,6 +1085,14 @@ defineExpose({ open, openDirect, openById })
             :disabled="saving"
             @click="issueLookup"
             >签发查询码</el-button
+          >
+          <el-button
+            v-if="canDeleteComplaint(detail.ticket)"
+            type="danger"
+            text
+            :disabled="saving"
+            @click="removeComplaint(detail.ticket)"
+            >删除工单</el-button
           >
         </div>
         <div class="drawer-footer-side">

@@ -11,6 +11,7 @@ import {
   actDutyAssurance,
   assignDutyAssurance,
   createDutyAssurance,
+  deleteDutyAssurance,
   downloadDutyAssuranceAttachment,
   getDutyAssurance,
   getDutyAssuranceCandidates,
@@ -120,6 +121,7 @@ const canCreate = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:
 const canAssign = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:assurance:assign'))
 const canWork = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:assurance:work'))
 const canAccept = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:assurance:accept'))
+const canDelete = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:assurance:delete'))
 const canExport = computed(() => auth.hasPermission('emg:duty:assurance:export'))
 const myId = computed(() => auth.userInfo?.user.userId)
 const summary = ref({ todo: 0, accept: 0, completed: 0 })
@@ -414,10 +416,14 @@ function canCancel(task: DutyAssuranceTask) {
   return canAssign.value && !['COMPLETED', 'CANCELLED'].includes(task.status)
 }
 
+function canDeleteTask(task: DutyAssuranceTask) {
+  return canDelete.value && ['ASSIGNED', 'CANCELLED'].includes(task.status)
+}
+
 /** 行内「更多」菜单是否还有可执行项 */
 function hasRowMoreActions(task: DutyAssuranceTask) {
   if (['COMPLETED', 'CANCELLED'].includes(task.status)) return false
-  if (task.status === 'ASSIGNED') return canEdit(task) || canCancel(task)
+  if (task.status === 'ASSIGNED') return canEdit(task) || canCancel(task) || canDeleteTask(task)
   if (['IN_PROGRESS', 'RETURNED'].includes(task.status)) {
     return canReassign(task) || (task.status === 'RETURNED' && canEdit(task)) || canCancel(task)
   }
@@ -429,6 +435,7 @@ function handleMoreCommand(command: string, task: DutyAssuranceTask) {
   if (command === 'assign') openAssign(task)
   else if (command === 'edit') openEdit(task)
   else if (command === 'cancel') void cancelTask(task)
+  else if (command === 'delete') void deleteTask(task)
 }
 
 /** 「开始办理」一键直达：不再弹说明输入框 */
@@ -569,6 +576,36 @@ async function cancelTask(task: DutyAssuranceTask) {
     const result = await actDutyAssurance(task.taskId, { action: 'CANCEL', remark: reason })
     if (detailVisible.value && detail.value?.task.taskId === task.taskId) detail.value = result
     ElMessage.success('任务已取消')
+    await load()
+  } catch {
+    /* 统一提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function deleteTask(task: DutyAssuranceTask) {
+  if (submitting.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除保障任务「${task.title}」？删除后将无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  submitting.value = true
+  try {
+    await deleteDutyAssurance(task.taskId)
+    if (detailVisible.value && detail.value?.task.taskId === task.taskId) {
+      detailVisible.value = false
+      detail.value = undefined
+    }
+    if (rows.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    ElMessage.success('保障任务已删除')
     await load()
   } catch {
     /* 统一提示 */
@@ -776,6 +813,13 @@ function canUploadAttachment(task: DutyAssuranceTask) {
               @click="openAction('ACCEPT', row)"
               >验收</el-button
             >
+            <el-button
+              v-else-if="row.status === 'CANCELLED' && canDeleteTask(row)"
+              link
+              type="danger"
+              @click="deleteTask(row)"
+              >删除</el-button
+            >
             <el-dropdown
               v-if="hasRowMoreActions(row)"
               trigger="click"
@@ -798,6 +842,9 @@ function canUploadAttachment(task: DutyAssuranceTask) {
                   >
                   <el-dropdown-item v-if="canCancel(row)" command="cancel"
                     >取消任务</el-dropdown-item
+                  >
+                  <el-dropdown-item v-if="canDeleteTask(row)" command="delete" divided
+                    >删除</el-dropdown-item
                   >
                 </el-dropdown-menu>
               </template>
@@ -1006,6 +1053,14 @@ function canUploadAttachment(task: DutyAssuranceTask) {
             :disabled="submitting"
             @click="cancelTask(detail.task)"
             >取消任务</el-button
+          >
+          <el-button
+            v-if="canDeleteTask(detail.task)"
+            type="danger"
+            text
+            :disabled="submitting"
+            @click="deleteTask(detail.task)"
+            >删除任务</el-button
           >
         </div>
         <div class="footer-right">

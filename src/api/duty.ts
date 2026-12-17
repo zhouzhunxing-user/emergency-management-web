@@ -163,6 +163,10 @@ export function ignoreDutyCall(callId: number, remark?: string) {
   return request.post<void>(`/emgDutyCall/${callId}/ignore`, remark ? { remark } : {})
 }
 
+export function deleteDutyCall(callId: number) {
+  return request.delete<void>(`/emgDutyCall/${callId}`)
+}
+
 export function listDutyPatrolTasks(params: {
   date?: string
   taskStatus?: string
@@ -213,6 +217,10 @@ export function assignDutyPatrolTask(taskId: number, data: DutyPatrolAssignReque
 
 export function getDutyPatrolStats() {
   return request.get<DutyPatrolStats>('/emgDutyPatrol/stats')
+}
+
+export function deleteDutyPatrol(taskId: number) {
+  return request.delete<void>(`/emgDutyPatrol/${taskId}`)
 }
 
 export function pageDutyHandovers(data: DutyHandoverQueryRequest) {
@@ -374,4 +382,8 @@ export function actDutyTransfer(
   },
 ) {
   return request.post<DutyTransferDetail>(`/emgDutyTransfer/${id}/actions`, data)
+}
+
+export function deleteDutyTransfer(id: number) {
+  return request.delete<void>(`/emgDutyTransfer/${id}`)
 }

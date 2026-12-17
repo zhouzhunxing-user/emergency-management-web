@@ -7,6 +7,7 @@ import {
   assignDutyPatrolTask,
   completeDutyPatrolTask,
   createDutyPatrolTask,
+  deleteDutyPatrol,
   downloadDutyPatrolAttachment,
   getDutyAssigneeOptions,
   getDutyHandoverShiftContext,
@@ -206,6 +207,12 @@ const canAssign = computed(
 const canReview = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:review'),
 )
+const canDelete = computed(
+  () => !authStore.readOnly && authStore.hasPermission('emg:duty:patrol:delete'),
+)
+function canDeleteTask(task: DutyPatrolTask) {
+  return canDelete.value && task.taskStatus === 'TODO' && !task.recordId
+}
 
 onMounted(async () => {
   if (route.query.review === '1') statusFilter.value = 'PLAN_PENDING'
@@ -752,6 +759,36 @@ async function openStats() {
     statsLoading.value = false
   }
 }
+
+async function removeTask(task: DutyPatrolTask) {
+  if (submitting.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除巡查任务「${task.pointName}」？删除后将无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  submitting.value = true
+  try {
+    await deleteDutyPatrol(task.taskId)
+    if (resultVisible.value && detailTask.value?.taskId === task.taskId) {
+      resultVisible.value = false
+      detailTask.value = undefined
+    }
+    ElMessage.success('已删除巡查任务')
+    await loadTasks()
+    if (statsVisible.value || stats.value) {
+      stats.value = await getDutyPatrolStats().catch(() => stats.value)
+    }
+  } catch {
+    /* 统一提示 */
+  } finally {
+    submitting.value = false
+  }
+}
 </script>
 
 <template>
@@ -995,6 +1032,14 @@ async function openStats() {
                 :icon="View"
                 @click="viewRecord(row.recordId)"
                 >查看记录</el-button
+              >
+              <el-button
+                v-if="canDeleteTask(row)"
+                link
+                type="danger"
+                size="small"
+                @click="removeTask(row)"
+                >删除</el-button
               >
               <span v-if="row.taskStatus === 'ACCEPTED' && !row.recordId" class="muted"
                 >已验收</span
@@ -1257,6 +1302,14 @@ async function openStats() {
             >发现异常请点击「发现异常」自动生成值守记录</span
           >
           <div class="footer-actions">
+            <el-button
+              v-if="detailTask && canDeleteTask(detailTask)"
+              type="danger"
+              text
+              :disabled="submitting"
+              @click="removeTask(detailTask)"
+              >删除任务</el-button
+            >
             <el-button @click="resultVisible = false">关闭</el-button>
             <template v-if="detailTask?.reviewable && canReview">
               <el-button type="warning" plain :disabled="submitting" @click="decide('RETURNED')"

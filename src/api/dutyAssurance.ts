@@ -72,3 +72,7 @@ export function uploadDutyAssuranceAttachment(id: number, file: File) {
 export function downloadDutyAssuranceAttachment(id: number) {
   return request.download(`/emgDutyAssurance/attachment/${id}/download`)
 }
+
+export function deleteDutyAssurance(id: number) {
+  return request.delete<void>(`/emgDutyAssurance/${id}`)
+}
