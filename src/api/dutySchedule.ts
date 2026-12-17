@@ -105,3 +105,7 @@ export function publishDutySchedule(scheduleId: number) {
 export function withdrawDutySchedule(scheduleId: number) {
   return request.post<void>(`/emgDutySchedule/${scheduleId}/withdraw`)
 }
+
+export function deleteDutySchedule(scheduleId: number) {
+  return request.delete<void>(`/emgDutySchedule/${scheduleId}`)
+}

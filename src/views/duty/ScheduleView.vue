@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUp,
   CircleCheck,
+  Delete,
   Download,
   Lock,
   MagicStick,
@@ -15,6 +16,7 @@ import {
 } from '@element-plus/icons-vue'
 import {
   adjustDutySchedule,
+  deleteDutySchedule,
   generateDutySchedule,
   getDutyLeaderCandidates,
   getDutySchedule,
@@ -98,7 +100,7 @@ const SCHEDULE_TEMPLATES: ScheduleTemplateSpec[] = [
   {
     key: 'FOUR_THREE',
     label: '四班三倒（推荐）',
-    desc: '3个班次 × 4个班组，连值2天、轮休2天',
+    desc: '3个班次 × 4个班组，每班连值2天、每轮休2天',
     shifts: 3,
     groups: 4,
     days: 2,
@@ -187,6 +189,7 @@ const loading = ref(false)
 const metaLoading = ref(false)
 const checking = ref(false)
 const publishing = ref(false)
+const deleting = ref(false)
 const selectedDayIndex = ref<number>()
 const flashDayIndex = ref<number>()
 
@@ -220,6 +223,7 @@ const generateInherit = ref(true)
 const generatePreviewLoading = ref(false)
 const generatePreview = ref<DutySchedulePreview | null>(null)
 const generatePreviewExpanded = ref(false)
+const generateAdvancedOpen = ref(false)
 const groupOrder = ref<number[]>([])
 
 const allShiftDefinitions = computed<ShiftDefinition[]>(() =>
@@ -352,6 +356,20 @@ const generateTemplateMismatch = computed(() => {
 const generateRestHint = computed(() => {
   const surplus = selectedGenerateGroups.value.length - selectedGenerateShifts.value.length
   return surplus > 0 ? `班组多于班次，每天自动安排 ${surplus} 个班组轮休` : ''
+})
+const hasLockedPastDays = computed(() =>
+  (schedule.value?.cells || []).some((cell) => cell.dutyDate < todayText.value),
+)
+const generateSummaryText = computed(() => {
+  const group = selectedGenerateGroups.value.find((item) => item.groupId === generateForm.startGroupId)
+  const shift = selectedGenerateShifts.value.find((item) => item.shiftId === generateForm.startShiftId)
+  const turnText = generateForm.daysPerTurn === 0 ? '整月固定不轮转' : `每班连值 ${generateForm.daysPerTurn} 天`
+  const dirText = generateForm.daysPerTurn === 0 ? '' : (generateForm.direction === 'BACKWARD' ? ' · 逆轮回退' : ' · 正轮推进')
+  const startText = group && shift ? ` · 从 ${group.groupName}（${shift.label}）开始` : ''
+  const offsetText = generateForm.daysPerTurn > 0 && generateForm.initialTurnOffset > 0
+    ? `（已连值 ${generateForm.initialTurnOffset} 天）`
+    : ''
+  return `${turnText}${dirText}${startText}${offsetText}`
 })
 const generatePreviewRows = computed(() => {
   const days = generatePreview.value?.days || []
@@ -959,6 +977,29 @@ async function publishSchedule() {
   }
 }
 
+async function deleteSchedule() {
+  if (!schedule.value || published.value || deleting.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除 ${formatMonth(activeMonth.value)} 的排班草稿？删除后可重新生成。`,
+      '删除草稿确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    await deleteDutySchedule(schedule.value.scheduleId)
+    ElMessage.success('排班草稿已删除')
+    await loadSchedule()
+  } catch {
+    return
+  } finally {
+    deleting.value = false
+  }
+}
+
 function openGenerate() {
   if (schedule.value?.status === 'PUBLISHED') {
     ElMessage.warning('已发布月份不能重新生成，请使用临时调班或先撤回草稿')
@@ -971,6 +1012,7 @@ function openGenerate() {
   generateStep.value = 0
   generatePreview.value = null
   generatePreviewExpanded.value = false
+  generateAdvancedOpen.value = false
   generateForm.scheduleMonth = activeMonth.value
   generateForm.groupIds = meta.value.groups.map((group) => group.groupId)
   generateForm.shiftIds = meta.value.shifts.map((shift) => shift.shiftId)
@@ -1039,7 +1081,11 @@ function toggleInherit(value: boolean) {
 
 function applyGenerateTemplate(key: ScheduleTemplateKey) {
   generateForm.template = key
-  if (key === 'CUSTOM') return
+  if (key === 'CUSTOM') {
+    generateAdvancedOpen.value = true
+    return
+  }
+  generateAdvancedOpen.value = false
   const spec = SCHEDULE_TEMPLATES.find((item) => item.key === key)
   if (!spec) return
   const shiftIds = allShiftDefinitions.value.map((shift) => shift.shiftId)
@@ -1318,6 +1364,16 @@ function groupMemberCount(groupId: number) {
             :icon="Refresh"
             @click="openLogs()"
             >{{ schedule.changeCount ? `变更记录（含 ${schedule.changeCount} 次调班）` : '变更记录' }}</el-button
+          >
+          <el-button
+            v-if="schedule && !published && !authStore.readOnly && !isHistoryMonth && !hasLockedPastDays"
+            v-permission="'emg:duty:schedule:edit'"
+            type="danger"
+            plain
+            :icon="Delete"
+            :loading="deleting"
+            @click="deleteSchedule"
+            >删除草稿</el-button
           >
           <el-button
             v-if="!authStore.readOnly && !isHistoryMonth && !published"
@@ -2150,7 +2206,7 @@ function groupMemberCount(groupId: number) {
                 type="button"
                 class="template-card"
                 :class="{ 'is-selected': generateForm.template === 'CUSTOM' }"
-                @click="generateForm.template = 'CUSTOM'"
+                @click="applyGenerateTemplate('CUSTOM')"
               >
                 <strong>自定义</strong>
                 <small>自行设置连值天数与轮转方向</small>
@@ -2164,85 +2220,105 @@ function groupMemberCount(groupId: number) {
               show-icon
               :title="generateTemplateMismatch"
             />
-            <div class="rotation-grid">
-              <div class="rotation-params">
-                <span class="param-label">每班连值</span>
-                <el-input-number
-                  v-model="generateForm.daysPerTurn"
-                  :min="0"
-                  :max="31"
-                  size="small"
-                  :disabled="generateForm.template === 'FIXED'"
-                />
-                <span class="param-unit">天（0 = 整月固定不轮转）</span>
-                <el-radio-group
-                  v-if="generateForm.daysPerTurn > 0 && selectedGenerateShifts.length >= 2"
-                  v-model="generateForm.direction"
-                  size="small"
-                >
-                  <el-radio-button value="FORWARD">正轮（顺时间推进，换班休整 ≥ 24h）</el-radio-button>
-                  <el-radio-button value="BACKWARD">逆轮（逆时间回退）</el-radio-button>
-                </el-radio-group>
-              </div>
-              <div class="rotation-selects">
-                <el-select v-model="generateForm.startGroupId" placeholder="起始班组">
-                  <el-option
-                    v-for="group in selectedGenerateGroups"
-                    :key="group.groupId"
-                    :label="group.groupName"
-                    :value="group.groupId"
-                  />
-                </el-select>
-                <el-select v-model="generateForm.startShiftId" placeholder="起始班次">
-                  <el-option
-                    v-for="shift in selectedGenerateShifts"
-                    :key="shift.shiftId"
-                    :label="shift.label"
-                    :value="shift.shiftId"
-                  />
-                </el-select>
-                <el-input-number
-                  v-if="generateForm.daysPerTurn > 0"
-                  v-model="generateForm.initialTurnOffset"
-                  :min="0"
-                  :max="Math.max(0, generateForm.daysPerTurn - 1)"
-                  size="small"
-                  controls-position="right"
-                />
-              </div>
+            <div class="advanced-toggle-bar">
+              <span class="advanced-summary">{{ generateSummaryText }}</span>
+              <el-button
+                text
+                type="primary"
+                size="small"
+                @click="generateAdvancedOpen = !generateAdvancedOpen"
+              >
+                {{ generateAdvancedOpen ? '收起高级设置' : '高级设置（连值、方向、起始与顺序）' }}
+                <el-icon class="el-icon--right">
+                  <ArrowUp v-if="generateAdvancedOpen" />
+                  <ArrowDown v-else />
+                </el-icon>
+              </el-button>
             </div>
-            <p class="rest-hint">
-              轮转按班次真实起止时间计算，与页面列顺序无关；
-              <template v-if="generateForm.initialTurnOffset > 0">
-                当前为承接上月第 {{ generateForm.initialTurnOffset + 1 }} 天，满 {{ generateForm.daysPerTurn }} 天后换班。
-              </template>
-              <template v-else>每 {{ generateForm.daysPerTurn || '整月' }} 天换一轮。</template>
-            </p>
             <p v-if="generateRestHint" class="rest-hint">{{ generateRestHint }}</p>
-            <div class="rotation-order">
-              <span class="order-label">轮转顺序</span>
-              <div class="order-list">
-                <div
-                  v-for="(group, index) in selectedGenerateGroups"
-                  :key="group.groupId"
-                  class="order-item"
-                >
-                  <span class="order-index">{{ index + 1 }}</span>
-                  <span class="order-name">{{ group.groupName }}</span>
-                  <el-button
-                    text
+            <div v-if="generateAdvancedOpen" class="advanced-panel">
+              <div class="rotation-grid">
+                <div class="rotation-params">
+                  <span class="param-label">每班连值</span>
+                  <el-input-number
+                    v-model="generateForm.daysPerTurn"
+                    :min="0"
+                    :max="31"
                     size="small"
-                    :icon="ArrowUp"
-                    :disabled="index === 0"
-                    @click="moveGroup(group.groupId, -1)"
+                    :disabled="generateForm.template === 'FIXED'"
                   />
-                  <el-button
-                    text
+                  <span class="param-unit">天（0 = 整月固定不轮转）</span>
+                  <el-radio-group
+                    v-if="generateForm.daysPerTurn > 0 && selectedGenerateShifts.length >= 2"
+                    v-model="generateForm.direction"
                     size="small"
-                    :icon="ArrowDown"
-                    :disabled="index === selectedGenerateGroups.length - 1"
-                    @click="moveGroup(group.groupId, 1)"
-                  />
+                  >
+                    <el-radio-button value="FORWARD">正轮（按物理时间顺推，换班休整 ≥ 24h）</el-radio-button>
+                    <el-radio-button value="BACKWARD">逆轮（逆时间回退）</el-radio-button>
+                  </el-radio-group>
+                </div>
+                <div class="rotation-selects">
+                  <el-select v-model="generateForm.startGroupId" placeholder="起始班组">
+                    <el-option
+                      v-for="group in selectedGenerateGroups"
+                      :key="group.groupId"
+                      :label="group.groupName"
+                      :value="group.groupId"
+                    />
+                  </el-select>
+                  <el-select v-model="generateForm.startShiftId" placeholder="起始班次">
+                    <el-option
+                      v-for="shift in selectedGenerateShifts"
+                      :key="shift.shiftId"
+                      :label="shift.label"
+                      :value="shift.shiftId"
+                    />
+                  </el-select>
+                  <div v-if="generateForm.daysPerTurn > 0" class="offset-field">
+                    <span class="param-label">上月末已连值</span>
+                    <el-input-number
+                      v-model="generateForm.initialTurnOffset"
+                      :min="0"
+                      :max="Math.max(0, generateForm.daysPerTurn - 1)"
+                      size="small"
+                      controls-position="right"
+                    />
+                    <span class="param-unit">天</span>
+                  </div>
+                </div>
+              </div>
+              <p class="rest-hint">
+                轮转按班次真实起止时间计算（避免中班接夜班连轴转），与页面列顺序无关；
+                <template v-if="generateForm.initialTurnOffset > 0">
+                  当前为承接上月第 {{ generateForm.initialTurnOffset + 1 }} 天，满 {{ generateForm.daysPerTurn }} 天后换班。
+                </template>
+                <template v-else>每 {{ generateForm.daysPerTurn || '整月' }} 天换一轮。</template>
+              </p>
+              <div class="rotation-order">
+                <span class="order-label">轮转顺序</span>
+                <div class="order-list">
+                  <div
+                    v-for="(group, index) in selectedGenerateGroups"
+                    :key="group.groupId"
+                    class="order-item"
+                  >
+                    <span class="order-index">{{ index + 1 }}</span>
+                    <span class="order-name">{{ group.groupName }}</span>
+                    <el-button
+                      text
+                      size="small"
+                      :icon="ArrowUp"
+                      :disabled="index === 0"
+                      @click="moveGroup(group.groupId, -1)"
+                    />
+                    <el-button
+                      text
+                      size="small"
+                      :icon="ArrowDown"
+                      :disabled="index === selectedGenerateGroups.length - 1"
+                      @click="moveGroup(group.groupId, 1)"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -3412,6 +3488,32 @@ function groupMemberCount(groupId: number) {
   color: var(--text-secondary);
 }
 
+.advanced-toggle-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--bg-subtle, #f8fafc);
+}
+
+.advanced-summary {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.advanced-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
 .rotation-grid {
   display: flex;
   flex-wrap: wrap;
@@ -3422,11 +3524,19 @@ function groupMemberCount(groupId: number) {
 
 .rotation-selects {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .rotation-selects .el-select {
   width: 150px;
+}
+
+.offset-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .rotation-order {
