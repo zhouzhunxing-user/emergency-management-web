@@ -11,13 +11,14 @@ export type DutyRecordType =
   | 'SHIFT_LOG'
   | 'ASSURANCE_TASK'
 /**
- * 事项来源。ASSURANCE / TRANSFER / DOCUMENT 为交接班自动汇总的跨业务事项来源，
- * 只出现在交接单里，不会写进信息记录主表。
+ * 事项来源。CUSTOMER / TRANSFER / ASSURANCE 由对应业务模块实时同步到信息记录总账本；
+ * COMPLAINT / CALL / DOCUMENT 为交接班自动汇总来源。
  */
 export type DutySourceType =
   | 'MANUAL'
   | 'VOICE'
   | 'CUSTOMER'
+  | 'COMPLAINT'
   | 'PATROL'
   | 'SYSTEM'
   | 'ASSURANCE'

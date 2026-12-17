@@ -139,12 +139,40 @@ watch(actionResolve, (value) => {
   if (value) actionProgress.value = 100
 })
 
+function openDetailById(taskId: number) {
+  detailVisible.value = true
+  detailLoading.value = true
+  void getDutyAssurance(taskId)
+    .then((res) => {
+      detail.value = res
+    })
+    .catch(() => {
+      detail.value = undefined
+      detailVisible.value = false
+    })
+    .finally(() => {
+      detailLoading.value = false
+    })
+}
+
+watch(
+  () => route.query.taskId,
+  (value) => {
+    const id = Number(value)
+    if (Number.isSafeInteger(id) && id > 0) openDetailById(id)
+  },
+)
+
 onMounted(() => {
   const scope = String(route.query.scope || '')
   if (scope === 'todo') query.todo = true
   if (scope === 'accept') query.status = 'PENDING_ACCEPT'
   void load()
   void loadUsers()
+  const taskId = Number(route.query.taskId)
+  if (Number.isSafeInteger(taskId) && taskId > 0) {
+    openDetailById(taskId)
+  }
 })
 
 watch(

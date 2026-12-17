@@ -10,8 +10,8 @@ import type { DutyTransferCandidate, DutyTransferDetail, DutyTransferStatus, Dut
 
 /** 工作台「转接咨诉待审批 / 待办理」直达时带过来的初始筛选 */
 const props = withDefaults(
-  defineProps<{ initialStatus?: string; initialMine?: boolean }>(),
-  { initialStatus: '', initialMine: false },
+  defineProps<{ initialStatus?: string; initialMine?: boolean; taskId?: number }>(),
+  { initialStatus: '', initialMine: false, taskId: undefined },
 )
 
 const auth = useAuthStore()
@@ -120,10 +120,14 @@ async function submitCreate() {
   try { await createDutyTransfer({ callId: form.callId, taskType: form.taskType, title: form.title.trim(), description: form.description.trim(), priority: form.priority, dueAt: form.dueAt, assigneeId: form.assigneeId }); ElMessage.success('转接任务已提交审批'); createVisible.value = false; await load() }
   finally { createLoading.value = false }
 }
-async function openDetail(task: DutyTransferTask) {
+async function openDetailById(taskId: number) {
   detailVisible.value = true; detailLoading.value = true
-  try { detail.value = await getDutyTransfer(task.taskId) }
+  try { detail.value = await getDutyTransfer(taskId) }
+  catch { detail.value = undefined; detailVisible.value = false }
   finally { detailLoading.value = false }
+}
+async function openDetail(task: DutyTransferTask) {
+  await openDetailById(task.taskId)
 }
 function availableActions(task: DutyTransferTask) {
   const actions: string[] = []
@@ -241,7 +245,18 @@ watch(
     void load()
   },
 )
-onMounted(() => { void load() })
+watch(
+  () => props.taskId,
+  (id) => {
+    if (id && id > 0) void openDetailById(id)
+  },
+)
+onMounted(() => {
+  void load()
+  if (props.taskId && props.taskId > 0) {
+    void openDetailById(props.taskId)
+  }
+})
 // 供通信受理页签内嵌与一键转接时外部调用
 defineExpose({ openCreate })
 </script>

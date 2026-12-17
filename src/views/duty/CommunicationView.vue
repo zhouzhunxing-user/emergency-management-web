@@ -67,6 +67,10 @@ const complaintId = computed(() => {
   const value = Number(route.query.complaintId)
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 })
+const transferTaskId = computed(() => {
+  const value = Number(route.query.taskId)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+})
 const range = ref<[string, string]>([daysAgo(29), today()])
 const keywordInput = ref('')
 const keyword = ref('')
@@ -175,13 +179,22 @@ onMounted(() => {
   const tabQuery = String(route.query.tab || '')
   // 兼容旧链接：?tab=CUSTOMER 归并到客服工单；带 complaintId 直接落到客服工单
   const mapped =
-    complaintId.value !== undefined ? 'COMPLAINTS' : tabQuery === 'CUSTOMER' ? 'COMPLAINTS' : tabQuery
+    complaintId.value !== undefined
+      ? 'COMPLAINTS'
+      : transferTaskId.value !== undefined
+        ? 'TRANSFER'
+        : tabQuery === 'CUSTOMER'
+          ? 'COMPLAINTS'
+          : tabQuery
   if (canViewCalls.value && route.query.callStatus) {
     callStatus.value = String(route.query.callStatus)
   }
   if (allowedTabs.value.includes(mapped as CommTab)) {
     tab.value = mapped as CommTab
   } else {
+    if (mapped === 'COMPLAINTS' || mapped === 'TRANSFER') {
+      ElMessage.warning('当前账号没有该业务模块的查看权限')
+    }
     tab.value = allowedTabs.value[0] || 'VOICE'
   }
   changeTab()
@@ -201,8 +214,26 @@ watch(
   () => route.query.complaintId,
   (value) => {
     const id = Number(value)
-    if (!Number.isSafeInteger(id) || id <= 0 || !canViewComplaints.value) return
+    if (!Number.isSafeInteger(id) || id <= 0) return
+    if (!canViewComplaints.value) {
+      ElMessage.warning('当前账号没有投诉工单的查看权限')
+      return
+    }
     tab.value = 'COMPLAINTS'
+    changeTab()
+  },
+)
+
+watch(
+  () => route.query.taskId,
+  (value) => {
+    const id = Number(value)
+    if (!Number.isSafeInteger(id) || id <= 0) return
+    if (!canViewTransfers.value) {
+      ElMessage.warning('当前账号没有转接咨诉的查看权限')
+      return
+    }
+    tab.value = 'TRANSFER'
     changeTab()
   },
 )
@@ -739,13 +770,11 @@ function openRegister(call?: DutyCall) {
   activeCall.value = call
   manual.value = !call
   form.summary = call?.callSummary || ''
-  form.category =
-    call?.eventCategory ??
-    (manual.value && (channelFilter.value || manualForm.channel) === 'CUSTOMER' ? 'COMPLAINT' : 'OTHER')
+  form.category = call?.eventCategory ?? 'OTHER'
   form.assigneeId = undefined
   form.focusFlag = false
   Object.assign(manualForm, {
-    channel: channelFilter.value || 'VOICE',
+    channel: 'VOICE',
     callTime: nowString(),
     callerName: '',
     contactNumber: '',
@@ -768,13 +797,8 @@ async function saveRegister() {
     ElMessage.warning('请填写通话摘要或受理内容')
     return
   }
-  if (
-    isManual &&
-    (!manualForm.callTime ||
-      (!manualForm.contactNumber.trim() &&
-        (manualForm.channel !== 'CUSTOMER' || !manualForm.workOrderNo.trim())))
-  ) {
-    ElMessage.warning('请选择来电时间，并填写来电号码或客服工单号')
+  if (isManual && (!manualForm.callTime || !manualForm.contactNumber.trim())) {
+    ElMessage.warning('请选择来电时间并填写来电号码')
     return
   }
   submitting.value = true
@@ -788,13 +812,9 @@ async function saveRegister() {
     }
     const record = call
       ? await registerDutyCall(call.callId, registration)
-      : await recordManualDutyCall({ ...manualForm, registration })
+      : await recordManualDutyCall({ ...manualForm, channel: 'VOICE', workOrderNo: '', registration })
     if (scope !== authStore.scopeVersion) return
-    ElMessage.success(
-      form.category === 'COMPLAINT'
-        ? '已生成投诉工单并同步信息台账'
-        : `已登记并同步至信息记录（${record.recordNo}）`,
-    )
+    ElMessage.success(`已登记并同步至信息记录（${record.recordNo}）`)
     closeRegister()
     if (isManual) {
       numberDrilldown.value = undefined
@@ -1047,6 +1067,7 @@ function directionTagType(row: DutyCall) {
           ref="transferPanel"
           :initial-status="String(route.query.transferStatus || '')"
           :initial-mine="route.query.transferMine === '1'"
+          :task-id="transferTaskId"
         />
         <DutyDirectoryPanel
           v-else-if="tab === 'DIRECTORY' && canViewDirectory"
@@ -1275,13 +1296,12 @@ function directionTagType(row: DutyCall) {
         <el-form label-position="top">
           <template v-if="manual">
             <p class="auto-fill">
-              补录只保存本地，不向外部系统回传；选择客服转接时可填写可选客服工单号。
+              补录仅保存本地语音来电，不向外部系统回传；客服转办或投诉工单请前往「投诉工单」页签登记。
             </p>
             <div class="form-grid">
               <el-form-item label="来源渠道" required>
-                <el-select v-model="manualForm.channel" class="full-width" @change="form.category = manualForm.channel === 'CUSTOMER' ? 'COMPLAINT' : form.category">
+                <el-select v-model="manualForm.channel" class="full-width" disabled>
                   <el-option label="语音电话" value="VOICE" />
-                  <el-option label="客服转接" value="CUSTOMER" />
                 </el-select>
               </el-form-item>
               <el-form-item label="来电时间（北京时间）" required>
@@ -1295,11 +1315,8 @@ function directionTagType(row: DutyCall) {
               <el-form-item label="来电方"
                 ><el-input v-model="manualForm.callerName" maxlength="100"
               /></el-form-item>
-              <el-form-item label="来电号码" :required="manualForm.channel === 'VOICE'"
+              <el-form-item label="来电号码" required
                 ><el-input v-model="manualForm.contactNumber" maxlength="50"
-              /></el-form-item>
-              <el-form-item v-if="manualForm.channel === 'CUSTOMER'" label="客服工单号（选填）"
-                ><el-input v-model="manualForm.workOrderNo" maxlength="100"
               /></el-form-item>
             </div>
           </template>

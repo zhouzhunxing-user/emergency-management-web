@@ -81,6 +81,14 @@ const TRANSFER_STATUS_LABELS: Record<string, string> = {
   CLOSED: '已闭环',
   CANCELLED: '已取消',
 }
+const COMPLAINT_STATUS_LABELS: Record<string, string> = {
+  ACCEPTED: '已受理',
+  ASSIGNED: '已分派',
+  INVESTIGATING: '核查中',
+  RESOLVED: '待反馈',
+  CLOSED: '已闭环',
+  CANCELLED: '已作废',
+}
 const DOCUMENT_STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
   PENDING_APPROVAL: '待审批',
@@ -471,7 +479,17 @@ function openTrackRecord(row: DutyHandoverTrack) {
     return
   }
   if (row.source === 'TRANSFER') {
-    void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
+    void router.push({
+      path: '/duty/communications',
+      query: row.sourceRefId ? { tab: 'TRANSFER', taskId: String(row.sourceRefId) } : { tab: 'TRANSFER' },
+    })
+    return
+  }
+  if (row.source === 'COMPLAINT') {
+    void router.push({
+      path: '/duty/communications',
+      query: row.sourceRefId ? { tab: 'COMPLAINTS', complaintId: String(row.sourceRefId) } : { tab: 'COMPLAINTS' },
+    })
     return
   }
   if (row.source === 'DOCUMENT') {
@@ -485,7 +503,7 @@ function openTrackRecord(row: DutyHandoverTrack) {
 
 function trackHasSourceJump(row: DutyHandoverTrack) {
   return Boolean(row.recordId) ||
-    ['CALL', 'ASSURANCE', 'TRANSFER', 'DOCUMENT', 'PATROL'].includes(row.source ?? '')
+    ['CALL', 'ASSURANCE', 'TRANSFER', 'COMPLAINT', 'DOCUMENT', 'PATROL'].includes(row.source ?? '')
 }
 
 async function createDraft() {
@@ -926,6 +944,11 @@ function currentStatusText(item: DutyHandoverItem) {
       ? (TRANSFER_STATUS_LABELS[item.currentRecordStatus] ?? item.currentRecordStatus)
       : '关联任务不可用'
   }
+  if (item.source === 'COMPLAINT') {
+    return item.currentRecordStatus
+      ? (COMPLAINT_STATUS_LABELS[item.currentRecordStatus] ?? item.currentRecordStatus)
+      : '关联工单不可用'
+  }
   if (item.source === 'DOCUMENT') {
     return item.currentRecordStatus
       ? (DOCUMENT_STATUS_LABELS[item.currentRecordStatus] ?? item.currentRecordStatus)
@@ -967,7 +990,17 @@ function openRecord(item: DutyHandoverItem) {
     return
   }
   if (item.source === 'TRANSFER') {
-    void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
+    void router.push({
+      path: '/duty/communications',
+      query: item.sourceRefId ? { tab: 'TRANSFER', taskId: String(item.sourceRefId) } : { tab: 'TRANSFER' },
+    })
+    return
+  }
+  if (item.source === 'COMPLAINT') {
+    void router.push({
+      path: '/duty/communications',
+      query: item.sourceRefId ? { tab: 'COMPLAINTS', complaintId: String(item.sourceRefId) } : { tab: 'COMPLAINTS' },
+    })
     return
   }
   if (item.source === 'DOCUMENT') {
@@ -994,6 +1027,7 @@ const handoverGroups = computed(() => {
     { key: 'PATROL', label: '未巡查', count: 0, path: '/duty/patrols' },
     { key: 'ASSURANCE', label: '保障任务', count: 0, path: '/duty/assurance' },
     { key: 'TRANSFER', label: '转接咨诉', count: 0, path: '/duty/communications?tab=TRANSFER' },
+    { key: 'COMPLAINT', label: '投诉工单', count: 0, path: '/duty/communications?tab=COMPLAINTS' },
     {
       key: 'CALL',
       label: '待登记来电',

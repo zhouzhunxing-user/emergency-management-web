@@ -25,6 +25,7 @@ export const SOURCE_OPTIONS = [
   { label: '转接咨诉', value: 'TRANSFER' },
   { label: '收发文', value: 'DOCUMENT' },
   { label: '待登记来电', value: 'CALL' },
+  { label: '投诉工单', value: 'COMPLAINT' },
 ] as const
 
 export const STATUS_OPTIONS = [

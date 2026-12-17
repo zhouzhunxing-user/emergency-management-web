@@ -77,21 +77,12 @@ const documentsPanel = ref<InstanceType<typeof DutyDocumentsPanel>>()
 const viewTab = ref<'records' | 'documents'>('records')
 const documentStatus = ref('')
 const documentAck = ref(false)
-/** 转接咨诉：沟通记录权之外，转办分派/审批/办理权同样可查看列表（已收口到通信受理页） */
-const canViewTransfers = computed(
-  () =>
-    authStore.hasPermission('emg:duty:comm:list') ||
-    authStore.hasPermission('emg:duty:transfer:dispatch') ||
-    authStore.hasPermission('emg:duty:transfer:approve') ||
-    authStore.hasPermission('emg:duty:transfer:work'),
-)
 const canViewDocuments = computed(
   () =>
     authStore.hasPermission('emg:duty:document:list') ||
     authStore.hasPermission('emg:duty:document:approve') ||
     authStore.hasPermission('emg:duty:document:create'),
 )
-const canViewAssurance = computed(() => authStore.hasPermission('emg:duty:assurance:list'))
 const records = ref<DutyRecord[]>([])
 const loading = ref(false)
 const total = ref(0)
@@ -228,11 +219,6 @@ function changeViewTab() {
     void loadSummary()
     void loadCounts()
   }
-}
-
-/** 转接咨诉统一在通信受理页办理，不再在信息记录内嵌抽屉 */
-function goTransfers() {
-  void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
 }
 
 onMounted(() => {
@@ -471,7 +457,10 @@ async function openLinkEvent() {
   linkDialog.value = true
   try {
     const rows = await listPlanEvents()
-    linkEvents.value = rows.filter((item) => item.status !== 'CANCELED')
+    linkEvents.value = sortLinkEventsBySimilarity(
+      rows.filter((item) => item.status !== 'CANCELED'),
+      record,
+    )
   } catch {
     linkEvents.value = []
   }
@@ -876,20 +865,83 @@ function printRecord(record: DutyRecord) {
   }
 }
 
+/** 判断是否属于外置业务模块（投诉工单/转接咨诉/保障任务）的只读镜像记录 */
+function isExternalManaged(record: DutyRecord) {
+  return ['CUSTOMER', 'TRANSFER', 'ASSURANCE'].includes(record.source || '')
+}
+
+/** 根据时间邻近度（±24h）与路段/地点/标题关键词判断是否疑似与外部事件为同一事件 */
+function isSuspectedDuplicateEvent(event: PlanEvent, record: DutyRecord | null | undefined) {
+  if (!record) return false
+  const recordTimeStr = record.happenTime || record.createTime
+  const eventTimeStr = event.occurredAt || event.createTime
+  if (recordTimeStr && eventTimeStr) {
+    const rMs = Date.parse(recordTimeStr.replace(' ', 'T'))
+    const eMs = Date.parse(eventTimeStr.replace(' ', 'T'))
+    if (!Number.isNaN(rMs) && !Number.isNaN(eMs) && Math.abs(rMs - eMs) > 24 * 60 * 60 * 1000) {
+      return false
+    }
+  }
+  const recordHaystack = [record.recordTitle, record.location, record.recordContent]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+  const eventTokens = [event.road, event.region, event.location, event.category]
+    .map((item) => item?.trim().toLowerCase())
+    .filter((item): item is string => Boolean(item && item.length >= 2))
+  if (eventTokens.some((token) => recordHaystack.includes(token))) {
+    return true
+  }
+  const loc = record.location?.trim().toLowerCase()
+  if (loc && loc.length >= 2) {
+    const eventHaystack = [event.title, event.road, event.region, event.location]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+    if (eventHaystack.includes(loc)) return true
+  }
+  return false
+}
+
+function sortLinkEventsBySimilarity(events: PlanEvent[], record: DutyRecord) {
+  return [...events].sort((a, b) => {
+    const aHit = isSuspectedDuplicateEvent(a, record) ? 1 : 0
+    const bHit = isSuspectedDuplicateEvent(b, record) ? 1 : 0
+    if (aHit !== bHit) return bHit - aHit
+    return (b.occurredAt || b.createTime || '').localeCompare(a.occurredAt || a.createTime || '')
+  })
+}
+
+function goPlanGenerate(eventId?: number | null) {
+  if (!eventId) return
+  detailVisible.value = false
+  void router.push({ path: '/plan/generate', query: { eventId: String(eventId) } })
+}
+
 function openSource(record: DutyRecord) {
   detailVisible.value = false
+  const refId = record.sourceRefId ? String(record.sourceRefId) : ''
   switch (record.source) {
     case 'CUSTOMER':
-      void router.push({ path: '/duty/communications', query: { tab: 'COMPLAINTS' } })
+      void router.push({
+        path: '/duty/communications',
+        query: refId ? { tab: 'COMPLAINTS', complaintId: refId } : { tab: 'COMPLAINTS' },
+      })
       return
     case 'TRANSFER':
-      void router.push({ path: '/duty/communications', query: { tab: 'TRANSFER' } })
+      void router.push({
+        path: '/duty/communications',
+        query: refId ? { tab: 'TRANSFER', taskId: refId } : { tab: 'TRANSFER' },
+      })
       return
     case 'DOCUMENT':
       void router.push({ path: '/duty/records', query: { documents: '1' } })
       return
     case 'ASSURANCE':
-      void router.push({ path: '/duty/assurance' })
+      void router.push({
+        path: '/duty/assurance',
+        query: refId ? { taskId: refId } : undefined,
+      })
       return
     case 'PATROL':
       void router.push({ path: '/duty/patrols' })
@@ -930,23 +982,27 @@ function isOpen(record: DutyRecord) {
 }
 
 function canProcess(record: DutyRecord) {
+  if (isExternalManaged(record)) return false
   if (authStore.readOnly || !authStore.hasPermission('emg:duty:record:process')) return false
   if (!isOpen(record)) return false
   return isAdmin.value || isLeader.value || canOperate(record)
 }
 
 function canAssign(record: DutyRecord) {
+  if (isExternalManaged(record)) return false
   if (authStore.readOnly || !authStore.hasPermission('emg:duty:record:assign')) return false
   if (!isOpen(record)) return false
   return isAdmin.value || isLeader.value || canOperate(record)
 }
 
 function canEdit(record: DutyRecord) {
+  if (isExternalManaged(record)) return false
   if (authStore.readOnly || !authStore.hasPermission('emg:duty:record:edit')) return false
   return isOpen(record) && (isAdmin.value || canOperate(record))
 }
 
 function canDelete(record: DutyRecord) {
+  if (isExternalManaged(record)) return false
   if (authStore.readOnly || !authStore.hasPermission('emg:duty:record:delete')) return false
   return isOpen(record) && !record.sourceRefId && record.reviewStatus !== 'RETURNED' && (isAdmin.value || canOperate(record))
 }
@@ -960,6 +1016,7 @@ function canFocus(record: DutyRecord) {
 }
 
 function canReview(record: DutyRecord) {
+  if (isExternalManaged(record)) return false
   return (
     !authStore.readOnly &&
     authStore.hasPermission('emg:duty:record:review') &&
@@ -989,14 +1046,6 @@ function canOperate(record: DutyRecord) {
     return record.assigneeId === currentUserId.value
   }
   return isMine(record)
-}
-
-function isTaskOverdue(record: DutyRecord) {
-  if (record.recordType !== 'ASSURANCE_TASK' || !['PENDING', 'PROCESSING', 'PENDING_REVIEW'].includes(record.recordStatus || '')) {
-    return false
-  }
-  const deadline = record.extraFields?.taskDeadline
-  return Boolean(deadline && !Number.isNaN(Date.parse(deadline.replace(' ', 'T'))) && Date.parse(deadline.replace(' ', 'T')) < Date.now())
 }
 
 function statusStep(record: DutyRecord) {
@@ -1108,23 +1157,6 @@ function formatFileSize(size: number) {
             @click.stop="openCreate(item.value)"
             >+</span
           >
-        </button>
-        <div class="rail-sep">其他登记</div>
-        <button
-          v-if="canViewTransfers"
-          type="button"
-          class="rail-row"
-          @click="goTransfers()"
-        >
-          <span class="rn">转接咨诉</span><b>›</b>
-        </button>
-        <button
-          v-if="canViewAssurance"
-          type="button"
-          class="rail-row"
-          @click="router.push('/duty/assurance')"
-        >
-          <span class="rn">保障任务</span><b>›</b>
         </button>
         <div class="rail-sep">待办</div>
         <button type="button" class="rail-row" :class="{ on: openOnly }" @click="pickOpen">
@@ -1240,7 +1272,6 @@ function formatFileSize(size: number) {
                     退回整改
                   </el-tag>
                   <el-tag v-if="record.focusFlag" size="small" type="warning" effect="light">关注</el-tag>
-                  <el-tag v-if="isTaskOverdue(record)" size="small" type="danger" effect="light">逾期</el-tag>
                   <span class="ev-no">{{ record.recordNo }}</span>
                 </div>
                 <h3>{{ record.recordTitle }}</h3>
@@ -1251,13 +1282,26 @@ function formatFileSize(size: number) {
                   </span>
                   <span v-if="record.location">{{ record.location }}</span>
                   <span v-if="record.sourceNo">来源 {{ record.sourceNo }}</span>
-                  <span v-if="record.recordType === 'ASSURANCE_TASK' && record.extraFields?.taskDeadline">
-                    时限 {{ record.extraFields.taskDeadline }}
-                  </span>
                 </div>
               </div>
               <div class="ev-ops" @click.stop>
                 <button type="button" class="link" @click="openDetail(record.recordId)">查看</button>
+                <button
+                  v-if="isExternalManaged(record)"
+                  type="button"
+                  class="link warn"
+                  @click="openSource(record)"
+                >
+                  前往办理
+                </button>
+                <button
+                  v-if="record.eventId"
+                  type="button"
+                  class="link"
+                  @click="goPlanGenerate(record.eventId)"
+                >
+                  预案推送
+                </button>
                 <button v-if="canEdit(record)" type="button" class="link" @click="openEdit(record)">编辑</button>
                 <button v-if="canProcess(record)" type="button" class="link warn" @click="openProcess(record)">
                   处理
@@ -1358,34 +1402,6 @@ function formatFileSize(size: number) {
             <el-switch v-model="form.focusFlag" />
           </el-form-item>
         </div>
-        <div v-if="form.type === 'ASSURANCE_TASK'" class="type-fields">
-          <el-form-item label="任务类别" required>
-            <el-input v-model="form.extraFields.taskCategory" maxlength="60" placeholder="如设备保障、会务保障、应急物资" />
-          </el-form-item>
-          <div class="app-form-grid-2">
-            <el-form-item label="优先级" required>
-              <el-select v-model="form.extraFields.taskPriority" class="full-width" placeholder="选择任务优先级">
-                <el-option label="紧急" value="URGENT" />
-                <el-option label="高" value="HIGH" />
-                <el-option label="普通" value="NORMAL" />
-                <el-option label="低" value="LOW" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="要求完成时间" required>
-              <el-date-picker
-                v-model="form.extraFields.taskDeadline"
-                type="datetime"
-                value-format="YYYY-MM-DD HH:mm:ss"
-                format="YYYY-MM-DD HH:mm"
-                placeholder="选择日期时间"
-                style="width: 100%"
-              />
-            </el-form-item>
-          </div>
-          <el-form-item label="验收标准" required>
-            <el-input v-model="form.extraFields.taskAcceptanceCriteria" type="textarea" :rows="2" maxlength="1000" placeholder="明确可核验的交付标准" />
-          </el-form-item>
-        </div>
         <div v-if="currentTypeFields.length" class="type-fields">
           <el-form-item v-for="field in currentTypeFields" :key="field.key" :label="field.label">
             <el-input v-model="form.extraFields[field.key]" :placeholder="field.placeholder" />
@@ -1453,6 +1469,14 @@ function formatFileSize(size: number) {
               <el-tag v-if="detailRecord.eventNo" type="success" effect="plain">
                 事件 {{ detailRecord.eventNo }}
               </el-tag>
+              <el-button
+                v-if="detailRecord.eventId"
+                size="small"
+                type="primary"
+                plain
+                @click="goPlanGenerate(detailRecord.eventId)"
+                >去匹配预案并推送</el-button
+              >
               <el-button
                 v-if="canLinkEvent && !detailRecord.eventId && detailRecord.recordStatus !== 'ARCHIVED'"
                 size="small"
@@ -1623,6 +1647,12 @@ function formatFileSize(size: number) {
             >归档</el-button
           >
           <el-button
+            v-if="isExternalManaged(detailRecord)"
+            type="primary"
+            @click="openSource(detailRecord)"
+            >前往原模块办理</el-button
+          >
+          <el-button
             v-if="canProcess(detailRecord)"
             type="primary"
             @click="openProcess(detailRecord)"
@@ -1653,7 +1683,22 @@ function formatFileSize(size: number) {
                 :key="item.eventId"
                 :label="`${item.eventNo} ${item.title}`"
                 :value="item.eventId"
-              />
+              >
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                  <span>{{ item.eventNo }} {{ item.title }}</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--el-text-color-secondary)">
+                    <el-tag
+                      v-if="isSuspectedDuplicateEvent(item, detailRecord)"
+                      size="small"
+                      type="warning"
+                      effect="light"
+                    >
+                      疑似同一事件
+                    </el-tag>
+                    <span v-if="item.sourceSystem">{{ item.sourceSystem }}</span>
+                  </span>
+                </div>
+              </el-option>
             </el-select>
             <div v-if="!linkEvents.length" class="link-empty">
               暂无可关联事件，可切换为“登记为新事件”。
