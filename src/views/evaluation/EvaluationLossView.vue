@@ -14,6 +14,8 @@ import {
   confirmEvalTask,
   confirmEvalLoss,
   confirmEvalReward,
+  deleteEvalReward,
+  deleteEvalTask,
   generateEvalReport,
   getEvalEffectSummary,
   getEvalLossDetail,
@@ -704,6 +706,23 @@ async function cancelTask() {
   }
 }
 
+async function removeTask() {
+  if (!selectedId.value) return
+  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteEvalTask(selectedId.value)
+    selectedId.value = undefined
+    detail.value = null
+    ElMessage.success('评估任务已删除')
+    await loadTasks()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function replayChanged() {
   if (!selectedId.value) return
   await loadDetail()
@@ -852,6 +871,23 @@ async function confirmReward(reward: EvalReward) {
   }
 }
 
+async function removeReward(reward: EvalReward) {
+  if (!reward.rewardId) return
+  const confirmed = await ElMessageBox.confirm(
+    `确定删除待确认的${REWARD_KIND_LABELS[reward.kind] || '建议'}「${reward.targetName}」吗？`,
+    '删除建议',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteEvalReward(reward.rewardId)
+    ElMessage.success('建议已删除')
+    await loadDetail()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 function openAdjust(reward: EvalReward) {
   if (!reward.rewardId) return
   adjustForm.rewardId = reward.rewardId
@@ -973,6 +1009,14 @@ async function submitCreateEventTask() {
             @click="cancelTask"
           >
             取消任务
+          </el-button>
+          <el-button
+            v-if="canConfirm && !readOnly && detail.task.status === 'CANCELLED'"
+            type="danger"
+            plain
+            @click="removeTask"
+          >
+            删除任务
           </el-button>
           <el-button
             v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
@@ -1396,6 +1440,14 @@ async function submitCreateEventTask() {
                       @click="openEditReward(item)"
                     >
                       编辑
+                    </el-button>
+                    <el-button
+                      v-if="canRewardEdit && rewardEditable && item.status === 'PENDING'"
+                      link
+                      type="danger"
+                      @click="removeReward(item)"
+                    >
+                      删除
                     </el-button>
                     <el-button
                       v-if="canRewardConfirm && rewardEditable && ['PENDING', 'CONFIRMED', 'ADJUSTED'].includes(item.status)"

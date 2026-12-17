@@ -438,14 +438,16 @@ async function submitTemplate(publishNow = false) {
       await editPlanTemplate(payload, publishNow)
       ElMessage.success(
         publishNow
-          ? '模板修订已保存并保持发布生效'
+          ? editingPublished.value
+            ? '模板修订已保存并保持发布生效'
+            : '模板已保存并发布生效'
           : editingPublished.value
             ? '模板已修改为草稿（版本已升级），请重新发布后生效'
             : '模板草稿已更新',
       )
     } else {
-      await addPlanTemplate(payload)
-      ElMessage.success('模板已创建，状态为草稿')
+      await addPlanTemplate(payload, publishNow)
+      ElMessage.success(publishNow ? '模板已创建并发布生效' : '模板已创建，状态为草稿')
     }
     dialogVisible.value = false
     await loadTemplates()
@@ -1117,10 +1119,10 @@ async function submitFeedback() {
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button :loading="submitting" @click="submitTemplate(false)">
-          {{ editingPublished ? '保存为草稿' : '保存' }}
+          {{ editingPublished || canPublish ? '保存为草稿' : '保存' }}
         </el-button>
         <el-button
-          v-if="editingPublished && canPublish"
+          v-if="canPublish"
           type="primary"
           :loading="submitting"
           @click="submitTemplate(true)"

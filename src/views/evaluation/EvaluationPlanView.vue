@@ -8,6 +8,7 @@ import {
   calculateEvalTask,
   cancelEvalTask,
   confirmEvalTask,
+  deleteEvalTask,
   downloadEvalTask,
   generateEvalReport,
   getEvalObjects,
@@ -377,6 +378,23 @@ async function cancel() {
   }
 }
 
+async function removeTask() {
+  if (!detail.value?.task.taskId) return
+  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteEvalTask(detail.value.task.taskId)
+    detail.value = null
+    lastReportId.value = undefined
+    ElMessage.success('评估任务已删除')
+    await loadAll()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 async function exportTask() {
   if (!detail.value?.task.taskId) return
   try {
@@ -413,6 +431,7 @@ function viewReport() {
 
 function handleMore(command: string) {
   if (command === 'cancel') void cancel()
+  else if (command === 'delete') void removeTask()
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
   else if (command === 'calculate') void recalculate()
@@ -477,6 +496,13 @@ async function recalculate() {
                   divided
                 >
                   取消评估任务
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canConfirm && !readOnly && detail.task.status === 'CANCELLED'"
+                  command="delete"
+                  divided
+                >
+                  删除评估任务
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>

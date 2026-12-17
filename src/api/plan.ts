@@ -90,8 +90,8 @@ export function getPlanTemplate(id: number) {
   return request.get<PlanTemplate>(`/emgPlanTemplate/${id}`)
 }
 
-export function addPlanTemplate(data: PlanTemplate) {
-  return request.post<number>('/emgPlanTemplate', data)
+export function addPlanTemplate(data: PlanTemplate, publishNow = false) {
+  return request.post<number>(`/emgPlanTemplate${publishNow ? '?publishNow=true' : ''}`, data)
 }
 
 export function editPlanTemplate(data: PlanTemplate, publishNow = false) {
@@ -168,8 +168,18 @@ export function withdrawPlanDoc(id: number) {
   return request.post<void>(`/emgPlanDoc/${id}/withdraw`)
 }
 
-export function approvePlanDoc(id: number, approved: boolean, remark?: string) {
-  return request.post<void>(`/emgPlanDoc/${id}/approve`, { approved, remark })
+export function approvePlanDoc(
+  id: number,
+  approved: boolean,
+  remark?: string,
+  options?: { publishNow?: boolean; effectiveDate?: string },
+) {
+  return request.post<void>(`/emgPlanDoc/${id}/approve`, {
+    approved,
+    remark,
+    publishNow: options?.publishNow,
+    effectiveDate: options?.effectiveDate,
+  })
 }
 
 export function publishPlanDoc(id: number, effectiveDate?: string) {
@@ -320,6 +330,10 @@ export function startPlanEvent(id: number, note?: string) {
 
 export function cancelPlanEvent(id: number, reason: string) {
   return request.post<void>(`/emgPlanEvent/${id}/cancel`, { reason })
+}
+
+export function deletePlanEvent(id: number) {
+  return request.delete<void>(`/emgPlanEvent/${id}`)
 }
 
 export function listPlanEventTimeline(id: number) {

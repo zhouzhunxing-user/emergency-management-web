@@ -8,11 +8,14 @@ import {
   approveTransfer,
   auditStockCheck,
   auditStockMove,
+  cancelStockMove,
   cancelTransfer,
   createStockCheck,
   createStockMove,
   createTransfer,
   deleteMaterial,
+  deleteStockCheck,
+  deleteStockMove,
   exportCheckDiff,
   exportMaterials,
   exportTransferPlan,
@@ -778,6 +781,98 @@ async function submitAudit() {
   })
 }
 
+function canCancelMove(row: ResourceStockMove) {
+  if (readOnly.value || row.status !== 'PENDING') return false
+  if (canStockApprove.value) return true
+  return (
+    (canStockIn.value || canStockOut.value) &&
+    row.applicantId != null &&
+    row.applicantId === currentUserId.value
+  )
+}
+
+function canDeleteMove(row: ResourceStockMove) {
+  if (readOnly.value || !['REJECTED', 'CANCELLED'].includes(row.status)) return false
+  if (canStockApprove.value) return true
+  return (
+    (canStockIn.value || canStockOut.value) &&
+    row.applicantId != null &&
+    row.applicantId === currentUserId.value
+  )
+}
+
+async function handleCancelMove(row: ResourceStockMove) {
+  const result = await ElMessageBox.prompt(
+    `确认撤回出入库单「${row.moveNo}」？撤回后不扣减/不增加库存。`,
+    '撤回出入库单',
+    {
+      inputPlaceholder: '撤回原因（可选）',
+      confirmButtonText: '确认撤回',
+      cancelButtonText: '取消',
+      type: 'warning',
+    },
+  ).catch(() => undefined)
+  if (!result) return
+  const key = `move:cancel:${row.moveId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await cancelStockMove(row.moveId, result.value?.trim() || undefined)
+      ElMessage.success('出入库单已撤回')
+      await loadMoves()
+    } catch {
+      /* request 层提示 */
+    }
+  })
+}
+
+async function handleDeleteMove(row: ResourceStockMove) {
+  const confirmed = await ElMessageBox.confirm(
+    `确认删除废单「${row.moveNo}」？删除后不再在列表中显示。`,
+    '删除出入库单',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  const key = `move:delete:${row.moveId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await deleteStockMove(row.moveId)
+      ElMessage.success('已删除')
+      await loadMoves()
+    } catch {
+      /* request 层提示 */
+    }
+  })
+}
+
+function canDeleteCheck(row: ResourceStockCheck) {
+  return (
+    (canCheckCreate.value || canCheckApprove.value) &&
+    ['DRAFT', 'REJECTED'].includes(row.status)
+  )
+}
+
+async function handleDeleteCheck(row: ResourceStockCheck) {
+  const confirmed = await ElMessageBox.confirm(
+    `确认删除盘点单「${row.checkNo}」？`,
+    '删除盘点单',
+    { type: 'warning' },
+  ).catch(() => false)
+  if (!confirmed) return
+  const key = `check:delete:${row.checkId}`
+  if (isBusy(key)) return
+  await withRowLock(key, async () => {
+    try {
+      await deleteStockCheck(row.checkId)
+      ElMessage.success('盘点单已删除')
+      await loadChecks()
+    } catch {
+      /* request 层提示 */
+    }
+  })
+}
+
 // ------------------------------------------------------------------ 调拨
 
 async function loadTransferEvents(targetOrgId?: number) {
@@ -1335,6 +1430,7 @@ const MOVE_STATUS: Record<string, string> = {
   PENDING: '待审批',
   ACCEPTED: '已验收',
   REJECTED: '已驳回',
+  CANCELLED: '已撤回',
 }
 const TRANSFER_STATUS: Record<string, string> = {
   PENDING: '待审批',
@@ -1651,6 +1747,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               <el-option label="待审批" value="PENDING" />
               <el-option label="已验收" value="ACCEPTED" />
               <el-option label="已驳回" value="REJECTED" />
+              <el-option label="已撤回" value="CANCELLED" />
             </el-select>
             <el-input
               v-model="moveKeyword"
@@ -1704,7 +1801,7 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="150" fixed="right">
+            <el-table-column label="操作" width="200" fixed="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -1718,6 +1815,20 @@ function canCancelTransfer(row: ResourceTransfer) {
                   type="success"
                   @click="openMoveAudit(row)"
                   >审核</el-button
+                >
+                <el-button
+                  v-if="canCancelMove(row)"
+                  link
+                  type="warning"
+                  @click="handleCancelMove(row)"
+                  >撤回</el-button
+                >
+                <el-button
+                  v-if="canDeleteMove(row)"
+                  link
+                  type="danger"
+                  @click="handleDeleteMove(row)"
+                  >删除</el-button
                 >
               </template>
             </el-table-column>
@@ -1896,6 +2007,13 @@ function canCancelTransfer(row: ResourceTransfer) {
                   type="success"
                   @click="openCheckAudit(row)"
                   >审核</el-button
+                >
+                <el-button
+                  v-if="canDeleteCheck(row)"
+                  link
+                  type="danger"
+                  @click="handleDeleteCheck(row)"
+                  >删除</el-button
                 >
               </template>
             </el-table-column>

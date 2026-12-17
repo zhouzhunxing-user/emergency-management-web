@@ -10,6 +10,7 @@ import {
   cancelPlanEvent,
   closePlanEvent,
   confirmPlanEvent,
+  deletePlanEvent,
   editPlanEvent,
   startPlanEvent,
   generatePlanDisposal,
@@ -958,6 +959,36 @@ async function doCancelEvent() {
   }
 }
 
+async function doDeleteEvent() { 
+  const event = currentEvent.value
+  const eventId = event?.eventId
+  if (!eventId) return
+  const confirmed = await ElMessageBox.confirm(
+    `确认删除已作废事件「${event.title}」？删除后将不再在列表中显示。`,
+    '删除已作废事件',
+    { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+  ).catch(() => false)
+  if (!confirmed) return
+  submitting.value = true
+  try {
+    await deletePlanEvent(eventId)
+    ElMessage.success('已作废事件已删除')
+    currentEvent.value = undefined
+    detail.value = undefined
+    matches.value = undefined
+    selectedCandidateKey.value = undefined
+    shortfalls.value = []
+    await Promise.all([loadEvents(), loadKpi()])
+    if (events.value.length) {
+      await selectEvent(events.value[0])
+    }
+  } catch {
+    /* request 层提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
 async function doClose(confirmOutcomeFirst = false) {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
@@ -1224,7 +1255,16 @@ async function sinkTemplate() {
                   @click="doCancelEvent"
                   >误报作废</el-button
                 >
-                <el-tag :type="statusTag(currentEvent.status)" size="small">{{
+                <el-button
+                  v-if="canCancelEvent && currentEvent.status === 'CANCELED'"
+                  size="small"
+                  type="danger"
+                  plain
+                  :loading="submitting"
+                  @click="doDeleteEvent"
+                  >删除</el-button
+                >
+                <el-tag :type="statusTag(currentEvent.status)" size="small">{{ 
                   statusLabel(currentEvent.status)
                 }}</el-tag>
               </div>

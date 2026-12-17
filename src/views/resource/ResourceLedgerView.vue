@@ -648,7 +648,9 @@ async function submitOrg() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '机构已更新，需重新审核'
-        : '机构已提交审核',
+        : canOrgAudit.value
+          ? '机构已新建并自动审核生效'
+          : '机构已提交审核',
     )
     orgDialog.value = false
     await Promise.all([loadOrgs(), loadAllOrgs()])
@@ -827,7 +829,9 @@ async function submitTeam() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '队伍已更新，需重新审核'
-        : '队伍已提交审核',
+        : canTeamAudit.value
+          ? '队伍已新建并自动审核生效'
+          : '队伍已提交审核',
     )
     teamDialog.value = false
     await Promise.all([loadTeams(), loadAllTeams()])
@@ -885,7 +889,9 @@ async function submitStaff() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '人员已更新，需重新审核'
-        : '人员已提交审核',
+        : canStaffAudit.value
+          ? '人员已新建并自动审核生效'
+          : '人员已提交审核',
     )
     staffDialog.value = false
     await Promise.all([loadStaff(), loadAllStaff()])
@@ -1090,7 +1096,9 @@ async function submitExpert() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '专家已更新，需重新审核'
-        : '专家已提交审核',
+        : canExpertAudit.value
+          ? '专家已新建并自动审核生效'
+          : '专家已提交审核',
     )
     expertDialog.value = false
     await Promise.all([loadExperts(), loadAllExperts()])
@@ -1158,7 +1166,9 @@ async function submitCompany() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '企业已更新，需重新审核'
-        : '企业已提交审核',
+        : canTransportAudit.value
+          ? '企业已新建并自动审核生效'
+          : '企业已提交审核',
     )
     companyDialog.value = false
     await loadTransport()
@@ -1216,7 +1226,9 @@ async function submitVehicle() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '车辆已更新，需重新审核'
-        : '车辆已提交审核',
+        : canTransportAudit.value
+          ? '车辆已新建并自动审核生效'
+          : '车辆已提交审核',
     )
     vehicleDialog.value = false
     await loadTransport()
@@ -1271,7 +1283,9 @@ async function submitDriver() {
         ? editingApproved.value
           ? '已更新并自动复核生效'
           : '驾驶员已更新，需重新审核'
-        : '驾驶员已提交审核',
+        : canTransportAudit.value
+          ? '驾驶员已新建并自动审核生效'
+          : '驾驶员已提交审核',
     )
     driverDialog.value = false
     await Promise.all([loadTransport(), loadAllDrivers()])

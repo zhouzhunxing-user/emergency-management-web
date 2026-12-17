@@ -435,6 +435,14 @@ export function auditStockMove(id: number, data: AuditPayload) {
   return request.post<void>(`/emgResourceMaterial/moves/${id}/audit`, data)
 }
 
+export function cancelStockMove(id: number, reason?: string) {
+  return request.post<void>(`/emgResourceMaterial/moves/${id}/cancel`, { reason })
+}
+
+export function deleteStockMove(id: number) {
+  return request.delete<void>(`/emgResourceMaterial/moves/${id}`)
+}
+
 export interface ResourceEventOption {
   eventId: number
   eventNo: string
@@ -574,6 +582,10 @@ export function submitStockCheck(
 
 export function auditStockCheck(id: number, data: AuditPayload) {
   return request.post<void>(`/emgResourceMaterial/checks/${id}/audit`, data)
+}
+
+export function deleteStockCheck(id: number) {
+  return request.delete<void>(`/emgResourceMaterial/checks/${id}`)
 }
 
 export function getCheckReport(id: number) {

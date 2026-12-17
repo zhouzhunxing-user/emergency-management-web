@@ -75,6 +75,7 @@ export interface ResourceStockMove {
   eventTitle?: string | null
   supplier: string | null
   operator: string | null
+  applicantId?: number | null
   moveTime: string | null
   status: string
   note: string | null
@@ -348,6 +349,7 @@ export interface KnowledgeDoc {
   reviewNote: string | null
   publishTime: string | null
   updateTime?: string
+  publishNow?: boolean
 }
 
 export interface KnowledgeVersion {

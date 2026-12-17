@@ -130,10 +130,12 @@ const reviewVisible = ref(false)
 const reviewRemark = ref('')
 const reviewRow = ref<PlanDoc>()
 
-/** 统一审核弹窗：通过 / 驳回同一入口，驳回必填意见 */
+/** 统一审核弹窗：通过 / 驳回同一入口，驳回必填意见；有发布权时支持顺手直接发布 */
 const auditVisible = ref(false)
 const auditMode = ref<'PASS' | 'REJECT'>('PASS')
 const auditRemark = ref('')
+const auditPublishNow = ref(false)
+const auditEffectiveDate = ref(today())
 const auditRow = ref<PlanDoc>()
 
 const publishVisible = ref(false)
@@ -399,6 +401,8 @@ function openAudit(row: PlanDoc) {
   auditRow.value = row
   auditMode.value = 'PASS'
   auditRemark.value = ''
+  auditPublishNow.value = false
+  auditEffectiveDate.value = today()
   auditVisible.value = true
 }
 
@@ -410,10 +414,16 @@ async function submitAudit() {
     ElMessage.warning('请填写驳回原因')
     return
   }
+  const publishNow = approved && canDocPublish.value && auditPublishNow.value
   submitting.value = true
   try {
-    await approvePlanDoc(row.planId, approved, auditRemark.value.trim())
-    ElMessage.success(approved ? '审核通过，待发布' : '已驳回')
+    await approvePlanDoc(
+      row.planId,
+      approved,
+      auditRemark.value.trim(),
+      publishNow ? { publishNow: true, effectiveDate: auditEffectiveDate.value || undefined } : undefined,
+    )
+    ElMessage.success(approved ? (publishNow ? '审核通过并已发布生效' : '审核通过，待发布') : '已驳回')
     auditVisible.value = false
     await loadDocs()
     await loadSummary()
@@ -1435,11 +1445,32 @@ function text(value?: string | number | null) {
             "
           />
         </el-form-item>
+        <template v-if="auditMode === 'PASS' && canDocPublish">
+          <el-form-item label="同时发布">
+            <el-switch
+              v-model="auditPublishNow"
+              active-text="通过后立即发布生效"
+              inactive-text="仅审核通过（保持待发布）"
+            />
+          </el-form-item>
+          <el-form-item v-if="auditPublishNow" label="生效日期">
+            <el-date-picker
+              v-model="auditEffectiveDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="auditVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitAudit">{{
-          auditMode === 'PASS' ? '确认通过' : '确认驳回'
+          auditMode === 'PASS'
+            ? canDocPublish && auditPublishNow
+              ? '通过并发布'
+              : '确认通过'
+            : '确认驳回'
         }}</el-button>
       </template>
     </el-dialog>

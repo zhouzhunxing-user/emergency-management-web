@@ -258,6 +258,7 @@ const editForm = reactive({
 
 const confirmVisible = ref(false)
 const confirmNote = ref('')
+const confirmArchiveNow = ref(false)
 const uploadVisible = ref(false)
 const uploadTitle = ref('')
 const uploadFile = ref<File | null>(null)
@@ -589,6 +590,7 @@ async function saveEdit() {
 
 function openConfirm() {
   confirmNote.value = ''
+  confirmArchiveNow.value = false
   confirmVisible.value = true
 }
 
@@ -598,10 +600,11 @@ async function submitConfirm() {
     ElMessage.warning('请填写确认意见')
     return
   }
+  const archiveNow = confirmArchiveNow.value && canArchive.value
   confirming.value = true
   try {
-    await confirmReport(selected.value.reportId, confirmNote.value)
-    ElMessage.success('报告已确认')
+    await confirmReport(selected.value.reportId, confirmNote.value, archiveNow)
+    ElMessage.success(archiveNow ? '报告已确认并归档' : '报告已确认')
     confirmVisible.value = false
     await selectReport(selected.value)
     await loadReports()
@@ -1224,10 +1227,18 @@ function changePageSize(value: number) {
         <el-form-item label="确认意见" required>
           <el-input v-model="confirmNote" type="textarea" :rows="4" maxlength="500" />
         </el-form-item>
+        <el-form-item v-if="canArchive">
+          <el-checkbox v-model="confirmArchiveNow">审核确认后直接归档</el-checkbox>
+          <div style="width: 100%; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.4">
+            归档后报告将锁定，不可再撤回或修改
+          </div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="confirmVisible = false">取消</el-button>
-        <el-button type="primary" :loading="confirming" @click="submitConfirm">确认</el-button>
+        <el-button type="primary" :loading="confirming" @click="submitConfirm">
+          {{ confirmArchiveNow && canArchive ? '确认并归档' : '确认' }}
+        </el-button>
       </template>
     </el-dialog>
 

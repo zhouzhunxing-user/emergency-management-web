@@ -65,6 +65,7 @@ const pagedDocs = computed(() =>
   docs.value.slice((docPage.value - 1) * docPageSize.value, docPage.value * docPageSize.value),
 )
 const docDialog = ref(false)
+const editingDocStatus = ref('')
 const docForm = reactive<Partial<KnowledgeDoc>>({})
 const detailVisible = ref(false)
 const detailDoc = ref<KnowledgeDoc>()
@@ -156,6 +157,7 @@ function resetDocs() {
 // ------------------------------------------------------------------ 文献
 
 function openDoc(row?: KnowledgeDoc) {
+  editingDocStatus.value = row?.docStatus || ''
   Object.assign(docForm, {
     docId: row?.docId,
     title: row?.title || '',
@@ -163,19 +165,40 @@ function openDoc(row?: KnowledgeDoc) {
     tags: row?.tags || '',
     summary: row?.summary || '',
     content: row?.content || '',
+    shared: row?.shared ?? 0,
+    publishNow: false,
   })
   docDialog.value = true
 }
 
-async function submitDoc() {
+async function submitDoc(publishNow = false) {
   if (!docForm.title?.trim() || !docForm.category) {
     ElMessage.warning('请填写文献标题并选择分类')
     return
   }
+  const editingPublished = !!docForm.docId && editingDocStatus.value === 'PUBLISHED'
+  if (editingPublished && !canReview.value) {
+    const confirmed = await ElMessageBox.confirm(
+      '当前文献已发布，修改保存后将退回草稿并暂时取消对外共享，需重新提交审核后才会再次上线，确认继续吗？',
+      '修改已发布文献',
+      { type: 'warning', confirmButtonText: '确认保存', cancelButtonText: '取消' },
+    ).catch(() => false)
+    if (!confirmed) return
+  }
   submitting.value = true
   try {
-    await saveKnowledgeDoc(docForm)
-    ElMessage.success(docForm.docId ? '文献已更新，需重新提交审核' : '文献草稿已保存')
+    const directPublish = canReview.value && (editingPublished || publishNow)
+    await saveKnowledgeDoc({
+      ...docForm,
+      publishNow: directPublish,
+    })
+    if (editingPublished && canReview.value) {
+      ElMessage.success('已修订并保持发布状态')
+    } else if (directPublish) {
+      ElMessage.success('文献已保存并发布')
+    } else {
+      ElMessage.success(docForm.docId ? '文献已更新，需重新提交审核' : '文献草稿已保存')
+    }
     docDialog.value = false
     await loadDocs()
   } catch {
@@ -470,11 +493,39 @@ function docStatusLabel(status: string) {
         <el-form-item label="正文">
           <el-input v-model="docForm.content" type="textarea" :rows="8" />
         </el-form-item>
-        <p class="muted">保存后为草稿，需要在列表中提交审核；审核通过后发布。附件在详情中上传。</p>
+        <el-form-item v-if="canReview" label="对外共享">
+          <el-switch
+            :model-value="docForm.shared === 1"
+            active-text="发布时对外共享"
+            inactive-text="仅本机构可见"
+            @update:model-value="(v: boolean | string | number) => (docForm.shared = v ? 1 : 0)"
+          />
+        </el-form-item>
+        <el-alert
+          v-if="docForm.docId && editingDocStatus === 'PUBLISHED' && !canReview"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="当前文献已发布，无审核权限修改后将退回草稿并暂时取消对外共享，需重新提交审核上线。"
+        />
+        <p v-else-if="docForm.docId && editingDocStatus === 'PUBLISHED' && canReview" class="muted">
+          您具备审核权限，保存后将直接保持已发布状态并自动记录新版本与复核留痕，不影响线上查阅。
+        </p>
+        <p v-else-if="canReview" class="muted">
+          可先保存草稿，也可直接点击「保存并发布」一步上线。附件在详情中上传。
+        </p>
+        <p v-else class="muted">保存后为草稿，需要在列表中提交审核；审核通过后发布。附件在详情中上传。</p>
       </el-form>
       <template #footer>
         <el-button @click="docDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitDoc">保存草稿</el-button>
+        <template v-if="canReview && docForm.docId && editingDocStatus === 'PUBLISHED'">
+          <el-button type="primary" :loading="submitting" @click="submitDoc(true)">保存并更新发布</el-button>
+        </template>
+        <template v-else-if="canReview">
+          <el-button :loading="submitting" @click="submitDoc(false)">保存草稿</el-button>
+          <el-button type="primary" :loading="submitting" @click="submitDoc(true)">保存并发布</el-button>
+        </template>
+        <el-button v-else type="primary" :loading="submitting" @click="submitDoc(false)">保存草稿</el-button>
       </template>
     </el-dialog>
 

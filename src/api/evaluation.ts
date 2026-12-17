@@ -162,6 +162,10 @@ export function cancelEvalTask(id: number, reason: string) {
   return request.post<void>(`/emgEvalTask/${id}/cancel`, { reason })
 }
 
+export function deleteEvalTask(id: number) {
+  return request.delete<void>(`/emgEvalTask/${id}`)
+}
+
 export function downloadEvalTask(id: number) {
   return request.download(`/emgEvalTask/${id}/export`)
 }
@@ -289,6 +293,10 @@ export function addEvalReward(
 
 export function editEvalReward(id: number, data: Partial<EvalReward>) {
   return request.put<void>(`/emgEvalLoss/rewards/${id}`, data)
+}
+
+export function deleteEvalReward(id: number) {
+  return request.delete<void>(`/emgEvalLoss/rewards/${id}`)
 }
 
 export function confirmEvalReward(id: number) {

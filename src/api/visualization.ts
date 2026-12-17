@@ -117,8 +117,8 @@ export function deleteReportDraft(id: number) {
   return request.delete<void>(`/emgReport/${id}`)
 }
 
-export function confirmReport(id: number, note: string) {
-  return request.post<void>(`/emgReport/${id}/confirm`, { note })
+export function confirmReport(id: number, note: string, archiveNow = false) {
+  return request.post<void>(`/emgReport/${id}/confirm`, { note, archiveNow })
 }
 
 export function revokeReport(id: number) {
