@@ -100,7 +100,8 @@ interface SummaryStat {
   value: number | string
   tone?: SummaryTone
 }
-const rateHint = '出勤率按已核实考勤班次计算（不含请假及无打卡记录）；尚无已核实记录时显示“—”'
+const rateHint =
+  '出勤率按当月已结束应出勤班次计算（含无打卡记录，不含请假及未到班班次）；尚无应出勤班次时显示“—”'
 const summary = computed<SummaryStat[]>(() => {
   const counts = dailySummary.value
   const isResolvedNormal = (row: DutyAttendance) =>

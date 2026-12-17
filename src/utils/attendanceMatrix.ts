@@ -2,12 +2,15 @@ import type { DutyAttendance } from '@/types/dutyAttendance'
 
 /**
  * 出勤率口径与后端 `DutyAttendanceServiceImpl.assessment()` / 排班台账完全一致：
- * 分母只含应出勤状态（NORMAL/LATE/EARLY/ABSENT），分子为正常或已补签/申诉通过；
- * 无任何已核实班次时返回 null（前端展示“—”），绝不返回虚假的 100。
+ * 分母含当月已结束应出勤班次（NORMAL/LATE/EARLY/ABSENT 及已结束的 NOT_SYNCED 且 businessStatus 为“无打卡记录”），
+ * 不含请假（LEAVE）与未到班/进行中班次；分子为正常或已补签/申诉通过；
+ * 无应出勤班次时返回 null（前端展示“—”），绝不返回虚假的 100。
  */
 export function attendanceRate(records: DutyAttendance[]): number | null {
-  const applicable = records.filter(({ attendanceStatus }) =>
-    ['NORMAL', 'LATE', 'EARLY', 'ABSENT'].includes(attendanceStatus),
+  const applicable = records.filter(
+    ({ attendanceStatus, businessStatus }) =>
+      ['NORMAL', 'LATE', 'EARLY', 'ABSENT'].includes(attendanceStatus) ||
+      (attendanceStatus === 'NOT_SYNCED' && businessStatus === '无打卡记录'),
   )
   if (!applicable.length) return null
   const normalCount = applicable.filter(

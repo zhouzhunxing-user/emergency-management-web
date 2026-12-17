@@ -34,16 +34,17 @@ export interface AttendanceAssessment {
   userId: number
   nickName: string
   orgName: string
+  /** 当月已结束应出勤班次（含无打卡记录、不含请假与未到班） */
   expected: number
   normal: number
   late: number
   early: number
   absent: number
   leave: number
-  /** 无打卡记录/待同步班次 */
+  /** 当月已结束无打卡记录班次（计入应出勤分母） */
   unrecorded: number
   exceptionCount: number
-  /** 出勤率百分比；无应出勤班次时为 null */
+  /** 出勤率百分比（正常出勤 / 当月已结束应出勤班次）；无应出勤班次时为 null */
   attendanceRate: number | null
   /** 考核状态：PASS 达标、FAIL 未达标、PENDING 待统计 */
   assessmentStatus: 'PASS' | 'FAIL' | 'PENDING'
