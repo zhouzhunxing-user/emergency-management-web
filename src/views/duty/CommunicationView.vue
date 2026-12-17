@@ -99,10 +99,12 @@ const manualForm = reactive({
 })
 const submitting = ref(false)
 const form = reactive({
+  callerName: '',
   summary: '',
   category: 'OTHER' as DutyCallCategory,
   assigneeId: undefined as number | undefined,
   focusFlag: false,
+  directClose: false,
 })
 
 const canRegister = computed(
@@ -117,15 +119,38 @@ const canMonitor = computed(
 const canDeleteCall = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:comm:delete'),
 )
-function canDeleteCallRow(row: DutyCall) {
-  if (!canDeleteCall.value) return false
-  if (
+function isCallInProgress(row: DutyCall) {
+  return (
     row.voiceState === 'RINGING' ||
     row.voiceState === 'ACTIVE' ||
     (row.voiceState as string) === 'IN_CALL'
-  ) {
-    return false
-  }
+  )
+}
+function isUnrecordedDispatcherCall(row: DutyCall) {
+  return (
+    row.callStatus === 'REGISTERED' &&
+    !row.recordId &&
+    !!row.callDirection &&
+    ['OUTBOUND', 'CONFERENCE', 'GROUP_CALL'].includes(row.callDirection)
+  )
+}
+function canSupplementCallRow(row: DutyCall) {
+  return (
+    canRegister.value &&
+    row.channel === 'VOICE' &&
+    !isCallInProgress(row) &&
+    isUnrecordedDispatcherCall(row)
+  )
+}
+function callDirectionLabel(direction?: DutyCall['callDirection']) {
+  if (direction === 'OUTBOUND') return '外呼'
+  if (direction === 'CONFERENCE') return '多人会议'
+  if (direction === 'GROUP_CALL') return '电话群呼'
+  return '呼入'
+}
+function canDeleteCallRow(row: DutyCall) {
+  if (!canDeleteCall.value) return false
+  if (isCallInProgress(row)) return false
   return row.callStatus === 'IGNORED' || !row.recordId
 }
 async function removeCall(row: DutyCall) {
@@ -683,10 +708,12 @@ function handleBringToRegister(payload: { callId: number; summary: string }) {
     callSummary: payload.summary,
   }) as DutyCall
   manual.value = false
+  form.callerName = known?.callerName || ''
   form.summary = payload.summary
   form.category = (known?.eventCategory ?? 'OTHER') as DutyCallCategory
   form.assigneeId = undefined
   form.focusFlag = false
+  form.directClose = false
   registerVisible.value = true
   void loadUsers()
 }
@@ -808,10 +835,12 @@ async function loadUsers() {
 function openRegister(call?: DutyCall) {
   activeCall.value = call
   manual.value = !call
-  form.summary = call?.callSummary || ''
+  form.callerName = call?.callerName || ''
+  form.summary = call?.aiSummary?.trim() || call?.callSummary || ''
   form.category = call?.eventCategory ?? 'OTHER'
   form.assigneeId = undefined
   form.focusFlag = false
+  form.directClose = false
   Object.assign(manualForm, {
     channel: 'VOICE',
     callTime: nowString(),
@@ -843,17 +872,24 @@ async function saveRegister() {
   submitting.value = true
   const scope = authStore.scopeVersion
   try {
+    const directClose = form.directClose && !form.focusFlag && form.category !== 'COMPLAINT'
     const registration = {
       callSummary: form.summary.trim(),
+      callerName: !isManual && form.callerName.trim() ? form.callerName.trim() : undefined,
       eventCategory: form.category,
       assigneeId: form.assigneeId,
       focusFlag: form.focusFlag,
+      directClose,
     }
     const record = call
       ? await registerDutyCall(call.callId, registration)
       : await recordManualDutyCall({ ...manualForm, channel: 'VOICE', workOrderNo: '', registration })
     if (scope !== authStore.scopeVersion) return
-    ElMessage.success(`已登记并同步至信息记录（${record.recordNo}）`)
+    ElMessage.success(
+      directClose
+        ? `已登记并直接办结（${record.recordNo}）`
+        : `已登记并同步至信息记录（${record.recordNo}）`,
+    )
     closeRegister()
     if (isManual) {
       numberDrilldown.value = undefined
@@ -1189,13 +1225,13 @@ function directionTagType(row: DutyCall) {
                   row.durationSeconds ? formatDuration(row.durationSeconds) : '—'
                 }}</template>
               </el-table-column>
-              <el-table-column label="状态" width="92">
+              <el-table-column label="状态" width="122">
                 <template #default="{ row }">
                   <el-tag
                     :type="
                       row.callStatus === 'WAITING'
                         ? 'danger'
-                        : row.callStatus === 'IGNORED'
+                        : row.callStatus === 'IGNORED' || isUnrecordedDispatcherCall(row)
                           ? 'info'
                           : 'success'
                     "
@@ -1206,12 +1242,14 @@ function directionTagType(row: DutyCall) {
                         ? '待登记'
                         : row.callStatus === 'IGNORED'
                           ? '已忽略'
-                          : '已登记'
+                          : isUnrecordedDispatcherCall(row)
+                            ? '已通话（未入账）'
+                            : '已登记'
                     }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="210" fixed="right" align="center">
+              <el-table-column label="操作" width="240" fixed="right" align="center">
                 <template #default="{ row }">
                   <template v-if="row.callStatus === 'WAITING' && canRegister">
                     <el-button
@@ -1247,6 +1285,15 @@ function directionTagType(row: DutyCall) {
                     :icon="View"
                     @click="viewRecord(row.recordId)"
                     >查看记录</el-button
+                  >
+                  <el-button
+                    v-else-if="canSupplementCallRow(row)"
+                    link
+                    type="primary"
+                    size="small"
+                    :icon="Phone"
+                    @click="openRegister(row)"
+                    >补登记录</el-button
                   >
                   <span v-else-if="row.callStatus === 'IGNORED'" class="muted">已忽略</span>
                   <el-button
@@ -1324,7 +1371,13 @@ function directionTagType(row: DutyCall) {
 
     <el-dialog
       v-model="registerVisible"
-      :title="manual ? '手工补录' : '登记来电'"
+      :title="
+        manual
+          ? '手工补录'
+          : activeCall && isUnrecordedDispatcherCall(activeCall)
+            ? '补登值守记录'
+            : '登记来电'
+      "
       width="min(560px, 94vw)"
       :close-on-click-modal="false"
       destroy-on-close
@@ -1332,12 +1385,12 @@ function directionTagType(row: DutyCall) {
       <div class="dialog-body">
         <div v-if="activeCall" class="call-card">
           <div>
-            <strong>{{ activeCall.callerName || '-' }}</strong>
+            <strong>{{ form.callerName.trim() || activeCall.callerName || '-' }}</strong>
             <span>{{ activeCall.workOrderNo || activeCall.contactNumber || '-' }}</span>
           </div>
           <small>
             {{ formatDateTime(activeCall.callTime) }} ·
-            {{ activeCall.channel === 'VOICE' ? '语音电话' : '客服转接' }}
+            {{ activeCall.channel === 'VOICE' ? `语音电话（${callDirectionLabel(activeCall.callDirection)}）` : '客服转接' }}
           </small>
         </div>
         <el-form label-position="top">
@@ -1367,7 +1420,25 @@ function directionTagType(row: DutyCall) {
               /></el-form-item>
             </div>
           </template>
-          <el-form-item label="受理分类" required>
+          <div v-if="!manual" class="form-grid">
+            <el-form-item label="对方称呼 / 来电方">
+              <el-input
+                v-model="form.callerName"
+                maxlength="100"
+                placeholder="自动带出，可按需补充联系人姓名或单位"
+              />
+            </el-form-item>
+            <el-form-item label="受理分类" required>
+              <el-select v-model="form.category" class="full-width"
+                ><el-option
+                  v-for="(label, value) in dutyCallCategories"
+                  :key="value"
+                  :label="label"
+                  :value="value"
+              /></el-select>
+            </el-form-item>
+          </div>
+          <el-form-item v-else label="受理分类" required>
             <el-select v-model="form.category" class="full-width"
               ><el-option
                 v-for="(label, value) in dutyCallCategories"
@@ -1376,14 +1447,14 @@ function directionTagType(row: DutyCall) {
                 :value="value"
             /></el-select>
           </el-form-item>
-          <el-form-item label="来电摘要 / 受理内容" required>
+          <el-form-item label="通话摘要 / 受理内容" required>
             <el-input
               v-model="form.summary"
               type="textarea"
               :rows="4"
               maxlength="500"
               show-word-limit
-              placeholder="边接听边记录，登记后自动同步到信息记录"
+              placeholder="边接听边记录或补登通话要点，保存后自动同步到信息记录"
             />
           </el-form-item>
           <div class="form-grid">
@@ -1398,15 +1469,26 @@ function directionTagType(row: DutyCall) {
               </el-select>
             </el-form-item>
             <el-form-item label="重点关注">
-              <el-switch v-model="form.focusFlag" />
+              <el-switch
+                v-model="form.focusFlag"
+                @change="() => { if (form.focusFlag) form.directClose = false }"
+              />
             </el-form-item>
           </div>
+          <el-form-item v-if="form.category !== 'COMPLAINT'" label="当场直接办结">
+            <el-switch v-model="form.directClose" :disabled="form.focusFlag" />
+            <span class="muted" style="margin-left: 8px; font-size: 12px">
+              {{ form.focusFlag ? '重点关注事项需走复核流程' : '普通咨询或已现场答复的可直接闭环（免复核）' }}
+            </span>
+          </el-form-item>
         </el-form>
         <p class="auto-fill">
           记录人和所属班次由系统自动填写。{{
             form.category === 'COMPLAINT'
               ? '保存后生成投诉工单，承办人由负责人在工单中分派。'
-              : '保存后同步生成信息记录。'
+              : form.directClose && !form.focusFlag
+                ? '保存后同步生成信息记录并直接办结。'
+                : '保存后同步生成信息记录。'
           }}
         </p>
       </div>

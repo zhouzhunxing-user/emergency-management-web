@@ -103,6 +103,7 @@ export interface DutyRecordAddRequest {
   contactName?: string
   contactPhone?: string
   focusFlag?: boolean
+  directClose?: boolean
   extraFields?: Record<string, string>
   attachmentIds?: number[]
   remark?: string
@@ -153,6 +154,7 @@ export interface DutyRecordProcessRequest {
   processResult: string
   processFollowUp?: string
   complete: boolean
+  directClose?: boolean
 }
 
 export interface DutyRecordReviewRequest {
@@ -241,8 +243,10 @@ export interface DutyVoiceDrilldown {
 export interface DutyCallRegisterRequest {
   eventCategory?: DutyCallCategory
   callSummary: string
+  callerName?: string
   assigneeId?: number
   focusFlag?: boolean
+  directClose?: boolean
 }
 
 export type DutyPatrolStatus =
@@ -325,7 +329,7 @@ export interface DutyPatrolCreateRequest {
   pointName: string
   patrolItem?: string
   planTime: string
-  ownerId: number
+  ownerId?: number
   priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
 }
 

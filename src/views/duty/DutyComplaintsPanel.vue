@@ -766,9 +766,16 @@ defineExpose({ open, openDirect, openById })
         <el-table-column label="承办人" width="104"
           ><template #default="{ row }">{{ row.assigneeName || '—' }}</template></el-table-column
         >
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="open(row)">查看</el-button>
+            <el-button
+              v-if="row.recordId && auth.hasPermission('emg:duty:record:list')"
+              link
+              type="primary"
+              @click="openRecord(row.recordId)"
+              >查看记录</el-button
+            >
             <el-button
               v-if="canDeleteComplaint(row)"
               link

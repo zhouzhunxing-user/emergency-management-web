@@ -144,6 +144,7 @@ const form = reactive({
   contactPhone: '',
   assigneeId: undefined as number | undefined,
   focusFlag: false,
+  directClose: false,
   remark: '',
   extraFields: {} as Record<string, string>,
   attachments: [] as DutyRecordAttachment[],
@@ -518,6 +519,7 @@ function openCreate(type: DutyRecordType = 'VISITOR') {
     contactPhone: '',
     assigneeId: undefined,
     focusFlag: false,
+    directClose: false,
     remark: '',
     extraFields: {},
     attachments: [],
@@ -540,6 +542,7 @@ async function openEdit(record: DutyRecord) {
     contactPhone: detail.contactPhone || '',
     assigneeId: detail.assigneeId ?? undefined,
     focusFlag: detail.focusFlag,
+    directClose: false,
     remark: detail.remark || '',
     extraFields: { ...(detail.extraFields || {}) },
     attachments: [...(detail.attachments || [])],
@@ -601,6 +604,7 @@ async function submitForm() {
     contactName: form.contactName.trim() || undefined,
     contactPhone: form.contactPhone.trim() || undefined,
     focusFlag: form.focusFlag,
+    directClose: formMode.value === 'create' ? form.directClose && !form.focusFlag : undefined,
     extraFields: form.extraFields,
     attachmentIds: form.attachments.map((item) => item.attachmentId),
     remark: form.remark.trim() || undefined,
@@ -609,11 +613,13 @@ async function submitForm() {
     if (formMode.value === 'create') {
       await addDutyRecord(payload)
       ElMessage.success(
-        form.type === 'SHIFT_LOG'
-          ? '值班日志已保存并关联当前班次'
-          : form.type === 'ASSURANCE_TASK'
-            ? '保障任务已创建，未完成事项将纳入交班清单'
-            : '事项已登记，已自动匹配所属班次',
+        payload.directClose
+          ? '事项已登记并直接办结'
+          : form.type === 'SHIFT_LOG'
+            ? '值班日志已保存并关联当前班次'
+            : form.type === 'ASSURANCE_TASK'
+              ? '保障任务已创建，未完成事项将纳入交班清单'
+              : '事项已登记，已自动匹配所属班次',
       )
     } else if (editingId.value) {
       await editDutyRecord({ ...payload, recordId: editingId.value })
@@ -629,6 +635,14 @@ async function submitForm() {
   }
 }
 
+function canDirectCloseRecord(record?: DutyRecord | null) {
+  if (!record || record.focusFlag) return false
+  if (record.source === 'PATROL' || record.reviewStatus === 'RETURNED') return false
+  return !['ASSURANCE', 'COMPLAINT', 'TRANSFER', 'CUSTOMER', 'DOCUMENT'].includes(
+    record.source || '',
+  )
+}
+
 function openProcess(record: DutyRecord) {
   processRecord.value = record
   processForm.result = record.processResult || ''
@@ -636,7 +650,7 @@ function openProcess(record: DutyRecord) {
   processVisible.value = true
 }
 
-async function saveProcess(complete: boolean) {
+async function saveProcess(complete: boolean, directClose = false) {
   if (!processRecord.value || processing.value) return
   if (!processForm.result.trim()) {
     ElMessage.warning('请填写处理结果')
@@ -646,12 +660,15 @@ async function saveProcess(complete: boolean) {
     recordId: processRecord.value.recordId,
     processResult: processForm.result.trim(),
     processFollowUp: processForm.followUp.trim() || undefined,
-    complete,
+    complete: complete && !directClose,
+    directClose,
   }
   processing.value = true
   try {
     await processDutyRecord(payload)
-    ElMessage.success(complete ? '事项已提交复核' : '已保存为处理中')
+    ElMessage.success(
+      directClose ? '事项已直接办结' : complete ? '事项已提交复核' : '已保存为处理中',
+    )
     processVisible.value = false
     await refreshDetailAndList(payload.recordId)
   } finally {
@@ -1399,9 +1416,18 @@ function formatFileSize(size: number) {
             </el-select>
           </el-form-item>
           <el-form-item label="重点关注">
-            <el-switch v-model="form.focusFlag" />
+            <el-switch
+              v-model="form.focusFlag"
+              @change="() => { if (form.focusFlag) form.directClose = false }"
+            />
           </el-form-item>
         </div>
+        <el-form-item v-if="formMode === 'create'" label="当场直接办结">
+          <el-switch v-model="form.directClose" :disabled="form.focusFlag" />
+          <span class="muted" style="margin-left: 8px; font-size: 12px">
+            {{ form.focusFlag ? '重点关注事项需走复核流程' : '普通小事可直接闭环（免复核）' }}
+          </span>
+        </el-form-item>
         <div v-if="currentTypeFields.length" class="type-fields">
           <el-form-item v-for="field in currentTypeFields" :key="field.key" :label="field.label">
             <el-input v-model="form.extraFields[field.key]" :placeholder="field.placeholder" />
@@ -1816,6 +1842,13 @@ function formatFileSize(size: number) {
       <template #footer>
         <el-button @click="processVisible = false">取消</el-button>
         <el-button :disabled="processing" @click="saveProcess(false)">保存处理中</el-button>
+        <el-button
+          v-if="canDirectCloseRecord(processRecord)"
+          type="success"
+          :loading="processing"
+          @click="saveProcess(false, true)"
+          >直接办结</el-button
+        >
         <el-button type="primary" :loading="processing" @click="saveProcess(true)">提交复核</el-button>
       </template>
     </el-dialog>

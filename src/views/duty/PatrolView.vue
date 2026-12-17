@@ -518,10 +518,6 @@ async function saveCreate() {
     ElMessage.warning('请选择计划时间')
     return
   }
-  if (!createForm.ownerId) {
-    ElMessage.warning('请选择责任人')
-    return
-  }
   submitting.value = true
   try {
     const payload = {
@@ -530,7 +526,7 @@ async function saveCreate() {
       patrolItem: createForm.patrolItem.trim() || undefined,
       planTime: createForm.planTime,
       priority: createForm.priority,
-      ownerId: createForm.ownerId,
+      ownerId: createForm.ownerId || undefined,
     }
     if (revisingTask.value) {
       await reviewDutyPatrolTask(
@@ -964,7 +960,7 @@ async function removeTask(task: DutyPatrolTask) {
             </template>
           </el-table-column>
           <el-table-column label="巡查责任人" width="100">
-            <template #default="{ row }">{{ row.ownerName || '-' }}</template>
+            <template #default="{ row }">{{ row.ownerName || (row.taskStatus === 'TODO' ? '待认领' : '-') }}</template>
           </el-table-column>
           <el-table-column label="优先级" width="82">
             <template #default="{ row }">
@@ -1347,7 +1343,7 @@ async function removeTask(task: DutyPatrolTask) {
           </div>
           <small
             >{{ formatDateTime(activeTask.planTime) }} · 责任人
-            {{ activeTask.ownerName || '-' }}</small
+            {{ activeTask.ownerName || '待认领' }}</small
           >
         </div>
         <el-form label-position="top">
@@ -1467,8 +1463,13 @@ async function removeTask(task: DutyPatrolTask) {
               placeholder="如 省路网中心机房"
             />
           </el-form-item>
-          <el-form-item label="责任人" required>
-            <el-select v-model="createForm.ownerId" class="full-width" placeholder="选择责任人">
+          <el-form-item label="责任人">
+            <el-select
+              v-model="createForm.ownerId"
+              clearable
+              class="full-width"
+              placeholder="留空则由当班值班员认领执行"
+            >
               <el-option
                 v-for="user in users"
                 :key="user.userId"

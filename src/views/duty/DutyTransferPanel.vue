@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import { actDutyTransfer, createDutyTransfer, deleteDutyTransfer, getDutyTransfer, getDutyTransferCandidates, listDutyTransfers } from '@/api/duty'
@@ -14,6 +15,7 @@ const props = withDefaults(
   { initialStatus: '', initialMine: false, taskId: undefined },
 )
 
+const router = useRouter()
 const auth = useAuthStore()
 const loading = ref(false)
 const tasks = ref<DutyTransferTask[]>([])
@@ -42,6 +44,11 @@ const canDispatch = computed(() => !auth.readOnly && auth.hasPermission('emg:dut
 const canApprove = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:approve'))
 const canWork = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:work'))
 const canDelete = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:transfer:delete'))
+const canViewRecord = computed(() => auth.hasPermission('emg:duty:record:list'))
+function openRecord(id?: number | null) {
+  if (!id) return
+  void router.push({ path: '/duty/records', query: { recordId: String(id) } })
+}
 function canDeleteTask(task: DutyTransferTask) {
   return canDelete.value && ['PENDING_APPROVAL', 'RETURNED', 'CANCELLED'].includes(task.status)
 }
@@ -316,7 +323,7 @@ defineExpose({ openCreate })
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
       <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="180" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button><el-button v-if="canDeleteTask(row)" link type="danger" @click.stop="removeTask(row)">删除</el-button></template></el-table-column>
+      <el-table-column label="操作" width="220" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="row.recordId && canViewRecord" link type="primary" @click.stop="openRecord(row.recordId)">查看记录</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button><el-button v-if="canDeleteTask(row)" link type="danger" @click.stop="removeTask(row)">删除</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -389,6 +396,7 @@ defineExpose({ openCreate })
       <template v-if="detail" #footer>
         <div class="footer-left">
           <el-button @click="detailVisible = false">关闭</el-button>
+          <el-button v-if="detail.task.recordId && canViewRecord" type="primary" text @click="openRecord(detail.task.recordId)">查看信息记录</el-button>
           <el-button v-if="canDeleteTask(detail.task)" type="danger" text :disabled="actionLoading" @click="removeTask(detail.task)">删除任务</el-button>
         </div>
         <div class="footer-right">

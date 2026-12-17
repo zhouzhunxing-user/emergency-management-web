@@ -1402,14 +1402,18 @@ function formatFileSize(size: number) {
                   <strong>{{ row.assignedToName }}</strong>
                   <small>{{ formatDateTime(row.assignedAt) }}</small>
                 </div>
-                <el-button
-                  v-else-if="canAssign && isAssignable(row)"
-                  link
-                  type="primary"
-                  :icon="User"
-                  @click="openAssign(row)"
-                  >指派</el-button
-                >
+                <div v-else-if="canAssign && isAssignable(row)" class="assigned">
+                  <el-button
+                    link
+                    type="primary"
+                    :icon="User"
+                    @click="openAssign(row)"
+                    >指派</el-button
+                  >
+                  <small v-if="isPatrolTodo(row) && row.ownerName" class="muted"
+                    >原执行人：{{ row.ownerName }}（可改派）</small
+                  >
+                </div>
                 <span v-else class="muted">{{
                   isAssignable(row) ? '未指派' : currentStatusText(row)
                 }}</span>
@@ -2349,6 +2353,7 @@ function formatFileSize(size: number) {
 .assigned {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
 }
 
