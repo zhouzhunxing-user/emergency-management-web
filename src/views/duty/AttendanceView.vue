@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -507,6 +508,7 @@ function exportCurrent() {
         >
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="auth.readOnly" />
 
     <!-- 单行紧凑工作条：数据来源 + 考勤汇总 + 导入入口 -->
     <div class="attendance-workbar">

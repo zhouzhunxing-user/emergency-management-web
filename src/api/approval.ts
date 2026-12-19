@@ -234,13 +234,17 @@ export const approvalActionLabels: Record<string, string> = {
 /** 通用业务/审批状态中文映射（避免审批留痕里直接露出英文状态码） */
 export const approvalStatusLabels: Record<string, string> = {
   DRAFT: '草稿',
+  NEW: '新建',
   PENDING: '待审批',
   PENDING_APPROVAL: '待审批',
   PENDING_ACCEPT: '待验收',
   PENDING_REVIEW: '待审核',
+  DIFF_PENDING: '盈亏待审',
   IN_PROGRESS: '办理中',
   ASSIGNED: '待办理',
   APPROVED: '已通过',
+  ACCEPTED: '已生效',
+  ADJUSTED: '已调账',
   COMPLETED: '已完成',
   REJECTED: '已退回',
   RETURNED: '已退回',

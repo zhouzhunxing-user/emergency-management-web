@@ -163,7 +163,6 @@ const reviewForm = reactive<PlanReview>({
   eventId: 0,
   expertName: '',
   expertField: '',
-  expertUnit: '',
   score: 90,
   opinion: '',
   reviewDate: today(),
@@ -1040,12 +1039,11 @@ async function loadExpertOptions() {
   }
 }
 
-/** 选中专家后自动带出专业领域与单位，避免重复手填 */
+/** 选中专家后自动带出专业领域，避免重复手填 */
 function onExpertPicked(name: string) {
   const hit = expertOptions.value.find((item) => item.expertName === name)
   if (!hit) return
   reviewForm.expertField = hit.field || hit.specialties || ''
-  if (hit.unit) reviewForm.expertUnit = hit.unit
 }
 
 // ------------------------------------------------------------------ 专家评价

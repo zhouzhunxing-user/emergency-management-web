@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import {
   ArrowDown,
@@ -1127,6 +1128,7 @@ function formatFileSize(size: number) {
         >
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <div v-if="viewTab === 'documents' && canViewDocuments" class="app-page__body">
       <DutyDocumentsPanel

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
@@ -720,6 +721,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="resetCreate">新建保障任务</el-button>
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="auth.readOnly" />
 
     <div class="app-page__body">
     <AppWorkspaceCard :padded="false">

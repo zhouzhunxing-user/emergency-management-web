@@ -20,6 +20,7 @@ import {
   uploadDutyPatrolAttachment,
 } from '@/api/duty'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
@@ -795,6 +796,7 @@ async function removeTask(task: DutyPatrolTask) {
         >
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <div class="app-page__body">
 

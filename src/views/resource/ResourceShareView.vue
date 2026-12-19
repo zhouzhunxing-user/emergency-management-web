@@ -354,10 +354,8 @@ async function copyShareText() {
 }
 
 function saveShareTextFile() {
-  exportTextFile(
-    shareTextContent.value,
-    `应急资源共享-群消息-${new Date().toISOString().slice(0, 10)}.txt`,
-  )
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+  exportTextFile(shareTextContent.value, `应急资源共享-群消息-${today}.txt`)
 }
 
 /* ---------------------------------------------------------- 维护常用单位 */

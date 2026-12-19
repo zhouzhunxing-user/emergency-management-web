@@ -6,6 +6,7 @@ import { deleteOrg, editOrg, getOrgTree } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
+import { useAuthStore } from '@/stores/auth'
 import type { Org, OrgSaveData } from '@/types/system'
 import {
   findTree,
@@ -25,6 +26,7 @@ interface OrgFormData {
   status: number
 }
 
+const authStore = useAuthStore()
 const orgs = ref<Org[]>([])
 const currentId = ref<number>()
 const loading = ref(false)
@@ -67,6 +69,13 @@ const parentOptions = computed(() =>
   })),
 )
 const isEdit = computed(() => Boolean(editingOrg.value))
+
+function canToggleStatus(org: Org) {
+  if (org.status === 1) {
+    return authStore.isPlatformAdmin && org.orgId !== authStore.user?.orgId
+  }
+  return authStore.isPlatformAdmin
+}
 
 onMounted(loadOrgs)
 
@@ -242,6 +251,7 @@ async function handleDelete(org: Org) {
                   >编辑</el-button
                 >
                 <el-button
+                  v-if="canToggleStatus(currentOrg)"
                   v-permission="'sys:org:edit'"
                   :icon="SwitchButton"
                   :type="currentOrg.status === 1 ? 'warning' : 'success'"

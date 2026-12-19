@@ -32,6 +32,7 @@ import {
   withdrawDutySchedule,
 } from '@/api/dutySchedule'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { useRoute, useRouter } from 'vue-router'
@@ -1412,6 +1413,7 @@ function groupMemberCount(groupId: number) {
         </template>
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <!-- 第 2 层：单行 44px 紧凑工作条（月份 / 状态 / 指标 / 轻提示 / 视图切换） -->
     <div v-if="activeTab === 'month'" class="schedule-workbar">

@@ -40,6 +40,7 @@ import {
   withdrawDutyHandover,
 } from '@/api/duty'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { getSourceLabel, getStatusLabel } from '@/config/duty'
 import { formatDateTime } from '@/utils/format'
@@ -1177,6 +1178,7 @@ function formatFileSize(size: number) {
         >
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <div class="app-page__body">
     <div class="handover-tabs">

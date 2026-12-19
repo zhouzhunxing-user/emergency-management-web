@@ -15,7 +15,16 @@ const error = ref('')
 let printTimer: ReturnType<typeof setTimeout> | null = null
 
 const parsed = computed(() => parseReportContent(report.value?.contentJson || null))
-const isDraft = computed(() => report.value?.status === 'DRAFT')
+const isPending = computed(() => report.value?.status === 'PENDING')
+const isUnconfirmed = computed(() => report.value?.status !== 'CONFIRMED' && report.value?.status !== 'ARCHIVED')
+const statusText = computed(() => {
+  const s = report.value?.status
+  if (s === 'DRAFT') return '草稿（未确认）'
+  if (s === 'PENDING') return '审批中（未确认）'
+  if (s === 'ARCHIVED') return '已归档'
+  if (s === 'CONFIRMED') return '已确认'
+  return s || '未确认'
+})
 const isUploaded = computed(() => report.value?.source === 'UPLOADED')
 
 onMounted(async () => {
@@ -68,7 +77,9 @@ function printNow() {
     />
 
     <article v-if="report" class="paper">
-      <div v-if="isDraft" class="draft-banner">【草稿 · 未确认】本报告尚未审核确认，仅作内部预览，不得对外使用</div>
+      <div v-if="isUnconfirmed" class="draft-banner">
+        {{ isPending ? '【审批中 · 未确认】本报告正在审批流程中，尚未最终确认，仅作内部预览，不得对外使用' : '【草稿 · 未确认】本报告尚未审核确认，仅作内部预览，不得对外使用' }}
+      </div>
       <h1 class="paper-title">{{ report.title }}</h1>
       <p class="paper-subtitle">{{ reportTypeLabel(report.reportType) }}</p>
 
@@ -90,7 +101,7 @@ function printNow() {
             <th>统计周期</th>
             <td>{{ report.period || '—' }}</td>
             <th>报告状态</th>
-            <td>{{ isDraft ? '草稿（未确认）' : report.status === 'ARCHIVED' ? '已归档' : '已确认' }}</td>
+            <td>{{ statusText }}</td>
           </tr>
           <tr>
             <th>编制人</th>

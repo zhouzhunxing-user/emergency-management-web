@@ -41,6 +41,7 @@ import {
 } from '@/api/dutyVoice'
 import type { DutyCallCategory } from '@/types/duty'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
@@ -1039,6 +1040,7 @@ function directionTagType(row: DutyCall) {
         >
       </template>
     </AppPageHeader>
+    <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <div class="app-page__body comm-body">
       <DutyCommBar

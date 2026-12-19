@@ -599,7 +599,7 @@ const canGuideDetail = computed(() => {
   const doc = detailDoc.value
   if (!doc || !readOnly.value) return false
   if (doc.orgId === authStore.userInfo?.currentOrgId) return false
-  return authStore.hasPermission('plan:doc:list') || authStore.hasPermission('plan:doc:approve')
+  return authStore.hasPermission('plan:doc:approve')
 })
 
 function openGuidance() {

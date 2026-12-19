@@ -26,6 +26,7 @@ const authStore = useAuthStore()
 
 const BIZ_TYPE_OPTIONS = [
   { value: 'DUTY_DOCUMENT', label: '收发文审批' },
+  { value: 'DUTY_TRANSFER', label: '值班转办交办审批' },
   { value: 'PATROL_PLAN', label: '日常巡查审批' },
   { value: 'ASSURANCE_TASK', label: '保障任务验收' },
   { value: 'ATTENDANCE_APP', label: '考勤请假加班审批' },
@@ -66,11 +67,11 @@ const readOnly = computed(() => authStore.readOnly)
 const canConfigFlows = computed(
   () =>
     authStore.hasPermission('emg:config:approval:edit') &&
-    authStore.hasPermission('emg:duty:config:list'),
+    authStore.hasPermission('emg:config:view'),
 )
 
 function goFlowConfig() {
-  void router.push({ path: '/config/business', query: { tab: 'approval' } })
+  void router.push({ path: '/config', query: { tab: 'approval' } })
 }
 
 function statusText(code: string) {
@@ -91,8 +92,8 @@ async function load(resetPage = false) {
     })
     rows.value = res.records || []
     total.value = res.total || 0
-    todoCount.value = res.todoCount || 0
-    setApprovalTodoCount(readOnly.value ? 0 : todoCount.value)
+    todoCount.value = readOnly.value ? 0 : res.todoCount || 0
+    setApprovalTodoCount(todoCount.value)
   } finally {
     loading.value = false
   }
@@ -176,7 +177,7 @@ onMounted(async () => {
       <template #tabs>
         <el-radio-group v-model="activeScope" aria-label="审批视图">
           <el-radio-button value="TODO">
-            待我审批<span v-if="todoCount > 0" class="tab-count">{{ todoCount }}</span>
+            待我审批<span v-if="!readOnly && todoCount > 0" class="tab-count">{{ todoCount }}</span>
           </el-radio-button>
           <el-radio-button value="MINE">我发起的</el-radio-button>
           <el-radio-button value="DONE">我已审批</el-radio-button>
