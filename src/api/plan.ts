@@ -224,8 +224,20 @@ export function listPlanVersions(id: number) {
   return request.get<PlanVersion[]>(`/emgPlanDoc/${id}/versions`)
 }
 
-export function exportPlanDocs() {
-  return request.download('/emgPlanDoc/export')
+export function exportPlanDocs(params: {
+  keyword?: string
+  category?: string
+  eventType?: string
+  level?: string
+  status?: string
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.category) query.set('category', params.category)
+  if (params.eventType) query.set('eventType', params.eventType)
+  if (params.level) query.set('level', params.level)
+  if (params.status) query.set('status', params.status)
+  return request.download(`/emgPlanDoc/export${qs(query)}`)
 }
 
 export function createPlanFromTemplate(data: PlanDoc) {
@@ -391,8 +403,11 @@ export function deletePlanCase(id: number) {
   return request.delete<void>(`/emgPlanCase/${id}`)
 }
 
-export function exportPlanCases() {
-  return request.download('/emgPlanCase/export')
+export function exportPlanCases(params: { keyword?: string; eventType?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.eventType) query.set('eventType', params.eventType)
+  return request.download(`/emgPlanCase/export${qs(query)}`)
 }
 
 // ------------------------------------------------------------------ 演练与培训

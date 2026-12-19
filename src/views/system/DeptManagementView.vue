@@ -13,6 +13,7 @@ import {
   getUsers,
 } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -36,6 +37,9 @@ interface DeptFormData {
 }
 
 const authStore = useAuthStore()
+const systemReadOnly = computed(
+  () => !authStore.isPlatformAdmin && (authStore.readOnly || authStore.isViewingChildOrg),
+)
 const orgs = ref<Org[]>([])
 const departments = ref<Dept[]>([])
 const departmentOptions = ref<DeptOption[]>([])
@@ -352,6 +356,7 @@ async function handleDelete(dept: Dept) {
           />
         </el-select>
         <el-button
+          v-if="!systemReadOnly"
           v-permission="'sys:dept:create'"
           type="primary"
           :icon="Plus"
@@ -361,6 +366,7 @@ async function handleDelete(dept: Dept) {
         >
       </template>
     </SystemPageHeader>
+    <ReadOnlyAlert v-if="systemReadOnly" />
 
     <div class="app-page__body">
     <div v-if="loadError" class="page-error">
@@ -388,6 +394,7 @@ async function handleDelete(dept: Dept) {
       >
         <template #extra>
           <el-button
+            v-if="!systemReadOnly"
             v-permission="'sys:dept:create'"
             link
             type="primary"
@@ -407,16 +414,22 @@ async function handleDelete(dept: Dept) {
             </div>
             <div class="panel-actions">
               <el-button
+                v-if="!systemReadOnly"
                 v-permission="'sys:dept:create'"
                 type="primary"
                 :icon="Plus"
                 @click="openCreate(selectedDept)"
                 >新增下级</el-button
               >
-              <el-button v-permission="'sys:dept:edit'" :icon="Edit" @click="openEdit(selectedDept)"
+              <el-button
+                v-if="!systemReadOnly"
+                v-permission="'sys:dept:edit'"
+                :icon="Edit"
+                @click="openEdit(selectedDept)"
                 >编辑</el-button
               >
               <el-button
+                v-if="!systemReadOnly"
                 v-permission="'sys:dept:edit'"
                 :icon="SwitchButton"
                 :type="selectedDept.status === 1 ? 'warning' : 'success'"
@@ -425,6 +438,7 @@ async function handleDelete(dept: Dept) {
                 >{{ selectedDept.status === 1 ? '停用' : '启用' }}</el-button
               >
               <el-button
+                v-if="!systemReadOnly"
                 v-permission="'sys:dept:delete'"
                 type="danger"
                 plain

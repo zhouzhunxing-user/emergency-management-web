@@ -545,7 +545,10 @@ async function removeCase(row: PlanCase) {
 
 async function exportCases() {
   try {
-    const blob = await exportPlanCases()
+    const blob = await exportPlanCases({
+      keyword: caseKeyword.value.trim(),
+      eventType: caseEventType.value,
+    })
     saveBlob(blob, '应急预案案例库.csv')
   } catch {
     /* request 层提示 */

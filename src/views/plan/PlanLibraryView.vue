@@ -305,7 +305,13 @@ async function loadPublishedPlans() {
 
 async function exportDocs() {
   try {
-    const blob = await exportPlanDocs()
+    const blob = await exportPlanDocs({
+      keyword: docKeyword.value.trim(),
+      category: docCategory.value,
+      eventType: docEventType.value,
+      level: docLevel.value,
+      status: docStatus.value,
+    })
     saveBlob(blob, '应急预案台账.csv')
   } catch {
     /* request 层提示 */

@@ -12,6 +12,7 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
@@ -46,6 +47,9 @@ interface UserFormData {
 
 const route = useRoute()
 const authStore = useAuthStore()
+const systemReadOnly = computed(
+  () => !authStore.isPlatformAdmin && (authStore.readOnly || authStore.isViewingChildOrg),
+)
 const users = ref<UserVO[]>([])
 const orgs = ref<Org[]>([])
 const roles = ref<Role[]>([])
@@ -472,11 +476,18 @@ function roleNames(ids: number[]) {
     <SystemPageHeader title="用户管理">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadUsers" />
-        <el-button v-permission="'sys:user:create'" type="primary" :icon="Plus" @click="openCreate">
+        <el-button
+          v-if="!systemReadOnly"
+          v-permission="'sys:user:create'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreate"
+        >
           新增用户
         </el-button>
       </template>
     </SystemPageHeader>
+    <ReadOnlyAlert v-if="systemReadOnly" />
 
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
@@ -634,6 +645,7 @@ function roleNames(ids: number[]) {
             >
               <span>
                 <el-button
+                  v-if="!systemReadOnly"
                   v-permission="'sys:user:edit'"
                   link
                   type="primary"
@@ -651,6 +663,7 @@ function roleNames(ids: number[]) {
             >
               <span>
                 <el-button
+                  v-if="!systemReadOnly"
                   v-permission="'sys:user:assign-role'"
                   link
                   type="primary"
@@ -661,7 +674,7 @@ function roleNames(ids: number[]) {
                 >
               </span>
             </el-tooltip>
-            <el-dropdown trigger="click">
+            <el-dropdown v-if="!systemReadOnly" trigger="click">
               <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>

@@ -16,6 +16,7 @@ import {
   getRoleMenuIds,
   getRoles,
 } from '@/api/system'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PermissionTree from '@/components/system/PermissionTree.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -32,6 +33,9 @@ interface RoleFormData {
 }
 
 const authStore = useAuthStore()
+const systemReadOnly = computed(
+  () => !authStore.isPlatformAdmin && (authStore.readOnly || authStore.isViewingChildOrg),
+)
 const router = useRouter()
 const roles = ref<Role[]>([])
 const orgs = ref<Org[]>([])
@@ -304,11 +308,17 @@ function viewUsers(role: Role) {
     <SystemPageHeader title="角色管理">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadRoles" />
-        <el-button v-permission="'sys:role:create'" type="primary" :icon="Plus" @click="openCreate"
+        <el-button
+          v-if="!systemReadOnly"
+          v-permission="'sys:role:create'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreate"
           >新增角色</el-button
         >
       </template>
     </SystemPageHeader>
+    <ReadOnlyAlert v-if="systemReadOnly" />
 
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
@@ -379,38 +389,40 @@ function viewUsers(role: Role) {
         <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="User" @click="viewUsers(row)">查看用户</el-button>
-            <el-button
-              v-permission="'sys:role:edit'"
-              link
-              type="primary"
-              :icon="Edit"
-              @click="openEdit(row)"
-              >编辑</el-button
-            >
-            <el-button
-              v-permission="'sys:role:assign-menu'"
-              link
-              type="primary"
-              @click="openPermissions(row)"
-              >分配权限</el-button
-            >
-            <el-button
-              v-permission="'sys:role:edit'"
-              link
-              :type="row.status === 1 ? 'warning' : 'success'"
-              :icon="SwitchButton"
-              :loading="operatingId === row.roleId"
-              @click="toggleStatus(row)"
-              >{{ row.status === 1 ? '停用' : '启用' }}</el-button
-            >
-            <el-button
-              v-permission="'sys:role:delete'"
-              link
-              type="danger"
-              :loading="operatingId === row.roleId"
-              @click="handleDelete(row)"
-              >删除</el-button
-            >
+            <template v-if="!systemReadOnly">
+              <el-button
+                v-permission="'sys:role:edit'"
+                link
+                type="primary"
+                :icon="Edit"
+                @click="openEdit(row)"
+                >编辑</el-button
+              >
+              <el-button
+                v-permission="'sys:role:assign-menu'"
+                link
+                type="primary"
+                @click="openPermissions(row)"
+                >分配权限</el-button
+              >
+              <el-button
+                v-permission="'sys:role:edit'"
+                link
+                :type="row.status === 1 ? 'warning' : 'success'"
+                :icon="SwitchButton"
+                :loading="operatingId === row.roleId"
+                @click="toggleStatus(row)"
+                >{{ row.status === 1 ? '停用' : '启用' }}</el-button
+              >
+              <el-button
+                v-permission="'sys:role:delete'"
+                link
+                type="danger"
+                :loading="operatingId === row.roleId"
+                @click="handleDelete(row)"
+                >删除</el-button
+              >
+            </template>
           </template>
         </el-table-column>
       </el-table>

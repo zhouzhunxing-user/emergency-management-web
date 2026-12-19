@@ -4,6 +4,7 @@ import { Edit, Refresh, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { deleteOrg, editOrg, getOrgTree } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +28,11 @@ interface OrgFormData {
 }
 
 const authStore = useAuthStore()
+const systemReadOnly = computed(
+  () =>
+    !authStore.isPlatformAdmin &&
+    (authStore.readOnly || authStore.isViewingChildOrg),
+)
 const orgs = ref<Org[]>([])
 const currentId = ref<number>()
 const loading = ref(false)
@@ -71,10 +77,13 @@ const parentOptions = computed(() =>
 const isEdit = computed(() => Boolean(editingOrg.value))
 
 function canToggleStatus(org: Org) {
-  if (org.status === 1) {
-    return authStore.isPlatformAdmin && org.orgId !== authStore.user?.orgId
+  if (systemReadOnly.value || !authStore.isPlatformAdmin) {
+    return false
   }
-  return authStore.isPlatformAdmin
+  if (org.status === 1) {
+    return org.orgId !== authStore.user?.orgId
+  }
+  return true
 }
 
 onMounted(loadOrgs)
@@ -207,6 +216,7 @@ async function handleDelete(org: Org) {
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadOrgs" />
       </template>
     </SystemPageHeader>
+    <ReadOnlyAlert v-if="systemReadOnly" />
 
     <div class="app-page__body">
     <div v-if="loadError" class="page-error">
@@ -247,7 +257,11 @@ async function handleDelete(org: Org) {
                 </p>
               </div>
               <div class="panel-actions">
-                <el-button v-permission="'sys:org:edit'" :icon="Edit" @click="openEdit(currentOrg)"
+                <el-button
+                  v-if="!systemReadOnly"
+                  v-permission="'sys:org:edit'"
+                  :icon="Edit"
+                  @click="openEdit(currentOrg)"
                   >编辑</el-button
                 >
                 <el-button
@@ -260,6 +274,7 @@ async function handleDelete(org: Org) {
                   >{{ currentOrg.status === 1 ? '停用' : '启用' }}</el-button
                 >
                 <el-button
+                  v-if="!systemReadOnly"
                   v-permission="'sys:org:delete'"
                   type="danger"
                   plain
@@ -331,6 +346,7 @@ async function handleDelete(org: Org) {
               <el-table-column label="操作" width="190" fixed="right">
                 <template #default="{ row }">
                   <el-button
+                    v-if="!systemReadOnly"
                     v-permission="'sys:org:edit'"
                     link
                     type="primary"
@@ -339,6 +355,7 @@ async function handleDelete(org: Org) {
                     >编辑</el-button
                   >
                   <el-button
+                    v-if="canToggleStatus(row)"
                     v-permission="'sys:org:edit'"
                     link
                     :type="row.status === 1 ? 'warning' : 'success'"
@@ -347,6 +364,7 @@ async function handleDelete(org: Org) {
                     >{{ row.status === 1 ? '停用' : '启用' }}</el-button
                   >
                   <el-button
+                    v-if="!systemReadOnly"
                     v-permission="'sys:org:delete'"
                     link
                     type="danger"
