@@ -400,6 +400,7 @@ async function submitTarget() {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <template v-if="shareTab === 'export'">
           <el-button v-if="canShare" :icon="Share" @click="buildShareText">生成群消息</el-button>
           <el-button v-if="canShare" :icon="Download" @click="exportShare">导出清单</el-button>
@@ -418,7 +419,6 @@ async function submitTarget() {
           <span class="muted"
             >勾选需要共享的物资，选择接收单位后可直接发起共享，或生成群消息、导出清单留痕。</span
           >
-          <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         </div>
         <el-row :gutter="12" class="share-form">
           <el-col :span="11">
@@ -502,7 +502,6 @@ async function submitTarget() {
       <div v-show="shareTab === 'records'" class="tab-pane pane-flex">
         <div class="toolbar">
           <span class="muted">共 {{ records.length }} 条共享记录</span>
-          <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         </div>
         <div class="pane-table">
           <el-table

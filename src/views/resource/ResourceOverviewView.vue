@@ -235,11 +235,11 @@ function warningText() {
     <AppPageHeader title="资源总览">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+        <el-button :icon="OfficeBuilding" @click="warningText">地图说明</el-button>
+        <el-button v-if="canExport" :icon="Download" @click="exportCsv">导出资源</el-button>
         <el-button v-if="canCreateMaterial" type="primary" :icon="Plus" @click="openQuickCreate"
           >快速录入资源</el-button
         >
-        <el-button v-if="canExport" :icon="Download" @click="exportCsv">导出资源</el-button>
-        <el-button :icon="OfficeBuilding" @click="warningText">地图说明</el-button>
       </template>
     </AppPageHeader>
 

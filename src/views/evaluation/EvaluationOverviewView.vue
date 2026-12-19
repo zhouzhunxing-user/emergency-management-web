@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -229,7 +230,11 @@ function reset() {
 
 <template>
   <section class="eval-page app-page--scroll">
-    <AppPageHeader title="评估总览" />
+    <AppPageHeader title="评估总览">
+      <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+      </template>
+    </AppPageHeader>
 
     <ReadOnlyAlert v-if="readOnly" />
 

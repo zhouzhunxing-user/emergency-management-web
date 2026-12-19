@@ -190,7 +190,7 @@ async function confirmArchive() {
   <section class="audit-page app-page--fixed">
     <AppPageHeader title="审计日志">
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" @click="loadLogs" />
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadLogs" />
         <el-button v-permission="'sys:audit:export'" :icon="Download" @click="handleExport"
           >导出</el-button
         >
@@ -247,7 +247,7 @@ async function confirmArchive() {
         </el-select>
         <el-checkbox v-model="query.includeArchived" @change="handleSearch">含已归档</el-checkbox>
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+        <el-button @click="handleReset">重置</el-button>
       </div>
       </template>
 

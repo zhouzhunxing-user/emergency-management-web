@@ -471,7 +471,7 @@ function roleNames(ids: number[]) {
   <section class="system-page user-page app-page--fixed">
     <SystemPageHeader title="用户管理">
       <template #default>
-        <el-button :icon="Refresh" circle title="刷新" @click="loadUsers" />
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadUsers" />
         <el-button v-permission="'sys:user:create'" type="primary" :icon="Plus" @click="openCreate">
           新增用户
         </el-button>

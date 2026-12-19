@@ -2,6 +2,7 @@
 /* global File, FormData */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
@@ -822,6 +823,13 @@ function changePageSize(value: number) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button
+          :icon="Refresh"
+          :loading="activeTab === 'stat' ? statLoading : reportLoading"
+          circle
+          title="刷新"
+          @click="activeTab === 'stat' ? loadPreview() : loadReports()"
+        />
         <template v-if="activeTab === 'stat'">
           <el-button :loading="statExporting" :disabled="!canExport || !preview" @click="exportStat">导出 Excel</el-button>
           <el-button :disabled="!preview" @click="printStat">打印</el-button>

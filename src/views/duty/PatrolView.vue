@@ -779,9 +779,7 @@ async function removeTask(task: DutyPatrolTask) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate()"
-          >新建任务</el-button
-        >
+        <el-button :icon="Refresh" circle title="刷新" @click="refresh" />
         <el-date-picker
           v-model="date"
           type="date"
@@ -792,7 +790,9 @@ async function removeTask(task: DutyPatrolTask) {
           @change="loadTasks"
         />
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">巡查统计</el-button>
-        <el-button :icon="Refresh" circle title="刷新" @click="refresh" />
+        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate()"
+          >新建任务</el-button
+        >
       </template>
     </AppPageHeader>
 

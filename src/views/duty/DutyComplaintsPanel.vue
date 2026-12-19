@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Plus, Search } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import DutyComplaintStatusBar from './components/DutyComplaintStatusBar.vue'
 import {
@@ -623,7 +623,7 @@ onBeforeUnmount(() => {
 })
 
 // 供外部（含单测）按工单打开详情抽屉、或从通信受理带入来电信息直接转投诉
-defineExpose({ open, openDirect, openById })
+defineExpose({ open, openDirect, openById, refresh: load })
 </script>
 
 <template>
@@ -691,7 +691,6 @@ defineExpose({ open, openDirect, openById })
       <el-checkbox v-model="mine" @change="search">仅看我承办</el-checkbox>
       <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
-      <el-button :icon="Refresh" circle title="刷新" @click="load" />
     </div>
     <div class="complaint-table">
       <el-table

@@ -7,7 +7,7 @@ import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
-import { Clock, Collection, Download, Refresh, Tickets, TrendCharts, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Clock, Collection, Download, Refresh, Tickets, TrendCharts, Upload } from '@element-plus/icons-vue'
 import {
   getAttendanceAssessment,
   getAttendanceDaily,
@@ -471,22 +471,33 @@ function exportCurrent() {
         <span v-if="auth.includeChildren" class="scope">含下级（只读）</span>
       </template>
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+        <el-dropdown
+          v-if="canSync || canImportAttendance || auth.hasPermission('emg:duty:attendance:export') || canAssess"
+          trigger="click"
+        >
+          <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canSync" :icon="Clock" @click="openLogs">同步记录</el-dropdown-item>
+              <el-dropdown-item v-if="canImportAttendance" :icon="Upload" @click="goImport">导入打卡数据</el-dropdown-item>
+              <el-dropdown-item
+                v-if="auth.hasPermission('emg:duty:attendance:export')"
+                :disabled="!filtered.length"
+                :icon="Download"
+                @click="exportCurrent"
+                >导出明细</el-dropdown-item
+              >
+              <el-dropdown-item v-if="canAssess" :icon="TrendCharts" @click="openAssessment">考核汇总</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button
           v-if="auth.hasPermission('emg:duty:attendance:registry:list')"
           :icon="Collection"
           @click="registry?.open()"
           >人员与设备</el-button
         >
-        <el-button v-if="canSync" :icon="Clock" @click="openLogs">同步记录</el-button>
-        <el-button v-if="canImportAttendance" :icon="Upload" @click="goImport">导入打卡数据</el-button>
-        <el-button
-          v-if="auth.hasPermission('emg:duty:attendance:export')"
-          :disabled="!filtered.length"
-          :icon="Download"
-          @click="exportCurrent"
-          >导出明细</el-button
-        >
-        <el-button v-if="canAssess" :icon="TrendCharts" @click="openAssessment">考核汇总</el-button>
         <el-button
           v-if="Boolean(auth.user)"
           type="primary"
@@ -552,7 +563,6 @@ function exportCurrent() {
             />
           </el-select>
           <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
-          <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         </template>
 
       <el-table

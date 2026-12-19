@@ -608,6 +608,7 @@ async function submitFeedback() {
   <section class="plan-page app-page--fixed">
     <AppPageHeader title="预案模板">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openTemplate()"
           >新建模板</el-button
         >
@@ -646,7 +647,6 @@ async function submitFeedback() {
         </el-select>
         <el-button type="primary" plain :icon="Search" @click="searchTemplates">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
       </div>
       </template>
 

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Download } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Refresh } from '@element-plus/icons-vue'
 import {
   addEvalTask,
   calculateEvalTask,
@@ -453,26 +453,10 @@ async function recalculate() {
   <section class="eval-page app-page--fixed">
     <AppPageHeader title="预案评估">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadAll" />
         <template v-if="detail">
-          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-            保存草稿
-          </el-button>
-          <el-button
-            v-if="canConfirm && detail.task.status === 'DRAFT'"
-            :disabled="!editable"
-            @click="confirm"
-          >
-            确认结果
-          </el-button>
-          <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
-            @click="revoke"
-          >
-            撤回确认
-          </el-button>
-          <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-dropdown trigger="click" @command="handleMore">
-            <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
+            <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
@@ -507,6 +491,23 @@ async function recalculate() {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
+          <el-button
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            @click="revoke"
+          >
+            撤回确认
+          </el-button>
+          <el-button
+            v-if="canConfirm && detail.task.status === 'DRAFT'"
+            :disabled="!editable"
+            @click="confirm"
+          >
+            确认结果
+          </el-button>
+          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
+            保存草稿
+          </el-button>
         </template>
       </template>
     </AppPageHeader>

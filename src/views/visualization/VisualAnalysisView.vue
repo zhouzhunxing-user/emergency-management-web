@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
@@ -290,6 +291,7 @@ function exportAnalysis() {
   <section class="visual-page app-page--scroll">
     <AppPageHeader title="数据分析">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button
           v-if="authStore.hasPermission('visual:export')"
           :disabled="!result"

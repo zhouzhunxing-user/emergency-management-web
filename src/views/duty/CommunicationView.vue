@@ -85,6 +85,7 @@ let sequence = 0
 const calls = ref<DutyCall[]>([])
 const complaintsPanel = ref<InstanceType<typeof DutyComplaintsPanel>>()
 const transferPanel = ref<InstanceType<typeof DutyTransferPanel>>()
+const directoryPanel = ref<InstanceType<typeof DutyDirectoryPanel>>()
 const users = ref<UserOption[]>([])
 
 const registerVisible = ref(false)
@@ -1019,6 +1020,13 @@ function directionTagType(row: DutyCall) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button
+          :icon="Refresh"
+          :loading="isCallTab ? loading : false"
+          circle
+          title="刷新"
+          @click="tab === 'COMPLAINTS' ? complaintsPanel?.refresh() : tab === 'TRANSFER' ? transferPanel?.refresh() : tab === 'DIRECTORY' ? directoryPanel?.refresh() : loadCalls()"
+        />
         <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
           语音统计
         </el-button>
@@ -1146,6 +1154,7 @@ function directionTagType(row: DutyCall) {
         />
         <DutyDirectoryPanel
           v-else-if="tab === 'DIRECTORY' && canViewDirectory"
+          ref="directoryPanel"
           @call="handleDirectoryCall"
           @bulk="handleDirectoryBulk"
         />
@@ -1320,7 +1329,6 @@ function directionTagType(row: DutyCall) {
         <template v-if="isCallTab" #footer>
           <span>语音电话与客服转接统一流水；投诉在「客服工单」办理，其他来电可通过信息记录追溯</span>
           <div class="footer-right">
-            <el-button :icon="Refresh" circle text title="刷新" @click="loadCalls" />
             <AppPagination
               v-model:page="page"
               :page-size="pageSize"

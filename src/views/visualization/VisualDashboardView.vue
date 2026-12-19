@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, ref } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import type { EChartsOption } from 'echarts'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
@@ -361,6 +362,7 @@ function goImport() {
   <section class="visual-page app-page--scroll">
     <AppPageHeader title="综合态势">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button v-if="canExport" :loading="exporting" @click="handleExport">导出</el-button>
       </template>
     </AppPageHeader>

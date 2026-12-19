@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Download, Plus } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh } from '@element-plus/icons-vue'
 import {
   addEvalTask,
   calculateEvalTask,
@@ -512,26 +512,16 @@ function switchTab(name: string | number | boolean | undefined) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button
+          :icon="Refresh"
+          :loading="loading"
+          circle
+          title="刷新"
+          @click="activeTab === 'replay' ? loadReplayTasks() : loadTasks()"
+        />
         <template v-if="activeTab === 'system' && selectedTask">
-          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-            保存草稿
-          </el-button>
-          <el-button
-            v-if="canConfirm && detail?.task.status === 'DRAFT'"
-            :disabled="!editable"
-            @click="confirm"
-          >
-            确认结果
-          </el-button>
-          <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail?.task.status || '')"
-            @click="revoke"
-          >
-            撤回确认
-          </el-button>
-          <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-dropdown trigger="click" @command="handleMore">
-            <el-button>更多<el-icon><ArrowDown /></el-icon></el-button>
+            <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-if="canScore && editable" command="calculate">
@@ -563,6 +553,23 @@ function switchTab(name: string | number | boolean | undefined) {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
+          <el-button
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail?.task.status || '')"
+            @click="revoke"
+          >
+            撤回确认
+          </el-button>
+          <el-button
+            v-if="canConfirm && detail?.task.status === 'DRAFT'"
+            :disabled="!editable"
+            @click="confirm"
+          >
+            确认结果
+          </el-button>
+          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
+            保存草稿
+          </el-button>
         </template>
       </template>
     </AppPageHeader>

@@ -3,7 +3,7 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
+import { Clock, Plus, Search, WarningFilled } from '@element-plus/icons-vue'
 import { actDutyTransfer, createDutyTransfer, deleteDutyTransfer, getDutyTransfer, getDutyTransferCandidates, listDutyTransfers } from '@/api/duty'
 import { useAuthStore } from '@/stores/auth'
 import AppPagination from '@/components/common/AppPagination.vue'
@@ -298,7 +298,7 @@ onMounted(() => {
   }
 })
 // 供通信受理页签内嵌与一键转接时外部调用
-defineExpose({ openCreate })
+defineExpose({ openCreate, refresh: load })
 </script>
 
 <template>
@@ -311,7 +311,6 @@ defineExpose({ openCreate })
         </el-select>
         <el-button type="primary" plain :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
         <el-checkbox v-model="mine" @change="page = 1; load()">只看我办理</el-checkbox>
-        <el-button :icon="Refresh" circle title="刷新" @click="load" />
       </div>
       <el-button v-if="canDispatch" type="primary" :icon="Plus" @click="openCreate">新建转办</el-button>
     </div>

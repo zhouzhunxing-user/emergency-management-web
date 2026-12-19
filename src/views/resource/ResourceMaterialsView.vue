@@ -1571,6 +1571,7 @@ function canCancelTransfer(row: ResourceTransfer) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <template v-if="tab === 'material'">
           <el-button v-if="canMaterialImport" :icon="Download" @click="downloadMaterialImportTemplate"
             >导入模板</el-button
@@ -1650,7 +1651,6 @@ function canCancelTransfer(row: ResourceTransfer) {
             <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
             <el-button type="primary" plain :icon="Search" @click="loadMaterials">查询</el-button>
             <el-button @click="resetMaterials">重置</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1797,7 +1797,6 @@ function canCancelTransfer(row: ResourceTransfer) {
               @keyup.enter="loadMoves"
             />
             <el-button :icon="Search" @click="loadMoves">查询</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1896,7 +1895,6 @@ function canCancelTransfer(row: ResourceTransfer) {
               @keyup.enter="loadTransfers"
             />
             <el-button :icon="Search" @click="loadTransfers">查询</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1996,7 +1994,6 @@ function canCancelTransfer(row: ResourceTransfer) {
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
             <el-button :icon="Search" @click="loadChecks">查询</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table

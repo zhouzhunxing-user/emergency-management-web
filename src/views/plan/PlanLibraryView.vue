@@ -935,6 +935,13 @@ function text(value?: string | number | null) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button
+          :icon="Refresh"
+          :loading="tab === 'docs' ? loading : tab === 'ref' ? refLoading : drillLoading"
+          circle
+          title="刷新"
+          @click="tab === 'docs' ? reload() : tab === 'ref' ? loadRefDocs() : loadDrills()"
+        />
         <template v-if="tab === 'docs'">
           <el-button v-if="canMatch" :icon="Search" @click="openMatch">预案匹配</el-button>
           <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
@@ -1009,7 +1016,6 @@ function text(value?: string | number | null) {
             </el-select>
             <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
             <el-button @click="resetDocs">重置</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1144,7 +1150,6 @@ function text(value?: string | number | null) {
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
             <el-button type="primary" plain :icon="Search" @click="loadRefDocs">查询</el-button>
-            <el-button :icon="Refresh" :loading="refLoading" circle title="刷新" @click="loadRefDocs" />
           </div>
           <div class="pane-table">
             <el-table
@@ -1213,7 +1218,6 @@ function text(value?: string | number | null) {
               <el-option label="已取消" value="CANCELED" />
             </el-select>
             <el-button type="primary" plain :icon="Search" @click="loadDrills">查询</el-button>
-            <el-button :icon="Refresh" :loading="drillLoading" circle title="刷新" @click="loadDrills" />
           </div>
           <div class="pane-table">
             <el-table

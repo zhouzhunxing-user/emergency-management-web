@@ -1358,6 +1358,13 @@ function groupMemberCount(groupId: number) {
         </span>
       </template>
       <template #actions>
+        <el-button
+          :icon="Refresh"
+          :loading="activeTab === 'month' ? loading : activeTab === 'ledger' ? ledgerLoading : myLoading"
+          circle
+          title="刷新"
+          @click="activeTab === 'month' ? loadSchedule() : activeTab === 'ledger' ? loadLedger() : loadMy()"
+        />
         <template v-if="canManageList && activeTab === 'month'">
           <el-button
             v-if="schedule"
@@ -1860,7 +1867,6 @@ function groupMemberCount(groupId: number) {
             :clearable="false"
             @change="loadMy"
           />
-          <el-button :icon="Refresh" circle title="刷新" @click="loadMy" />
         </div>
         <el-alert
           v-if="my && !my.published"

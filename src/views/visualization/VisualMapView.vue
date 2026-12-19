@@ -2,6 +2,7 @@
 import { formatDateTime } from '@/utils/format'
 /* global Blob */
 import { computed, onMounted, ref } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BaseMap from '@/components/common/BaseMap.vue'
 import GeoHeatMap from '@/components/visualization/GeoHeatMap.vue'
@@ -349,6 +350,7 @@ function escapeHtml(value: string) {
   <section class="visual-page app-page--fixed">
     <AppPageHeader title="一张图">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button @click="resetView">重置视图</el-button>
         <el-button v-if="canExport" @click="exportPoints">导出点位数据</el-button>
         <el-button v-if="canEditRegion" type="primary" @click="openRegionDialog">维护区域坐标</el-button>

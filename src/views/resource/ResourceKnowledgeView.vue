@@ -392,6 +392,7 @@ function docStatusLabel(status: string) {
   <section class="resource-page app-page--fixed">
     <AppPageHeader title="知识文献">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()">新建文献</el-button>
       </template>
     </AppPageHeader>
@@ -420,7 +421,6 @@ function docStatusLabel(status: string) {
         </el-select>
         <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
         <el-button @click="resetDocs">重置</el-button>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
       </div>
       </template>
       <el-table

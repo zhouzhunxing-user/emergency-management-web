@@ -1412,6 +1412,7 @@ function vehicleStatusLabel(status: string) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <template v-if="tab === 'org'">
           <el-upload
             v-if="canOrgImport"
@@ -1518,7 +1519,6 @@ function vehicleStatusLabel(status: string) {
             </el-select>
             <el-button type="primary" plain :icon="Search" @click="loadOrgs">查询</el-button>
             <el-button @click="resetOrgs">重置</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <el-table v-loading="loading" :data="pagedOrgs" size="small" row-key="emergencyOrgId" empty-text="暂无机构">
             <el-table-column prop="orgName" label="机构名称" min-width="220" show-overflow-tooltip />
@@ -1629,7 +1629,6 @@ function vehicleStatusLabel(status: string) {
                   <el-option label="已驳回" value="REJECTED" />
                 </el-select>
                 <el-button :icon="Search" @click="loadTeams">查询</el-button>
-                <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
               </div>
               <el-table :data="teams" size="small" row-key="teamId" empty-text="暂无队伍">
                 <el-table-column prop="teamName" label="队伍名称" min-width="220" />
@@ -1712,7 +1711,6 @@ function vehicleStatusLabel(status: string) {
                   <el-option label="已驳回" value="REJECTED" />
                 </el-select>
                 <el-button :icon="Search" @click="loadStaff">查询</el-button>
-                <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
               </div>
               <el-table :data="staff" size="small" row-key="staffId" empty-text="暂无人员">
                 <el-table-column prop="staffName" label="姓名" width="110" />
@@ -1877,7 +1875,6 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
             <el-button :icon="Search" @click="loadExperts()">查询</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <el-table :data="experts" size="small" row-key="expertId" empty-text="暂无专家">
             <el-table-column prop="expertName" label="姓名" width="100" />
@@ -1952,7 +1949,6 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
             <el-button :icon="Search" @click="loadTransport">查询</el-button>
-            <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
           </div>
           <el-tabs v-model="transportTab">
             <el-tab-pane label="运输企业" name="company">

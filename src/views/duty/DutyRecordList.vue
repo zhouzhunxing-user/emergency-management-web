@@ -1086,6 +1086,12 @@ function formatFileSize(size: number) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button
+          :icon="Refresh"
+          circle
+          title="刷新"
+          @click="viewTab === 'documents' ? documentsPanel?.refresh() : refreshAll()"
+        />
         <el-dropdown v-if="viewTab === 'records'" trigger="click">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
@@ -1103,12 +1109,6 @@ function formatFileSize(size: number) {
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-button
-          :icon="Refresh"
-          circle
-          title="刷新"
-          @click="viewTab === 'documents' ? documentsPanel?.refresh() : refreshAll()"
-        />
         <el-button
           v-if="viewTab === 'records' && !authStore.readOnly"
           v-permission="'emg:duty:record:create'"
@@ -1234,7 +1234,7 @@ function formatFileSize(size: number) {
             @change="handleSearch"
           />
           <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-          <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+          <el-button @click="handleReset">重置</el-button>
           <span class="desk-count">共 {{ total }} 条</span>
         </div>
 

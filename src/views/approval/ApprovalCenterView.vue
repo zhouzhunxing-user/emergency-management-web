@@ -183,8 +183,9 @@ onMounted(async () => {
           <el-radio-button value="ALL">全部记录</el-radio-button>
         </el-radio-group>
       </template>
-      <template v-if="canConfigFlows" #actions>
-        <el-button :icon="Setting" @click="goFlowConfig">流程配置</el-button>
+      <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load(false)" />
+        <el-button v-if="canConfigFlows" :icon="Setting" @click="goFlowConfig">流程配置</el-button>
       </template>
     </AppPageHeader>
 
@@ -223,11 +224,6 @@ onMounted(async () => {
             </el-select>
             <el-button type="primary" plain :icon="Search" @click="load(true)">查询</el-button>
             <el-button @click="resetFilters">重置</el-button>
-            <div class="toolbar-right">
-              <el-tooltip content="刷新" placement="bottom">
-                <el-button :icon="Refresh" circle :loading="loading" @click="load(false)" />
-              </el-tooltip>
-            </div>
           </div>
         </template>
 

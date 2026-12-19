@@ -712,6 +712,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
         </button>
       </template>
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button v-if="canAssign" :icon="User" :disabled="!selectedRows.length" @click="openAssign()"
           >批量分配{{ selectedRows.length ? `（${selectedRows.length}）` : '' }}</el-button
         >
@@ -740,7 +741,6 @@ function canUploadAttachment(task: DutyAssuranceTask) {
         <el-checkbox v-model="query.todo" @change="onTodoChange">只看待我办理</el-checkbox>
         <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
-        <el-button :icon="Refresh" circle title="刷新" @click="load" />
         </div>
       </template>
 

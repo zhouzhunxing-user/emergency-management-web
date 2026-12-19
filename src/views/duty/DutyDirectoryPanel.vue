@@ -2,7 +2,7 @@
 /* global HTMLInputElement, Event, Blob */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download, PhoneFilled, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Download, PhoneFilled, Plus, Search, Upload } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import {
   directory,
@@ -341,6 +341,8 @@ async function exportContacts() {
     downloading.value = false
   }
 }
+
+defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load()) })
 </script>
 
 <template>
@@ -436,7 +438,6 @@ async function exportContacts() {
       </el-select>
       <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
       <el-button @click="resetDirectory">重置</el-button>
-      <el-button :icon="Refresh" circle title="刷新" @click="personal ? refreshPersonal(false) : load()" />
       <el-button v-if="personal && canEdit" link type="primary" @click="downloadTemplate"
         >下载导入模板</el-button
       >

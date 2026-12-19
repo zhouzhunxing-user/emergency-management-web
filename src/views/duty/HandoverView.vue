@@ -1170,8 +1170,8 @@ function formatFileSize(size: number) {
         </el-radio-group>
       </template>
       <template #actions>
+        <el-button :icon="Refresh" circle title="刷新" @click="tab === 'track' ? loadTracking() : loadAll()" />
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
-        <el-button :icon="Refresh" circle title="刷新" @click="loadAll" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
           >发起交接</el-button
         >
@@ -1573,7 +1573,6 @@ function formatFileSize(size: number) {
               </el-select>
               <el-button type="primary" plain :icon="Search" @click="searchTracking">查询</el-button>
               <el-button @click="resetTracking">重置</el-button>
-              <el-button :icon="Refresh" circle title="刷新" @click="loadTracking" />
             </div>
           </div>
           <el-table

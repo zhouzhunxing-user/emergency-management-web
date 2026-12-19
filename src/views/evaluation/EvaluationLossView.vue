@@ -984,6 +984,7 @@ async function submitCreateEventTask() {
   <section class="eval-page app-page--scroll">
     <AppPageHeader title="灾害损失评估">
       <template #actions>
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadDetail" />
         <el-button v-if="canCreateEventTask" :icon="Plus" @click="openCreateEventTask">
           补建事件评估
         </el-button>
@@ -1053,14 +1054,6 @@ async function submitCreateEventTask() {
         <span v-if="detail" class="event-bar__meta">
           {{ detail.event?.eventNo || '—' }} · 结束时间 {{ formatDateTime(detail.event?.closedAt || detail.task.eventClosedAt) }}
         </span>
-        <el-button
-          class="event-bar__refresh"
-          :icon="Refresh"
-          circle
-          title="刷新"
-          :loading="loading"
-          @click="loadDetail"
-        />
       </div>
 
       <div v-if="detail" class="loss-body">
