@@ -15,6 +15,7 @@ import {
   type ApprovalInstanceDetail,
   type ApprovalInstanceRow,
 } from '@/api/approval'
+import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { formatDateTime } from '@/utils/format'
 
 /**
@@ -41,6 +42,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 审批动作执行完成后通知父页面刷新业务数据，同时传回最新实例快照 */
   (e: 'changed', instance: ApprovalInstanceRow | null): void
+  /** 审批实例详情加载完成后回传完整详情（含 summaryFields 与 isFinalStep） */
+  (e: 'loaded', detail: ApprovalInstanceDetail | null): void
 }>()
 
 const loading = ref(false)
@@ -85,6 +88,7 @@ async function load() {
     detail.value = null
   } finally {
     loading.value = false
+    emit('loaded', detail.value)
   }
 }
 
@@ -142,6 +146,7 @@ async function handleAction(type: 'approve' | 'reject' | 'withdraw') {
     }
     opinion.value = ''
     await load()
+    void refreshApprovalTodoCount()
     emit('changed', detail.value?.instance ?? null)
   } catch {
     // 错误提示已由请求拦截器统一展示

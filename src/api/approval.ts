@@ -109,6 +109,12 @@ export interface ApprovalInstancePage {
   readOnly: boolean
 }
 
+/** 审批中心原单据核心摘要键值对 */
+export interface ApprovalSummaryField {
+  label: string
+  value: string
+}
+
 /** 审批实例完整详情 */
 export interface ApprovalInstanceDetail {
   instance: ApprovalInstanceRow | null
@@ -126,6 +132,8 @@ export interface ApprovalInstanceDetail {
   canWithdraw: boolean
   passOpinionRequired: boolean
   rejectOpinionRequired: boolean
+  isFinalStep?: boolean
+  summaryFields?: ApprovalSummaryField[]
   readOnly: boolean
 }
 
@@ -154,6 +162,11 @@ export function saveApprovalFlow(bizType: string, payload: ApprovalFlowSavePaylo
 /** 恢复平台默认审批流程 */
 export function resetApprovalFlow(bizType: string) {
   return request.post<void>(`/emgApproval/flows/${encodeURIComponent(bizType)}/reset`)
+}
+
+/** 轻量查询当前用户本级机构的待审数量（供侧边栏角标使用） */
+export function getApprovalTodoCount() {
+  return request.get<{ count: number; readOnly: boolean }>('/emgApproval/todo-count')
 }
 
 /** 分页查询审批中心实例列表 */

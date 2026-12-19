@@ -1107,12 +1107,6 @@ function canUploadAttachment(task: DutyAssuranceTask) {
             @click="openAction('RESOLVE', detail.task)"
             >提交验收</el-button
           >
-          <el-button
-            v-if="canAcceptTask(detail.task)"
-            type="success"
-            @click="openAction('ACCEPT', detail.task)"
-            >验收</el-button
-          >
         </div>
       </template>
     </el-drawer>

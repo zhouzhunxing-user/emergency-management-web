@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Bell, Expand, Fold, Management } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MenuTree from '@/components/layout/MenuTree.vue'
+import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -186,9 +187,12 @@ async function openNotice(item: DutyNoticeItem) {
 
 function startNoticePolling() {
   stopNoticePolling()
-  // 每 60 秒轻量刷新一次未读数，避免频繁请求
+  // 每 60 秒轻量刷新一次未读数与待审红点，避免频繁请求
   noticeTimer = window.setInterval(() => {
-    if (!document.hidden) void refreshUnread()
+    if (!document.hidden) {
+      void refreshUnread()
+      void refreshApprovalTodoCount()
+    }
   }, 60000)
 }
 
@@ -209,6 +213,7 @@ async function handleLogout() {
 onMounted(() => {
   window.addEventListener('resize', handleResize)
   void refreshUnread()
+  void refreshApprovalTodoCount()
   startNoticePolling()
 })
 
@@ -217,13 +222,14 @@ onBeforeUnmount(() => {
   stopNoticePolling()
 })
 
-// 切机构/切含下级后未读数按新身份重新计算
+// 切机构/切含下级后未读数与待审角标按新身份重新计算
 watch(
   () => authStore.scopeVersion,
   () => {
     noticeVisible.value = false
     notices.value = []
     void refreshUnread()
+    void refreshApprovalTodoCount()
   },
 )
 </script>

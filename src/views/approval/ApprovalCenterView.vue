@@ -12,8 +12,11 @@ import {
   approvalStatusTone,
   getApprovalInstanceDetail,
   pageApprovalInstances,
+  type ApprovalInstanceDetail,
   type ApprovalInstanceRow,
+  type ApprovalSummaryField,
 } from '@/api/approval'
+import { setApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 
@@ -57,6 +60,7 @@ const total = ref(0)
 const todoCount = ref(0)
 const drawerOpen = ref(false)
 const currentRow = ref<ApprovalInstanceRow | null>(null)
+const summaryFields = ref<ApprovalSummaryField[]>([])
 
 const readOnly = computed(() => authStore.readOnly)
 const canConfigFlows = computed(
@@ -88,6 +92,7 @@ async function load(resetPage = false) {
     rows.value = res.records || []
     total.value = res.total || 0
     todoCount.value = res.todoCount || 0
+    setApprovalTodoCount(readOnly.value ? 0 : todoCount.value)
   } finally {
     loading.value = false
   }
@@ -102,6 +107,7 @@ function resetFilters() {
 
 function openDetail(row: ApprovalInstanceRow) {
   currentRow.value = row
+  summaryFields.value = []
   drawerOpen.value = true
 }
 
@@ -109,6 +115,10 @@ function jumpToBiz(row: ApprovalInstanceRow) {
   if (!row.routePath) return
   drawerOpen.value = false
   void router.push(row.routePath)
+}
+
+function handleApprovalLoaded(detail: ApprovalInstanceDetail | null) {
+  summaryFields.value = detail?.summaryFields || []
 }
 
 function handleApprovalChanged(updated: ApprovalInstanceRow | null) {
@@ -314,6 +324,20 @@ onMounted(async () => {
           <el-descriptions-item label="发起时间">{{ formatDateTime(currentRow.createTime) }}</el-descriptions-item>
         </el-descriptions>
 
+        <div v-if="summaryFields.length" class="drawer-summary">
+          <div class="drawer-summary__title">原单据核心摘要</div>
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item
+              v-for="field in summaryFields"
+              :key="field.label"
+              :label="field.label"
+              :span="field.value.length > 24 ? 2 : 1"
+            >
+              {{ field.value }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </div>
+
         <div v-if="currentRow.routePath" class="drawer-jump">
           <el-button size="small" plain type="primary" @click="jumpToBiz(currentRow)">
             跳转到原业务页面查看完整内容
@@ -323,6 +347,7 @@ onMounted(async () => {
         <AppApprovalPanel
           :instance-id="currentRow.instanceId"
           :show-actions="!readOnly"
+          @loaded="handleApprovalLoaded"
           @changed="handleApprovalChanged"
         />
       </template>
@@ -372,6 +397,17 @@ onMounted(async () => {
 
 .drawer-meta {
   margin-bottom: 12px;
+}
+
+.drawer-summary {
+  margin-bottom: 12px;
+}
+
+.drawer-summary__title {
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .drawer-jump {

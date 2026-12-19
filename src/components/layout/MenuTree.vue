@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { resolveIcon } from '@/config/icons'
+import { approvalTodoCount } from '@/composables/useApprovalBadge'
 import type { MenuNode } from '@/types/system'
 
 defineProps<{ items: MenuNode[] }>()
+
+function showApprovalBadge(item: MenuNode) {
+  return item.route === '/approval' && approvalTodoCount.value > 0
+}
 </script>
 
 <template>
@@ -25,7 +30,14 @@ defineProps<{ items: MenuNode[] }>()
     </el-menu-item>
     <el-menu-item v-else :index="item.route || undefined">
       <el-icon><component :is="resolveIcon(item.icon)" /></el-icon>
-      <template #title>{{ item.menuName }}</template>
+      <template #title>
+        <span class="menu-item-title">
+          <span>{{ item.menuName }}</span>
+          <span v-if="showApprovalBadge(item)" class="menu-badge">
+            {{ approvalTodoCount > 99 ? '99+' : approvalTodoCount }}
+          </span>
+        </span>
+      </template>
     </el-menu-item>
   </template>
 </template>
@@ -45,5 +57,30 @@ defineProps<{ items: MenuNode[] }>()
   font-size: 10px;
   font-style: normal;
   letter-spacing: 0.04em;
+}
+
+.menu-item-title {
+  display: inline-flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.menu-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #f56c6c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
 }
 </style>

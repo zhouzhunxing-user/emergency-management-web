@@ -15,6 +15,8 @@ import {
   submitKnowledgeDoc,
   uploadCommonAttachment,
 } from '@/api/resource'
+import { getApprovalByBiz } from '@/api/approval'
+import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -225,12 +227,29 @@ async function submitReview(row: KnowledgeDoc) {
   }
 }
 
+const reviewIsFinalStep = ref(false)
+const reviewStepChecking = ref(false)
+
 async function reviewDoc(row: KnowledgeDoc, approved: boolean) {
   if (approved) {
     reviewTarget.value = row
     reviewForm.remark = '内容符合要求，同意发布'
     reviewForm.shared = Boolean(row.shared)
+    reviewIsFinalStep.value = false
+    reviewStepChecking.value = true
     reviewDialog.value = true
+    void getApprovalByBiz('KNOWLEDGE_DOC', row.docId)
+      .then((detail) => {
+        if (reviewTarget.value?.docId === row.docId) {
+          reviewIsFinalStep.value = detail?.isFinalStep ?? true
+        }
+      })
+      .catch(() => {
+        if (reviewTarget.value?.docId === row.docId) reviewIsFinalStep.value = true
+      })
+      .finally(() => {
+        if (reviewTarget.value?.docId === row.docId) reviewStepChecking.value = false
+      })
     return
   }
   const result = await ElMessageBox.prompt('请填写退回原因', '审核退回', {
@@ -240,6 +259,7 @@ async function reviewDoc(row: KnowledgeDoc, approved: boolean) {
   try {
     await auditKnowledgeDoc(row.docId, { approved: false, remark: result.value.trim(), shared: false })
     ElMessage.success('已退回')
+    void refreshApprovalTodoCount()
     await loadDocs()
   } catch {
     /* request 层提示 */
@@ -254,9 +274,10 @@ async function confirmPublishDoc() {
     await auditKnowledgeDoc(targetId, {
       approved: true,
       remark: reviewForm.remark.trim(),
-      shared: reviewForm.shared,
+      shared: reviewIsFinalStep.value ? reviewForm.shared : false,
     })
     reviewDialog.value = false
+    void refreshApprovalTodoCount()
     await loadDocs()
     const updated = docs.value.find((item) => item.docId === targetId)
     ElMessage.success(
@@ -547,7 +568,11 @@ function docStatusLabel(status: string) {
     </el-dialog>
 
     <!-- 审核发布弹窗 -->
-    <el-dialog v-model="reviewDialog" title="审核通过并发布" width="480px">
+    <el-dialog
+      v-model="reviewDialog"
+      :title="reviewIsFinalStep ? '审核通过并发布' : '审核通过'"
+      width="480px"
+    >
       <el-form label-position="top">
         <el-form-item label="文献标题">
           <span>{{ reviewTarget?.title }}</span>
@@ -555,13 +580,20 @@ function docStatusLabel(status: string) {
         <el-form-item label="审核意见（可选）">
           <el-input v-model="reviewForm.remark" type="textarea" :rows="3" maxlength="500" />
         </el-form-item>
-        <el-form-item label="是否对外共享">
-          <el-switch v-model="reviewForm.shared" active-text="共享" inactive-text="仅本机构可见" />
-        </el-form-item>
+        <template v-if="!reviewStepChecking">
+          <el-form-item v-if="reviewIsFinalStep" label="是否对外共享">
+            <el-switch v-model="reviewForm.shared" active-text="共享" inactive-text="仅本机构可见" />
+          </el-form-item>
+          <p v-else class="muted" style="margin: 0 0 8px">
+            当前为多级审批中间节点，末级审批通过后才可一并发布并设置共享范围。
+          </p>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="reviewDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="confirmPublishDoc">确认发布</el-button>
+        <el-button type="primary" :loading="submitting" @click="confirmPublishDoc">
+          {{ reviewIsFinalStep ? '确认发布' : '确认通过' }}
+        </el-button>
       </template>
     </el-dialog>
 

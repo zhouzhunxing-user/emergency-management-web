@@ -37,6 +37,8 @@ import {
   submitPlanDoc,
   withdrawPlanDoc,
 } from '@/api/plan'
+import { getApprovalByBiz } from '@/api/approval'
+import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
@@ -407,13 +409,33 @@ async function withdrawDoc(row: PlanDoc) {
   }
 }
 
+const auditIsFinalStep = ref(false)
+const auditStepChecking = ref(false)
+
 function openAudit(row: PlanDoc) {
   auditRow.value = row
   auditMode.value = 'PASS'
   auditRemark.value = ''
   auditPublishNow.value = false
   auditEffectiveDate.value = today()
+  auditIsFinalStep.value = false
+  auditStepChecking.value = Boolean(row.planId)
   auditVisible.value = true
+  if (row.planId) {
+    void getApprovalByBiz('PLAN_DOC', row.planId)
+      .then((detail) => {
+        if (auditRow.value?.planId === row.planId) {
+          auditIsFinalStep.value = detail?.isFinalStep ?? true
+          if (!auditIsFinalStep.value) auditPublishNow.value = false
+        }
+      })
+      .catch(() => {
+        if (auditRow.value?.planId === row.planId) auditIsFinalStep.value = true
+      })
+      .finally(() => {
+        if (auditRow.value?.planId === row.planId) auditStepChecking.value = false
+      })
+  }
 }
 
 async function submitAudit() {
@@ -424,7 +446,7 @@ async function submitAudit() {
     ElMessage.warning('请填写驳回原因')
     return
   }
-  const publishNow = approved && canDocPublish.value && auditPublishNow.value
+  const publishNow = approved && canDocPublish.value && auditIsFinalStep.value && auditPublishNow.value
   submitting.value = true
   try {
     await approvePlanDoc(
@@ -434,6 +456,7 @@ async function submitAudit() {
       publishNow ? { publishNow: true, effectiveDate: auditEffectiveDate.value || undefined } : undefined,
     )
     auditVisible.value = false
+    void refreshApprovalTodoCount()
     await loadDocs()
     await loadSummary()
     const updated = docs.value.find((item) => item.planId === row.planId)
@@ -1470,29 +1493,34 @@ function text(value?: string | number | null) {
             "
           />
         </el-form-item>
-        <template v-if="auditMode === 'PASS' && canDocPublish">
-          <el-form-item label="同时发布">
-            <el-switch
-              v-model="auditPublishNow"
-              active-text="通过后立即发布生效"
-              inactive-text="仅审核通过（保持待发布）"
-            />
-          </el-form-item>
-          <el-form-item v-if="auditPublishNow" label="生效日期">
-            <el-date-picker
-              v-model="auditEffectiveDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              style="width: 100%"
-            />
-          </el-form-item>
+        <template v-if="auditMode === 'PASS' && canDocPublish && !auditStepChecking">
+          <template v-if="auditIsFinalStep">
+            <el-form-item label="同时发布">
+              <el-switch
+                v-model="auditPublishNow"
+                active-text="通过后立即发布生效"
+                inactive-text="仅审核通过（保持待发布）"
+              />
+            </el-form-item>
+            <el-form-item v-if="auditPublishNow" label="生效日期">
+              <el-date-picker
+                v-model="auditEffectiveDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </template>
+          <p v-else class="muted" style="margin: 0 0 8px">
+            当前为多级审批中间节点，末级审批通过后才可一并发布生效。
+          </p>
         </template>
       </el-form>
       <template #footer>
         <el-button @click="auditVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitAudit">{{
           auditMode === 'PASS'
-            ? canDocPublish && auditPublishNow
+            ? canDocPublish && auditIsFinalStep && auditPublishNow
               ? '通过并发布'
               : '确认通过'
             : '确认驳回'

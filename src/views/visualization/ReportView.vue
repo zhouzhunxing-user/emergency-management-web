@@ -1038,10 +1038,6 @@ function changePageSize(value: number) {
                       >删除草稿</el-button
                     >
                   </template>
-                  <template v-else-if="selectedStatus === 'PENDING'">
-                    <el-button v-if="canConfirm && !readOnly" size="small" type="primary" @click="openConfirm">审核确认</el-button>
-                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" @click="revoke">撤回审批</el-button>
-                  </template>
                   <template v-else-if="selectedStatus === 'CONFIRMED'">
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>
                     <el-button v-if="canArchive && !readOnly" size="small" type="primary" @click="archive">归档</el-button>
