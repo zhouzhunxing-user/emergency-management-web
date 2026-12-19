@@ -327,7 +327,7 @@ async function handleDelete(dept: Dept) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader title="部门管理" description="维护机构内部部门、负责人及部门人员归属。">
+    <SystemPageHeader title="部门管理">
       <template #default>
         <el-select
           v-model="selectedOrgId"
@@ -344,9 +344,13 @@ async function handleDelete(dept: Dept) {
             :value="item.orgId"
           />
         </el-select>
-        <el-button :icon="Refresh" :loading="loading || usersLoading" @click="refreshAll"
-          >刷新</el-button
-        >
+        <el-button
+          :icon="Refresh"
+          :loading="loading || usersLoading"
+          circle
+          title="刷新"
+          @click="refreshAll"
+        />
         <el-button
           v-permission="'sys:dept:create'"
           type="primary"

@@ -579,10 +579,13 @@ function templateName(id?: number) {
 
 <template>
   <section class="plan-page app-page--fixed">
-    <AppPageHeader
-      title="回溯与比对"
-      description="事件处置过程全要素留痕，预案与历史案例逐节点比对，支撑复盘与版本迭代"
-    >
+    <AppPageHeader title="回溯与比对">
+      <template #tabs>
+        <el-radio-group v-model="pageTab" aria-label="回溯视图">
+          <el-radio-button value="trace">回溯与比对</el-radio-button>
+          <el-radio-button value="case">案例库</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
       </template>
@@ -590,9 +593,8 @@ function templateName(id?: number) {
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <el-tabs v-model="pageTab" class="main-tabs">
-      <el-tab-pane label="回溯与比对" name="trace">
-        <div class="trace-layout">
+    <div class="app-page__body">
+      <div v-if="pageTab === 'trace'" class="trace-layout">
           <!-- 事件列表 -->
           <aside class="page-card event-list">
             <div class="filter-stack">
@@ -1020,11 +1022,9 @@ function templateName(id?: number) {
             <el-empty v-else description="请选择左侧事件查看回溯详情" :image-size="80" />
           </section>
         </div>
-      </el-tab-pane>
 
       <!-- 案例库 -->
-      <el-tab-pane label="案例库" name="case">
-        <AppWorkspaceCard :padded="false">
+      <AppWorkspaceCard v-else :padded="false">
           <template #toolbar>
           <div class="toolbar case-toolbar">
             <el-input
@@ -1111,9 +1111,8 @@ function templateName(id?: number) {
               共 {{ cases.length }} 个案例
             </AppPagination>
           </template>
-        </AppWorkspaceCard>
-      </el-tab-pane>
-    </el-tabs>
+      </AppWorkspaceCard>
+    </div>
 
     <!-- 案例表单 -->
     <el-dialog
@@ -1263,31 +1262,7 @@ function templateName(id?: number) {
   gap: var(--space-3);
 }
 
-.main-tabs {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-}
 
-/* 仅约束主级页签，避免穿透事件详情内层 4 页签 */
-.main-tabs > :deep(.el-tabs__header) {
-  flex: 0 0 auto;
-  margin: 0 0 10px;
-}
-
-.main-tabs > :deep(.el-tabs__content) {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.main-tabs > :deep(.el-tabs__content) > .el-tab-pane {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-}
 .header-actions,
 .toolbar,
 .toolbar-right,

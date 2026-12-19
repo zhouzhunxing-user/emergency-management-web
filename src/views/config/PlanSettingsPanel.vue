@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
 import { getPlanSetting, savePlanSetting } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import type { PlanSetting } from '@/types/plan'
@@ -71,7 +70,6 @@ defineExpose({ load })
     <section class="setting-block">
       <div class="block-head">
         <span>预案复审与演练提醒</span>
-        <el-button :icon="Refresh" size="small" circle title="刷新" @click="load" />
       </div>
       <el-form label-position="top" class="setting-form">
         <el-form-item label="复审周期（月）">

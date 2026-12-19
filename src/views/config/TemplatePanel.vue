@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Plus, Search } from '@element-plus/icons-vue'
 import {
   deleteResourceTemplate,
   listResourceTemplates,
@@ -148,7 +148,6 @@ defineExpose({ load })
       </el-select>
       <el-button type="primary" plain :icon="Search" @click="load">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
-      <el-button :icon="Refresh" circle title="刷新" @click="load" />
       <div class="toolbar-right">
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="open()">新增模板</el-button>
       </div>

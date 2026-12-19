@@ -469,10 +469,7 @@ function roleNames(ids: number[]) {
 
 <template>
   <section class="system-page user-page app-page--fixed">
-    <SystemPageHeader
-      title="用户管理"
-      description="维护系统用户、所属机构与部门，并分配角色和登录状态。"
-    >
+    <SystemPageHeader title="用户管理">
       <template #default>
         <el-button :icon="Refresh" circle title="刷新" @click="loadUsers" />
         <el-button v-permission="'sys:user:create'" type="primary" :icon="Plus" @click="openCreate">

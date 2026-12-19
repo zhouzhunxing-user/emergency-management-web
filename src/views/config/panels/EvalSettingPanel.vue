@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref , watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Check, Refresh } from '@element-plus/icons-vue'
+import { Check } from '@element-plus/icons-vue'
 import { getEvalSetting, saveEvalSetting } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
 import type { EvalSetting } from '@/types/evaluation'
@@ -110,7 +110,6 @@ defineExpose({ load })
     <div class="toolbar">
       <span class="muted">评估周期、级别范围、时限与成本单价；成本单价用于处置成本自动测算。</span>
       <div class="toolbar-right">
-        <el-button :icon="Refresh" circle title="刷新" @click="load" />
         <el-button
           v-if="canEdit"
           type="primary"

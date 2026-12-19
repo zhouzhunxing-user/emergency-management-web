@@ -267,10 +267,7 @@ async function handleExport() {
 
 <template>
   <section class="visual-page app-page--scroll">
-    <AppPageHeader
-      title="查询统计"
-      description="按单个维度或组合维度统计事件，结果可出图、出表并导出 Excel。"
-    >
+    <AppPageHeader title="查询统计">
       <template #actions>
         <el-button v-if="canExport" :loading="exporting" @click="handleExport">导出</el-button>
       </template>

@@ -200,7 +200,7 @@ router.beforeEach(async (to) => {
   }
   if (
     to.name === 'GlobalNotFound' &&
-    /^\/(dashboard|duty|resource|plan|evaluation|visualization|system|config)(\/|$)/.test(to.path)
+    /^\/(dashboard|approval|duty|resource|plan|evaluation|visualization|system|config)(\/|$)/.test(to.path)
   ) {
     return '/403'
   }

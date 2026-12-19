@@ -1,817 +1,1074 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import {
-  CircleCheck,
-  CircleClose,
-  Download,
-  Plus,
-  Refresh,
-  Search,
-  Share,
-  Upload,
-  View,
-} from '@element-plus/icons-vue'
-import { useAuthStore } from '@/stores/auth'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
-import AppPagination from '@/components/common/AppPagination.vue'
-import { formatDateTime } from '@/utils/format'
+import { useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Search, Upload } from '@element-plus/icons-vue'
 import {
   acknowledgeDocument,
-  approveDocument,
   archiveDocument,
   cancelDocument,
   createDocument,
   deleteDocument,
   distributeDocument,
-  updateDocument,
   downloadDocumentAttachment,
   getDocument,
   getDocumentCandidates,
   pageDocuments,
   submitDocument,
+  updateDocument,
   uploadDocumentAttachment,
   type DutyDocument,
 } from '@/api/dutyDocument'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
+import { useAuthStore } from '@/stores/auth'
 import { downloadBlob, exportCsvFile } from '@/utils/download'
+import { formatDateTime } from '@/utils/format'
 
 const props = withDefaults(
   defineProps<{
-    /** 内嵌模式：铺满页面主工作区，不弹抽屉；用于信息记录页一级「收发文」页签 */
     embedded?: boolean
-    /** 内嵌模式的初始状态筛选（历史链接 ?documentStatus=） */
     initialStatus?: string
-    /** 内嵌模式的初始「只看待我签收」筛选（历史链接 ?documentScope=ack） */
     initialAck?: boolean
   }>(),
-  { embedded: false, initialStatus: '', initialAck: false },
+  {
+    embedded: false,
+    initialStatus: '',
+    initialAck: false,
+  },
 )
 
+const route = useRoute()
 const authStore = useAuthStore()
-const visible = ref(false)
-const loading = ref(false)
-const rows = ref<DutyDocument[]>([])
-const selected = ref<DutyDocument | null>(null)
-const candidates = ref<{ userId: number; nickName: string }[]>([])
-const filter = reactive({ keyword: '', type: '', status: '', ack: false })
-const formVisible = ref(false)
-const editingId = ref<number | null>(null)
-const distributeVisible = ref(false)
-const selectedRecipients = ref<number[]>([])
-const docPage = ref(1)
-const docPageSize = ref(20)
-const docTotal = ref(0)
+const readOnly = computed(() => authStore.readOnly)
+const currentUserId = computed(() => authStore.userInfo?.user?.userId)
 
+const canCreate = computed(() => !readOnly.value && authStore.hasPermission('emg:duty:document:create'))
+const canDistribute = computed(() => !readOnly.value && authStore.hasPermission('emg:duty:document:distribute'))
+// 后端归档接口 POST /emgDutyDocument/{id}/archive 校验 emg:duty:document:distribute 权限
+const canArchive = computed(() => canDistribute.value)
+const canDeletePerm = computed(() => !readOnly.value && authStore.hasPermission('emg:duty:document:delete'))
+const canAttachPerm = computed(() => !readOnly.value && authStore.hasPermission('emg:duty:document:attachment'))
+const canExportDoc = computed(() => authStore.hasPermission('emg:duty:document:export'))
+
+const loading = ref(false)
+const detailLoading = ref(false)
+const saving = ref(false)
+const acting = ref(false)
+const uploading = ref(false)
+
+const rows = ref<DutyDocument[]>([])
+const total = ref(0)
+const candidates = ref<{ userId: number; nickName: string }[]>([])
+
+const query = reactive({
+  keyword: '',
+  type: '',
+  status: props.initialStatus || '',
+  ack: Boolean(props.initialAck),
+  page: 1,
+  size: 20,
+})
+
+// 详情抽屉
+const drawerOpen = ref(false)
+const active = ref<DutyDocument | null>(null)
+const detailTab = ref<'approval' | 'recipients' | 'attachments' | 'versions'>('approval')
+const approvalPanelRef = ref<InstanceType<typeof AppApprovalPanel>>()
+
+// 新建/编辑弹窗
+const formOpen = ref(false)
+const editingId = ref<number | null>(null)
+const editingVersion = ref(0)
 const form = reactive({
   documentNo: '',
   documentType: 'INCOMING' as 'INCOMING' | 'OUTGOING',
-  category: '综合文件',
+  category: '通知公告',
   title: '',
-  content: '',
-  confidentiality: 'INTERNAL',
+  counterpartyUnit: '',
+  docDate: '',
+  confidentiality: 'INTERNAL' as 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL',
   retentionUntil: '',
+  content: '',
 })
-const label: Record<string, string> = {
+
+// 分发弹窗
+const distributeOpen = ref(false)
+const distributeDoc = ref<DutyDocument | null>(null)
+const selectedRecipients = ref<number[]>([])
+
+// 签收弹窗
+const ackOpen = ref(false)
+const ackDoc = ref<DutyDocument | null>(null)
+const ackRemark = ref('')
+
+const statusLabels: Record<string, string> = {
   DRAFT: '草稿',
-  CANCELLED: '已撤销',
   PENDING_APPROVAL: '待审批',
-  APPROVED: '已批准',
   RETURNED: '已退回',
-  DISTRIBUTED: '传阅中',
+  APPROVED: '已审批',
+  DISTRIBUTED: '已分发',
   ARCHIVED: '已归档',
-  INCOMING: '收文',
-  OUTGOING: '发文',
+  CANCELLED: '已撤销',
+}
+
+const confidentialityLabels: Record<string, string> = {
+  PUBLIC: '公开',
+  INTERNAL: '内部',
+  CONFIDENTIAL: '秘密',
+}
+
+const actionLabels: Record<string, string> = {
   CREATE: '登记',
+  UPDATE: '编辑',
   SUBMIT: '提交审批',
   APPROVE: '审批通过',
   RETURN: '审批退回',
-  DISTRIBUTE: '分发',
-  ACKNOWLEDGE: '签收',
+  WITHDRAW: '撤回提交',
+  DISTRIBUTE: '分发传阅',
+  ACKNOWLEDGE: '确认签收',
   ARCHIVE: '归档',
-  UPDATE: '编辑',
   CANCEL: '撤销',
 }
-const currentUserId = computed(() => authStore.userInfo?.user.userId)
-const canCreateDoc = computed(
-  () => !authStore.readOnly && authStore.hasPermission('emg:duty:document:create'),
-)
-const canApproveDoc = computed(
-  () => !authStore.readOnly && authStore.hasPermission('emg:duty:document:approve'),
-)
-const canDistributeDoc = computed(
-  () => !authStore.readOnly && authStore.hasPermission('emg:duty:document:distribute'),
-)
-const isCreator = computed(() => !!selected.value && selected.value.createBy === currentUserId.value)
-const pendingRecipients = computed(
-  () => selected.value?.recipients?.filter((r) => !r.receivedAt) ?? [],
-)
-const signingRecipient = computed(() =>
-  pendingRecipients.value.find((r) => r.userId === currentUserId.value),
-)
-const canSubmit = computed(
-  () =>
-    canCreateDoc.value &&
-    isCreator.value &&
-    ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
-)
-const canApprove = computed(
-  () => canApproveDoc.value && selected.value?.status === 'PENDING_APPROVAL',
-)
-const canDistribute = computed(
-  () => canDistributeDoc.value && selected.value?.status === 'APPROVED',
-)
-const canArchive = computed(
-  () =>
-    canDistributeDoc.value && ['APPROVED', 'DISTRIBUTED'].includes(selected.value?.status ?? ''),
-)
-const canEditDoc = computed(
-  () =>
-    canCreateDoc.value &&
-    isCreator.value &&
-    ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
-)
-const canDeleteDoc = computed(
-  () =>
-    !authStore.readOnly &&
-    authStore.hasPermission('emg:duty:document:delete') &&
-    ['DRAFT', 'RETURNED', 'CANCELLED'].includes(selected.value?.status ?? ''),
-)
-const canExportDoc = computed(() => authStore.hasPermission('emg:duty:document:export'))
-const canAttach = computed(
-  () =>
-    !authStore.readOnly &&
-    authStore.hasPermission('emg:duty:document:attachment') &&
-    isCreator.value &&
-    ['DRAFT', 'RETURNED'].includes(selected.value?.status ?? ''),
-)
 
-function resetFilter() {
-  filter.keyword = ''
-  filter.type = ''
-  filter.status = ''
-  filter.ack = false
-  void load()
+function statusTagType(status: string): 'info' | 'warning' | 'danger' | 'success' | 'primary' {
+  if (status === 'PENDING_APPROVAL') return 'warning'
+  if (status === 'RETURNED') return 'danger'
+  if (status === 'APPROVED' || status === 'DISTRIBUTED') return 'primary'
+  if (status === 'ARCHIVED') return 'success'
+  return 'info'
 }
 
-async function fetchPage() {
+function isOwner(doc: DutyDocument) {
+  return doc.createBy === currentUserId.value
+}
+
+function canEditDoc(doc: DutyDocument) {
+  return canCreate.value && isOwner(doc) && ['DRAFT', 'RETURNED'].includes(doc.status)
+}
+
+function canDeleteDoc(doc: DutyDocument) {
+  return canDeletePerm.value && ['DRAFT', 'RETURNED', 'CANCELLED'].includes(doc.status)
+}
+
+function canAttachDoc(doc: DutyDocument) {
+  return canAttachPerm.value && isOwner(doc) && ['DRAFT', 'RETURNED'].includes(doc.status)
+}
+
+const myPendingReceipt = computed(() => {
+  if (!active.value || active.value.status !== 'DISTRIBUTED') return false
+  return Boolean(
+    active.value.recipients?.some((r) => r.userId === currentUserId.value && !r.receivedAt),
+  )
+})
+
+const allReceived = computed(() => {
+  if (!active.value) return false
+  const list = active.value.recipients || []
+  return list.every((r) => Boolean(r.receivedAt))
+})
+
+async function load(resetPage = false) {
+  if (resetPage) query.page = 1
   loading.value = true
   try {
     const res = await pageDocuments({
-      keyword: filter.keyword,
-      type: filter.type,
-      status: filter.status,
-      ack: filter.ack,
-      page: docPage.value,
-      size: docPageSize.value,
+      keyword: query.keyword.trim() || undefined,
+      type: query.type || undefined,
+      status: query.status || undefined,
+      ack: query.ack,
+      page: query.page,
+      size: query.size,
     })
-    rows.value = res.records
-    docTotal.value = res.total
+    rows.value = res.records || []
+    total.value = res.total || 0
   } finally {
     loading.value = false
   }
 }
 
-function load() {
-  if (docPage.value !== 1) {
-    docPage.value = 1
-    return
-  }
-  void fetchPage()
-}
-
-watch([docPage, docPageSize], () => {
-  void fetchPage()
-})
-
-watch(
-  () => authStore.scopeVersion,
-  () => {
-    visible.value = false
-    selected.value = null
-    formVisible.value = false
-    distributeVisible.value = false
-    docPage.value = 1
-    void fetchPage()
-  },
-)
-
-async function detail(id: number) {
-  selected.value = await getDocument(id)
-}
-
-/**
- * 打开收发文：兼容旧抽屉调用，也支持内嵌模式直接应用筛选。
- *
- * @param options 状态 / 待我签收筛选
- */
-async function open(options?: { status?: string; ack?: boolean }) {
-  visible.value = true
-  filter.status = options?.status ?? props.initialStatus ?? ''
-  filter.ack = options?.ack === true || (options == null && props.initialAck)
-  await load()
-  if (canDistributeDoc.value) {
-    getDocumentCandidates()
-      .then((v) => (candidates.value = v))
-      .catch(() => {})
+async function openDetail(id: number) {
+  drawerOpen.value = true
+  detailLoading.value = true
+  try {
+    active.value = await getDocument(id)
+  } finally {
+    detailLoading.value = false
   }
 }
 
-/** 内嵌模式「登记收发文」主按钮入口 */
+async function refreshActiveAndList() {
+  await load(false)
+  if (active.value) {
+    active.value = await getDocument(active.value.documentId)
+    await approvalPanelRef.value?.refresh()
+  }
+}
+
+function resetFilters() {
+  query.keyword = ''
+  query.type = ''
+  query.status = ''
+  query.ack = false
+  void load(true)
+}
+
 function openCreate() {
-  if (!canCreateDoc.value) return
-  visible.value = true
-  void load()
-  openFormForCreate()
-}
-
-function resetForm() {
+  editingId.value = null
+  editingVersion.value = 0
   Object.assign(form, {
     documentNo: '',
     documentType: 'INCOMING',
-    category: '综合文件',
+    category: '通知公告',
     title: '',
-    content: '',
+    counterpartyUnit: '',
+    docDate: '',
     confidentiality: 'INTERNAL',
     retentionUntil: '',
+    content: '',
   })
+  formOpen.value = true
 }
 
-function openFormForCreate() {
-  editingId.value = null
-  resetForm()
-  formVisible.value = true
-}
-
-function openFormForEdit() {
-  if (!selected.value) return
-  editingId.value = selected.value.documentId
+async function openEdit(doc: DutyDocument) {
+  const full = doc.content !== undefined ? doc : await getDocument(doc.documentId)
+  editingId.value = full.documentId
+  editingVersion.value = full.version
   Object.assign(form, {
-    documentNo: selected.value.documentNo,
-    documentType: selected.value.documentType,
-    category: selected.value.category,
-    title: selected.value.title,
-    content: selected.value.content,
-    confidentiality: selected.value.confidentiality,
-    retentionUntil:
-      (selected.value as unknown as { retentionUntil?: string }).retentionUntil || '',
+    documentNo: full.documentNo,
+    documentType: full.documentType,
+    category: full.category,
+    title: full.title,
+    counterpartyUnit: full.counterpartyUnit || '',
+    docDate: full.docDate || '',
+    confidentiality: full.confidentiality,
+    retentionUntil: full.retentionUntil || '',
+    content: full.content || '',
   })
-  formVisible.value = true
+  formOpen.value = true
 }
 
-async function cancelDoc() {
-  if (!selected.value) return
+async function saveForm(submitImmediately: boolean) {
+  if (!form.documentNo.trim() || !form.category.trim() || !form.title.trim() || !form.content.trim()) {
+    ElMessage.warning('请填写文号、分类、主题和正文')
+    return
+  }
+  saving.value = true
   try {
-    await ElMessageBox.confirm(
-      `确认删除/撤销《${selected.value.title}》？撤销后不可恢复。`,
-      '撤销确认',
-      { type: 'warning' },
-    )
-  } catch {
-    return
-  }
-  await cancelDocument(selected.value.documentId, selected.value.version)
-  ElMessage.success('已撤销')
-  selected.value = null
-  await load()
-}
-
-async function create() {
-  if (editingId.value) {
-    await updateDocument(editingId.value, selected.value?.version ?? 0, {
-      ...form,
+    const payload = {
+      documentNo: form.documentNo.trim(),
+      documentType: form.documentType,
+      category: form.category.trim(),
+      title: form.title.trim(),
+      counterpartyUnit: form.counterpartyUnit.trim() || null,
+      docDate: form.docDate || null,
+      confidentiality: form.confidentiality,
       retentionUntil: form.retentionUntil || null,
-    })
-    ElMessage.success('已保存修改')
-    formVisible.value = false
-    editingId.value = null
-    await detail(selected.value!.documentId)
-    await load()
-    return
+      content: form.content.trim(),
+      submitImmediately,
+    }
+    const saved = editingId.value
+      ? await updateDocument(editingId.value, editingVersion.value, payload)
+      : await createDocument(payload)
+    ElMessage.success(
+      submitImmediately
+        ? saved.status === 'APPROVED'
+          ? '已保存并免审通过'
+          : '已保存并提交审批'
+        : '草稿已保存',
+    )
+    formOpen.value = false
+    await load(false)
+    active.value = saved
+    drawerOpen.value = true
+    detailTab.value = 'approval'
+    await approvalPanelRef.value?.refresh()
+  } finally {
+    saving.value = false
   }
-  await createDocument({ ...form, retentionUntil: form.retentionUntil || null } as never)
-  ElMessage.success('已登记收发文')
-  formVisible.value = false
-  resetForm()
-  await load()
 }
 
-async function submit() {
-  if (!selected.value) return
-  await submitDocument(selected.value.documentId, selected.value.version)
-  ElMessage.success('已提交审批')
-  await detail(selected.value.documentId)
-  await load()
+async function handleSubmit(doc: DutyDocument) {
+  acting.value = true
+  try {
+    const updated = await submitDocument(doc.documentId, doc.version)
+    ElMessage.success(updated.status === 'APPROVED' ? '已提交并免审通过' : '已提交审批')
+    await load(false)
+    if (active.value?.documentId === doc.documentId) {
+      active.value = updated
+      await approvalPanelRef.value?.refresh()
+    }
+  } finally {
+    acting.value = false
+  }
 }
 
-async function approval(ok: boolean) {
-  if (!selected.value) return
-  const { value } = await ElMessageBox.prompt('填写审批意见', '收发文审批', {
-    inputPattern: /\S+/,
-    inputErrorMessage: '请填写意见',
+async function handleCancel(doc: DutyDocument) {
+  await ElMessageBox.confirm(`确认撤销「${doc.title}」？撤销后将释放原红头文号。`, '撤销收发文', {
+    type: 'warning',
+    confirmButtonText: '确认撤销',
+    cancelButtonText: '取消',
   })
-  await approveDocument(selected.value.documentId, selected.value.version, ok, value)
-  ElMessage.success(ok ? '审批通过' : '已退回')
-  await detail(selected.value.documentId)
-  await load()
+  acting.value = true
+  try {
+    const updated = await cancelDocument(doc.documentId, doc.version)
+    ElMessage.success('收发文已撤销')
+    await load(false)
+    if (active.value?.documentId === doc.documentId) {
+      active.value = updated
+    }
+  } finally {
+    acting.value = false
+  }
 }
 
-async function distribute() {
-  if (!selected.value) return
+async function handleDelete(doc: DutyDocument) {
+  await ElMessageBox.confirm(`确认删除收发文「${doc.title}」？删除后不可恢复。`, '删除收发文', {
+    type: 'warning',
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+  })
+  acting.value = true
+  try {
+    await deleteDocument(doc.documentId, doc.version)
+    ElMessage.success('已删除')
+    if (active.value?.documentId === doc.documentId) {
+      drawerOpen.value = false
+      active.value = null
+    }
+    await load(false)
+  } finally {
+    acting.value = false
+  }
+}
+
+async function openDistribute(doc: DutyDocument) {
+  distributeDoc.value = doc
   selectedRecipients.value = []
-  distributeVisible.value = true
-  if (!candidates.value.length) candidates.value = await getDocumentCandidates()
+  if (!candidates.value.length) {
+    candidates.value = await getDocumentCandidates()
+  }
+  distributeOpen.value = true
 }
 
 async function confirmDistribute() {
-  if (!selected.value || !selectedRecipients.value.length) {
-    ElMessage.warning('请选择至少一位接收人')
+  if (!distributeDoc.value || !selectedRecipients.value.length) {
+    ElMessage.warning('请至少选择 1 位接收人')
     return
   }
-  const id = selected.value.documentId
-  await distributeDocument(id, selected.value.version, selectedRecipients.value)
-  distributeVisible.value = false
-  ElMessage.success('已分发')
-  await detail(id)
-  await load()
-}
-
-async function ack() {
-  if (!selected.value) return
-  await acknowledgeDocument(selected.value.documentId, '已阅')
-  await detail(selected.value.documentId)
-  await load()
-}
-
-async function archive() {
-  if (!selected.value) return
+  acting.value = true
   try {
-    await ElMessageBox.confirm('归档后公文将永久只读，确认归档？', '归档确认', {
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
-  await archiveDocument(selected.value.documentId, selected.value.version)
-  ElMessage.success('已归档')
-  await detail(selected.value.documentId)
-  await load()
-}
-
-async function removeDoc() {
-  const doc = selected.value
-  if (!doc) return
-  try {
-    await ElMessageBox.confirm(
-      `确认删除收发文「${doc.title}」？删除后将无法恢复。`,
-      '删除确认',
-      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    const updated = await distributeDocument(
+      distributeDoc.value.documentId,
+      distributeDoc.value.version,
+      selectedRecipients.value,
     )
-  } catch {
-    return
+    ElMessage.success('已完成分发传阅')
+    distributeOpen.value = false
+    await load(false)
+    if (active.value?.documentId === updated.documentId) {
+      active.value = updated
+    }
+  } finally {
+    acting.value = false
   }
+}
+
+function openAcknowledge(doc: DutyDocument) {
+  ackDoc.value = doc
+  ackRemark.value = ''
+  ackOpen.value = true
+}
+
+async function confirmAcknowledge() {
+  if (!ackDoc.value) return
+  acting.value = true
   try {
-    await deleteDocument(doc.documentId, doc.version)
-    selected.value = null
-    ElMessage.success('已删除收发文')
-    await load()
-  } catch {
-    /* 统一提示 */
+    const updated = await acknowledgeDocument(ackDoc.value.documentId, ackRemark.value.trim())
+    ElMessage.success('签收成功')
+    ackOpen.value = false
+    await load(false)
+    if (active.value?.documentId === updated.documentId) {
+      active.value = updated
+    }
+  } finally {
+    acting.value = false
   }
 }
 
-async function uploadDocAttachment(options: UploadRequestOptions) {
-  if (!selected.value) return
-  selected.value = await uploadDocumentAttachment(
-    selected.value.documentId,
-    options.file as globalThis.File,
+async function handleArchive(doc: DutyDocument) {
+  await ElMessageBox.confirm(`确认归档「${doc.title}」？归档后不可再修改。`, '确认归档', {
+    type: 'info',
+    confirmButtonText: '归档',
+    cancelButtonText: '取消',
+  })
+  acting.value = true
+  try {
+    const updated = await archiveDocument(doc.documentId, doc.version)
+    ElMessage.success('归档完成')
+    await load(false)
+    if (active.value?.documentId === updated.documentId) {
+      active.value = updated
+    }
+  } finally {
+    acting.value = false
+  }
+}
+
+async function handleUpload(file: globalThis.File) {
+  if (!active.value) return false
+  uploading.value = true
+  try {
+    active.value = await uploadDocumentAttachment(active.value.documentId, file)
+    ElMessage.success('附件上传成功')
+  } finally {
+    uploading.value = false
+  }
+  return false
+}
+
+async function handleDownload(attachmentId: number, fileName: string) {
+  const blob = await downloadDocumentAttachment(attachmentId)
+  downloadBlob(blob, fileName)
+}
+
+function handleExport() {
+  exportCsvFile(
+    ['文号', '类型', '分类', '主题', '来文/发文单位', '成文日期', '密级', '状态', '签收进度', '登记人', '登记时间'],
+    rows.value.map((r) => [
+      r.documentNo,
+      r.documentType === 'INCOMING' ? '收文' : '发文',
+      r.category,
+      r.title,
+      r.counterpartyUnit || '',
+      r.docDate || '',
+      confidentialityLabels[r.confidentiality] || r.confidentiality,
+      statusLabels[r.status] || r.status,
+      `${r.receivedCount || 0}/${r.recipientCount || 0}`,
+      r.createByName || String(r.createBy),
+      formatDateTime(r.createTime),
+    ]),
+    '收发文台账.csv',
   )
-  ElMessage.success('附件已上传')
 }
 
-async function downloadDocAttachment(id: number, name: string) {
-  const blob = await downloadDocumentAttachment(id)
-  downloadBlob(blob, name)
+function formatBytes(size: number) {
+  if (!size) return '0 B'
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
-function exportDocuments() {
-  const header = ['文号', '类型', '分类', '主题', '密级', '状态', '登记人ID', '登记时间']
-  const lines = rows.value.map((row) => [
-    row.documentNo,
-    label[row.documentType],
-    row.category,
-    row.title,
-    label[row.confidentiality] || row.confidentiality,
-    label[row.status] || row.status,
-    String(row.createBy),
-    row.createTime,
-  ])
-  exportCsvFile(header, lines, `收发文-${new Date().toISOString().slice(0, 10)}.csv`)
+watch(
+  () => [authStore.userInfo?.currentOrgId, authStore.userInfo?.includeChildren],
+  () => {
+    drawerOpen.value = false
+    active.value = null
+    void load(true)
+  },
+)
+
+watch(
+  () => route.query.docId,
+  (raw) => {
+    const docIdParam = Number(Array.isArray(raw) ? raw[0] : raw)
+    if (docIdParam > 0) {
+      void openDetail(docIdParam)
+    }
+  },
+)
+
+function open(opts?: { status?: string; ack?: boolean }) {
+  if (opts && opts.status !== undefined) query.status = opts.status
+  if (opts && opts.ack !== undefined) query.ack = opts.ack
+  void load(true)
 }
 
-/** 父级刷新（页头刷新按钮）直接重拉当前页与详情 */
-async function refresh() {
-  await load()
-  if (selected.value) await detail(selected.value.documentId).catch(() => {})
-}
+defineExpose({ open, openCreate, refresh: () => load(false) })
 
-onMounted(() => {
-  if (props.embedded) {
-    visible.value = true
-    filter.status = props.initialStatus
-    filter.ack = props.initialAck
-    void load()
+onMounted(async () => {
+  await load(true)
+  const docIdParam = Number(route.query.docId)
+  if (docIdParam > 0) {
+    void openDetail(docIdParam)
   }
 })
-
-defineExpose({ open, openCreate, refresh })
 </script>
 
 <template>
-  <component
-    :is="embedded ? 'section' : 'el-drawer'"
-    v-bind="
-      embedded
-        ? { class: 'document-embedded' }
-        : {
-            modelValue: visible,
-            'onUpdate:modelValue': (value: boolean) => (visible = value),
-            title: '收发文中心',
-            size: 'var(--drawer-lg)',
-            destroyOnClose: true,
-          }
-    "
-  >
-    <div v-if="embedded || visible" class="document-layout">
-      <section class="document-list">
-        <div class="filters">
-          <el-input
-            v-model="filter.keyword"
-            placeholder="搜索文号或主题"
-            clearable
-            @keyup.enter="load"
-          />
-          <el-select v-model="filter.type" clearable placeholder="收/发文">
-            <el-option label="收文" value="INCOMING" />
-            <el-option label="发文" value="OUTGOING" />
-          </el-select>
-          <el-select v-model="filter.status" clearable placeholder="状态">
-            <el-option
-              v-for="(v, k) in {
-                DRAFT: '草稿',
-                CANCELLED: '已撤销',
-                PENDING_APPROVAL: '待审批',
-                APPROVED: '已批准',
-                RETURNED: '已退回',
-                DISTRIBUTED: '传阅中',
-                ARCHIVED: '已归档',
-              }"
-              :key="k"
-              :label="v"
-              :value="k"
-            />
-          </el-select>
-          <el-button type="primary" plain :icon="Search" @click="load">查询</el-button>
-          <el-button @click="resetFilter">重置</el-button>
-          <el-button :icon="Refresh" circle title="刷新" @click="refresh" />
-          <el-button v-if="canExportDoc" :icon="Download" @click="exportDocuments">导出</el-button>
-          <el-checkbox v-model="filter.ack" @change="load">只看待我签收</el-checkbox>
-          <el-button v-if="canCreateDoc && !embedded" type="primary" :icon="Plus" @click="openFormForCreate"
-            >登记</el-button
-          >
-        </div>
-        <el-table
-          v-loading="loading"
-          :data="rows"
-          height="100%"
-          highlight-current-row
-          @row-click="(r: DutyDocument) => detail(r.documentId)"
-        >
-          <el-table-column prop="documentNo" label="文号" min-width="150" />
-          <el-table-column prop="documentType" label="类型" width="75">
-            <template #default="s">{{ label[s.row.documentType] }}</template>
-          </el-table-column>
-          <el-table-column prop="title" label="主题" min-width="180" show-overflow-tooltip />
-          <el-table-column prop="status" label="状态" width="90">
-            <template #default="s">
-              <el-tag>{{ label[s.row.status] || s.row.status }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="签收" width="80">
-            <template #default="s">{{ s.row.receivedCount || 0 }}/{{ s.row.recipientCount || 0 }}</template>
-          </el-table-column>
-        </el-table>
-        <AppPagination v-model:page="docPage" v-model:page-size="docPageSize" :total="docTotal" />
-      </section>
-      <aside v-if="selected" class="document-detail">
-        <div class="detail-head">
-          <div>
-            <el-tag effect="light">{{ label[selected.documentType] }}</el-tag>
-            <h3>{{ selected.title }}</h3>
-            <small>{{ selected.documentNo }} · {{ label[selected.status] }}</small>
-          </div>
-          <el-button :icon="View" title="刷新详情" @click="detail(selected.documentId)" />
-        </div>
-        <p class="content">{{ selected.content || '正文内容在登记时录入。' }}</p>
-        <div class="actions">
-          <div class="actions-main">
-            <el-button v-if="canSubmit" type="primary" @click="submit">提交审批</el-button>
-            <template v-if="canApprove">
-              <el-button type="success" :icon="CircleCheck" @click="approval(true)">审批通过</el-button>
-              <el-button type="warning" :icon="CircleClose" @click="approval(false)">退回修改</el-button>
-            </template>
-            <el-button v-if="canDistribute" :icon="Share" @click="distribute">分发传阅</el-button>
-            <el-button
-              v-if="selected.status === 'DISTRIBUTED' && signingRecipient"
-              type="success"
-              @click="ack"
-              >签收（当前账号）</el-button
-            >
-            <el-button v-if="canArchive" type="success" :disabled="pendingRecipients.length > 0" @click="archive"
-              >归档</el-button
-            >
-          </div>
-          <div class="actions-sub">
-            <el-button v-if="canEditDoc" link type="primary" @click="openFormForEdit">编辑</el-button>
-            <el-button v-if="canEditDoc" link type="danger" @click="cancelDoc">撤销</el-button>
-            <el-button v-if="canDeleteDoc" link type="danger" @click="removeDoc">删除</el-button>
-          </div>
-        </div>
-        <span v-if="canArchive && pendingRecipients.length" class="doc-hint"
-          >还有 {{ pendingRecipients.length }} 人未签收，签收后才能归档</span
-        >
+  <section class="documents-panel">
+    <!-- 筛选工具栏 -->
+    <div class="filter-bar">
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索文号、主题、单位或正文"
+        clearable
+        style="width: 240px"
+        @keyup.enter="load(true)"
+        @clear="load(true)"
+      />
+      <el-select v-model="query.type" placeholder="收/发文" clearable style="width: 112px" @change="load(true)">
+        <el-option label="收文" value="INCOMING" />
+        <el-option label="发文" value="OUTGOING" />
+      </el-select>
+      <el-select v-model="query.status" placeholder="状态" clearable style="width: 120px" @change="load(true)">
+        <el-option v-for="(label, val) in statusLabels" :key="val" :label="label" :value="val" />
+      </el-select>
+      <el-checkbox v-model="query.ack" @change="load(true)">只看待我签收</el-checkbox>
+      <el-button type="primary" plain :icon="Search" @click="load(true)">查询</el-button>
+      <el-button @click="resetFilters">重置</el-button>
+      <el-button v-if="canExportDoc" :icon="Download" :disabled="!rows.length" @click="handleExport">导出</el-button>
+    </div>
 
-        <section class="app-drawer-section">
-          <div class="app-drawer-section__head">
-            <h4 class="app-drawer-section__title">附件（{{ selected.attachments?.length || 0 }}）</h4>
-            <el-upload v-if="canAttach" :show-file-list="false" :http-request="uploadDocAttachment">
-              <el-button size="small" :icon="Upload">上传附件</el-button>
-            </el-upload>
-          </div>
-          <div v-if="!selected.attachments?.length" class="app-inline-empty">暂无附件</div>
-          <div v-else class="app-attachment-chips">
-            <div v-for="file in selected.attachments" :key="file.attachmentId" class="app-attachment-chip">
-              <span class="app-attachment-chip__name">{{ file.fileName }}</span>
-              <el-button link type="primary" size="small" @click="downloadDocAttachment(file.attachmentId, file.fileName)"
-                >下载</el-button
+    <!-- 全宽标准主表 -->
+    <el-table
+      v-loading="loading"
+      :data="rows"
+      border
+      stripe
+      class="doc-table"
+      @row-click="(row: DutyDocument) => openDetail(row.documentId)"
+    >
+      <el-table-column prop="documentNo" label="文号" width="140" show-overflow-tooltip />
+      <el-table-column label="类型" width="76" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" effect="light" :type="row.documentType === 'INCOMING' ? 'primary' : 'success'">
+            {{ row.documentType === 'INCOMING' ? '收文' : '发文' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="title" label="主题" min-width="220" show-overflow-tooltip />
+      <el-table-column prop="counterpartyUnit" label="来文/发文单位" width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.counterpartyUnit || '—' }}</template>
+      </el-table-column>
+      <el-table-column prop="docDate" label="成文日期" width="112" align="center">
+        <template #default="{ row }">{{ row.docDate || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="密级" width="76" align="center">
+        <template #default="{ row }">{{ confidentialityLabels[row.confidentiality] || row.confidentiality }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="94" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" effect="light" :type="statusTagType(row.status)">
+            {{ statusLabels[row.status] || row.status }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="签收" width="78" align="center">
+        <template #default="{ row }">
+          {{ row.receivedCount || 0 }}/{{ row.recipientCount || 0 }}
+        </template>
+      </el-table-column>
+      <el-table-column prop="createByName" label="登记人" width="96" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.createByName || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="登记时间" width="156">
+        <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="200" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click.stop="openDetail(row.documentId)">详情</el-button>
+          <el-button v-if="canEditDoc(row)" link type="primary" @click.stop="openEdit(row)">编辑</el-button>
+          <el-button
+            v-if="canEditDoc(row)"
+            link
+            type="success"
+            :disabled="acting"
+            @click.stop="handleSubmit(row)"
+          >
+            提交
+          </el-button>
+          <el-button
+            v-if="canDistribute && row.status === 'APPROVED'"
+            link
+            type="primary"
+            @click.stop="openDistribute(row)"
+          >
+            分发
+          </el-button>
+          <el-button
+            v-if="canDeleteDoc(row)"
+            link
+            type="danger"
+            :disabled="acting"
+            @click.stop="handleDelete(row)"
+          >
+            删除
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="pager">
+      <AppPagination
+        v-model:page="query.page"
+        v-model:page-size="query.size"
+        :total="total"
+        :page-sizes="[10, 20, 50]"
+        @change="load(false)"
+      />
+    </div>
+
+    <!-- 标准右侧详情抽屉 -->
+    <el-drawer
+      v-model="drawerOpen"
+      size="var(--drawer-md)"
+      destroy-on-close
+      :title="active ? `${active.documentType === 'INCOMING' ? '收文' : '发文'}详情 · ${active.title}` : '收发文详情'"
+    >
+      <div v-loading="detailLoading" class="drawer-body">
+        <template v-if="active">
+          <!-- 顶部操作条 -->
+          <div class="drawer-actions">
+            <el-tag :type="statusTagType(active.status)" effect="light">
+              {{ statusLabels[active.status] || active.status }}
+            </el-tag>
+            <div class="drawer-actions__btns">
+              <el-button
+                v-if="canEditDoc(active)"
+                type="primary"
+                size="small"
+                :loading="acting"
+                @click="handleSubmit(active)"
               >
+                提交审批
+              </el-button>
+              <el-button v-if="canEditDoc(active)" size="small" @click="openEdit(active)">
+                编辑
+              </el-button>
+              <el-button
+                v-if="canDistribute && active.status === 'APPROVED'"
+                type="primary"
+                size="small"
+                @click="openDistribute(active)"
+              >
+                分发传阅
+              </el-button>
+              <el-button
+                v-if="!readOnly && myPendingReceipt"
+                type="success"
+                size="small"
+                @click="openAcknowledge(active)"
+              >
+                确认签收
+              </el-button>
+              <el-button
+                v-if="canArchive && ['APPROVED', 'DISTRIBUTED'].includes(active.status)"
+                type="primary"
+                plain
+                size="small"
+                :disabled="!allReceived"
+                :title="allReceived ? '' : '仍有未签收人员，暂不可归档'"
+                @click="handleArchive(active)"
+              >
+                归档
+              </el-button>
+              <el-button
+                v-if="canEditDoc(active) && active.status === 'RETURNED'"
+                type="warning"
+                plain
+                size="small"
+                @click="handleCancel(active)"
+              >
+                撤销
+              </el-button>
+              <el-button
+                v-if="canDeleteDoc(active)"
+                type="danger"
+                plain
+                size="small"
+                @click="handleDelete(active)"
+              >
+                删除
+              </el-button>
             </div>
           </div>
-        </section>
 
-        <section class="app-drawer-section">
-          <div class="app-drawer-section__head">
-            <h4 class="app-drawer-section__title">版本记录（{{ selected.versions?.length || 0 }}）</h4>
-          </div>
-          <el-table v-if="selected.versions?.length" :data="selected.versions" size="small">
-            <el-table-column prop="version" label="版本" width="70" />
-            <el-table-column label="状态" width="90">
-              <template #default="s">{{ label[s.row.status] || s.row.status }}</template>
-            </el-table-column>
-            <el-table-column prop="title" label="标题" min-width="150" />
-            <el-table-column prop="changeName" label="操作人" width="90" />
-            <el-table-column label="时间" width="150">
-              <template #default="s">{{ formatDateTime(s.row.createTime) }}</template>
-            </el-table-column>
-          </el-table>
-          <div v-else class="app-inline-empty">暂无版本记录</div>
-        </section>
+          <!-- 结构化元信息 -->
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="文号">{{ active.documentNo }}</el-descriptions-item>
+            <el-descriptions-item label="类型">
+              {{ active.documentType === 'INCOMING' ? '收文' : '发文' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="分类">{{ active.category }}</el-descriptions-item>
+            <el-descriptions-item label="密级">
+              {{ confidentialityLabels[active.confidentiality] || active.confidentiality }}
+            </el-descriptions-item>
+            <el-descriptions-item label="来文/发文单位">
+              {{ active.counterpartyUnit || '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="成文日期">{{ active.docDate || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="登记人">{{ active.createByName || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="保存期限">{{ active.retentionUntil || '长期' }}</el-descriptions-item>
+            <el-descriptions-item label="登记时间">{{ formatDateTime(active.createTime) }}</el-descriptions-item>
+            <el-descriptions-item label="审批通过时间">
+              {{ active.approvedAt ? formatDateTime(active.approvedAt) : '—' }}
+            </el-descriptions-item>
+          </el-descriptions>
 
-        <section class="app-drawer-section">
-          <div class="app-drawer-section__head">
-            <h4 class="app-drawer-section__title">传阅签收（{{ selected.recipients?.length || 0 }}）</h4>
+          <!-- 正文内容 -->
+          <div class="content-box">
+            <div class="content-box__label">正文内容</div>
+            <div class="content-box__text">{{ active.content || '暂无正文' }}</div>
           </div>
-          <div v-if="!selected.recipients?.length" class="app-inline-empty">尚未分发</div>
-          <div v-for="r in selected.recipients" :key="r.userId" class="recipient">
-            <span>{{ r.userName }}</span>
-            <el-tag effect="light" :type="r.receivedAt ? 'success' : 'warning'">{{
-              r.receivedAt ? '已签收' : '待签收'
-            }}</el-tag>
-          </div>
-        </section>
 
-        <section class="app-drawer-section">
-          <div class="app-drawer-section__head">
-            <h4 class="app-drawer-section__title">流转记录（{{ selected.timeline?.length || 0 }}）</h4>
-          </div>
-          <div v-if="!selected.timeline?.length" class="app-inline-empty">暂无流转记录</div>
-          <div v-else class="app-compact-timeline">
-            <el-timeline>
-              <el-timeline-item v-for="(t, i) in selected.timeline" :key="i">
-                <div class="log-head">
-                  <b>{{ label[t.action] || t.action }} · {{ t.actorName }}</b>
-                  <span class="log-time">{{ formatDateTime(t.createTime) }}</span>
-                </div>
-                <p v-if="t.remark" class="log-remark">{{ t.remark }}</p>
-              </el-timeline-item>
-            </el-timeline>
-          </div>
-        </section>
-
-        <section class="app-drawer-section">
-          <el-collapse>
-            <el-collapse-item title="审批留痕" name="approval">
-              <AppApprovalHistory
+          <!-- 分栏详情 Tab -->
+          <el-tabs v-model="detailTab" class="detail-tabs">
+            <el-tab-pane label="审批进度与记录" name="approval">
+              <AppApprovalPanel
+                ref="approvalPanelRef"
                 biz-type="DUTY_DOCUMENT"
-                :biz-id="selected.documentId"
-                empty-text="暂无审批留痕"
+                :biz-id="active.documentId"
+                :show-actions="!readOnly"
+                @changed="refreshActiveAndList"
               />
-            </el-collapse-item>
-          </el-collapse>
-        </section>
-      </aside>
-      <el-empty v-else class="document-detail" description="选择一份文件查看流转详情" />
-    </div>
+            </el-tab-pane>
+
+            <el-tab-pane :label="`传阅签收 (${active.recipients?.length || 0})`" name="recipients">
+              <el-table
+                v-if="active.recipients?.length"
+                :data="active.recipients"
+                border
+                size="small"
+              >
+                <el-table-column prop="userName" label="接收人" width="110" />
+                <el-table-column label="签收状态" width="96" align="center">
+                  <template #default="{ row }">
+                    <el-tag size="small" :type="row.receivedAt ? 'success' : 'warning'" effect="light">
+                      {{ row.receivedAt ? '已签收' : '待签收' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="签收时间" width="156">
+                  <template #default="{ row }">
+                    {{ row.receivedAt ? formatDateTime(row.receivedAt) : '—' }}
+                  </template>
+                </el-table-column>
+                <el-table-column prop="receiptRemark" label="签收意见" min-width="160" show-overflow-tooltip>
+                  <template #default="{ row }">{{ row.receiptRemark || '—' }}</template>
+                </el-table-column>
+              </el-table>
+              <div v-else class="app-inline-empty">尚未分发传阅</div>
+            </el-tab-pane>
+
+            <el-tab-pane :label="`附件 (${active.attachments?.length || 0})`" name="attachments">
+              <div v-if="canAttachDoc(active)" class="attach-upload-bar">
+                <el-upload
+                  :show-file-list="false"
+                  :before-upload="handleUpload"
+                  :disabled="uploading"
+                >
+                  <el-button size="small" type="primary" plain :icon="Upload" :loading="uploading">
+                    上传附件
+                  </el-button>
+                </el-upload>
+              </div>
+              <el-table
+                v-if="active.attachments?.length"
+                :data="active.attachments"
+                border
+                size="small"
+              >
+                <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
+                <el-table-column label="大小" width="90" align="right">
+                  <template #default="{ row }">{{ formatBytes(row.fileSize) }}</template>
+                </el-table-column>
+                <el-table-column label="上传时间" width="156">
+                  <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="80" align="center">
+                  <template #default="{ row }">
+                    <el-button link type="primary" @click="handleDownload(row.attachmentId, row.fileName)">
+                      下载
+                    </el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div v-else class="app-inline-empty">暂无附件</div>
+            </el-tab-pane>
+
+            <el-tab-pane :label="`版本与流转 (${active.versions?.length || 0})`" name="versions">
+              <div class="sub-block">
+                <div class="sub-block__title">版本快照</div>
+                <el-table
+                  v-if="active.versions?.length"
+                  :data="active.versions"
+                  border
+                  size="small"
+                >
+                  <el-table-column prop="version" label="版本" width="66" align="center" />
+                  <el-table-column label="状态" width="88" align="center">
+                    <template #default="{ row }">{{ statusLabels[row.status] || row.status }}</template>
+                  </el-table-column>
+                  <el-table-column prop="title" label="标题" min-width="150" show-overflow-tooltip />
+                  <el-table-column prop="changeName" label="操作人" width="96" show-overflow-tooltip />
+                  <el-table-column label="时间" width="152">
+                    <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+                  </el-table-column>
+                </el-table>
+              </div>
+
+              <div class="sub-block">
+                <div class="sub-block__title">业务流转日志</div>
+                <el-timeline v-if="active.timeline?.length" class="compact-timeline">
+                  <el-timeline-item
+                    v-for="(item, idx) in active.timeline"
+                    :key="idx"
+                    :timestamp="formatDateTime(item.createTime)"
+                    placement="top"
+                  >
+                    <div class="log-head">
+                      <strong>{{ actionLabels[item.action] || item.action }}</strong>
+                      <span>· {{ item.actorName || '系统' }}</span>
+                    </div>
+                    <p v-if="item.remark" class="log-remark">{{ item.remark }}</p>
+                  </el-timeline-item>
+                </el-timeline>
+                <div v-else class="app-inline-empty">暂无流转日志</div>
+              </div>
+            </el-tab-pane>
+          </el-tabs>
+        </template>
+      </div>
+    </el-drawer>
+
+    <!-- 登记/编辑收发文弹窗 -->
     <el-dialog
-      v-model="distributeVisible"
-      title="分发收发文"
-      width="480px"
-      append-to-body
-    >
-      <el-select
-        v-model="selectedRecipients"
-        multiple
-        filterable
-        collapse-tags
-        placeholder="选择本机构接收人员"
-        style="width: 100%"
-      >
-        <el-option v-for="u in candidates" :key="u.userId" :label="u.nickName" :value="u.userId" />
-      </el-select>
-      <template #footer>
-        <el-button @click="distributeVisible = false">取消</el-button>
-        <el-button type="primary" @click="confirmDistribute">确认分发</el-button>
-      </template>
-    </el-dialog>
-    <el-dialog
-      v-model="formVisible"
+      v-model="formOpen"
       :title="editingId ? '编辑收发文' : '登记收发文'"
       width="640px"
       append-to-body
-      @close="editingId = null"
+      destroy-on-close
     >
       <el-form label-position="top">
-        <el-form-item label="收/发文">
-          <el-radio-group v-model="form.documentType">
-            <el-radio-button value="INCOMING">收文</el-radio-button>
-            <el-radio-button value="OUTGOING">发文</el-radio-button>
-          </el-radio-group>
+        <el-row :gutter="14">
+          <el-col :span="12">
+            <el-form-item label="收/发文" required>
+              <el-radio-group v-model="form.documentType">
+                <el-radio value="INCOMING">收文</el-radio>
+                <el-radio value="OUTGOING">发文</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="密级" required>
+              <el-select v-model="form.confidentiality" style="width: 100%">
+                <el-option label="公开" value="PUBLIC" />
+                <el-option label="内部" value="INTERNAL" />
+                <el-option label="秘密" value="CONFIDENTIAL" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="14">
+          <el-col :span="12">
+            <el-form-item label="红头文号" required>
+              <el-input v-model="form.documentNo" placeholder="如：京石应急〔2026〕12号" maxlength="64" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="文件分类" required>
+              <el-input v-model="form.category" placeholder="如：通知公告、会议纪要" maxlength="40" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="14">
+          <el-col :span="12">
+            <el-form-item :label="form.documentType === 'INCOMING' ? '来文单位' : '主送/发文单位'">
+              <el-input v-model="form.counterpartyUnit" placeholder="如：省交通厅应急办" maxlength="120" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="成文日期">
+              <el-date-picker
+                v-model="form.docDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="选择日期"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="文件主题" required>
+          <el-input v-model="form.title" placeholder="请输入收发文标题" maxlength="160" />
         </el-form-item>
-        <el-form-item label="文号" required><el-input v-model="form.documentNo" maxlength="80" /></el-form-item>
-        <el-form-item label="分类" required><el-input v-model="form.category" maxlength="40" /></el-form-item>
-        <el-form-item label="主题" required><el-input v-model="form.title" maxlength="200" /></el-form-item>
-        <el-form-item label="密级">
-          <el-select v-model="form.confidentiality">
-            <el-option label="公开" value="PUBLIC" />
-            <el-option label="内部" value="INTERNAL" />
-            <el-option label="秘密" value="CONFIDENTIAL" />
-          </el-select>
+        <el-form-item label="保存期限">
+          <el-date-picker
+            v-model="form.retentionUntil"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="留空表示长期保存"
+            style="width: 240px"
+          />
         </el-form-item>
         <el-form-item label="正文摘要" required>
-          <el-input v-model="form.content" type="textarea" :rows="5" />
-        </el-form-item>
-        <el-form-item label="保留至">
-          <el-date-picker v-model="form.retentionUntil" type="date" value-format="YYYY-MM-DD" />
+          <el-input
+            v-model="form.content"
+            type="textarea"
+            :rows="5"
+            maxlength="4000"
+            show-word-limit
+            placeholder="请输入正文内容或核心要点"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="formVisible = false">取消</el-button>
-        <el-button type="primary" @click="create">{{ editingId ? '保存修改' : '保存草稿' }}</el-button>
+        <el-button @click="formOpen = false">取消</el-button>
+        <el-button :loading="saving" @click="saveForm(false)">保存草稿</el-button>
+        <el-button type="primary" :loading="saving" @click="saveForm(true)">保存并提交审批</el-button>
       </template>
     </el-dialog>
-  </component>
+
+    <!-- 分发传阅弹窗 -->
+    <el-dialog v-model="distributeOpen" title="分发传阅" width="460px" destroy-on-close>
+      <el-form label-position="top">
+        <el-form-item label="选择本机构签收人员（可多选）">
+          <el-select
+            v-model="selectedRecipients"
+            multiple
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            placeholder="请选择接收人"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="u in candidates"
+              :key="u.userId"
+              :label="u.nickName"
+              :value="u.userId"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="distributeOpen = false">取消</el-button>
+        <el-button type="primary" :loading="acting" @click="confirmDistribute">确认分发</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 签收意见弹窗 -->
+    <el-dialog v-model="ackOpen" title="确认签收" width="440px" destroy-on-close>
+      <el-form label-position="top">
+        <el-form-item label="签收说明（选填）">
+          <el-input
+            v-model="ackRemark"
+            type="textarea"
+            :rows="3"
+            maxlength="300"
+            show-word-limit
+            placeholder="例如：已阅知，将按要求落实"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="ackOpen = false">取消</el-button>
+        <el-button type="primary" :loading="acting" @click="confirmAcknowledge">确认签收</el-button>
+      </template>
+    </el-dialog>
+  </section>
 </template>
+
 <style scoped>
-.document-layout {
-  display: grid;
-  grid-template-columns: minmax(520px, 1.2fr) minmax(330px, 0.8fr);
-  gap: 18px;
-  height: 100%;
-  min-height: 500px;
-}
-
-.document-embedded {
+.documents-panel {
   display: flex;
-  flex: 1;
-  min-height: 0;
   flex-direction: column;
-  padding: 0 16px;
+  gap: 14px;
 }
 
-.document-embedded .document-layout {
-  flex: 1;
-  min-height: 0;
-  padding-top: 12px;
-}
-
-.document-list {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.document-list :deep(.el-table) {
-  flex: 1;
-  min-height: 0;
-}
-
-.filters {
+.filter-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+
+.doc-table :deep(.el-table__row) {
+  cursor: pointer;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.drawer-actions__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.content-box {
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.content-box__label {
+  font-size: 12px;
+  color: var(--ink-4);
+  margin-bottom: 6px;
+}
+
+.content-box__text {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-1);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.detail-tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;
 }
 
-.filters .el-input {
-  max-width: 220px;
+.attach-upload-bar {
+  margin-bottom: 10px;
 }
 
-.filters .el-select {
-  width: 120px;
+.sub-block {
+  margin-bottom: 16px;
 }
 
-.document-detail {
-  border-left: 1px solid var(--el-border-color-lighter);
-  padding: 4px 0 0 18px;
-  overflow: auto;
+.sub-block__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);
+  margin-bottom: 8px;
 }
 
-.detail-head {
+.compact-timeline {
+  padding-left: 4px;
+}
+
+.log-head {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
 }
 
-.detail-head h3 {
-  margin: 12px 0 6px;
-}
-
-.detail-head small {
-  color: var(--el-text-color-secondary);
-}
-
-.content {
-  white-space: pre-wrap;
-  line-height: 1.8;
-  padding: 12px;
-  background: var(--el-fill-color-light);
-  border-radius: 6px;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 14px 0 6px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line-3);
-}
-
-.actions-main,
-.actions-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.actions-main .el-button + .el-button,
-.actions-sub .el-button + .el-button {
-  margin-left: 0;
-}
-
-.recipient {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line-3);
-}
-
-.recipient:last-child {
-  border-bottom: 0;
-}
-
-.doc-hint {
-  display: block;
-  color: var(--el-text-color-secondary);
+.log-remark {
+  margin: 4px 0 0;
   font-size: 12px;
-  line-height: 18px;
-  margin-bottom: 4px;
-}
-
-@media (max-width: 900px) {
-  .document-layout {
-    display: block;
-  }
-
-  .document-detail {
-    border-left: 0;
-    padding: 20px 0;
-  }
+  color: var(--ink-3);
 }
 </style>

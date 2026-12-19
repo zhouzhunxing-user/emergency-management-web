@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { Plus } from '@element-plus/icons-vue'
 import {
   deleteCategory,
   deleteShareRule,
@@ -267,7 +267,6 @@ defineExpose({ load })
     <section v-if="canViewSetting" class="setting-block">
       <div class="block-head">
         <span>资源规则</span>
-        <el-button :icon="Refresh" size="small" circle title="刷新" @click="load" />
       </div>
       <el-form label-position="top" class="setting-form">
         <el-form-item label="资质到期提醒（天）">

@@ -16,7 +16,7 @@ import {
   uploadCommonAttachment,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -33,6 +33,8 @@ const uploading = ref(false)
 
 const can = (permission: string) => authStore.hasPermission(permission)
 const readOnly = computed(() => authStore.readOnly)
+const approvalCollapse = ref<string[]>(['approval'])
+const approvalPanelRef = ref<InstanceType<typeof AppApprovalPanel>>()
 const canWrite = (permission: string) => !readOnly.value && can(permission)
 const canCreate = computed(() => canWrite('resource:knowledge:create'))
 const canEdit = computed(() => canWrite('resource:knowledge:edit'))
@@ -211,8 +213,13 @@ async function submitDoc(publishNow = false) {
 async function submitReview(row: KnowledgeDoc) {
   try {
     await submitKnowledgeDoc(row.docId)
-    ElMessage.success('已提交审核')
     await loadDocs()
+    const updated = docs.value.find((item) => item.docId === row.docId)
+    ElMessage.success(updated?.docStatus === 'PUBLISHED' ? '已免审通过并发布' : '已提交审核')
+    if (detailVisible.value && detailDoc.value?.docId === row.docId) {
+      await openDetailById(row.docId, false)
+      await approvalPanelRef.value?.refresh()
+    }
   } catch {
     /* request 层提示 */
   }
@@ -241,16 +248,24 @@ async function reviewDoc(row: KnowledgeDoc, approved: boolean) {
 
 async function confirmPublishDoc() {
   if (!reviewTarget.value) return
+  const targetId = reviewTarget.value.docId
   submitting.value = true
   try {
-    await auditKnowledgeDoc(reviewTarget.value.docId, {
+    await auditKnowledgeDoc(targetId, {
       approved: true,
       remark: reviewForm.remark.trim(),
       shared: reviewForm.shared,
     })
-    ElMessage.success('已发布')
     reviewDialog.value = false
     await loadDocs()
+    const updated = docs.value.find((item) => item.docId === targetId)
+    ElMessage.success(
+      updated?.docStatus === 'PENDING' ? '当前节点已通过，已流转至下一审批节点' : '审核通过并已发布',
+    )
+    if (detailVisible.value && detailDoc.value?.docId === targetId) {
+      await openDetailById(targetId, false)
+      await approvalPanelRef.value?.refresh()
+    }
   } catch {
     /* request 层提示 */
   } finally {
@@ -262,14 +277,16 @@ async function openDetail(row: KnowledgeDoc) {
   await openDetailById(row.docId)
 }
 
-async function openDetailById(docId: number) {
+async function openDetailById(docId: number, countView = true) {
   try {
     const data = await getKnowledgeDoc(docId)
     detailDoc.value = data.doc
     detailVersions.value = data.versions
     detailAttachments.value = data.attachments || []
     detailVisible.value = true
-    await markKnowledgeDownload(docId)
+    if (countView) {
+      await markKnowledgeDownload(docId)
+    }
   } catch {
     /* request 层提示 */
   }
@@ -601,12 +618,14 @@ function docStatusLabel(status: string) {
           </el-timeline-item>
         </el-timeline>
 
-        <el-collapse v-if="isOwnDoc(detailDoc)" class="approval-collapse">
-          <el-collapse-item title="审批留痕" name="approval">
-            <AppApprovalHistory
+        <el-collapse v-if="isOwnDoc(detailDoc)" v-model="approvalCollapse" class="approval-collapse">
+          <el-collapse-item title="审批进度与记录" name="approval">
+            <AppApprovalPanel
+              ref="approvalPanelRef"
               biz-type="KNOWLEDGE_DOC"
               :biz-id="detailDoc.docId"
-              empty-text="暂无审批留痕"
+              :show-actions="!readOnly"
+              @changed="() => { loadDocs(); if (detailDoc) openDetailById(detailDoc.docId, false) }"
             />
           </el-collapse-item>
         </el-collapse>

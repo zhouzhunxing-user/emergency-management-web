@@ -38,7 +38,7 @@ import {
   withdrawPlanDoc,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import {
   PLAN_EVENT_TYPES,
@@ -66,6 +66,7 @@ const canDocReview = computed(() => canDocApprove.value || canDocPublish.value)
 const canDocWithdraw = computed(() => canDocSubmit.value || canDocEdit.value)
 const canDocAbolish = computed(() => canWrite('plan:doc:abolish'))
 const canDocExport = computed(() => can('plan:doc:export'))
+const approvalPanelRef = ref<InstanceType<typeof AppApprovalPanel>>()
 const canRefEdit = computed(() => canWrite('plan:ref:edit'))
 const canDrillEdit = computed(() => canWrite('plan:drill:edit'))
 const canMatch = computed(() => can('plan:doc:list') || can('plan:event:match'))
@@ -370,9 +371,14 @@ async function submitDoc(row: PlanDoc) {
   if (!confirmed) return
   try {
     await submitPlanDoc(planId)
-    ElMessage.success('已提交审核')
     await loadDocs()
     await loadSummary()
+    const updated = docs.value.find((item) => item.planId === planId)
+    ElMessage.success(updated?.status === 'TO_PUBLISH' ? '已免审通过，待发布' : '已提交审核')
+    if (detailVisible.value && detailDoc.value?.planId === planId) {
+      await openDetailById(planId)
+      await approvalPanelRef.value?.refresh()
+    }
   } catch {
     /* request 层提示 */
   }
@@ -392,6 +398,10 @@ async function withdrawDoc(row: PlanDoc) {
     ElMessage.success('已撤回至草稿')
     await loadDocs()
     await loadSummary()
+    if (detailVisible.value && detailDoc.value?.planId === planId) {
+      await openDetailById(planId)
+      await approvalPanelRef.value?.refresh()
+    }
   } catch {
     /* request 层提示 */
   }
@@ -423,10 +433,23 @@ async function submitAudit() {
       auditRemark.value.trim(),
       publishNow ? { publishNow: true, effectiveDate: auditEffectiveDate.value || undefined } : undefined,
     )
-    ElMessage.success(approved ? (publishNow ? '审核通过并已发布生效' : '审核通过，待发布') : '已驳回')
     auditVisible.value = false
     await loadDocs()
     await loadSummary()
+    const updated = docs.value.find((item) => item.planId === row.planId)
+    if (!approved) {
+      ElMessage.success('已驳回')
+    } else if (updated?.status === 'PENDING') {
+      ElMessage.success('当前节点已通过，已流转至下一审批节点')
+    } else if (updated?.status === 'PUBLISHED' || publishNow) {
+      ElMessage.success('审核通过并已发布生效')
+    } else {
+      ElMessage.success('审核通过，待发布')
+    }
+    if (detailVisible.value && detailDoc.value?.planId === row.planId) {
+      await openDetailById(row.planId)
+      await approvalPanelRef.value?.refresh()
+    }
   } catch {
     /* request 层提示 */
   } finally {
@@ -1369,12 +1392,14 @@ function text(value?: string | number | null) {
             </el-table-column>
           </el-table>
 
-          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">审批留痕</h4></div>
-          <AppApprovalHistory
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">审批进度与记录</h4></div>
+          <AppApprovalPanel
             v-if="detailDoc.planId"
+            ref="approvalPanelRef"
             biz-type="PLAN_DOC"
             :biz-id="detailDoc.planId"
-            empty-text="暂无审批留痕"
+            :show-actions="!readOnly"
+            @changed="() => { loadDocs(); if (detailDoc?.planId) openDetailById(detailDoc.planId) }"
           />
         </template>
         <el-empty v-else-if="!detailLoading" description="暂无预案详情" />

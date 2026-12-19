@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import { formatDateTime } from '@/utils/format'
@@ -24,6 +24,7 @@ import {
   previewStatReport,
   resyncReport,
   revokeReport,
+  submitReport,
   updateReport,
   uploadExternalReport,
 } from '@/api/visualization'
@@ -54,6 +55,7 @@ const route = useRoute()
 const authStore = useAuthStore()
 
 const activeTab = ref<'stat' | 'report'>('stat')
+const approvalCollapse = ref<string[]>(['approval'])
 const currentYear = new Date().getFullYear()
 const readOnly = computed(() => authStore.readOnly)
 
@@ -228,7 +230,9 @@ const reportTotal = ref(0)
 const draftTotal = ref(0)
 const reportLoading = ref(false)
 const detailLoading = ref(false)
+const detailDrawerVisible = ref(false)
 const selected = ref<Report | null>(null)
+const approvalPanelRef = ref<InstanceType<typeof AppApprovalPanel>>()
 
 const generateVisible = ref(false)
 const generateForm = reactive<{ reportType: string; taskId?: number; title: string; summary: string }>({
@@ -299,12 +303,13 @@ onMounted(async () => {
   void loadPreview()
 })
 
-/** 从其它页面带 ?reportId= 跳转：切到报告页签并定位该报告 */
+/** 从其它页面带 ?reportId= 跳转：切到报告页签并打开详情抽屉 */
 async function openFromQuery() {
   const raw = route.query.reportId
   const reportId = Number(Array.isArray(raw) ? raw[0] : raw)
   if (!raw || Number.isNaN(reportId) || reportId <= 0) return
   activeTab.value = 'report'
+  detailDrawerVisible.value = true
   detailLoading.value = true
   try {
     selected.value = await getReport(reportId)
@@ -326,6 +331,7 @@ watch(
 watch(
   () => authStore.scopeVersion,
   () => {
+    detailDrawerVisible.value = false
     selected.value = null
     preview.value = null
     previewRequest.value = null
@@ -349,9 +355,6 @@ async function loadReports() {
     reports.value = page.records
     reportTotal.value = page.total
     draftTotal.value = draftPage.total
-    if (!selected.value && page.records.length) {
-      await selectReport(page.records[0])
-    }
   } catch {
     reports.value = []
     reportTotal.value = 0
@@ -382,6 +385,11 @@ async function selectReport(row: Report) {
   } finally {
     detailLoading.value = false
   }
+}
+
+async function openReportDetail(row: Report) {
+  detailDrawerVisible.value = true
+  await selectReport(row)
 }
 
 /** 报告类型 → 评估任务类型 */
@@ -473,6 +481,7 @@ async function submitGenerate() {
     generateVisible.value = false
     await loadReports()
     const created = reports.value.find((item) => item.reportId === id)
+    detailDrawerVisible.value = true
     if (created) {
       await selectReport(created)
     } else {
@@ -522,6 +531,7 @@ async function removeDraft() {
   try {
     await deleteReportDraft(selected.value.reportId)
     ElMessage.success('草稿已删除')
+    detailDrawerVisible.value = false
     selected.value = null
     await loadReports()
   } catch {
@@ -588,6 +598,30 @@ async function saveEdit() {
   }
 }
 
+async function submitForApproval() {
+  if (!selected.value) return
+  try {
+    await ElMessageBox.confirm('提交后报告将进入统一审批流程，确定提交审批吗？', '提交审批', {
+      type: 'info',
+    })
+    const target = selected.value
+    await submitReport(target.reportId)
+    await selectReport(target)
+    await approvalPanelRef.value?.refresh()
+    await loadReports()
+    ElMessage.success(selected.value?.status === 'CONFIRMED' ? '已免审通过并确认' : '已提交审批')
+  } catch {
+    // 取消或请求错误
+  }
+}
+
+async function onApprovalChanged() {
+  await loadReports()
+  if (selected.value) {
+    await selectReport(selected.value)
+  }
+}
+
 function openConfirm() {
   confirmNote.value = ''
   confirmArchiveNow.value = false
@@ -601,13 +635,22 @@ async function submitConfirm() {
     return
   }
   const archiveNow = confirmArchiveNow.value && canArchive.value
+  const target = selected.value
   confirming.value = true
   try {
-    await confirmReport(selected.value.reportId, confirmNote.value, archiveNow)
-    ElMessage.success(archiveNow ? '报告已确认并归档' : '报告已确认')
+    await confirmReport(target.reportId, confirmNote.value, archiveNow)
     confirmVisible.value = false
-    await selectReport(selected.value)
+    await selectReport(target)
+    await approvalPanelRef.value?.refresh()
     await loadReports()
+    const nextStatus = selected.value?.status
+    if (nextStatus === 'PENDING') {
+      ElMessage.success('当前节点已通过，已流转至下一审批节点')
+    } else if (nextStatus === 'ARCHIVED') {
+      ElMessage.success('报告已确认并归档')
+    } else {
+      ElMessage.success('报告已确认')
+    }
   } catch {
     // 错误提示由请求层处理
   } finally {
@@ -617,13 +660,20 @@ async function submitConfirm() {
 
 async function revoke() {
   if (!selected.value) return
+  const isPending = selected.value.status === 'PENDING'
   try {
-    await ElMessageBox.confirm('撤回后报告回到草稿状态，需要重新确认，确定撤回吗？', '撤回确认', {
-      type: 'warning',
-    })
-    await revokeReport(selected.value.reportId)
-    ElMessage.success('已撤回确认')
-    await selectReport(selected.value)
+    await ElMessageBox.confirm(
+      isPending
+        ? '撤回后审批流程将中止，报告回到草稿状态，确定撤回吗？'
+        : '撤回后报告回到草稿状态，需要重新确认，确定撤回吗？',
+      isPending ? '撤回审批' : '撤回确认',
+      { type: 'warning' },
+    )
+    const target = selected.value
+    await revokeReport(target.reportId)
+    ElMessage.success(isPending ? '已撤回审批' : '已撤回确认')
+    await selectReport(target)
+    await approvalPanelRef.value?.refresh()
     await loadReports()
   } catch {
     // 取消或失败
@@ -687,6 +737,7 @@ async function submitUpload() {
     ElMessage.success('外部报告已上传')
     uploadVisible.value = false
     await loadReports()
+    detailDrawerVisible.value = true
     selected.value = await getReport(id)
   } catch {
     // 错误提示由请求层处理
@@ -890,8 +941,9 @@ function changePageSize(value: number) {
                   :value="item.value"
                 />
               </el-select>
-              <el-select v-model="reportFilter.status" placeholder="状态" clearable style="width: 130px">
+              <el-select v-model="reportFilter.status" placeholder="状态" clearable style="width: 130px" @change="searchReports">
                 <el-option label="草稿" value="DRAFT" />
+                <el-option label="待审批" value="PENDING" />
                 <el-option label="已确认" value="CONFIRMED" />
                 <el-option label="已归档" value="ARCHIVED" />
               </el-select>
@@ -902,49 +954,62 @@ function changePageSize(value: number) {
             </AppFilterBar>
           </div>
 
-          <div class="report-layout">
-            <div class="page-card list-card">
-              <div class="section-head">
-                <span>报告列表</span>
-                <span class="muted">草稿 {{ draftTotal }} 份</span>
-              </div>
-              <div v-loading="reportLoading" class="report-list">
-                <button
-                  v-for="item in reports"
-                  :key="item.reportId"
-                  type="button"
-                  class="report-item"
-                  :class="{ 'is-active': selected?.reportId === item.reportId }"
-                  @click="selectReport(item)"
-                >
-                  <div class="report-item__top">
-                    <span class="report-item__no">{{ item.reportNo }}</span>
-                    <AppStatusTag :status="reportStatusLabel(item.status)" :type="REPORT_STATUS_TONES[item.status]" />
-                  </div>
-                  <div class="report-item__title">{{ item.title }}</div>
-                  <div class="report-item__meta">
-                    {{ reportTypeLabel(item.reportType) }} · {{ item.orgName || '' }}
-                  </div>
-                  <div class="report-item__time">{{ formatDateTime(item.updateTime || item.createTime) }}</div>
-                </button>
-                <el-empty v-if="!reports.length" description="没有符合条件的报告" :image-size="60" />
-              </div>
-              <AppPagination
-                :page="reportFilter.pageNum || 1"
-                :page-size="reportFilter.pageSize || 10"
-                :total="reportTotal"
-                :page-sizes="[10, 20, 50]"
-                @update:page="changePage"
-                @update:page-size="changePageSize"
-              />
+          <div class="page-card">
+            <div class="section-head">
+              <span>报告列表</span>
+              <span class="muted">草稿 {{ draftTotal }} 份</span>
             </div>
+            <el-table
+              v-loading="reportLoading"
+              :data="reports"
+              border
+              stripe
+              style="width: 100%; cursor: pointer"
+              @row-click="openReportDetail"
+            >
+              <el-table-column prop="reportNo" label="报告编号" width="160" show-overflow-tooltip />
+              <el-table-column prop="title" label="报告标题" min-width="240" show-overflow-tooltip />
+              <el-table-column label="报告类型" width="130" show-overflow-tooltip>
+                <template #default="{ row }">{{ reportTypeLabel(row.reportType) }}</template>
+              </el-table-column>
+              <el-table-column prop="orgName" label="所属机构" width="140" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.orgName || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="状态" width="96" align="center">
+                <template #default="{ row }">
+                  <AppStatusTag :status="reportStatusLabel(row.status)" :type="REPORT_STATUS_TONES[row.status]" />
+                </template>
+              </el-table-column>
+              <el-table-column label="更新时间" width="164">
+                <template #default="{ row }">{{ formatDateTime(row.updateTime || row.createTime) }}</template>
+              </el-table-column>
+              <el-table-column label="操作" width="100" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" @click.stop="openReportDetail(row)">查看详情</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+            <AppPagination
+              :page="reportFilter.pageNum || 1"
+              :page-size="reportFilter.pageSize || 10"
+              :total="reportTotal"
+              :page-sizes="[10, 20, 50]"
+              @update:page="changePage"
+              @update:page-size="changePageSize"
+            />
+          </div>
 
-            <div v-loading="detailLoading" class="page-card detail-card">
+          <el-drawer
+            v-model="detailDrawerVisible"
+            size="var(--drawer-lg)"
+            destroy-on-close
+            :title="selected ? selected.title : '报告详情'"
+          >
+            <div v-loading="detailLoading" class="detail-card">
               <template v-if="selected">
                 <div class="detail-head">
                   <div>
-                    <h2>{{ selected.title }}</h2>
-                    <p class="muted">
+                    <p class="muted" style="margin: 0">
                       {{ selected.reportNo }} · {{ reportTypeLabel(selected.reportType) }} ·
                       {{ selected.orgName || '' }} · v{{ selected.versionNo }}
                     </p>
@@ -955,6 +1020,7 @@ function changePageSize(value: number) {
                 <div class="detail-actions">
                   <template v-if="selectedStatus === 'DRAFT'">
                     <el-button v-if="canEdit && !readOnly" size="small" type="primary" @click="openEdit">编辑</el-button>
+                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" type="primary" plain @click="submitForApproval">提交审批</el-button>
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="openConfirm">审核确认</el-button>
                     <el-button
                       v-if="canResyncDraft && !readOnly"
@@ -971,6 +1037,10 @@ function changePageSize(value: number) {
                       @click="removeDraft"
                       >删除草稿</el-button
                     >
+                  </template>
+                  <template v-else-if="selectedStatus === 'PENDING'">
+                    <el-button v-if="canConfirm && !readOnly" size="small" type="primary" @click="openConfirm">审核确认</el-button>
+                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" @click="revoke">撤回审批</el-button>
                   </template>
                   <template v-else-if="selectedStatus === 'CONFIRMED'">
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>
@@ -1094,19 +1164,21 @@ function changePageSize(value: number) {
                   <p class="detail-text">{{ selected.confirmNote }}</p>
                 </div>
 
-                <el-collapse class="approval-collapse">
-                  <el-collapse-item title="审批留痕" name="approval">
-                    <AppApprovalHistory
+                <el-collapse v-model="approvalCollapse" class="approval-collapse">
+                  <el-collapse-item title="审批进度与记录" name="approval">
+                    <AppApprovalPanel
+                      ref="approvalPanelRef"
                       biz-type="EVAL_REPORT"
                       :biz-id="selected.reportId"
-                      empty-text="暂无审批留痕"
+                      :show-actions="!readOnly"
+                      @changed="onApprovalChanged"
                     />
                   </el-collapse-item>
                 </el-collapse>
               </template>
-              <el-empty v-else description="请选择左侧报告查看详情" :image-size="80" />
+              <el-empty v-else-if="!detailLoading" description="暂无报告详情" :image-size="80" />
             </div>
-          </div>
+          </el-drawer>
         </div>
       </div>
 

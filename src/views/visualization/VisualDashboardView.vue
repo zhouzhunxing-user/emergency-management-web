@@ -359,10 +359,7 @@ function goImport() {
 
 <template>
   <section class="visual-page app-page--scroll">
-    <AppPageHeader
-      title="综合态势"
-      description="汇总事件数量、级别构成、区域风险与处置效率，点击指标或分类下钻到事件明细。"
-    >
+    <AppPageHeader title="综合态势">
       <template #actions>
         <el-button v-if="canExport" :loading="exporting" @click="handleExport">导出</el-button>
       </template>

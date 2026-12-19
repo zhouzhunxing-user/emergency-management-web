@@ -424,14 +424,15 @@ async function deleteData(item: DictData) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader
-      title="字典管理"
-      description="维护业务分类的字典类型、数据标签、键值和启用状态。"
-    >
+    <SystemPageHeader title="字典管理">
       <template #default>
-        <el-button :icon="Refresh" :loading="typesLoading || dataLoading" @click="refreshAll"
-          >刷新</el-button
-        >
+        <el-button
+          :icon="Refresh"
+          :loading="typesLoading || dataLoading"
+          circle
+          title="刷新"
+          @click="refreshAll"
+        />
         <el-button
           v-if="isPlatformMode"
           v-permission="'sys:dict:create'"

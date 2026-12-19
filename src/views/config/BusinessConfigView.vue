@@ -40,6 +40,7 @@ import ResourceSettingsPanel from './ResourceSettingsPanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
 import IntegrationPanel from './IntegrationPanel.vue'
 import ScheduledJobsPanel from './ScheduledJobsPanel.vue'
+import ApprovalFlowsPanel from './ApprovalFlowsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
@@ -95,6 +96,7 @@ const activeTab = ref<
   | 'plan'
   | 'integration'
   | 'scheduler'
+  | 'approval'
   | 'evalIndicator'
   | 'evalSetting'
 >('shifts')
@@ -120,6 +122,7 @@ const resourceSettings = ref<InstanceType<typeof ResourceSettingsPanel>>()
 const templatePanel = ref<InstanceType<typeof TemplatePanel>>()
 const integrationPanel = ref<InstanceType<typeof IntegrationPanel>>()
 const scheduledJobsPanel = ref<InstanceType<typeof ScheduledJobsPanel>>()
+const approvalFlowsPanel = ref<InstanceType<typeof ApprovalFlowsPanel>>()
 const shifts = ref<DutyShift[]>([])
 const specialDates = ref<DutySpecialDate[]>([])
 const groups = ref<DutyGroup[]>([])
@@ -165,6 +168,7 @@ type ConfigTabName =
   | 'plan'
   | 'integration'
   | 'scheduler'
+  | 'approval'
   | 'evalIndicator'
   | 'evalSetting'
 
@@ -233,6 +237,11 @@ const CONFIG_TABS: ConfigTab[] = [
     label: '定时任务',
     group: 'integration',
     perms: ['emg:config:job:view', 'emg:config:job:edit', 'emg:config:job:run'],
+  },
+  {
+    name: 'approval',
+    label: '审批流程',
+    group: 'integration',
   },
 ]
 
@@ -481,6 +490,10 @@ async function refreshAll() {
   }
   if (activeTab.value === 'scheduler') {
     await scheduledJobsPanel.value?.load()
+    return
+  }
+  if (activeTab.value === 'approval') {
+    await approvalFlowsPanel.value?.refresh()
     return
   }
   if (activeTab.value === 'evalIndicator') {
@@ -915,6 +928,11 @@ function dateTypeLabel(type: string) {
           :key="authStore.scopeVersion"
         />
         <ScheduledJobsPanel v-if="activeTab === 'scheduler'" ref="scheduledJobsPanel" />
+        <ApprovalFlowsPanel
+          v-if="activeTab === 'approval'"
+          ref="approvalFlowsPanel"
+          :key="authStore.scopeVersion"
+        />
         <PlanSettingsPanel
           v-if="activeTab === 'plan' && canPlanSetting"
           :key="authStore.scopeVersion"
@@ -1214,6 +1232,9 @@ function dateTypeLabel(type: string) {
         <span v-else-if="activeTab === 'integration'">外部能力状态与同步记录按实际接入情况显示</span>
         <span v-else-if="activeTab === 'scheduler'"
           >任务按机构独立调度，配置保存后下一次心跳立即生效，执行时间为北京时间</span
+        >
+        <span v-else-if="activeTab === 'approval'"
+          >各业务审批流程支持本机构独立覆盖，配置保存后对新提交单据生效</span
         >
         <span>{{ currentOrgName }}</span>
       </div>

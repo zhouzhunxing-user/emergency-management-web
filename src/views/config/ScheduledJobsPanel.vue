@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import {
   getScheduledJobRuns,
   getScheduledJobs,
@@ -344,7 +344,6 @@ defineExpose({ load })
         placeholder="搜索任务名称或编码"
         style="width: 220px"
       />
-      <el-button :icon="Refresh" @click="load">刷新</el-button>
       <span class="scheduled-jobs__hint">执行时间均为北京时间，配置保存后下一次心跳立即生效</span>
     </div>
 

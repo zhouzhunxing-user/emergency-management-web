@@ -193,10 +193,7 @@ async function handleDelete(org: Org) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader
-      title="机构管理"
-      description="机构由系统统一维护，这里只做查看、编辑与启停，不支持手工新增。"
-    >
+    <SystemPageHeader title="机构管理">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadOrgs" />
       </template>

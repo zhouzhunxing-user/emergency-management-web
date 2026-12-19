@@ -288,10 +288,7 @@ function exportAnalysis() {
 
 <template>
   <section class="visual-page app-page--scroll">
-    <AppPageHeader
-      title="数据分析"
-      description="当期与基准期对比、趋势与短期预测、类型与区域变化，并自动生成分析结论。"
-    >
+    <AppPageHeader title="数据分析">
       <template #actions>
         <el-button
           v-if="authStore.hasPermission('visual:export')"

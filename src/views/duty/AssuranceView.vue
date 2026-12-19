@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import { formatDateTime } from '@/utils/format'
 import { ArrowDown, Download, Plus, Refresh, Search, Upload, User } from '@element-plus/icons-vue'
 import {
@@ -32,6 +33,7 @@ import { downloadBlob } from '@/utils/download'
 
 const auth = useAuthStore()
 const route = useRoute()
+const approvalPanelRef = ref<InstanceType<typeof AppApprovalPanel>>()
 const loading = ref(false)
 const rows = ref<DutyAssuranceTask[]>([])
 const total = ref(0)
@@ -375,6 +377,7 @@ async function openDetail(row: DutyAssuranceTask) {
 async function refreshDetail() {
   if (!detail.value) return
   detail.value = await getDutyAssurance(detail.value.task.taskId)
+  await approvalPanelRef.value?.refresh()
   await load()
 }
 
@@ -504,9 +507,16 @@ async function submitAction() {
       remark: actionRemark.value.trim() || undefined,
     })
     actionVisible.value = false
-    ElMessage.success(actionLabels[action] || '操作成功')
+    if (action === 'RESOLVE' && result?.task?.status === 'COMPLETED') {
+      ElMessage.success('任务已提交并免审验收完成')
+    } else if (action === 'ACCEPT' && result?.task?.status === 'PENDING_ACCEPT') {
+      ElMessage.success('当前验收节点已通过，已流转至下一审批节点')
+    } else {
+      ElMessage.success(actionLabels[action] || '操作成功')
+    }
     if (detailVisible.value && detail.value?.task.taskId === task.taskId) {
       detail.value = result
+      await approvalPanelRef.value?.refresh()
     }
     await load()
   } catch {
@@ -1042,6 +1052,18 @@ function canUploadAttachment(task: DutyAssuranceTask) {
               </el-timeline-item>
             </el-timeline>
           </div>
+        </section>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head">
+            <h4 class="app-drawer-section__title">验收审批进度</h4>
+          </div>
+          <AppApprovalPanel
+            ref="approvalPanelRef"
+            biz-type="ASSURANCE_TASK"
+            :biz-id="detail.task.taskId"
+            :show-actions="!auth.readOnly"
+            @changed="() => { void load(); if (detail) void openDetail(detail.task) }"
+          />
         </section>
       </div>
       <template v-if="detail" #footer>

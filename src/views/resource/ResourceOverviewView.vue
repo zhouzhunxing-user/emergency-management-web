@@ -232,10 +232,7 @@ function warningText() {
 
 <template>
   <section class="resource-page app-page--scroll">
-    <AppPageHeader
-      title="资源总览"
-      description="汇总应急机构、队伍人员、专家、运力与物资库存，支撑快速调度"
-    >
+    <AppPageHeader title="资源总览">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button v-if="canCreateMaterial" type="primary" :icon="Plus" @click="openQuickCreate"

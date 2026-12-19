@@ -53,12 +53,14 @@ export const REPORT_TYPE_LABELS: Record<string, string> = {
 
 export const REPORT_STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
+  PENDING: '待审批',
   CONFIRMED: '已确认',
   ARCHIVED: '已归档',
 }
 
-export const REPORT_STATUS_TONES: Record<string, 'primary' | 'success' | 'info'> = {
+export const REPORT_STATUS_TONES: Record<string, 'primary' | 'success' | 'info' | 'warning'> = {
   DRAFT: 'info',
+  PENDING: 'warning',
   CONFIRMED: 'success',
   ARCHIVED: 'primary',
 }

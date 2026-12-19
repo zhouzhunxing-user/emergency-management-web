@@ -189,9 +189,6 @@ async function confirmArchive() {
 <template>
   <section class="audit-page app-page--fixed">
     <AppPageHeader title="审计日志">
-      <template #meta>
-        <el-tag type="info" effect="plain" size="small">只读留痕</el-tag>
-      </template>
       <template #actions>
         <el-button :icon="Refresh" circle title="刷新" @click="loadLogs" />
         <el-button v-permission="'sys:audit:export'" :icon="Download" @click="handleExport"

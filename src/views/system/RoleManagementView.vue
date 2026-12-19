@@ -301,7 +301,7 @@ function viewUsers(role: Role) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader title="角色管理" description="维护角色数据范围、启用状态和菜单按钮权限。">
+    <SystemPageHeader title="角色管理">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadRoles" />
         <el-button v-permission="'sys:role:create'" type="primary" :icon="Plus" @click="openCreate"

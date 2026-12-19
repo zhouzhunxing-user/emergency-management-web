@@ -1079,9 +1079,6 @@ function formatFileSize(size: number) {
 <template>
   <section class="record-page app-page--fixed">
     <AppPageHeader title="信息记录">
-      <template #meta>
-        <el-tag type="info" effect="plain" size="small">八类记录统一台账</el-tag>
-      </template>
       <template #tabs>
         <el-radio-group v-model="viewTab" aria-label="信息记录视图" @change="changeViewTab">
           <el-radio-button v-if="canViewRecords" value="records">值班台账</el-radio-button>
@@ -1089,7 +1086,7 @@ function formatFileSize(size: number) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-dropdown trigger="click">
+        <el-dropdown v-if="viewTab === 'records'" trigger="click">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
             <el-dropdown-menu>
@@ -1202,20 +1199,7 @@ function formatFileSize(size: number) {
               <span>今日新增 {{ summary.today }} · 待处理 {{ summary.pending }} · 我的 {{ summary.mine }}</span>
             </div>
           </div>
-          <el-button
-            v-if="!authStore.readOnly"
-            v-permission="'emg:duty:record:create'"
-            type="primary"
-            :icon="Plus"
-            @click="openCreate(query.recordType && query.recordType !== 'PHONE' ? query.recordType : 'VISITOR')"
-          >
-            {{
-              query.recordType && query.recordType !== 'PHONE'
-                ? `登记${getTypeLabel(query.recordType)}`
-                : '登记事项'
-            }}
-          </el-button>
-          <span v-else class="ds-hint">当前为只读监管视图</span>
+          <span v-if="authStore.readOnly" class="ds-hint">当前为只读监管视图</span>
         </div>
 
         <div class="desk-toolbar">

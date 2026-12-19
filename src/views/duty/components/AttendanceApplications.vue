@@ -2,6 +2,7 @@
 import { formatDateTime } from '@/utils/format'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
 import {
   getAttendanceApplications,
   reviewAttendanceApplication,
@@ -10,7 +11,7 @@ import {
   withdrawAttendanceApplication,
 } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import type {
   AttendanceApplication,
   AttendanceApplicationStatus,
@@ -128,7 +129,7 @@ async function submit() {
   const scope = auth.scopeVersion
   saving.value = true
   try {
-    await submitAttendanceApplication({
+    const createdId = await submitAttendanceApplication({
       type: kind.value,
       reason: reason.value.trim(),
       ...(kind.value === 'APPEAL'
@@ -136,13 +137,15 @@ async function submit() {
         : { startTime: start.value, endTime: end.value }),
     })
     if (scope !== auth.scopeVersion) return
-    ElMessage.success('申请已提交')
     formOpen.value = false
     const changesPeriod = team.value || month.value !== currentMonth()
     team.value = false
     month.value = currentMonth()
     status.value = ''
     if (!changesPeriod) await load()
+    const created = rows.value.find((item) => item.applicationId === createdId)
+    ElMessage.success(created?.status === 'APPROVED' ? '申请已提交并免审通过' : '申请已提交')
+    if (created?.status === 'APPROVED') emit('changed')
   } catch {
     /* Request interceptor displays the error. */
   } finally {
@@ -237,8 +240,13 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
     else await reviewAttendanceApplication(row.applicationId, decision, remark)
     if (scope !== auth.scopeVersion) return
     detail.value = undefined
-    ElMessage.success(statusLabels[decision])
     await load()
+    const updated = rows.value.find((item) => item.applicationId === row.applicationId)
+    if (decision === 'APPROVED' && updated?.status === 'PENDING') {
+      ElMessage.success('当前节点已通过，已流转至下一审批节点')
+    } else {
+      ElMessage.success(statusLabels[decision])
+    }
     emit('changed')
   } catch {
     /* Request interceptor displays the error. */
@@ -277,7 +285,7 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
         />
       </el-select>
       <el-button v-if="maySubmit && !team" type="primary" @click="startForm()">发起申请</el-button>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
     </div>
     <p class="application-note">
       按提交月份查看。考勤申诉从本人考勤异常记录发起；审批留痕，不改写外部打卡。
@@ -397,11 +405,10 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
         }}</el-descriptions-item>
       </el-descriptions>
       <div class="approval-block">
-        <AppApprovalHistory
+        <AppApprovalPanel
           biz-type="ATTENDANCE_APP"
           :biz-id="detail.applicationId"
-          title="审批留痕"
-          empty-text="暂无审批留痕"
+          :show-actions="false"
         />
       </div>
       <el-form v-if="mayReview(detail)" label-position="top" class="review-form"

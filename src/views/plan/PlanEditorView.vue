@@ -648,11 +648,7 @@ const summaryRows = computed(() => [
 
 <template>
   <section v-loading="loading" class="plan-page app-page--scroll">
-    <AppPageHeader
-      title="预案编制"
-      force-title
-      description="按向导录入或基于模板生成初稿，保存后回预案库审核发布"
-    >
+    <AppPageHeader title="预案编制" force-title>
       <template #actions>
         <el-button :icon="Refresh" @click="reloadTemplates">刷新模板</el-button>
         <el-button :icon="Right" @click="router.push('/plan/library')">去预案库</el-button>

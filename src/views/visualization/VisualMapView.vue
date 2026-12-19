@@ -347,10 +347,7 @@ function escapeHtml(value: string) {
 
 <template>
   <section class="visual-page app-page--fixed">
-    <AppPageHeader
-      title="一张图"
-      description="在地图上查看事件分布与区域风险，点击区域气泡或排行查看区域明细。"
-    >
+    <AppPageHeader title="一张图">
       <template #actions>
         <el-button @click="resetView">重置视图</el-button>
         <el-button v-if="canExport" @click="exportPoints">导出点位数据</el-button>

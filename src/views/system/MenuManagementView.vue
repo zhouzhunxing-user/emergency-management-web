@@ -44,11 +44,6 @@ const CORE_MENU_IDS = new Set([1, 60, 63, 64])
 const isTenantReadOnly = computed(() => Boolean(authStore.isTenantReadOnly))
 const isPlatformMode = computed(() => Boolean(authStore.isPlatformAdmin) && !isTenantReadOnly.value)
 const isOrgAdminMode = computed(() => !authStore.isPlatformAdmin && !isTenantReadOnly.value)
-const pageDescription = computed(() =>
-  isOrgAdminMode.value
-    ? '自定义本机构菜单名称、排序、显隐与启停状态，仅在本机构生效，不影响其他机构。'
-    : '维护平台目录、页面路由与按钮权限配置，修改后实时同步导航菜单。',
-)
 const isCoreMenu = computed(
   () => Boolean(editingMenu.value && CORE_MENU_IDS.has(editingMenu.value.menuId)),
 )
@@ -440,7 +435,7 @@ async function handleDelete(menu: MenuNode) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader title="菜单管理" :description="pageDescription">
+    <SystemPageHeader title="菜单管理">
       <template #default>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadMenus" />
         <el-button

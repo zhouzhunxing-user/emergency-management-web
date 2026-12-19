@@ -22,6 +22,7 @@ import {
   PieChart,
   Reading,
   Setting,
+  Stamp,
   User,
 } from '@element-plus/icons-vue'
 
@@ -49,6 +50,7 @@ const ICONS: Record<string, Component> = {
   DataBoard,
   OfficeBuilding,
   Reading,
+  Stamp,
 }
 
 export function resolveIcon(name: string | null | undefined): Component {

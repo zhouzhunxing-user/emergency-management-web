@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
 import {
   addEvalSystem,
   copyEvalSystem,
@@ -457,7 +457,6 @@ defineExpose({ load })
       <el-button type="primary" plain :icon="Search" @click="load">查询</el-button>
       <el-button @click="reset">重置</el-button>
       <div class="filter-right">
-        <el-button :icon="Refresh" circle title="刷新" @click="load" />
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="openCreate"
           >新增指标体系</el-button
         >

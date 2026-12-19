@@ -1128,10 +1128,7 @@ async function sinkTemplate() {
 
 <template>
   <section class="plan-page app-page--fixed">
-    <AppPageHeader
-      title="方案生成"
-      description="确认事件级别、匹配预案模板，自动生成处置方案并推送协同调度"
-    >
+    <AppPageHeader title="方案生成">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reloadAll" />
         <el-button v-if="canCreateEvent" type="primary" :icon="Plus" @click="openRegister"

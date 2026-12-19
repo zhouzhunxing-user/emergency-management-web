@@ -3,13 +3,14 @@ import { computed, ref, watch } from 'vue'
 import {
   approvalActionLabels,
   approvalActionTone,
+  approvalStatusLabels,
   getApprovalHistory,
   type ApprovalRecord,
 } from '@/api/approval'
 import { formatDateTime } from '@/utils/format'
 
 /**
- * 通用审批历史时间线：考勤申请、预案详情、资源台账等模块共用。
+ * 通用审批历史时间线：考勤申请、预案详情、资源台账、评估报告等模块共用。
  */
 const props = withDefaults(
   defineProps<{
@@ -17,7 +18,7 @@ const props = withDefaults(
     bizType: string
     /** 业务对象ID */
     bizId?: number | null
-    /** 标题 */
+    /** 标题（传空字符串时隐藏头部，避免与外层标题或折叠面板重复） */
     title?: string
     /** 空数据文案 */
     emptyText?: string
@@ -32,6 +33,11 @@ const loading = ref(false)
 const failed = ref(false)
 
 const visible = computed(() => records.value.length > 0)
+
+function statusText(code?: string | null) {
+  if (!code) return '—'
+  return approvalStatusLabels[code] || code
+}
 
 async function load() {
   if (!props.bizId) {
@@ -79,9 +85,10 @@ defineExpose({ refresh: load })
             <el-tag size="small" effect="light" :type="approvalActionTone(item.action)">
               {{ approvalActionLabels[item.action] || item.action }}
             </el-tag>
+            <span v-if="item.nodeName" class="node-name">{{ item.nodeName }}</span>
             <span class="operator">{{ item.operatorName || '系统' }}</span>
             <span v-if="item.fromStatus || item.toStatus" class="transition">
-              {{ item.fromStatus || '—' }} → {{ item.toStatus || '—' }}
+              {{ statusText(item.fromStatus) }} → {{ statusText(item.toStatus) }}
             </span>
           </div>
           <p v-if="item.remark" class="remark">{{ item.remark }}</p>
@@ -116,6 +123,12 @@ defineExpose({ refresh: load })
   gap: 8px;
 }
 
+.node-name {
+  color: var(--ink-1);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .operator {
   color: var(--ink-2);
   font-size: 13px;
@@ -123,7 +136,6 @@ defineExpose({ refresh: load })
 
 .transition {
   color: var(--ink-4);
-  font-family: var(--num-font);
   font-size: 12px;
 }
 

@@ -15,7 +15,6 @@ import {
   listDutyPatrolAttachments,
   listDutyPatrolTasks,
   listDutyPatrolCameras,
-  listDutyPatrolReviews,
   reviewDutyPatrolTask,
   reportDutyPatrolException,
   uploadDutyPatrolAttachment,
@@ -23,14 +22,13 @@ import {
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import type {
   DutyPatrolAttachment,
   DutyPatrolCamera,
-  DutyPatrolReviewAction,
-  DutyPatrolReviewEntry,
   DutyPatrolStatus,
   DutyPatrolStats,
   DutyPatrolTask,
@@ -60,9 +58,6 @@ const cameras = ref<DutyPatrolCamera[]>([])
 const sourceView = ref<'tasks' | 'cameras'>('tasks')
 const previewCamera = ref<DutyPatrolCamera>()
 const previewVisible = ref(false)
-const history = ref<DutyPatrolReviewEntry[]>([])
-const historyLoading = ref(false)
-let historySequence = 0
 const patrolTableRef = ref<{ clearSelection: () => void }>()
 const selectedTasks = ref<DutyPatrolTask[]>([])
 const batchAssignVisible = ref(false)
@@ -92,11 +87,6 @@ const issueLabels: Record<DutyVideoIssue, string> = {
   ACCIDENT: '事故迹象',
   CAMERA: '摄像机故障',
   OTHER: '其他异常',
-}
-const reviewLabels: Record<DutyPatrolReviewAction, string> = {
-  SUBMIT: '提交审批',
-  APPROVED: '审批通过',
-  RETURNED: '退回修改',
 }
 const planStatus = { PENDING: '待审批', APPROVED: '审批通过', RETURNED: '待修改' } as const
 const currentCameraOptions = computed(() =>
@@ -262,6 +252,32 @@ function openRequestedTask() {
 }
 
 watch(
+  () => [route.query.date, route.query.taskId] as const,
+  async ([rawDate, rawTaskId]) => {
+    const qDate = typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : ''
+    if (qDate && qDate !== date.value) {
+      date.value = qDate
+      rangeMode.value = 'date'
+      await loadTasks()
+    }
+    if (rawTaskId) {
+      openRequestedTask()
+    }
+  },
+)
+
+async function onPatrolApprovalChanged() {
+  const targetId = detailTask.value?.taskId
+  await loadTasks()
+  if (targetId) {
+    const latest = tasks.value.find((item) => item.taskId === targetId)
+    if (latest) {
+      detailTask.value = latest
+    }
+  }
+}
+
+watch(
   () => authStore.scopeVersion,
   () => {
     tasks.value = []
@@ -269,8 +285,6 @@ watch(
     previewVisible.value = false
     previewCamera.value = undefined
     revisingTask.value = undefined
-    historySequence++
-    history.value = []
     users.value = []
     reportVisible.value = false
     resultVisible.value = false
@@ -352,39 +366,6 @@ function refresh() {
   void loadCameras()
 }
 
-async function loadHistory(taskId: number) {
-  const sequence = ++historySequence
-  historyLoading.value = true
-  try {
-    const data = await listDutyPatrolReviews(taskId)
-    if (sequence === historySequence) history.value = data
-  } catch {
-    /* request 层统一提示 */
-  } finally {
-    if (sequence === historySequence) historyLoading.value = false
-  }
-}
-
-async function decide(action: 'APPROVED' | 'RETURNED') {
-  if (!detailTask.value || !detailTask.value.reviewable || !canReview.value || submitting.value)
-    return
-  if (action === 'RETURNED' && !reviewRemark.value.trim()) {
-    ElMessage.warning('请填写退回原因')
-    return
-  }
-  submitting.value = true
-  try {
-    await reviewDutyPatrolTask(detailTask.value.taskId, action, reviewRemark.value.trim())
-    resultVisible.value = false
-    ElMessage.success(reviewLabels[action])
-    await loadTasks()
-  } catch {
-    /* request 层统一提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
 async function loadAttachments(taskId: number) {
   attachmentLoading.value = true
   try {
@@ -434,11 +415,7 @@ function openResult(task: DutyPatrolTask) {
   manualVerified.value = false
   videoQuality.value =
     task.videoQuality ?? (task.cameraCode && !task.playbackPath ? 'OFFLINE' : undefined)
-  history.value = []
-  historySequence++
-  historyLoading.value = false
   patrolAttachments.value = []
-  if (task.planReviewStatus) void loadHistory(task.taskId)
   void loadAttachments(task.taskId)
   resultVisible.value = true
 }
@@ -528,19 +505,24 @@ async function saveCreate() {
       priority: createForm.priority,
       ownerId: createForm.ownerId || undefined,
     }
+    let saved: DutyPatrolTask | undefined
     if (revisingTask.value) {
-      await reviewDutyPatrolTask(
+      saved = await reviewDutyPatrolTask(
         revisingTask.value.taskId,
         'SUBMIT',
         reviewRemark.value.trim(),
         payload,
       )
     } else {
-      await createDutyPatrolTask(payload)
+      saved = await createDutyPatrolTask(payload)
     }
     sourceView.value = 'tasks'
     statusFilter.value = undefined
-    ElMessage.success('任务已提交，审批通过后方可执行')
+    if (saved?.planReviewStatus === 'PENDING') {
+      ElMessage.success('任务已提交审批，通过后方可执行')
+    } else {
+      ElMessage.success(revisingTask.value ? '任务已更新并生效' : '巡查任务已创建')
+    }
     const planDate = createForm.planTime.slice(0, 10)
     if (planDate !== date.value) {
       date.value = planDate
@@ -1250,38 +1232,18 @@ async function removeTask(task: DutyPatrolTask) {
               />
             </section>
 
-            <section
-              v-if="detailTask.planReviewStatus"
-              v-loading="historyLoading"
-              class="result-card"
-            >
+            <section v-if="detailTask.planReviewStatus" class="result-card">
               <div class="card-head">
                 <div class="card-head-left">
-                  <strong>审批记录</strong>
+                  <strong>审批进度与记录</strong>
                   <span class="muted">{{ planStatus[detailTask.planReviewStatus] }}</span>
                 </div>
               </div>
-              <div class="review-scroll">
-                <el-timeline v-if="history.length">
-                  <el-timeline-item
-                    v-for="entry in history"
-                    :key="entry.logId"
-                    :timestamp="formatDateTime(entry.createTime)"
-                  >
-                    {{ entry.actorName }} · {{ reviewLabels[entry.action] }}
-                    <div v-if="entry.remark" class="review-note">{{ entry.remark }}</div>
-                  </el-timeline-item>
-                </el-timeline>
-                <p v-else class="muted">暂无审批记录</p>
-              </div>
-              <el-input
-                v-if="detailTask.reviewable && canReview"
-                v-model="reviewRemark"
-                type="textarea"
-                :rows="2"
-                maxlength="500"
-                aria-label="审批意见"
-                placeholder="审批意见（退回时必填）"
+              <AppApprovalPanel
+                biz-type="PATROL_PLAN"
+                :biz-id="detailTask.taskId"
+                :show-actions="!authStore.readOnly"
+                @changed="onPatrolApprovalChanged"
               />
             </section>
 
@@ -1307,14 +1269,6 @@ async function removeTask(task: DutyPatrolTask) {
               >删除任务</el-button
             >
             <el-button @click="resultVisible = false">关闭</el-button>
-            <template v-if="detailTask?.reviewable && canReview">
-              <el-button type="warning" plain :disabled="submitting" @click="decide('RETURNED')"
-                >退回修改</el-button
-              >
-              <el-button type="primary" :loading="submitting" @click="decide('APPROVED')"
-                >审批通过</el-button
-              >
-            </template>
             <el-button
               v-if="detailTask?.planReviewStatus === 'RETURNED' && canCreate"
               type="primary"

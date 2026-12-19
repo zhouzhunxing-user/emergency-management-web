@@ -45,7 +45,7 @@ import {
   type ResourceEventOption,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -704,10 +704,14 @@ async function submitMove() {
   }
   submitting.value = true
   try {
-    await createStockMove(moveForm)
-    ElMessage.success(moveForm.moveType === 'IN' ? '入库单已提交，待审批' : '出库单已提交，待审批')
+    const moveId = await createStockMove(moveForm)
     moveDialog.value = false
-    await loadMoves()
+    await Promise.all([loadMoves(), loadMaterials(), loadActiveMaterials()])
+    const created = moves.value.find((item) => item.moveId === moveId)
+    const label = moveForm.moveType === 'IN' ? '入库单' : '出库单'
+    ElMessage.success(
+      created?.status === 'ACCEPTED' ? `${label}已免审通过，库存已更新` : `${label}已提交，待审批`,
+    )
   } catch {
     /* request 层提示 */
   } finally {
@@ -756,9 +760,16 @@ async function submitAudit() {
     await withRowLock(key, async () => {
       try {
         await auditStockMove(row.moveId, { approved, remark })
-        ElMessage.success(approved ? '审批通过，库存已更新' : '已驳回')
         auditVisible.value = false
         await Promise.all([loadMoves(), loadMaterials(), loadActiveMaterials()])
+        const updated = moves.value.find((item) => item.moveId === row.moveId)
+        if (!approved) {
+          ElMessage.success('已驳回')
+        } else if (updated?.status === 'PENDING') {
+          ElMessage.success('当前节点已通过，已流转至下一审批节点')
+        } else {
+          ElMessage.success('审批通过，库存已更新')
+        }
       } catch {
         /* request 层提示 */
       }
@@ -772,9 +783,16 @@ async function submitAudit() {
   await withRowLock(key, async () => {
     try {
       await auditStockCheck(row.checkId, { approved, remark })
-      ElMessage.success(approved ? '已按实盘调整库存' : '已驳回')
       auditVisible.value = false
       await Promise.all([loadChecks(), loadMaterials(), loadActiveMaterials()])
+      const updated = checks.value.find((item) => item.checkId === row.checkId)
+      if (!approved) {
+        ElMessage.success('已驳回')
+      } else if (updated?.status === 'DIFF_PENDING') {
+        ElMessage.success('当前节点已通过，已流转至下一审批节点')
+      } else {
+        ElMessage.success('已按实盘调整库存')
+      }
     } catch {
       /* request 层提示 */
     }
@@ -1357,6 +1375,28 @@ async function openProgress(row: ResourceTransfer) {
     progressLogs.value = []
   } finally {
     progressLoading.value = false
+  }
+}
+
+async function onTransferApprovalChanged() {
+  const targetId = progressRow.value?.transferId
+  await loadTransfers()
+  if (targetId) {
+    const latest = transfers.value.find((item) => item.transferId === targetId)
+    if (latest) {
+      await openProgress(latest)
+    }
+  }
+}
+
+async function onCheckApprovalChanged() {
+  const checkId = checkDetail.value?.check.checkId
+  await Promise.all([loadChecks(), loadMaterials(), loadActiveMaterials()])
+  if (checkId) {
+    const latest = checks.value.find((item) => item.checkId === checkId)
+    if (latest) {
+      await openCheckDetail(latest)
+    }
   }
 }
 
@@ -2165,19 +2205,17 @@ function canCancelTransfer(row: ResourceTransfer) {
         </el-form-item>
       </el-form>
       <div class="approval-block">
-        <AppApprovalHistory
+        <AppApprovalPanel
           v-if="auditKind === 'move' && auditMoveTarget"
           biz-type="STOCK_MOVE"
           :biz-id="auditMoveTarget.moveId"
-          title="审批留痕"
-          empty-text="暂无审批留痕"
+          :show-actions="false"
         />
-        <AppApprovalHistory
+        <AppApprovalPanel
           v-else-if="auditKind === 'check' && auditCheckTarget"
           biz-type="STOCK_CHECK"
           :biz-id="auditCheckTarget.checkId"
-          title="审批留痕"
-          empty-text="暂无审批留痕"
+          :show-actions="false"
         />
       </div>
       <template #footer>
@@ -2846,6 +2884,14 @@ function canCancelTransfer(row: ResourceTransfer) {
           <el-table-column prop="diffQty" label="差异" width="90" align="right" />
           <el-table-column prop="unit" label="单位" width="70" />
         </el-table>
+        <div class="approval-block">
+          <AppApprovalPanel
+            biz-type="STOCK_CHECK"
+            :biz-id="checkDetail.check.checkId"
+            :show-actions="!readOnly"
+            @changed="onCheckApprovalChanged"
+          />
+        </div>
       </template>
     </el-dialog>
 
@@ -2873,11 +2919,11 @@ function canCancelTransfer(row: ResourceTransfer) {
         <p v-else class="muted">暂无进度记录</p>
       </div>
       <div v-if="progressRow" class="approval-block">
-        <AppApprovalHistory
+        <AppApprovalPanel
           biz-type="STOCK_TRANSFER"
           :biz-id="progressRow.transferId"
-          title="审批留痕"
-          empty-text="暂无审批留痕"
+          :show-actions="!readOnly"
+          @changed="onTransferApprovalChanged"
         />
       </div>
       <el-alert
