@@ -75,9 +75,10 @@ const resolvedTitle = computed(() =>
 
 .app-page-header__title {
   margin: 0;
-  color: var(--text-primary);
-  font-size: 16px;
+  color: var(--ink);
+  font-size: 17px;
   font-weight: 600;
+  letter-spacing: 0.2px;
   line-height: 24px;
   white-space: nowrap;
 }
@@ -86,8 +87,8 @@ const resolvedTitle = computed(() =>
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--ink-4);
+  font-size: 12.5px;
   line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;

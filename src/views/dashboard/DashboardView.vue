@@ -120,9 +120,9 @@ const noticeTone = (tone: string): 'danger' | 'warning' | 'info' =>
 const statusTone = (
   status: string | null,
 ): 'primary' | 'success' | 'info' | 'warning' | 'danger' => {
-  if (status === 'PENDING_REVIEW') return 'warning'
-  if (status === 'PENDING') return 'danger'
+  if (status === 'PENDING' || status === 'PENDING_REVIEW') return 'warning'
   if (status === 'PROCESSING') return 'primary'
+  if (status === 'COMPLETED' || status === 'CLOSED' || status === 'ARCHIVED') return 'success'
   return 'info'
 }
 
@@ -512,14 +512,29 @@ async function readAllNotices() {
 }
 
 .shift-strip {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(280px, 1.1fr) minmax(260px, 1.05fr) minmax(290px, 1fr);
   align-items: center;
-  padding: 9px 14px;
+  padding: 12px 16px 12px 18px;
+  overflow: hidden;
   border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
-  background: linear-gradient(90deg, #f6faff 0%, var(--panel) 34%, var(--panel) 100%);
-  box-shadow: var(--shadow-card);
+  border-radius: 10px;
+  background:
+    radial-gradient(60% 120% at 0% 50%, rgb(22 119 255 / 7%) 0%, transparent 62%),
+    linear-gradient(100deg, #f7fbff 0%, var(--panel) 42%, var(--panel) 100%);
+  box-shadow: 0 8px 22px -18px rgb(15 23 42 / 38%);
+}
+
+.shift-strip::before {
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--brand), #7db9ff);
+  content: '';
 }
 
 .ss-main {
@@ -540,7 +555,7 @@ async function readAllNotices() {
 
 .ss-shift-title {
   color: var(--ink);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -548,7 +563,7 @@ async function readAllNotices() {
 .ss-time-range {
   color: var(--ink);
   font-family: var(--num-font);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
@@ -556,13 +571,14 @@ async function readAllNotices() {
 }
 
 .ss-elapsed {
-  padding: 1px 7px;
+  padding: 2px 8px;
+  border: 1px solid var(--primary-line);
   border-radius: 999px;
   background: var(--primary-soft);
   color: var(--primary);
   font-size: 11px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -576,7 +592,22 @@ async function readAllNotices() {
   height: 7px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.16);
+  box-shadow: 0 0 0 3px rgb(23 160 94 / 16%);
+  animation: live-pulse 2.4s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(23 160 94 / 34%);
+  }
+
+  70% {
+    box-shadow: 0 0 0 6px rgb(23 160 94 / 0%);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgb(23 160 94 / 0%);
+  }
 }
 
 .live-dot.off {
@@ -600,6 +631,7 @@ async function readAllNotices() {
   border-radius: 999px;
   background: #e6effc;
   overflow: hidden;
+  box-shadow: inset 0 1px 1px rgb(15 23 42 / 6%);
 }
 
 .ss-track span {
@@ -661,11 +693,12 @@ async function readAllNotices() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 7px 0 3px;
+  height: 23px;
+  padding: 0 8px 0 3px;
   border: 1px solid var(--line-2);
   border-radius: 999px;
-  background: #fafcff;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
   font-size: 11.5px;
   color: var(--ink-2);
   white-space: nowrap;
@@ -762,7 +795,7 @@ async function readAllNotices() {
 
 .ss-metric b {
   font-family: var(--num-font);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   line-height: 1.15;
   color: var(--ink);
@@ -793,9 +826,10 @@ async function readAllNotices() {
 }
 
 .card {
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
   background: var(--panel);
+  box-shadow: 0 8px 22px -20px rgb(15 23 42 / 35%);
 }
 
 .card-head {
@@ -808,8 +842,23 @@ async function readAllNotices() {
 }
 
 .card-head h2 {
+  position: relative;
   margin: 0 0 4px;
-  font-size: 15px;
+  padding-left: 10px;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.card-head h2::before {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #7db9ff);
+  content: '';
 }
 
 .card-head p {
@@ -840,9 +889,16 @@ async function readAllNotices() {
   grid-template-columns: 74px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  padding: 12px 0;
+  margin: 0 -10px;
+  padding: 11px 10px;
   border-bottom: 1px dashed var(--line-3);
+  border-radius: 8px;
   cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.feed-row:hover {
+  background: #f6f9fe;
 }
 
 .feed-row:last-child {
@@ -859,7 +915,7 @@ async function readAllNotices() {
 
 .feed-row.focus::before {
   position: absolute;
-  left: -16px;
+  left: 0;
   width: 3px;
   height: 28px;
   border-radius: 3px;
@@ -943,15 +999,23 @@ async function readAllNotices() {
 .todo-row,
 .notice-row {
   display: flex;
-  width: 100%;
+  width: calc(100% + 16px);
   align-items: center;
   gap: 10px;
-  padding: 10px 0;
+  margin: 0 -8px;
+  padding: 9px 8px;
   border: 0;
   border-bottom: 1px dashed var(--line-3);
+  border-radius: 8px;
   background: transparent;
   text-align: left;
   cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.todo-row:hover,
+.notice-row:hover {
+  background: #f6f9fe;
 }
 
 .todo-row:last-child,
@@ -1054,18 +1118,28 @@ async function readAllNotices() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--r-card);
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
   background: var(--panel);
   color: var(--ink-3);
   font-size: 12px;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.quick .el-icon {
+  color: var(--primary);
+  font-size: 14px;
 }
 
 .quick:hover {
   border-color: var(--primary-line);
-  color: var(--brand);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .quick-tip {

@@ -16,6 +16,15 @@ withDefaults(
     compact: false,
   },
 )
+
+/** 数值为 0 或占位符（—）时不再显示语义色，避免“0 个待办”仍然橙红一片 */
+function isMuted(value: string | number) {
+  if (typeof value === 'number') return value === 0
+  const text = value.trim()
+  if (!text || ['—', '-', '--', '/'].includes(text)) return true
+  const numbers = text.match(/\d+(\.\d+)?/g) || []
+  return numbers.length > 0 && numbers.every((item) => Number(item) === 0)
+}
 </script>
 
 <template>
@@ -26,7 +35,10 @@ withDefaults(
   >
     <div v-for="item in items" :key="item.label" class="app-kpi-strip__item">
       <span class="app-kpi-strip__label">{{ item.label }}</span>
-      <strong class="app-kpi-strip__value" :class="`is-${item.tone || 'default'}`">
+      <strong
+        class="app-kpi-strip__value"
+        :class="[`is-${item.tone || 'default'}`, { 'is-muted': isMuted(item.value) }]"
+      >
         {{ item.value }}
       </strong>
       <span v-if="item.hint && !compact" class="app-kpi-strip__hint">{{ item.hint }}</span>
@@ -48,11 +60,11 @@ withDefaults(
 
 .app-kpi-strip__item {
   display: flex;
-  min-height: 78px;
+  min-height: 68px;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 12px 18px;
+  gap: 3px;
+  padding: 10px 16px;
   background: var(--bg-card);
 }
 
@@ -65,9 +77,9 @@ withDefaults(
 .app-kpi-strip__value {
   color: var(--text-primary);
   font-family: var(--num-font);
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
-  line-height: 32px;
+  line-height: 28px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -87,6 +99,11 @@ withDefaults(
   color: var(--danger);
 }
 
+.app-kpi-strip__value.is-muted {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 .app-kpi-strip__hint {
   color: var(--text-muted);
   font-size: 12px;
@@ -102,12 +119,13 @@ withDefaults(
   padding: 0 4px;
   overflow-x: auto;
   overflow-y: hidden;
+  background: var(--panel);
 }
 
 .app-kpi-strip.is-compact .app-kpi-strip__item {
   display: inline-flex;
   min-height: 0;
-  height: 28px;
+  height: auto;
   flex: 0 0 auto;
   flex-direction: row;
   align-items: baseline;

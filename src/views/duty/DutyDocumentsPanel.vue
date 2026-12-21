@@ -134,8 +134,8 @@ const actionLabels: Record<string, string> = {
 function statusTagType(status: string): 'info' | 'warning' | 'danger' | 'success' | 'primary' {
   if (status === 'PENDING_APPROVAL') return 'warning'
   if (status === 'RETURNED') return 'danger'
-  if (status === 'APPROVED' || status === 'DISTRIBUTED') return 'primary'
-  if (status === 'ARCHIVED') return 'success'
+  if (status === 'APPROVED' || status === 'ARCHIVED') return 'success'
+  if (status === 'DISTRIBUTED') return 'primary'
   return 'info'
 }
 

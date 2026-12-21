@@ -128,7 +128,8 @@ export function parseGradeOptions(text?: string | null): Array<{ name: string; s
 export function statusTone(status: string) {
   if (['CONFIRMED', 'ARCHIVED', 'ACTIVE'].includes(status)) return 'success'
   if (['REPORTED', 'ADJUSTED'].includes(status)) return 'primary'
-  if (['DRAFT', 'PENDING', 'NONE', 'DISABLED'].includes(status)) return 'info'
-  if (['CANCELLED', 'REVOKED'].includes(status)) return 'danger'
+  if (status === 'PENDING') return 'warning'
+  // 草稿 / 未开始 / 停用 / 已取消 / 已撤回属于中性状态，统一用灰色
+  if (['DRAFT', 'NONE', 'DISABLED', 'CANCELLED', 'REVOKED'].includes(status)) return 'info'
   return 'info'
 }

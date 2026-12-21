@@ -194,8 +194,8 @@ const registerForm = reactive({
 const kpiItems = computed(() => [
   { label: '待生成方案', value: eventStats.value?.pending || 0, tone: 'warning' as const },
   { label: '已生成初稿', value: eventStats.value?.generated || 0 },
-  { label: '已推送', value: eventStats.value?.pushed || 0 },
-  { label: '已闭环', value: eventStats.value?.closed || 0 },
+  { label: '已推送', value: eventStats.value?.pushed || 0, tone: 'primary' as const },
+  { label: '已闭环', value: eventStats.value?.closed || 0, tone: 'success' as const },
 ])
 
 const selectedCandidate = computed<PlanMatchCandidate | undefined>(() =>

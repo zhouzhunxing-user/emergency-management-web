@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, Expand, Fold, Management, Stamp } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, Expand, Fold, Management, Search, Stamp } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MenuTree from '@/components/layout/MenuTree.vue'
+import RouteTabs from '@/components/layout/RouteTabs.vue'
+import CommandPalette from '@/components/layout/CommandPalette.vue'
+import { useRouteTabs } from '@/composables/useRouteTabs'
 import { approvalTodoCount, refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useAppStore } from '@/stores/app'
@@ -22,6 +25,8 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { resetTabs } = useRouteTabs()
+const commandRef = ref<InstanceType<typeof CommandPalette>>()
 const isMobile = ref(window.innerWidth <= 900)
 const switching = ref(false)
 const isDev = import.meta.env.DEV
@@ -221,6 +226,7 @@ function noticeTone(level: string): 'danger' | 'warning' | 'info' {
 }
 
 async function handleLogout() {
+  resetTabs()
   await authStore.logoutCurrentUser()
   window.location.assign('/login')
 }
@@ -318,6 +324,16 @@ watch(
         <el-tag v-if="authStore.readOnly" type="info" effect="plain" size="small">只读</el-tag>
         <el-tag v-if="isDev" type="warning" effect="plain" size="small">开发环境</el-tag>
 
+        <button
+          class="notice-button"
+          type="button"
+          title="搜索菜单 (Ctrl+K)"
+          aria-label="搜索菜单"
+          @click="commandRef?.open()"
+        >
+          <el-icon :size="16"><Search /></el-icon>
+        </button>
+
         <el-badge
           v-if="canAccessApproval"
           :value="approvalBadge"
@@ -370,6 +386,8 @@ watch(
       </div>
     </header>
 
+    <RouteTabs />
+
     <aside
       class="sidebar"
       :class="{ 'is-mobile': isMobile, 'is-collapsed': appStore.collapsed }"
@@ -399,6 +417,8 @@ watch(
     <main class="page-content">
       <RouterView :key="pageKey" />
     </main>
+
+    <CommandPalette ref="commandRef" />
 
     <el-drawer
       v-model="noticeVisible"
@@ -469,7 +489,10 @@ watch(
   display: flex;
   height: var(--top-h);
   align-items: stretch;
-  background: var(--brand);
+  background: linear-gradient(90deg, #0e6fe6 0%, #1487fe 48%, #1b90ff 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 2px 12px rgb(9 61 128 / 22%);
   color: #fff;
 }
 
@@ -478,11 +501,10 @@ watch(
   width: var(--sidebar-width);
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   padding: 0 14px;
   overflow: hidden;
-  border-right: 1px solid rgb(255 255 255 / 14%);
-  background: rgb(0 0 0 / 4%);
+  border-right: 1px solid rgb(255 255 255 / 16%);
   transition: width 0.2s ease;
 }
 
@@ -498,10 +520,10 @@ watch(
   height: 30px;
   flex: none;
   place-items: center;
-  border-radius: 6px;
-  background: linear-gradient(150deg, #fff 0%, #eaf3ff 100%);
-  box-shadow: 0 4px 12px rgb(3 44 95 / 18%);
-  color: var(--brand);
+  border-radius: 8px;
+  background: linear-gradient(150deg, #fff 0%, #e8f2ff 100%);
+  box-shadow: 0 4px 12px rgb(3 44 95 / 22%);
+  color: var(--brand-deep);
 }
 
 .brand-text {
@@ -510,19 +532,19 @@ watch(
 
 .brand-text b {
   display: block;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.6px;
   line-height: 1.2;
 }
 
 .brand-text span {
   display: block;
   margin-top: 2px;
-  color: rgb(255 255 255 / 62%);
+  color: rgb(255 255 255 / 58%);
   font-family: var(--num-font);
   font-size: 9px;
-  letter-spacing: 1.7px;
+  letter-spacing: 1.8px;
 }
 
 .menu-toggle {
@@ -564,9 +586,9 @@ watch(
 .top-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   margin-left: auto;
-  padding-right: 18px;
+  padding-right: 16px;
 }
 
 .scope-label {
@@ -581,8 +603,15 @@ watch(
 }
 
 .org-select :deep(.el-select__wrapper) {
-  background: rgb(255 255 255 / 16%);
-  box-shadow: none;
+  min-height: 30px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 14%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 20%) inset;
+  transition: background-color 0.15s ease;
+}
+
+.org-select :deep(.el-select__wrapper:hover) {
+  background: rgb(255 255 255 / 20%);
 }
 
 .org-select :deep(.el-select__placeholder),
@@ -590,23 +619,40 @@ watch(
   color: #fff;
 }
 
+.top-right :deep(.el-radio-group) {
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 14%);
+}
+
 .top-right :deep(.el-radio-button__inner) {
-  border-color: rgb(255 255 255 / 28%);
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
+  box-shadow: none !important;
   color: rgb(255 255 255 / 82%);
+  font-size: 12px;
+  line-height: 26px;
 }
 
 .top-right :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
-  border-color: #fff;
-  background: rgb(255 255 255 / 22%);
-  color: #fff;
-  box-shadow: none;
+  border-color: transparent;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(9 61 128 / 28%) !important;
+  color: var(--brand-deep);
+  font-weight: 600;
 }
 
 .top-right :deep(.el-tag) {
-  border-color: rgb(255 255 255 / 34%);
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 999px;
   background: rgb(255 255 255 / 12%);
   color: #fff;
+  font-size: 11px;
 }
 
 .notice-badge {
@@ -615,21 +661,23 @@ watch(
 
 .notice-button {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  border: 1px solid rgb(255 255 255 / 22%);
+  border: 1px solid rgb(255 255 255 / 18%);
   border-radius: 50%;
   background: rgb(255 255 255 / 12%);
   color: #fff;
   cursor: pointer;
-  transition: background 0.15s;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .notice-button:hover,
 .notice-button.is-active {
-  border-color: rgb(255 255 255 / 52%);
-  background: rgb(255 255 255 / 26%);
+  border-color: rgb(255 255 255 / 46%);
+  background: rgb(255 255 255 / 24%);
 }
 
 .notice-head {
@@ -714,10 +762,10 @@ watch(
 .user-button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 0 0 14px;
+  gap: 7px;
+  padding: 0 0 0 12px;
   border: 0;
-  border-left: 1px solid rgb(255 255 255 / 16%);
+  border-left: 1px solid rgb(255 255 255 / 18%);
   background: transparent;
   color: #fff;
   cursor: pointer;
@@ -725,13 +773,14 @@ watch(
 
 .avatar {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  border: 1px solid rgb(255 255 255 / 35%);
+  border: 1px solid rgb(255 255 255 / 38%);
   border-radius: 50%;
-  background: rgb(255 255 255 / 20%);
+  background: linear-gradient(150deg, rgb(255 255 255 / 32%), rgb(255 255 255 / 14%));
   color: #fff;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -753,7 +802,8 @@ watch(
   width: var(--sidebar-width);
   flex-direction: column;
   overflow: hidden;
-  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-deep) 100%);
+  background: linear-gradient(180deg, #1178ee 0%, #0d66d6 52%, #0b58bd 100%);
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 8%);
   color: #fff;
   transition:
     width 0.2s ease,
@@ -770,7 +820,7 @@ watch(
 
 .side-menu {
   flex: 1;
-  padding: 10px;
+  padding: 8px;
   overflow-y: auto;
   border-right: 0;
   background: transparent;
@@ -786,44 +836,59 @@ watch(
 
 .side-menu :deep(.el-menu-item),
 .side-menu :deep(.el-sub-menu__title) {
-  height: 40px;
+  position: relative;
+  height: 38px;
   margin: 1px 0;
-  border-radius: 6px;
-  color: rgb(255 255 255 / 88%);
-  font-size: 13.5px;
+  border-radius: 8px;
+  color: rgb(255 255 255 / 86%);
+  font-size: 13px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .side-menu :deep(.el-menu-item:hover),
 .side-menu :deep(.el-sub-menu__title:hover) {
-  background: rgb(255 255 255 / 9%);
+  background: rgb(255 255 255 / 10%);
   color: #fff;
 }
 
 .side-menu :deep(.el-menu-item.is-active),
 .side-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
-  background: rgb(255 255 255 / 16%);
+  background: rgb(255 255 255 / 18%);
   color: #fff;
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.side-menu :deep(.el-menu-item.is-active)::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: #fff;
+  content: '';
 }
 
 .side-menu :deep(.el-sub-menu .el-menu) {
   margin: 2px 0 6px;
-  padding: 2px 0 6px;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 10%);
+  padding: 3px 0 4px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 12%);
 }
 
 .side-menu :deep(.el-sub-menu .el-menu-item) {
-  height: 36px;
+  height: 34px;
   margin: 1px 0;
-  padding-left: 40px !important;
+  padding-left: 38px !important;
   border-radius: 6px;
-  color: rgb(255 255 255 / 82%);
-  font-size: 13px;
+  color: rgb(255 255 255 / 80%);
+  font-size: 12.5px;
 }
 
 .side-menu :deep(.el-sub-menu .el-menu-item:hover) {
-  background: rgb(255 255 255 / 8%);
+  background: rgb(255 255 255 / 9%);
   color: #fff;
 }
 
@@ -851,16 +916,18 @@ watch(
 .sidebar-footer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 16px;
-  border-top: 1px solid rgb(255 255 255 / 12%);
+  gap: 3px;
+  padding: 11px 14px 12px;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+  background: rgb(0 0 0 / 8%);
   color: rgb(255 255 255 / 62%);
-  font-size: 12px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
 .sidebar-footer b {
   color: #fff;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
@@ -872,8 +939,8 @@ watch(
 }
 
 .page-content {
-  height: calc(100vh - var(--top-h));
-  margin-top: var(--top-h);
+  height: calc(100vh - var(--top-h) - var(--tabs-h));
+  margin-top: calc(var(--top-h) + var(--tabs-h));
   margin-left: var(--sidebar-width);
   padding: 12px 16px;
   overflow-x: hidden;
@@ -906,6 +973,7 @@ watch(
   .page-content {
     height: auto;
     min-height: calc(100vh - var(--top-h));
+    margin-top: var(--top-h);
     margin-left: 0;
     overflow: visible;
   }

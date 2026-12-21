@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { InfoFilled, Plus } from '@element-plus/icons-vue'
 import {
   deleteCategory,
   deleteShareRule,
@@ -265,36 +265,39 @@ defineExpose({ load })
 <template>
   <div v-loading="loading" class="resource-setting">
     <section v-if="canViewSetting" class="setting-block">
-      <div class="block-head">
-        <span>资源规则</span>
+      <div class="setting-block__head">
+        <span class="setting-block__title">资源规则</span>
       </div>
-      <el-form label-position="top" class="setting-form">
+      <el-form label-position="top" class="setting-form resource-rule-form">
         <el-form-item label="资质到期提醒（天）">
           <el-input-number v-model="setting.certWarnDays" :min="0" :max="365" :disabled="!canSetting" />
         </el-form-item>
         <el-form-item label="盘点周期">
-          <el-select v-model="setting.checkCycle" :disabled="!canSetting" style="width: 180px">
+          <el-select v-model="setting.checkCycle" :disabled="!canSetting">
             <el-option label="不自动生成" value="NONE" />
             <el-option label="每月" value="MONTHLY" />
             <el-option label="每季度" value="QUARTERLY" />
           </el-select>
         </el-form-item>
-        <el-form-item label=" ">
-          <el-button type="primary" :loading="submitting" :disabled="!canSetting" @click="saveSetting"
-            >保存规则</el-button
-          >
-        </el-form-item>
       </el-form>
-      <p class="muted">
-        资质提醒天数会被到期扫描消费；盘点周期在每月/季度首日自动为有物资的仓库生成盘点单并通知，最近生成日期：{{
-          setting.lastCheckDate || '—'
-        }}。
-      </p>
+      <div class="setting-hint">
+        <el-icon :size="14"><InfoFilled /></el-icon>
+        <span>
+          资质提醒天数会被到期扫描消费；盘点周期在每月/季度首日自动为有物资的仓库生成盘点单并通知，最近生成日期：{{
+            setting.lastCheckDate || '—'
+          }}。
+        </span>
+      </div>
+      <div class="setting-actions">
+        <el-button type="primary" :loading="submitting" :disabled="!canSetting" @click="saveSetting"
+          >保存规则</el-button
+        >
+      </div>
     </section>
 
     <section v-if="canViewCategory" class="setting-block">
-      <div class="block-head">
-        <span>物资分类</span>
+      <div class="setting-block__head">
+        <span class="setting-block__title">物资分类</span>
         <el-button v-if="canCategory" size="small" :icon="Plus" @click="openCategory()">新增分类</el-button>
       </div>
       <el-table :data="categories" size="small" row-key="categoryId" empty-text="暂无分类">
@@ -321,8 +324,8 @@ defineExpose({ load })
     </section>
 
     <section v-if="canViewWarehouse" class="setting-block">
-      <div class="block-head">
-        <span>仓库</span>
+      <div class="setting-block__head">
+        <span class="setting-block__title">仓库</span>
         <el-button v-if="canWarehouse" size="small" :icon="Plus" @click="openWarehouse()">新增仓库</el-button>
       </div>
       <el-table :data="warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
@@ -343,8 +346,8 @@ defineExpose({ load })
     </section>
 
     <section v-if="canViewRule" class="setting-block">
-      <div class="block-head">
-        <span>资源共享规则</span>
+      <div class="setting-block__head">
+        <span class="setting-block__title">资源共享规则</span>
         <el-button v-if="canRule" size="small" :icon="Plus" @click="openRule()">新增规则</el-button>
       </div>
       <el-table :data="rules" size="small" row-key="ruleId" empty-text="暂无共享规则">
@@ -461,28 +464,14 @@ defineExpose({ load })
 .resource-setting {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-}
-.setting-block {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
   padding: 14px 16px;
 }
-.block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  font-weight: 600;
+
+.resource-rule-form {
+  max-width: 560px;
 }
-.setting-form {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-.muted {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.6;
+
+.resource-rule-form :deep(.el-select) {
+  width: 100%;
 }
 </style>

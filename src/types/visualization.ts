@@ -208,6 +208,8 @@ export interface BaseMapMarker {
   sub?: string
   meta?: string
   tooltipHtml?: string
+  /** 事件点是否带脉冲强调（较大及以上事件） */
+  pulse?: boolean
   data?: unknown
 }
 

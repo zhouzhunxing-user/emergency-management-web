@@ -107,22 +107,23 @@ defineExpose({ load })
 
 <template>
   <div v-loading="loading" class="setting-panel">
-    <div class="toolbar">
-      <span class="muted">评估周期、级别范围、时限与成本单价；成本单价用于处置成本自动测算。</span>
-      <div class="toolbar-right">
-        <el-button
-          v-if="canEdit"
-          type="primary"
-          :icon="Check"
-          :loading="submitting"
-          @click="submit"
-          >保存参数</el-button
-        >
+    <div class="setting-toolbar">
+      <div class="setting-toolbar__text">
+        <span class="setting-block__title">评估参数</span>
+        <small>评估周期、级别范围、时限与成本单价；成本单价用于处置成本自动测算。</small>
       </div>
+      <el-button
+        v-if="canEdit"
+        type="primary"
+        :icon="Check"
+        :loading="submitting"
+        @click="submit"
+        >保存参数</el-button
+      >
     </div>
 
-    <section class="block">
-      <div class="block-title">周期与级别范围</div>
+    <section class="setting-block">
+      <div class="setting-block__head"><span class="setting-block__title">周期与级别范围</span></div>
       <el-form label-position="top">
         <el-row :gutter="16">
           <el-col :span="8">
@@ -152,8 +153,8 @@ defineExpose({ load })
       </el-form>
     </section>
 
-    <section class="block">
-      <div class="block-title">时限与标准</div>
+    <section class="setting-block">
+      <div class="setting-block__head"><span class="setting-block__title">时限与标准</span></div>
       <el-form label-position="top">
         <el-row :gutter="16">
           <el-col :span="6">
@@ -206,8 +207,8 @@ defineExpose({ load })
       </el-form>
     </section>
 
-    <section class="block">
-      <div class="block-title">处置成本单价</div>
+    <section class="setting-block">
+      <div class="setting-block__head"><span class="setting-block__title">处置成本单价</span></div>
       <el-form label-position="top">
         <el-row :gutter="16">
           <el-col :span="8">
@@ -250,45 +251,54 @@ defineExpose({ load })
 </template>
 
 <style scoped>
-.toolbar {
+.setting-panel {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-.block {
+  flex-direction: column;
   padding: 14px 16px;
-  margin-bottom: 12px;
-  border: 1px solid var(--border-light);
-  border-radius: 8px;
-  background: var(--bg-card);
 }
-.block-title {
+
+.setting-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 12px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
 }
+
+.setting-toolbar__text {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.setting-toolbar__text small {
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-panel :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.setting-panel :deep(.el-row) {
+  row-gap: 12px;
+}
+
 .target-grid {
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
 }
+
 .target-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.muted {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--ink-3);
+  font-size: 12.5px;
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Calendar, Check, Clock, Delete, Document, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import { Calendar, Check, Clock, Delete, Document, Download, Edit, InfoFilled, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import {
   ElMessage,
   ElMessageBox,
@@ -1024,68 +1024,97 @@ function dateTypeLabel(type: string) {
           label-position="top"
           class="rule-form"
         >
-          <el-form-item label="迟到容忍（分钟）" prop="lateToleranceMinutes">
-            <el-input-number
-              v-model="ruleForm.lateToleranceMinutes"
-              :min="0"
-              :max="120"
-              controls-position="right"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
-          <el-form-item label="早退容忍（分钟）" prop="earlyToleranceMinutes">
-            <el-input-number
-              v-model="ruleForm.earlyToleranceMinutes"
-              :min="0"
-              :max="120"
-              controls-position="right"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
-          <el-form-item label="月度加班上限（小时）" prop="overtimeMonthlyLimit">
-            <el-input-number
-              v-model="ruleForm.overtimeMonthlyLimit"
-              :min="0"
-              :max="300"
-              controls-position="right"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
-          <el-form-item label="考核达标线（%）" prop="assessmentPassRate">
-            <el-input-number
-              v-model="ruleForm.assessmentPassRate"
-              :min="0"
-              :max="100"
-              controls-position="right"
-              :disabled="!canEditRule"
-            />
-          </el-form-item>
-          <el-form-item label="交接主管审核">
-            <el-switch
-              v-model="ruleForm.handoverReviewRequired"
-              :active-value="1"
-              :inactive-value="0"
-              :disabled="!canEditRule"
-            />
-            <div class="rule-form-tip">
-              关闭后交接单提交直接进入待接班确认，由接班人签字；开启后须由交接双方以外的授权人员审核。
+          <section class="setting-block">
+            <div class="setting-block__head">
+              <span class="setting-block__title">考勤判定</span>
             </div>
-          </el-form-item>
-          <el-form-item label="考勤异常提醒">
-            <el-switch
-              v-model="ruleForm.reminderEnabled"
-              :active-value="1"
-              :inactive-value="0"
-              :disabled="!canEditRule"
-            />
-            <div class="rule-form-tip">
-              开启后，当天出现迟到、早退、缺勤时通过站内消息提醒本人及考勤管理员；已处理的异常不再提醒。
+            <div class="rule-grid">
+              <el-form-item label="迟到容忍（分钟）" prop="lateToleranceMinutes">
+                <el-input-number
+                  v-model="ruleForm.lateToleranceMinutes"
+                  :min="0"
+                  :max="120"
+                  controls-position="right"
+                  :disabled="!canEditRule"
+                />
+              </el-form-item>
+              <el-form-item label="早退容忍（分钟）" prop="earlyToleranceMinutes">
+                <el-input-number
+                  v-model="ruleForm.earlyToleranceMinutes"
+                  :min="0"
+                  :max="120"
+                  controls-position="right"
+                  :disabled="!canEditRule"
+                />
+              </el-form-item>
+              <el-form-item label="月度加班上限（小时）" prop="overtimeMonthlyLimit">
+                <el-input-number
+                  v-model="ruleForm.overtimeMonthlyLimit"
+                  :min="0"
+                  :max="300"
+                  controls-position="right"
+                  :disabled="!canEditRule"
+                />
+              </el-form-item>
+              <el-form-item label="考核达标线（%）" prop="assessmentPassRate">
+                <el-input-number
+                  v-model="ruleForm.assessmentPassRate"
+                  :min="0"
+                  :max="100"
+                  controls-position="right"
+                  :disabled="!canEditRule"
+                />
+              </el-form-item>
             </div>
-          </el-form-item>
-          <p class="rule-form-tip">
-            考勤机推送未带状态时，按应上下班时间与容忍分钟自动判定迟到、早退、缺勤；
-            加班申请提交时按本月已批累计校验上限，0 表示不限制。
-          </p>
+          </section>
+
+          <section class="setting-block">
+            <div class="setting-block__head">
+              <span class="setting-block__title">审核与提醒</span>
+            </div>
+            <div class="rule-switch-list">
+              <div class="rule-switch-row">
+                <div class="rule-switch-text">
+                  <b>交接主管审核</b>
+                  <span
+                    >关闭后交接单提交直接进入待接班确认，由接班人签字；开启后须由交接双方以外的授权人员审核。</span
+                  >
+                </div>
+                <el-form-item prop="handoverReviewRequired">
+                  <el-switch
+                    v-model="ruleForm.handoverReviewRequired"
+                    :active-value="1"
+                    :inactive-value="0"
+                    :disabled="!canEditRule"
+                  />
+                </el-form-item>
+              </div>
+              <div class="rule-switch-row">
+                <div class="rule-switch-text">
+                  <b>考勤异常提醒</b>
+                  <span
+                    >开启后，当天出现迟到、早退、缺勤时通过站内消息提醒本人及考勤管理员；已处理的异常不再提醒。</span
+                  >
+                </div>
+                <el-form-item prop="reminderEnabled">
+                  <el-switch
+                    v-model="ruleForm.reminderEnabled"
+                    :active-value="1"
+                    :inactive-value="0"
+                    :disabled="!canEditRule"
+                  />
+                </el-form-item>
+              </div>
+            </div>
+          </section>
+
+          <div class="setting-hint">
+            <el-icon :size="14"><InfoFilled /></el-icon>
+            <span>
+              考勤机推送未带状态时，按应上下班时间与容忍分钟自动判定迟到、早退、缺勤；
+              加班申请提交时按本月已批累计校验上限，0 表示不限制。
+            </span>
+          </div>
         </el-form>
 
         <el-table
@@ -1628,7 +1657,7 @@ function dateTypeLabel(type: string) {
 
 .card-body.is-form {
   overflow: auto;
-  padding: 18px 20px;
+  padding: 16px 18px;
 }
 
 .card-footer {
@@ -1646,7 +1675,7 @@ function dateTypeLabel(type: string) {
 .card-body :deep(.el-table) {
   --el-table-border-color: var(--line-2);
   --el-table-header-bg-color: var(--hover);
-  --el-table-row-hover-bg-color: #f2f8f6;
+  --el-table-row-hover-bg-color: #f6f9fe;
   height: 100%;
 }
 
@@ -1689,22 +1718,61 @@ function dateTypeLabel(type: string) {
 }
 
 .rule-form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: start;
-  gap: 0 20px;
+  display: flex;
+  max-width: 1040px;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.rule-form-tip {
-  grid-column: 1 / -1;
-  margin: -6px 0 18px;
-  color: var(--el-text-color-secondary);
+.rule-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.rule-form :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.rule-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.rule-switch-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rule-switch-text b {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.rule-switch-text span {
+  color: var(--ink-4);
   font-size: 12px;
   line-height: 1.6;
 }
 
-.rule-form :deep(.el-form-item) {
-  margin-bottom: 18px;
+.rule-switch-row :deep(.el-form-item) {
+  flex: none;
+  margin: 0;
 }
 
 .form-grid {
@@ -1743,8 +1811,9 @@ function dateTypeLabel(type: string) {
     width: 100%;
   }
 
-  .rule-form {
+  .rule-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
   }
 }
 
@@ -1755,7 +1824,7 @@ function dateTypeLabel(type: string) {
     gap: 8px;
   }
 
-  .rule-form,
+  .rule-grid,
   .form-grid {
     grid-template-columns: 1fr;
   }

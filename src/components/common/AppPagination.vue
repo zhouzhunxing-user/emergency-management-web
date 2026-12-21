@@ -47,7 +47,7 @@ function handleSize(value: number) {
       :total="total"
       :layout="layout"
       :background="background"
-      :small="small"
+      :size="small ? 'small' : 'default'"
       @update:current-page="handlePage"
       @update:page-size="handleSize"
     />

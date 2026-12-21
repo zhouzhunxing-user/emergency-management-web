@@ -1,50 +1,90 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import BaseMap from '@/components/common/BaseMap.vue'
+import MapCanvas from '@/components/common/MapCanvas.vue'
+import { RESOURCE_WARN_COLOR, resourceLayerStyle } from '@/config/resourceLayers'
 import type { ResourceMapPoint } from '@/types/resource'
 import type { BaseMapMarker } from '@/types/visualization'
 
-const props = defineProps<{ points: ResourceMapPoint[]; activeLayer: string }>()
+const props = withDefaults(
+  defineProps<{
+    points: ResourceMapPoint[]
+    activeLayer: string
+    activeId?: string
+  }>(),
+  { activeId: '' },
+)
 const emit = defineEmits<{ select: [point: ResourceMapPoint] }>()
 
-const mapRef = ref<InstanceType<typeof BaseMap>>()
-
-const LAYER_STYLE: Record<string, { char: string; color: string; label: string }> = {
-  material: { char: '物', color: '#38bdf8', label: '物资' },
-  warehouse: { char: '仓', color: '#34d399', label: '仓库' },
-  org: { char: '机', color: '#a78bfa', label: '机构' },
-  team: { char: '队', color: '#fbbf24', label: '队伍' },
-  vehicle: { char: '运', color: '#22d3ee', label: '运力' },
-  expert: { char: '专', color: '#f472b6', label: '专家' },
-}
+const mapRef = ref<InstanceType<typeof MapCanvas>>()
 
 const visiblePoints = computed(() =>
   props.points.filter((point) => !props.activeLayer || point.layer === props.activeLayer),
 )
 
-const markers = computed<BaseMapMarker[]>(() =>
-  visiblePoints.value.map((point) => {
-    const style = LAYER_STYLE[point.layer] || LAYER_STYLE.material
-    const color = point.warn ? '#f59e0b' : style.color
+function pointKey(point: ResourceMapPoint) {
+  return `${point.layer}-${point.id}`
+}
+
+/** 同一坐标有多个点位时按像素扇形错开，避免完全重叠 */
+function spreadOffsets(points: ResourceMapPoint[]) {
+  const groups = new Map<string, ResourceMapPoint[]>()
+  for (const point of points) {
+    const key = `${Number(point.lng).toFixed(4)},${Number(point.lat).toFixed(4)}`
+    const list = groups.get(key) || []
+    list.push(point)
+    groups.set(key, list)
+  }
+  const offsets = new Map<string, [number, number]>()
+  for (const list of groups.values()) {
+    if (list.length === 1) {
+      offsets.set(pointKey(list[0]), [0, 0])
+      continue
+    }
+    list.forEach((point, index) => {
+      const angle = (Math.PI * 2 * index) / list.length - Math.PI / 2
+      const radius = list.length === 2 ? 17 : 20
+      offsets.set(pointKey(point), [
+        Math.round(Math.cos(angle) * radius),
+        Math.round(Math.sin(angle) * radius),
+      ])
+    })
+  }
+  return offsets
+}
+
+const markers = computed<BaseMapMarker[]>(() => {
+  const offsets = spreadOffsets(visiblePoints.value)
+  return visiblePoints.value.map((point) => {
+    const style = resourceLayerStyle(point.layer)
+    const color = point.warn ? RESOURCE_WARN_COLOR : style.color
+    const key = pointKey(point)
+    const [dx, dy] = offsets.get(key) || [0, 0]
+    const active = props.activeId === key
+    const warnText = point.warn
+      ? point.layer === 'warehouse'
+        ? '仓库告警'
+        : '库存预警'
+      : ''
     return {
-      id: `${point.layer}-${point.id}`,
+      id: key,
       lng: point.lng,
       lat: point.lat,
       shape: 'pin',
       color,
       html:
-        `<span class="rm-pin${point.warn ? ' is-warn' : ''}" style="--rm-color:${color}">` +
-        '<span class="rm-pin__pulse"></span>' +
+        `<span class="rm-pin${point.warn ? ' is-warn' : ''}${active ? ' is-active' : ''}" ` +
+        `style="--rm-color:${color};transform:translate(${dx}px, ${dy}px)">` +
+        (point.warn ? '<span class="rm-pin__pulse"></span>' : '') +
         `<span class="rm-pin__dot">${style.char}</span>` +
         '</span>',
       tooltipHtml:
-        `<div class="rm-tip__title">${escapeHtml(point.name)}</div>` +
-        `<div class="rm-tip__sub">${escapeHtml(point.sub)}</div>` +
-        `<div class="rm-tip__meta">${style.label}${point.warn ? ` · ${point.layer === 'warehouse' ? '仓库告警' : '库存预警'}` : ''}</div>`,
+        `<div class="bm-tip__title">${escapeHtml(point.name)}</div>` +
+        `<div class="bm-tip__sub">${escapeHtml(point.sub)}</div>` +
+        `<div class="bm-tip__meta"><i class="atlas-dot" style="background:${color}"></i>${style.label}${warnText ? ` · ${warnText}` : ''}</div>`,
       data: point,
     }
-  }),
-)
+  })
+})
 
 function onSelect(marker: BaseMapMarker) {
   emit('select', marker.data as ResourceMapPoint)
@@ -52,6 +92,10 @@ function onSelect(marker: BaseMapMarker) {
 
 function fit() {
   mapRef.value?.fit()
+}
+
+function focus(lng: number, lat: number, zoom = 9) {
+  mapRef.value?.flyTo(lng, lat, zoom)
 }
 
 function escapeHtml(value: string) {
@@ -62,102 +106,19 @@ function escapeHtml(value: string) {
     .replaceAll('"', '&quot;')
 }
 
-defineExpose({ fit })
+defineExpose({ fit, focus })
 </script>
 
 <template>
-  <BaseMap ref="mapRef" theme="dark" :markers="markers" height="520px" @select="onSelect">
-    <template #overlay>
-      <div class="map-hud map-hud--tl">
-        <span class="map-hud__dot" />
-        <b>河北省 · 应急资源分布</b>
-        <em>{{ visiblePoints.length }} 个点位</em>
-      </div>
-      <div class="map-hud map-hud--br">离线行政区划底图 · 非实时</div>
-      <div class="map-corner map-corner--tl" />
-      <div class="map-corner map-corner--tr" />
-      <div class="map-corner map-corner--bl" />
-      <div class="map-corner map-corner--br" />
-    </template>
-  </BaseMap>
+  <MapCanvas
+    ref="mapRef"
+    theme="light"
+    :markers="markers"
+    height="100%"
+    :fit-padding="[76, 350, 36, 206]"
+    @select="onSelect"
+  />
 </template>
-
-<style scoped>
-.map-hud {
-  position: absolute;
-  z-index: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid rgb(56 189 248 / 25%);
-  border-radius: 8px;
-  background: rgb(6 24 40 / 72%);
-  color: #cfeaff;
-  font-size: 12px;
-  backdrop-filter: blur(4px);
-  pointer-events: none;
-}
-
-.map-hud--tl {
-  top: 14px;
-  left: 14px;
-}
-
-.map-hud--br {
-  right: 14px;
-  bottom: 14px;
-  color: rgb(148 190 220 / 80%);
-}
-
-.map-hud__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 8px #34d399;
-}
-
-.map-hud em {
-  color: #5fd0ff;
-  font-style: normal;
-  font-weight: 600;
-}
-
-.map-corner {
-  position: absolute;
-  z-index: 4;
-  width: 18px;
-  height: 18px;
-  border-color: rgb(95 208 255 / 65%);
-  border-style: solid;
-  pointer-events: none;
-}
-
-.map-corner--tl {
-  top: 8px;
-  left: 8px;
-  border-width: 1px 0 0 1px;
-}
-
-.map-corner--tr {
-  top: 8px;
-  right: 8px;
-  border-width: 1px 1px 0 0;
-}
-
-.map-corner--bl {
-  bottom: 8px;
-  left: 8px;
-  border-width: 0 0 1px 1px;
-}
-
-.map-corner--br {
-  right: 8px;
-  bottom: 8px;
-  border-width: 0 1px 1px 0;
-}
-</style>
 
 <style>
 .rm-pin {
@@ -166,6 +127,7 @@ defineExpose({ fit })
   width: 30px;
   height: 30px;
   place-items: center;
+  transition: transform 0.15s ease;
 }
 
 .rm-pin__pulse {
@@ -173,26 +135,51 @@ defineExpose({ fit })
   inset: 1px;
   border-radius: 50%;
   background: var(--rm-color);
-  opacity: 0.35;
+  opacity: 0.28;
   animation: rm-pulse 2.4s ease-out infinite;
 }
 
 .rm-pin__dot {
   position: relative;
   display: grid;
-  width: 21px;
-  height: 21px;
+  width: 26px;
+  height: 26px;
   place-items: center;
-  border: 2px solid rgb(255 255 255 / 88%);
+  border: 2px solid var(--rm-color);
   border-radius: 50%;
-  background: var(--rm-color);
-  color: #04202f;
-  font-size: 10px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow:
+    0 2px 8px rgb(15 23 42 / 20%),
+    0 0 0 4px rgb(255 255 255 / 55%);
+  color: var(--rm-color);
+  font-size: 11px;
   font-weight: 700;
-  box-shadow: 0 0 12px var(--rm-color);
+  line-height: 1;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.rm-pin:hover .rm-pin__dot {
+  transform: scale(1.1);
+}
+
+.rm-pin.is-active .rm-pin__dot {
+  background: var(--rm-color);
+  box-shadow:
+    0 4px 12px rgb(15 23 42 / 28%),
+    0 0 0 5px rgb(22 119 255 / 16%);
+  color: #fff;
 }
 
 .rm-pin.is-warn .rm-pin__dot {
+  background: #fff6f5;
+}
+
+.rm-pin.is-warn.is-active .rm-pin__dot {
+  background: var(--rm-color);
   color: #fff;
 }
 
@@ -211,22 +198,5 @@ defineExpose({ fit })
     opacity: 0;
     transform: scale(2.1);
   }
-}
-
-.rm-tip__title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.rm-tip__sub {
-  margin-top: 2px;
-  color: rgb(166 205 232 / 90%);
-  font-size: 12px;
-}
-
-.rm-tip__meta {
-  margin-top: 4px;
-  color: #5fd0ff;
-  font-size: 11px;
 }
 </style>

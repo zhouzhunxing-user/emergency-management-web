@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { InfoFilled } from '@element-plus/icons-vue'
 import { getPlanSetting, savePlanSetting } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import type { PlanSetting } from '@/types/plan'
@@ -68,10 +69,10 @@ defineExpose({ load })
       class="readonly-alert"
     />
     <section class="setting-block">
-      <div class="block-head">
-        <span>预案复审与演练提醒</span>
+      <div class="setting-block__head">
+        <span class="setting-block__title">预案复审与演练提醒</span>
       </div>
-      <el-form label-position="top" class="setting-form">
+      <el-form label-position="top" class="setting-form plan-grid">
         <el-form-item label="复审周期（月）">
           <el-input-number
             v-model="form.reviewCycleMonths"
@@ -99,6 +100,8 @@ defineExpose({ load })
             :disabled="!canSave || readOnly"
           />
         </el-form-item>
+      </el-form>
+      <el-form label-position="top" class="plan-remark">
         <el-form-item label="说明">
           <el-input
             v-model="form.remark"
@@ -107,23 +110,25 @@ defineExpose({ load })
             maxlength="300"
             show-word-limit
             placeholder="可选，如复审要求或演练组织说明"
-            style="width: 320px"
             :disabled="!canSave || readOnly"
           />
         </el-form-item>
-        <el-form-item label=" ">
-          <el-button
-            type="primary"
-            :loading="submitting"
-            :disabled="!canSave || readOnly"
-            @click="save"
-            >保存配置</el-button
-          >
-        </el-form-item>
       </el-form>
-      <p class="muted">
-        配置由调度消费：每日扫描复审到期与临近演练计划并推送站内通知。复审周期用于计算预案下次复审日期，提醒提前天数控制站内通知的触发时间。
-      </p>
+      <div class="setting-hint">
+        <el-icon :size="14"><InfoFilled /></el-icon>
+        <span>
+          配置由调度消费：每日扫描复审到期与临近演练计划并推送站内通知。复审周期用于计算预案下次复审日期，提醒提前天数控制站内通知的触发时间。
+        </span>
+      </div>
+      <div class="setting-actions">
+        <el-button
+          type="primary"
+          :loading="submitting"
+          :disabled="!canSave || readOnly"
+          @click="save"
+          >保存配置</el-button
+        >
+      </div>
     </section>
   </div>
 </template>
@@ -132,32 +137,22 @@ defineExpose({ load })
 .plan-setting {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-}
-.setting-block {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
   padding: 14px 16px;
-  margin: 14px 16px;
 }
-.block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  font-weight: 600;
+
+.plan-grid {
+  max-width: 780px;
 }
-.setting-form {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
+
+.plan-remark {
+  margin-top: 12px;
 }
+
+.plan-remark :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
 .readonly-alert {
-  margin: 14px 16px 0;
-}
-.muted {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.6;
+  margin-bottom: 12px;
 }
 </style>

@@ -10,6 +10,7 @@ import {
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
+import { CHART_THEME_NAME, registerChartTheme } from '@/utils/chartTheme'
 
 echarts.use([
   LineChart,
@@ -23,6 +24,8 @@ echarts.use([
   TitleComponent,
   CanvasRenderer,
 ])
+
+registerChartTheme(echarts)
 
 const props = withDefaults(
   defineProps<{
@@ -41,7 +44,7 @@ let observer: ResizeObserver | null = null
 function render() {
   if (!container.value) return
   if (!chart) {
-    chart = echarts.init(container.value)
+    chart = echarts.init(container.value, CHART_THEME_NAME)
   }
   chart.setOption(props.option, true)
 }

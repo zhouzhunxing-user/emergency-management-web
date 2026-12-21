@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 /* global Blob */
-import { computed, onMounted, ref } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  MapLocation,
+  Refresh,
+  VideoPause,
+  VideoPlay,
+} from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import BaseMap from '@/components/common/BaseMap.vue'
-import GeoHeatMap from '@/components/visualization/GeoHeatMap.vue'
-import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import MapCanvas from '@/components/common/MapCanvas.vue'
+import type { MapCityInfo, MapHeatPoint } from '@/components/common/MapCanvas.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
@@ -36,18 +43,14 @@ import type {
   BaseMapMarker,
   EventStatQuery,
   EventStatRow,
-  GeoHeatPoint,
   StatFilter,
   StatRegionRisk,
   StatSummary,
   VisualRegion,
 } from '@/types/visualization'
 
-type LayerKey = 'ALL' | 'HEAT' | 'EVENTS'
-
 const authStore = useAuthStore()
 const filter = ref<StatFilter>(defaultStatFilter())
-const layer = ref<LayerKey>('ALL')
 const loading = ref(false)
 const regions = ref<StatRegionRisk[]>([])
 const eventRows = ref<EventStatRow[]>([])
@@ -61,8 +64,20 @@ const detailLoading = ref(false)
 const eventDrawerVisible = ref(false)
 const drawerQuery = ref<EventStatQuery>({})
 const selectedEvent = ref<EventStatRow | null>(null)
-const mapRef = ref<InstanceType<typeof BaseMap>>()
+const mapRef = ref<InstanceType<typeof MapCanvas>>()
 const filterBarRef = ref<InstanceType<typeof StatFilterBar>>()
+
+const layers = reactive({
+  risk: true,
+  bubbles: true,
+  events: true,
+  heat: false,
+})
+const layersOpen = ref(true)
+
+const cursorIndex = ref(0)
+const playing = ref(false)
+let playTimer: number | undefined
 
 const regionDialogVisible = ref(false)
 const regionFormVisible = ref(false)
@@ -88,38 +103,113 @@ const coordMap = computed(() => {
   }
   return map
 })
+const mappedRegions = computed(() => regions.value.filter((item) => coordMap.value.has(item.region)))
+const cityCount = computed(() => Object.keys(cityInfo.value).length)
+
+/** 按月回放：把事件按发生月份排序，滑块控制“截至某月” */
+const months = computed(() => {
+  const set = new Set<string>()
+  for (const event of eventRows.value) {
+    const value = event.occurredAt || ''
+    if (value.length >= 7) set.add(value.slice(0, 7))
+  }
+  return [...set].sort()
+})
+const cursorMonth = computed(() => months.value[cursorIndex.value] || '')
+const visibleEvents = computed(() => {
+  if (!months.value.length) return eventRows.value
+  const cursor = cursorMonth.value
+  return eventRows.value.filter((event) => {
+    const value = event.occurredAt || ''
+    return value.length < 7 || value.slice(0, 7) <= cursor
+  })
+})
+const visibleEventsOnMap = computed(() =>
+  visibleEvents.value.filter((event) => event.region && coordMap.value.has(event.region)),
+)
+
+/** 市级风险聚合：把区域坐标表里的城市名映射到河北 11 个市，用于分级设色 */
+const cityInfo = computed<Record<string, MapCityInfo>>(() => {
+  const buckets = new Map<
+    string,
+    { events: number; major: number; index: number; level: string; regions: number }
+  >()
+  for (const region of regions.value) {
+    const city = coordMap.value.get(region.region)?.cityName
+    if (!city) continue
+    const bucket = buckets.get(city) || {
+      events: 0,
+      major: 0,
+      index: 0,
+      level: '低风险',
+      regions: 0,
+    }
+    bucket.events += region.eventCount
+    bucket.major += region.majorCount
+    bucket.index = Math.max(bucket.index, region.riskIndex)
+    bucket.regions += 1
+    if (riskRank(region.riskLevel) > riskRank(bucket.level)) {
+      bucket.level = region.riskLevel
+    }
+    buckets.set(city, bucket)
+  }
+  const result: Record<string, MapCityInfo> = {}
+  for (const [city, bucket] of buckets) {
+    result[city] = {
+      sub: `${bucket.regions} 个区域 · ${bucket.events} 起事件 · 较大及以上 ${bucket.major}`,
+      meta: `${bucket.level} · 风险指数 ${bucket.index}`,
+      level: riskKey(bucket.level),
+    }
+  }
+  return result
+})
+
+const activeCity = computed(() => coordMap.value.get(selectedRegion.value)?.cityName || '')
+const activeMarkerId = computed(() => (selectedRegion.value ? `bubble-${selectedRegion.value}` : ''))
+
+const heatPoints = computed<MapHeatPoint[]>(() =>
+  mappedRegions.value.map((region) => {
+    const point = coordMap.value.get(region.region)!
+    return {
+      lng: Number(point.lng),
+      lat: Number(point.lat),
+      value: region.eventCount,
+      level: riskKey(region.riskLevel),
+    }
+  }),
+)
 
 const markers = computed<BaseMapMarker[]>(() => {
   const result: BaseMapMarker[] = []
-  if (layer.value === 'ALL') {
+  if (layers.bubbles) {
     for (const region of regions.value) {
       const point = coordMap.value.get(region.region)
       if (!point) continue
       result.push({
         id: `bubble-${region.region}`,
-        lng: point.lng,
-        lat: point.lat,
+        lng: Number(point.lng),
+        lat: Number(point.lat),
         shape: 'bubble',
-        color: regionColor(region.riskLevel),
-        size: Math.min(64, 26 + region.eventCount * 2),
+        color: riskColor(region.riskLevel),
+        size: Math.min(44, 28 + Math.round(region.eventCount * 1.5)),
         label: String(region.eventCount),
         tooltipHtml:
           `<div class="bm-tip__title">${escapeHtml(region.region)} · ${region.eventCount} 起</div>` +
-          `<div class="bm-tip__sub">风险指数 ${region.riskIndex}（${region.riskLevel}）</div>` +
-          `<div class="bm-tip__meta">首要类别：${escapeHtml(region.topCategory || '—')}</div>`,
+          `<div class="bm-tip__sub">${escapeHtml(point.cityName || '')}${point.road ? ` · ${escapeHtml(point.road)}` : ''}</div>` +
+          `<div class="bm-tip__meta"><i class="atlas-dot atlas-dot--${riskKey(region.riskLevel)}"></i>${escapeHtml(region.riskLevel)} · 风险指数 ${region.riskIndex}</div>`,
         data: region.region,
       })
     }
   }
-  if (layer.value === 'ALL' || layer.value === 'EVENTS') {
+  if (layers.events) {
     const offsets = new Map<string, number>()
-    for (const event of eventRows.value) {
+    for (const event of visibleEvents.value) {
       const point = event.region ? coordMap.value.get(event.region) : undefined
       if (!point) continue
       const index = offsets.get(point.regionName) || 0
       offsets.set(point.regionName, index + 1)
       const angle = (index * 137.5 * Math.PI) / 180
-      const radius = 0.035 + (index % 3) * 0.018
+      const radius = 0.042 + (index % 3) * 0.02
       result.push({
         id: `event-${event.eventId}`,
         lng: Number(point.lng) + Math.cos(angle) * radius,
@@ -127,8 +217,9 @@ const markers = computed<BaseMapMarker[]>(() => {
         shape: 'dot',
         color: levelColor(event.level),
         size: 12,
+        pulse: isMajor(event.level),
         label: event.title,
-        sub: `${event.eventNo} · ${event.occurredAt}`,
+        sub: `${event.eventNo} · ${formatDateTime(event.occurredAt)}`,
         meta: `${event.level || '待确认'} · ${event.category}`,
         data: event,
       })
@@ -137,33 +228,34 @@ const markers = computed<BaseMapMarker[]>(() => {
   return result
 })
 
-/** 风险热力：ECharts 原生 geo heatmap 点位，权重取真实事件数 */
-const heatPoints = computed<GeoHeatPoint[]>(() =>
-  regions.value.flatMap((region) => {
-    const point = coordMap.value.get(region.region)
-    if (!point) return []
-    return [
-      {
-        name: region.region,
-        lng: Number(point.lng),
-        lat: Number(point.lat),
-        value: region.eventCount,
-        sub: `风险指数 ${region.riskIndex}（${region.riskLevel}）· 较大及以上 ${region.majorCount}`,
-      },
-    ]
-  }),
+const selectedRisk = computed(
+  () => regions.value.find((item) => item.region === selectedRegion.value) || null,
+)
+const showEmpty = computed(
+  () => !loading.value && regions.value.length === 0 && eventRows.value.length === 0,
+)
+const showNoCoord = computed(
+  () => !loading.value && regions.value.length > 0 && mappedRegions.value.length === 0,
 )
 
-const legendItems = [
-  { label: 'Ⅰ级', color: '#dc2626' },
-  { label: 'Ⅱ级', color: '#d97706' },
-  { label: 'Ⅲ级', color: '#1677ff' },
-  { label: 'Ⅳ级', color: '#94a3b8' },
+const legendRisk = [
+  { label: '高', cls: 'high' },
+  { label: '中', cls: 'mid' },
+  { label: '低', cls: 'low' },
+]
+const legendLevels = [
+  { label: 'Ⅰ', color: '#dc2626' },
+  { label: 'Ⅱ', color: '#ea580c' },
+  { label: 'Ⅲ', color: '#2563eb' },
+  { label: 'Ⅳ', color: '#64748b' },
 ]
 
 onMounted(() => void load())
 
+onBeforeUnmount(stopPlay)
+
 async function load() {
+  stopPlay()
   loading.value = true
   try {
     const [riskRows, points, eventPage] = await Promise.all([
@@ -175,10 +267,11 @@ async function load() {
     coords.value = points
     eventRows.value = eventPage.records
     eventTotal.value = eventPage.total
+    cursorIndex.value = Math.max(0, months.value.length - 1)
     if (riskRows.length) {
-      selectRegion(riskRows[0]?.region || '', false)
+      const firstMapped = riskRows.find((item) => coordMap.value.has(item.region))
+      selectRegion((firstMapped || riskRows[0]).region, false)
     } else {
-      // 空结果时清空右侧旧明细，避免残留上一次筛选的区域数据
       clearRegionDetail()
     }
   } catch {
@@ -192,17 +285,32 @@ async function load() {
   }
 }
 
-/** 清空右侧区域明细与选中态 */
 function clearRegionDetail() {
   selectedRegion.value = ''
   regionSummary.value = null
   regionEvents.value = []
 }
 
-function regionColor(level: string): string {
-  if (level === '高风险') return '#dc2626'
-  if (level === '中风险') return '#d97706'
-  return '#16a34a'
+function riskRank(level: string) {
+  if (level === '高风险') return 3
+  if (level === '中风险') return 2
+  return 1
+}
+
+function riskKey(level: string): 'high' | 'mid' | 'low' {
+  if (level === '高风险') return 'high'
+  if (level === '中风险') return 'mid'
+  return 'low'
+}
+
+function riskColor(level: string) {
+  if (level === '高风险') return '#dc5a52'
+  if (level === '中风险') return '#d98b2b'
+  return '#2f9e7a'
+}
+
+function isMajor(level: string | null) {
+  return level === 'Ⅰ级' || level === 'Ⅱ级' || level === 'Ⅲ级'
 }
 
 /** 区域特殊分组转服务端哨兵，“其他”/“未填写”不能置 undefined（否则会查全量） */
@@ -218,7 +326,7 @@ async function selectRegion(region: string, fly = true) {
   selectedRegion.value = region
   const point = coordMap.value.get(region)
   if (point && fly) {
-    mapRef.value?.flyTo(Number(point.lng), Number(point.lat), 9)
+    mapRef.value?.flyTo(Number(point.lng), Number(point.lat), 9.2)
   }
   detailLoading.value = true
   try {
@@ -237,19 +345,64 @@ async function selectRegion(region: string, fly = true) {
   }
 }
 
+function onCitySelect(city: string) {
+  const inCity = regions.value
+    .filter((item) => coordMap.value.get(item.region)?.cityName === city)
+    .sort((left, right) => right.riskIndex - left.riskIndex)
+  if (inCity.length) {
+    void selectRegion(inCity[0].region, false)
+  }
+  mapRef.value?.focusCity(city)
+}
+
 function onMarkerSelect(marker: BaseMapMarker) {
   if (typeof marker.data === 'string') {
-    void selectRegion(marker.data)
+    void selectRegion(marker.data, true)
     return
   }
   selectedEvent.value = marker.data as EventStatRow
 }
 
 function resetView() {
+  stopPlay()
   filter.value = defaultStatFilter()
   selectedRegion.value = ''
   void load()
-  mapRef.value?.fit()
+  mapRef.value?.resetView()
+}
+
+function togglePlay() {
+  if (playing.value) {
+    stopPlay()
+    return
+  }
+  if (months.value.length < 2) return
+  if (cursorIndex.value >= months.value.length - 1) cursorIndex.value = 0
+  playing.value = true
+  playTimer = window.setInterval(() => {
+    if (cursorIndex.value >= months.value.length - 1) {
+      stopPlay()
+      return
+    }
+    cursorIndex.value += 1
+  }, 950)
+}
+
+function stopPlay() {
+  playing.value = false
+  if (playTimer) {
+    window.clearInterval(playTimer)
+    playTimer = undefined
+  }
+}
+
+function onScrub(event: Event) {
+  stopPlay()
+  cursorIndex.value = Number((event.target as HTMLInputElement).value)
+}
+
+function toggleLayer(key: keyof typeof layers) {
+  layers[key] = !layers[key]
 }
 
 function exportPoints() {
@@ -347,162 +500,313 @@ function escapeHtml(value: string) {
 </script>
 
 <template>
-  <section class="visual-page app-page--fixed">
-    <AppPageHeader title="一张图">
-      <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-        <el-button @click="resetView">重置视图</el-button>
-        <el-button v-if="canExport" @click="exportPoints">导出点位数据</el-button>
-        <el-button v-if="canEditRegion" type="primary" @click="openRegionDialog">维护区域坐标</el-button>
-      </template>
-    </AppPageHeader>
+  <section class="visual-page atlas-page app-page--fixed">
+    <div class="atlas-stage">
+      <MapCanvas
+        ref="mapRef"
+        theme="light"
+        :markers="markers"
+        :city-info="cityInfo"
+        :active-city="activeCity"
+        :active-marker-id="activeMarkerId"
+        :heat-points="heatPoints"
+        :show-heat="layers.heat"
+        :fit-padding="[78, 366, 40, 208]"
+        height="100%"
+        fit-on-render
+        @select="onMarkerSelect"
+        @select-city="onCitySelect"
+      >
+        <template #overlay>
+          <div class="atlas-topbar">
+            <div class="atlas-title">
+              <b>一张图</b>
+              <span
+                :title="eventTotal > eventRows.length ? `仅展示最近 200 起，共 ${eventTotal} 起` : ''"
+              >
+                {{ mappedRegions.length }} 个区域 · {{ visibleEvents.length }} 起事件
+                <template v-if="eventTotal > eventRows.length">（共 {{ eventTotal }} 起）</template>
+              </span>
+            </div>
+            <div class="atlas-filters">
+              <StatFilterBar
+                ref="filterBarRef"
+                v-model="filter"
+                :loading="loading"
+                @search="load"
+                @reset="resetView"
+              />
+            </div>
+            <div class="atlas-actions">
+              <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+              <el-button @click="resetView">重置视图</el-button>
+              <el-button v-if="canExport" @click="exportPoints">导出</el-button>
+              <el-button v-if="canEditRegion" type="primary" @click="openRegionDialog">维护坐标</el-button>
+            </div>
+          </div>
+          <ReadOnlyAlert v-if="authStore.readOnly" class="atlas-readonly" />
+          <div class="atlas-left">
+              <div class="atlas-layers">
+                <button
+                  type="button"
+                  class="atlas-layers__head"
+                  :aria-expanded="layersOpen"
+                  @click="layersOpen = !layersOpen"
+                >
+                  <span>图层</span>
+                  <small>{{ cityCount }} 市 · {{ visibleEventsOnMap.length }} 事件</small>
+                  <el-icon class="atlas-layers__caret">
+                    <ArrowUp v-if="layersOpen" />
+                    <ArrowDown v-else />
+                  </el-icon>
+                </button>
+                <template v-if="layersOpen">
+                  <button
+                    type="button"
+                    class="layer-row"
+                    :class="{ 'is-on': layers.risk }"
+                    @click="toggleLayer('risk')"
+                  >
+                    <span class="layer-check"><el-icon v-if="layers.risk"><Check /></el-icon></span>
+                    <i class="layer-swatch layer-swatch--risk" />
+                    <span class="layer-name">区域风险</span>
+                    <em>{{ cityCount }}</em>
+                  </button>
+                  <button
+                    type="button"
+                    class="layer-row"
+                    :class="{ 'is-on': layers.bubbles }"
+                    @click="toggleLayer('bubbles')"
+                  >
+                    <span class="layer-check"><el-icon v-if="layers.bubbles"><Check /></el-icon></span>
+                    <i class="layer-swatch layer-swatch--bubble" />
+                    <span class="layer-name">区域事件数</span>
+                    <em>{{ mappedRegions.length }}</em>
+                  </button>
+                  <button
+                    type="button"
+                    class="layer-row"
+                    :class="{ 'is-on': layers.events }"
+                    @click="toggleLayer('events')"
+                  >
+                    <span class="layer-check"><el-icon v-if="layers.events"><Check /></el-icon></span>
+                    <i class="layer-swatch layer-swatch--event" />
+                    <span class="layer-name">事件点位</span>
+                    <em>{{ visibleEventsOnMap.length }}</em>
+                  </button>
+                  <button
+                    type="button"
+                    class="layer-row"
+                    :class="{ 'is-on': layers.heat }"
+                    @click="toggleLayer('heat')"
+                  >
+                    <span class="layer-check"><el-icon v-if="layers.heat"><Check /></el-icon></span>
+                    <i class="layer-swatch layer-swatch--heat" />
+                    <span class="layer-name">风险热力</span>
+                    <em>{{ mappedRegions.length }}</em>
+                  </button>
+                </template>
+              </div>
 
-    <ReadOnlyAlert v-if="authStore.readOnly" />
+              <div class="atlas-legend">
+                <div class="legend-row">
+                  <span class="legend-title">区域风险</span>
+                  <span v-for="item in legendRisk" :key="item.cls" class="legend-item">
+                    <i class="legend-swatch" :class="`legend-swatch--${item.cls}`" />{{ item.label }}
+                  </span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-title">事件级别</span>
+                  <span v-for="item in legendLevels" :key="item.label" class="legend-item">
+                    <i class="legend-dot" :style="{ background: item.color }" />{{ item.label }}
+                  </span>
+                </div>
+                <div class="legend-foot">离线底图 · 非实时坐标</div>
+              </div>
+            </div>
 
-    <div class="page-card filter-card">
-      <StatFilterBar
-        ref="filterBarRef"
-        v-model="filter"
-        :loading="loading"
-        @search="load"
-        @reset="resetView"
-      />
-    </div>
+            <div v-if="months.length > 1" class="atlas-timeline">
+              <button
+                type="button"
+                class="timeline-play"
+                :title="playing ? '暂停回放' : '按发生时间回放'"
+                :aria-label="playing ? '暂停回放' : '按发生时间回放'"
+                @click="togglePlay"
+              >
+                <el-icon>
+                  <VideoPause v-if="playing" />
+                  <VideoPlay v-else />
+                </el-icon>
+              </button>
+              <div class="timeline-main">
+                <div class="timeline-head">
+                  <span>事件回放</span>
+                  <b>{{ cursorMonth }}</b>
+                </div>
+                <input
+                  class="timeline-range"
+                  type="range"
+                  min="0"
+                  :max="months.length - 1"
+                  step="1"
+                  :value="cursorIndex"
+                  aria-label="事件回放时间"
+                  @input="onScrub"
+                />
+              </div>
+            </div>
 
-    <div class="map-layout">
-      <div class="map-main">
-        <div class="map-toolbar">
-          <el-radio-group v-model="layer" size="small">
-            <el-radio-button value="ALL">综合</el-radio-button>
-            <el-radio-button value="HEAT">风险热力</el-radio-button>
-            <el-radio-button value="EVENTS">事件点位</el-radio-button>
-          </el-radio-group>
-          <span class="muted">
-            共 {{ regions.length }} 个区域、{{ eventRows.length }} 起事件参与展示<template
-              v-if="eventTotal > eventRows.length"
-            >
-              （仅展示最近 200 起，共 {{ eventTotal }} 起）</template
-            >
-          </span>
-        </div>
-        <GeoHeatMap
-          v-if="layer === 'HEAT'"
-          :points="heatPoints"
-          height="100%"
-        />
-        <BaseMap
-          v-else
-          ref="mapRef"
-          theme="light"
-          :markers="markers"
-          height="100%"
-          fit-on-render
-          @select="onMarkerSelect"
-        />
-        <div class="map-legend">
-          <template v-if="layer === 'HEAT'">
-            <span class="legend-title">风险热力</span>
-            <span class="legend-item"><i style="background: #16a34a" />低</span>
-            <span class="legend-item"><i style="background: #eab308" />中</span>
-            <span class="legend-item"><i style="background: #dc2626" />高</span>
-            <span class="muted legend-note">权重取区域真实事件数，颜色越红表示事件越集中</span>
+            <div v-if="showEmpty || showNoCoord" class="atlas-empty">
+              <div class="atlas-empty__card">
+                <span class="atlas-empty__icon"><el-icon :size="22"><MapLocation /></el-icon></span>
+                <b>{{ showEmpty ? '当前筛选条件下暂无事件' : '区域尚未维护地图坐标' }}</b>
+                <p>
+                  {{
+                    showEmpty
+                      ? '调整时间范围或事件类别后再看看，也可以直接重置筛选。'
+                      : '在“区域坐标维护”里为区域补充城市与经纬度，就能在地图上看到风险分布。'
+                  }}
+                </p>
+                <div class="atlas-empty__actions">
+                  <el-button v-if="showEmpty" size="small" @click="resetView">重置筛选</el-button>
+                  <el-button
+                    v-if="canEditRegion && showNoCoord"
+                    size="small"
+                    type="primary"
+                    @click="openRegionDialog"
+                  >
+                    维护区域坐标
+                  </el-button>
+                </div>
+              </div>
+            </div>
           </template>
-          <template v-else>
-            <span class="legend-title">事件级别</span>
-            <span v-for="item in legendItems" :key="item.label" class="legend-item">
-              <i :style="{ background: item.color }" />{{ item.label }}
-            </span>
-            <span class="legend-title legend-title--gap">区域风险</span>
-            <span class="legend-item"><i style="background: #dc2626" />高风险</span>
-            <span class="legend-item"><i style="background: #d97706" />中风险</span>
-            <span class="legend-item"><i style="background: #16a34a" />低风险</span>
-            <span class="muted legend-note">区域坐标表中没有的事件归入“其他”，不在图上显示点位</span>
-          </template>
-        </div>
-      </div>
+        </MapCanvas>
 
-      <div class="map-side">
-        <div class="page-card side-card">
+        <aside class="atlas-side">
+        <section class="side-card">
           <div class="section-head">
             <span>区域风险排行</span>
-            <span class="muted">点击定位</span>
+            <span class="section-hint">点击定位</span>
           </div>
-          <ul class="risk-list">
+          <ul v-if="regions.length" class="risk-list">
             <li
-              v-for="item in regions"
+              v-for="(item, index) in regions"
               :key="item.region"
-              :class="{ 'is-active': item.region === selectedRegion }"
-              @click="selectRegion(item.region)"
+              :class="{
+                'is-active': item.region === selectedRegion,
+                'is-unmapped': !coordMap.has(item.region),
+              }"
+              @click="selectRegion(item.region, coordMap.has(item.region))"
             >
-              <div class="risk-list__main">
-                <span class="risk-list__name">{{ item.region }}</span>
-                <AppStatusTag :status="item.riskLevel" :type="riskTone(item.riskLevel)" />
-              </div>
-              <div class="risk-list__meta">
-                {{ item.eventCount }} 起 · 较大及以上 {{ item.majorCount }} · 指数 {{ item.riskIndex }}
+              <span class="risk-rank" :class="{ 'is-top': index < 3 }">{{ index + 1 }}</span>
+              <div class="risk-main">
+                <div class="risk-line">
+                  <span class="risk-name">{{ item.region }}</span>
+                  <AppStatusTag :status="item.riskLevel" :type="riskTone(item.riskLevel)" />
+                </div>
+                <div class="risk-bar">
+                  <i
+                    :style="{
+                      width: `${Math.max(6, Math.min(100, item.riskIndex))}%`,
+                      background: riskColor(item.riskLevel),
+                    }"
+                  />
+                </div>
+                <div class="risk-meta">
+                  {{ item.eventCount }} 起 · 较大及以上 {{ item.majorCount }} · 指数
+                  {{ item.riskIndex }}
+                  <template v-if="!coordMap.has(item.region)"> · 无坐标</template>
+                </div>
               </div>
             </li>
           </ul>
-          <el-empty v-if="!regions.length" description="当前条件下没有区域数据" :image-size="60" />
-        </div>
+          <div v-else class="side-empty">当前条件下没有区域数据</div>
+        </section>
 
-        <div class="page-card side-card">
+        <section class="side-card side-card--detail">
           <div class="section-head">
             <span>区域明细</span>
-            <span class="muted">{{ selectedRegion || '未选择区域' }}</span>
+            <span class="section-hint">{{ selectedRegion || '未选择区域' }}</span>
           </div>
-          <div v-loading="detailLoading">
-            <el-descriptions v-if="regionSummary" :column="2" size="small" border>
-              <el-descriptions-item label="事件数">{{ regionSummary.eventCount }}</el-descriptions-item>
-              <el-descriptions-item label="较大及以上">{{ regionSummary.majorCount }}</el-descriptions-item>
-              <el-descriptions-item label="平均上报">{{ formatMinutes(regionSummary.avgReportMinutes) }}</el-descriptions-item>
-              <el-descriptions-item label="直接损失">{{ formatMoney(regionSummary.directLoss) }}</el-descriptions-item>
-              <el-descriptions-item label="风险指数">
-                {{ regions.find((item) => item.region === selectedRegion)?.riskIndex ?? '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="风险等级">
-                {{ regions.find((item) => item.region === selectedRegion)?.riskLevel ?? '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="首要类别" :span="2">
-                {{ regions.find((item) => item.region === selectedRegion)?.topCategory || '—' }}
-              </el-descriptions-item>
-            </el-descriptions>
-            <el-empty v-else description="点击地图气泡或排行查看区域明细" :image-size="50" />
-            <el-table
-              v-if="regionEvents.length"
-              :data="regionEvents"
-              size="small"
-              class="region-events"
-              @row-click="(row: EventStatRow) => (selectedEvent = row)"
-            >
-              <el-table-column prop="eventNo" label="事件编号" width="140" />
-              <el-table-column prop="title" label="事件" min-width="160" show-overflow-tooltip />
-              <el-table-column label="级别" width="70">
-                <template #default="{ row }">
+          <div v-loading="detailLoading" class="detail-body">
+            <template v-if="regionSummary">
+              <div class="detail-grid">
+                <div>
+                  <b>{{ regionSummary.eventCount }}</b>
+                  <span>事件数</span>
+                </div>
+                <div>
+                  <b>{{ regionSummary.majorCount }}</b>
+                  <span>较大及以上</span>
+                </div>
+                <div>
+                  <b>{{ selectedRisk?.riskIndex ?? '—' }}</b>
+                  <span>风险指数</span>
+                </div>
+                <div>
+                  <b>{{ formatMinutes(regionSummary.avgReportMinutes) }}</b>
+                  <span>平均上报</span>
+                </div>
+              </div>
+              <dl class="detail-lines">
+                <div>
+                  <dt>风险等级</dt>
+                  <dd>
+                    <AppStatusTag
+                      v-if="selectedRisk"
+                      :status="selectedRisk.riskLevel"
+                      :type="riskTone(selectedRisk.riskLevel)"
+                    />
+                    <template v-else>—</template>
+                  </dd>
+                </div>
+                <div>
+                  <dt>直接损失</dt>
+                  <dd>{{ formatMoney(regionSummary.directLoss) }}</dd>
+                </div>
+                <div>
+                  <dt>首要类别</dt>
+                  <dd>{{ selectedRisk?.topCategory || '—' }}</dd>
+                </div>
+              </dl>
+              <ul v-if="regionEvents.length" class="event-mini">
+                <li
+                  v-for="row in regionEvents"
+                  :key="row.eventId"
+                  @click="selectedEvent = row"
+                >
                   <AppStatusTag :status="row.level || '待确认'" :type="levelTone(row.level)" />
-                </template>
-              </el-table-column>
-            </el-table>
-            <div v-if="regionEvents.length" class="side-more">
-              <el-button
-                link
-                type="primary"
-                @click="
-                  drawerQuery = { ...query, region: sentinelRegion(selectedRegion) };
-                  eventDrawerVisible = true
-                "
-              >
-                查看全部事件
-              </el-button>
-            </div>
+                  <span class="event-mini__title">{{ row.title }}</span>
+                </li>
+              </ul>
+              <div v-if="regionEvents.length" class="side-more">
+                <el-button
+                  link
+                  type="primary"
+                  @click="
+                    drawerQuery = { ...query, region: sentinelRegion(selectedRegion) };
+                    eventDrawerVisible = true
+                  "
+                >
+                  查看全部事件
+                </el-button>
+              </div>
+            </template>
+            <div v-else class="side-empty">点击地图气泡或右侧排行查看区域明细</div>
           </div>
-        </div>
-      </div>
+        </section>
+      </aside>
     </div>
 
     <EventListDrawer v-model="eventDrawerVisible" :query="drawerQuery" />
 
-    <el-dialog :model-value="Boolean(selectedEvent)" title="事件详情" width="600px" @update:model-value="selectedEvent = null">
+    <el-dialog
+      :model-value="Boolean(selectedEvent)"
+      title="事件详情"
+      width="600px"
+      @update:model-value="selectedEvent = null"
+    >
       <el-descriptions v-if="selectedEvent" :column="2" border size="small">
         <el-descriptions-item label="事件编号">{{ selectedEvent.eventNo }}</el-descriptions-item>
         <el-descriptions-item label="所属机构">{{ selectedEvent.orgName }}</el-descriptions-item>
@@ -548,7 +852,11 @@ function escapeHtml(value: string) {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="regionFormVisible" :title="editingRegion ? '编辑区域坐标' : '新增区域坐标'" width="480px">
+    <el-dialog
+      v-model="regionFormVisible"
+      :title="editingRegion ? '编辑区域坐标' : '新增区域坐标'"
+      width="480px"
+    >
       <el-form :model="regionForm" label-position="top">
         <el-form-item label="区域名称" required>
           <el-input v-model="regionForm.regionName" maxlength="50" placeholder="与事件上的区域字段一致" />
@@ -578,168 +886,713 @@ function escapeHtml(value: string) {
 </template>
 
 <style scoped>
-.visual-page {
-  gap: var(--space-3);
+.visual-page.atlas-page {
+  margin: -12px -16px;
+  height: calc(100% + 24px);
+  gap: 0;
 }
 
-.filter-card {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-}
-
-.page-card {
-  padding: 12px 16px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-
-.map-layout {
-  display: grid;
+.atlas-stage {
+  position: relative;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  gap: var(--space-3);
-}
-
-.map-main {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  padding: 10px;
   overflow: hidden;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
-  background: var(--panel);
-  box-shadow: var(--shadow);
+  background: #eef2f7;
 }
 
-.map-main :deep(.base-map) {
-  min-height: 0;
-  flex: 1;
+.atlas-stage :deep(.map-canvas) {
+  height: 100%;
+  border-radius: 0;
 }
 
-.map-toolbar {
+.atlas-stage :deep(.map-canvas__controls) {
+  top: 76px;
+  right: 372px;
+}
+
+.atlas-stage :deep(.leaflet-bottom.leaflet-right) {
+  right: 366px;
+}
+
+.atlas-topbar {
+  position: absolute;
+  z-index: 515;
+  top: 12px;
+  right: 12px;
+  left: 12px;
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.map-legend {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
+  min-height: 48px;
   align-items: center;
   gap: 12px;
-  margin-top: 10px;
-  color: var(--text-secondary);
-  font-size: 12px;
+  padding: 6px 10px 6px 14px;
+  border: 1px solid rgb(229 234 242 / 90%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 16px 40px -26px rgb(15 23 42 / 48%);
+  backdrop-filter: blur(12px);
 }
 
-.legend-title {
-  color: var(--text-primary);
+.atlas-title {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  padding-right: 4px;
+}
+
+.atlas-title b {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.atlas-title span {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.atlas-filters {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  justify-content: center;
+}
+
+.atlas-filters :deep(.app-filter-bar) {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.atlas-filters :deep(.el-select) {
+  width: 118px !important;
+}
+
+.atlas-filters :deep(.el-select__wrapper) {
+  min-height: 30px;
+  border-radius: 7px;
+  background: #f6f8fb;
+  box-shadow: 0 0 0 1px #e7ecf3 inset;
+}
+
+.atlas-filters :deep(.el-button) {
+  height: 30px;
+  padding: 0 10px;
+}
+
+.atlas-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.atlas-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.atlas-readonly {
+  position: absolute;
+  z-index: 516;
+  top: 72px;
+  left: calc(50% - 179px);
+  width: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.atlas-left {
+  position: absolute;
+  z-index: 512;
+  top: 76px;
+  left: 14px;
+  display: flex;
+  width: 190px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.atlas-layers {
+  width: 100%;
+  padding: 8px 10px 10px;
+  border: 1px solid rgb(229 234 242 / 90%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 12px 30px -18px rgb(15 23 42 / 40%);
+  backdrop-filter: blur(8px);
+}
+
+.atlas-layers__head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 2px 2px 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.atlas-layers__head span {
+  color: var(--ink);
+  font-size: 12.5px;
   font-weight: 600;
 }
 
-.legend-title--gap {
-  margin-left: 8px;
+.atlas-layers__head small {
+  margin-left: auto;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.atlas-layers__caret {
+  flex: none;
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.layer-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.layer-row:hover {
+  background: #f4f8fd;
+}
+
+.layer-row.is-on {
+  color: var(--ink);
+}
+
+.layer-check {
+  display: grid;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  place-items: center;
+  border: 1px solid #c8d4e3;
+  border-radius: 4px;
+  background: #fff;
+  color: #fff;
+  font-size: 11px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.layer-row.is-on .layer-check {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.layer-swatch {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 3px;
+}
+
+.layer-swatch--risk {
+  background: linear-gradient(135deg, #f9dfda 0%, #fbefdb 50%, #e4f1eb 100%);
+  box-shadow: inset 0 0 0 1px rgb(120 140 165 / 28%);
+}
+
+.layer-swatch--bubble {
+  border: 2px solid #dc5a52;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.layer-swatch--event {
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 18%);
+}
+
+.layer-swatch--heat {
+  border-radius: 50%;
+  background: radial-gradient(circle, #e5484d 0%, rgb(245 158 11 / 70%) 55%, transparent 78%);
+}
+
+.layer-name {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.layer-row em {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.atlas-legend {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid rgb(229 234 242 / 90%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 12px 30px -18px rgb(15 23 42 / 40%);
+  backdrop-filter: blur(8px);
+}
+
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.legend-title {
+  width: 48px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
-.legend-item i {
-  width: 9px;
-  height: 9px;
+.legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.legend-swatch--high {
+  background: #f9dfda;
+  box-shadow: inset 0 0 0 1px #dfa39a;
+}
+
+.legend-swatch--mid {
+  background: #fbefdb;
+  box-shadow: inset 0 0 0 1px #e0c28d;
+}
+
+.legend-swatch--low {
+  background: #e4f1eb;
+  box-shadow: inset 0 0 0 1px #a3cbb8;
+}
+
+.legend-dot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
 }
 
-.legend-note {
-  width: 100%;
+.legend-foot {
+  padding-top: 5px;
+  border-top: 1px solid rgb(229 234 242 / 80%);
+  color: var(--ink-4);
+  font-size: 10px;
+  letter-spacing: 0.2px;
 }
 
-.map-side {
+.atlas-timeline {
+  position: absolute;
+  z-index: 512;
+  bottom: 14px;
+  left: calc(50% - 179px);
   display: flex;
-  min-height: 0;
+  width: min(310px, calc(100% - 460px));
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 9px;
+  border: 1px solid rgb(229 234 242 / 90%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 12px 30px -18px rgb(15 23 42 / 40%);
+  transform: translateX(-50%);
+  backdrop-filter: blur(8px);
+}
+
+.timeline-play {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.timeline-play:hover {
+  background: var(--primary-hover);
+}
+
+.timeline-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
   flex-direction: column;
-  gap: var(--space-3);
-  overflow: auto;
+  gap: 3px;
+}
+
+.timeline-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.timeline-head b {
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-range {
+  width: 100%;
+  height: 4px;
+  margin: 2px 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.atlas-empty {
+  position: absolute;
+  z-index: 508;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 372px;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.atlas-empty__card {
+  display: flex;
+  width: min(340px, 100%);
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 24px 18px;
+  border: 1px solid rgb(229 234 242 / 92%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 22px 48px -26px rgb(15 23 42 / 45%);
+  text-align: center;
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+}
+
+.atlas-empty__icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 10px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.atlas-empty__card b {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.atlas-empty__card p {
+  margin: 6px 0 14px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.atlas-empty__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.atlas-side {
+  position: absolute;
+  z-index: 514;
+  top: 76px;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  width: 344px;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
 }
 
 .side-card {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 46%;
   padding: 12px 14px;
+  overflow-y: auto;
+  border: 1px solid rgb(229 234 242 / 90%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 93%);
+  box-shadow: 0 18px 44px -26px rgb(15 23 42 / 45%);
+  backdrop-filter: blur(10px);
+}
+
+.side-card--detail {
+  flex: 1 1 auto;
+  max-height: none;
 }
 
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
-  color: var(--text-primary);
-  font-size: 15px;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 14px;
   font-weight: 600;
 }
 
-.muted {
-  color: var(--text-muted);
-  font-size: 12px;
+.section-hint {
+  color: var(--ink-4);
+  font-size: 11.5px;
   font-weight: 400;
 }
 
 .risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .risk-list li {
-  padding: 8px 10px;
-  border-radius: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 8px;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
-.risk-list li:hover,
+.risk-list li:hover {
+  background: #f5f8fc;
+}
+
 .risk-list li.is-active {
   background: var(--primary-soft);
 }
 
-.risk-list__main {
+.risk-list li.is-unmapped {
+  opacity: 0.72;
+}
+
+.risk-rank {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--thead);
+  color: var(--ink-3);
+  font-family: var(--num-font);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.risk-rank.is-top {
+  background: #fff1e6;
+  color: #c2410c;
+}
+
+.risk-list li.is-active .risk-rank {
+  background: var(--primary);
+  color: #fff;
+}
+
+.risk-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.risk-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.risk-list__name {
-  color: var(--text-primary);
+.risk-name {
+  color: var(--ink);
   font-size: 13px;
   font-weight: 500;
 }
 
-.risk-list__meta {
-  margin-top: 2px;
-  color: var(--text-muted);
-  font-size: 12px;
+.risk-bar {
+  height: 4px;
+  margin: 4px 0 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf1f6;
 }
 
-.region-events {
-  margin-top: 10px;
+.risk-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  opacity: 0.75;
+  transition: width 0.3s ease;
+}
+
+.risk-meta {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-body {
+  min-height: 100px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.detail-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+
+.detail-grid b {
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-grid span {
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.detail-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fafbfd;
+}
+
+.detail-lines > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.detail-lines dt {
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+.detail-lines dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.event-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-mini li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.event-mini li:hover {
+  background: #f5f8fc;
+}
+
+.event-mini__title {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .side-more {
   margin-top: 4px;
   text-align: right;
+}
+
+.side-empty {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: #fafbfd;
+  color: var(--ink-4);
+  font-size: 12px;
+  text-align: center;
 }
 
 .dialog-toolbar {
@@ -749,15 +1602,65 @@ function escapeHtml(value: string) {
   margin-bottom: 10px;
 }
 
-@media (max-width: 1200px) {
-  .map-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    overflow: auto;
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 1500px) {
+  .atlas-title span {
+    display: none;
+  }
+}
+
+@media (max-width: 1280px) {
+  .atlas-actions :deep(.el-button:not(.el-button--primary):not(.is-circle)) {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .visual-page.atlas-page {
+    margin: 0;
+    height: auto;
+    overflow: visible;
   }
 
-  .map-side {
+  .atlas-stage {
+    display: flex;
     overflow: visible;
+    flex-direction: column;
+  }
+
+  .atlas-stage :deep(.map-canvas) {
+    height: 560px;
+    flex: none;
+  }
+
+  .atlas-topbar {
+    position: static;
+    margin: 10px;
+    flex-wrap: wrap;
+  }
+
+  .atlas-left {
+    top: 76px;
+  }
+
+  .atlas-side {
+    position: static;
+    width: auto;
+    margin: 12px;
+    overflow: visible;
+  }
+
+  .atlas-timeline {
+    left: 50%;
+    width: min(310px, calc(100% - 40px));
+  }
+
+  .atlas-empty {
+    right: 0;
   }
 }
 </style>

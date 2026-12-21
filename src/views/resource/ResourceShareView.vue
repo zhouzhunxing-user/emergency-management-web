@@ -74,24 +74,6 @@ const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
 
 /** 分组下拉数据：平台内单位与外部协作单位分开呈现 */
 const targetGroups = computed(() => groupShareTargets(targetDirectory.value))
-const targetOrgMap = computed(
-  () => new Map(targetDirectory.value.internalOrgs.map((org) => [org.targetName, org.orgId])),
-)
-
-const channelHint = computed(() => {
-  if (selectedTargets.value.length === 0) {
-    return '平台内单位直发站内通知；邻省及外部协作单位走标准推送接口（未接入时如实标记为已推送（模拟））。'
-  }
-  const hasInternal = selectedTargets.value.some((name) => targetOrgMap.value.has(name))
-  const hasExternal = selectedTargets.value.some((name) => !targetOrgMap.value.has(name))
-  if (hasInternal && hasExternal) {
-    return '将同时向平台内单位发站内通知、向外部协作单位走标准推送接口。'
-  }
-  return hasInternal
-    ? '平台内单位：共享后目标单位相关人员会收到站内通知，可在资源共享中查看。'
-    : '外部协作单位：走标准推送接口，未接入真实平台时状态标记为「已推送（模拟）」。'
-})
-
 /* -------------------------------------------------- 维护常用外部协作单位 */
 const targetDialog = ref(false)
 const targetSaving = ref(false)
@@ -412,71 +394,76 @@ async function submitTarget() {
     <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
-      <div v-show="shareTab === 'export'" class="tab-pane">
-        <div class="toolbar">
-          <span class="muted"
-            >勾选需要共享的物资，选择接收单位后可直接发起共享，或生成群消息、导出清单留痕。</span
-          >
-        </div>
-        <el-row :gutter="12" class="share-form">
-          <el-col :span="11">
-            <el-form-item label="接收单位">
-              <div class="target-row">
-                <el-select
-                  v-model="selectedTargets"
-                  multiple
-                  filterable
-                  allow-create
-                  default-first-option
-                  collapse-tags
-                  collapse-tags-tooltip
-                  placeholder="平台内单位 / 邻省及外部协作单位，可临时手输"
-                  style="flex: 1"
+      <div v-show="shareTab === 'export'" class="tab-pane export-pane">
+        <section class="share-config">
+          <div class="share-config__head">
+            <span class="share-config__title">共享设置</span>
+            <span class="picked-chip" :class="{ 'is-active': selectedTargets.length > 0 }">
+              {{ selectedTargets.length ? `已选 ${selectedTargets.length} 个接收单位` : '未选择接收单位' }}
+            </span>
+          </div>
+          <div class="share-config__body">
+            <div class="field field--target">
+              <label>接收单位</label>
+              <el-select
+                v-model="selectedTargets"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                collapse-tags
+                collapse-tags-tooltip
+                placeholder="选择或输入接收单位"
+              >
+                <el-option-group
+                  v-for="group in targetGroups"
+                  :key="group.key"
+                  :label="group.label"
                 >
-                  <el-option-group
-                    v-for="group in targetGroups"
-                    :key="group.key"
-                    :label="group.label"
-                  >
-                    <el-option
-                      v-for="name in group.names"
-                      :key="`${group.key}-${name}`"
-                      :label="name"
-                      :value="name"
-                    />
-                  </el-option-group>
-                </el-select>
-                <el-button v-if="canManageTarget" :icon="Plus" @click="openTargetDialog"
-                  >维护常用单位</el-button
-                >
-              </div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="6">
-            <el-form-item label="共享渠道">
-              <el-select v-model="shareChannel" style="width: 100%">
+                  <el-option
+                    v-for="name in group.names"
+                    :key="`${group.key}-${name}`"
+                    :label="name"
+                    :value="name"
+                  />
+                </el-option-group>
+              </el-select>
+              <el-button v-if="canManageTarget" :icon="Plus" @click="openTargetDialog">
+                维护常用单位
+              </el-button>
+            </div>
+            <div class="field">
+              <label>共享渠道</label>
+              <el-select v-model="shareChannel">
                 <el-option v-for="item in shareChannels" :key="item" :label="item" :value="item" />
               </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="7">
-            <el-form-item label="导出格式">
-              <el-select v-model="shareFormat" style="width: 100%">
+            </div>
+            <div class="field field--format">
+              <label>导出格式</label>
+              <el-select v-model="shareFormat">
                 <el-option label="CSV" value="CSV" />
                 <el-option label="文本" value="TEXT" />
               </el-select>
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <p class="muted channel-hint">{{ channelHint }}</p>
-        <div class="share-filter">
-          <el-input
-            v-model="shareKeyword"
-            placeholder="按物资名称、分类、位置、负责人筛选"
-            clearable
-            :prefix-icon="Search"
-          />
-          <span class="muted">已选 {{ shareSelection.length }} 项</span>
+            </div>
+          </div>
+        </section>
+
+        <div class="share-list-head">
+          <div class="share-list-title">
+            <b>可共享物资</b>
+            <span class="count-chip">共 {{ shareMaterials.length }} 项</span>
+          </div>
+          <div class="share-list-tools">
+            <el-input
+              v-model="shareKeyword"
+              placeholder="按物资名称、分类、位置、负责人筛选"
+              clearable
+              :prefix-icon="Search"
+            />
+            <span class="picked-chip" :class="{ 'is-active': shareSelection.length > 0 }">
+              已选 {{ shareSelection.length }} 项
+            </span>
+          </div>
         </div>
         <el-table
           ref="tableRef"
@@ -710,6 +697,7 @@ async function submitTarget() {
   flex-direction: column;
   gap: 12px;
 }
+
 .page-card {
   display: flex;
   min-height: 0;
@@ -727,7 +715,12 @@ async function submitTarget() {
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 10px 16px;
+  padding: 14px 16px;
+}
+
+.export-pane {
+  display: flex;
+  flex-direction: column;
 }
 
 /* 单表页签：Flex 锁高 + el-table height=100%，实现真表头吸顶 */
@@ -756,35 +749,163 @@ async function submitTarget() {
   gap: 8px;
   flex-wrap: wrap;
 }
+
 .toolbar {
   margin-bottom: 12px;
 }
+
 .toolbar-right {
   margin-left: auto;
 }
-.share-form {
-  margin-bottom: 8px;
+
+/* 共享设置面板：紧凑单行配置 + 柔和提示条 */
+.share-config {
+  padding: 12px 14px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background:
+    radial-gradient(60% 120% at 0% 0%, rgb(22 119 255 / 5%) 0%, transparent 62%),
+    #fafbfd;
 }
-.target-row {
+
+.share-config__head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-.share-filter {
-  display: flex;
-  align-items: center;
+  justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
 }
-.share-filter .el-input {
-  max-width: 360px;
+
+.share-config__title {
+  position: relative;
+  flex: none;
+  padding-left: 9px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
 }
+
+.share-config__title::before {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #7db9ff);
+  content: '';
+}
+
+.share-config__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.field--target {
+  min-width: 280px;
+  max-width: 400px;
+  flex: 0 1 400px;
+}
+
+.field > label {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.field > .el-select {
+  min-width: 0;
+  flex: 1;
+}
+
+.field > .el-button {
+  flex: none;
+}
+
+.field:not(.field--target) > .el-select {
+  width: 150px;
+  flex: none;
+}
+
+.field--format > .el-select {
+  width: 108px;
+  flex: none;
+}
+
+/* 列表头：标题 + 数量 + 搜索 + 已选统计 */
+.share-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 10px;
+}
+
+.share-list-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-list-title b {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.share-list-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.share-list-tools .el-input {
+  width: 300px;
+}
+
+.count-chip,
+.picked-chip {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.picked-chip.is-active {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .muted {
-  color: var(--el-text-color-secondary);
+  color: var(--ink-4);
   font-size: 12px;
 }
-.channel-hint {
-  margin: 0 0 8px;
+
+@media (max-width: 1180px) {
+  .field--target {
+    max-width: none;
+    flex-basis: 100%;
+  }
 }
 </style>

@@ -51,11 +51,13 @@
   --side-w: 220px;
   --side-w-collapsed: 64px;
   --ctl-h: 32px;
-  --r-sm: 4px;
-  --r: 4px;
-  --r-card: 8px;
-  --r-dialog: 10px;
-  --r-drawer: 12px;
+  --r-sm: 6px;
+  --r: 6px;
+  --r-card: 10px;
+  --r-dialog: 12px;
+  --r-drawer: 14px;
+  --tabs-h: 36px;
+  --focus-ring: 0 0 0 3px rgb(22 119 255 / 14%);
 
   /* 间距体系 */
   --space-1: 4px;
@@ -67,9 +69,9 @@
   --drawer-sm: min(460px, 92vw);
   --drawer-md: min(580px, 94vw);
   --drawer-lg: min(760px, 96vw);
-  --shadow: 0 1px 2px rgb(15 23 42 / 4%);
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 4%);
-  --shadow-pop: 0 12px 32px -8px rgb(15 23 42 / 18%);
+  --shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 20px -18px rgb(15 23 42 / 28%);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 20px -18px rgb(15 23 42 / 28%);
+  --shadow-pop: 0 20px 48px -16px rgb(15 23 42 / 28%);
   --num-font: 'Bahnschrift', 'DIN Alternate', 'SF Pro Display', consolas, sans-serif;
 
   /* 兼容旧变量名 */
@@ -936,4 +938,604 @@ body {
   box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
   color: var(--primary);
   font-weight: 600;
+}
+
+
+/* ==========================================================================
+   Design System v3 全局精修：控件 / 表格 / 页签 / 分段 / 空态 / 弹层
+   ========================================================================== */
+
+/* 输入类控件：统一 6px 圆角、柔边与聚焦光环 */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner,
+.el-input-number .el-input__wrapper,
+.el-date-editor.el-input__wrapper,
+.el-date-editor.el-range-editor {
+  border-radius: 6px;
+  background-color: #fff;
+  box-shadow: 0 0 0 1px var(--line) inset;
+  transition:
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover,
+.el-date-editor.el-range-editor:hover {
+  box-shadow: 0 0 0 1px #b7c6d9 inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus,
+.el-date-editor.el-range-editor.is-active {
+  box-shadow:
+    0 0 0 1px var(--primary) inset,
+    var(--focus-ring) !important;
+}
+
+.el-select__wrapper {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.el-input__inner::placeholder,
+.el-textarea__inner::placeholder {
+  color: #a3aebe;
+}
+
+.el-input.is-disabled .el-input__wrapper,
+.el-select__wrapper.is-disabled {
+  background: #f6f8fb;
+  box-shadow: 0 0 0 1px var(--line-2) inset;
+}
+
+/* 按钮：6px 圆角 + 主按钮轻投影 */
+.el-button {
+  border-radius: 6px;
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  box-shadow: 0 2px 6px -2px rgb(22 119 255 / 42%);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):hover {
+  box-shadow: 0 4px 10px -4px rgb(22 119 255 / 45%);
+}
+
+.el-button.is-circle {
+  width: 32px;
+  padding: 0;
+}
+
+.el-button.is-link {
+  font-weight: 500;
+}
+
+/* 分段控件：浅灰底胶囊 + 选中白底主色字 */
+.el-radio-group:has(.el-radio-button) {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eef2f7;
+  vertical-align: middle;
+}
+
+.el-radio-group:has(.el-radio-button) .el-radio-button__inner {
+  height: 28px;
+  padding: 0 12px;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 28px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.el-radio-group:has(.el-radio-button) .el-radio-button__inner:hover {
+  color: var(--primary);
+}
+
+.el-radio-group:has(.el-radio-button) .el-radio-button.is-active .el-radio-button__inner,
+.el-radio-group:has(.el-radio-button) .el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 14%) !important;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.el-radio-group:has(.el-radio-button) .el-radio-button--small .el-radio-button__inner {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 24px;
+}
+
+/* 页签：统一 40px 行高与 2px 圆角指示条 */
+.el-tabs__header {
+  margin: 0 0 12px;
+}
+
+.el-tabs__nav-wrap::after {
+  height: 1px;
+  background: var(--line-2);
+}
+
+.el-tabs__item {
+  height: 40px;
+  padding: 0 14px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 40px;
+}
+
+.el-tabs__item:hover {
+  color: var(--primary);
+}
+
+.el-tabs__item.is-active {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.el-tabs__active-bar {
+  height: 2px;
+  border-radius: 2px;
+}
+
+/* 表格：表头浅灰、行悬停轻蓝、去尾行分隔线 */
+.el-table {
+  --el-table-header-bg-color: #f7f9fc;
+  --el-table-border-color: var(--line-3);
+  --el-table-row-hover-bg-color: #f6f9fe;
+  border-radius: 8px;
+}
+
+.el-table th.el-table__cell {
+  height: 40px;
+  border-bottom: 1px solid var(--line-2);
+  background: #f7f9fc;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.el-table td.el-table__cell {
+  padding: 8px 0;
+  border-bottom-color: var(--line-3);
+}
+
+.el-table__empty-text {
+  color: var(--ink-4);
+  font-size: 12.5px;
+}
+
+/* 标签：6px 圆角轻胶囊 */
+.el-tag {
+  --el-tag-border-radius: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.el-tag--small {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+}
+
+/* 卡片：统一 10px 圆角与柔阴影 */
+.page-card,
+.white-card {
+  border-color: var(--line-2);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+}
+
+/* 空态：收紧留白与说明字 */
+.el-empty {
+  --el-empty-padding: 24px 0;
+}
+
+.el-empty__description {
+  margin-top: 8px;
+}
+
+.el-empty__description p {
+  color: var(--ink-4);
+  font-size: 12.5px;
+}
+
+/* 弹窗 / 抽屉：更轻的遮罩、更松的留白 */
+.el-overlay {
+  background-color: rgb(15 27 42 / 45%);
+  backdrop-filter: blur(3px);
+}
+
+.el-dialog {
+  border-radius: var(--r-dialog);
+  box-shadow: 0 24px 60px -20px rgb(15 23 42 / 38%);
+}
+
+.el-dialog__header {
+  padding: 14px 20px;
+}
+
+.el-dialog__body {
+  padding: 16px 20px;
+}
+
+.el-dialog__footer {
+  padding: 12px 20px;
+}
+
+.el-drawer__header {
+  padding: 14px 20px;
+}
+
+.el-drawer__body {
+  padding: 14px 20px;
+}
+
+.el-drawer__footer {
+  padding: 12px 20px;
+}
+
+.el-message-box {
+  border-radius: var(--r-dialog);
+  padding: 18px 20px;
+}
+
+/* 描述表：统一 8px 圆角与 8px 行距 */
+.el-descriptions__body {
+  border-radius: 8px;
+}
+
+.el-descriptions__label.el-descriptions__cell.is-bordered-label {
+  padding: 8px 12px !important;
+  background: #f7f9fc;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.el-descriptions__content.el-descriptions__cell.is-bordered-content {
+  padding: 8px 12px !important;
+  font-size: 13px;
+}
+
+/* 键盘可达性：统一焦点环 */
+:where(button, a, [tabindex]):focus-visible {
+  outline: 2px solid rgb(22 119 255 / 55%);
+  outline-offset: 2px;
+}
+
+
+/* ==========================================================================
+   Element Plus 浮层 / 选择器 / 树 / 步骤条 / 上传 等全局统一
+   ========================================================================== */
+.el-popper.is-light {
+  border-color: var(--line-2);
+  border-radius: 10px;
+}
+
+.el-popper.is-light .el-popper__arrow::before {
+  border-color: var(--line-2);
+}
+
+.el-dropdown-menu {
+  padding: 6px;
+  border-radius: 10px;
+}
+
+.el-dropdown-menu__item {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 32px;
+}
+
+.el-dropdown-menu__item:not(.is-disabled):hover,
+.el-dropdown-menu__item:not(.is-disabled):focus {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.el-dropdown-menu__item--divided {
+  margin: 5px 0;
+  border-top-color: var(--line-2);
+}
+
+.el-select-dropdown__list {
+  padding: 6px;
+}
+
+.el-select-dropdown__item {
+  height: 32px;
+  margin: 1px 0;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 32px;
+}
+
+.el-select-dropdown__item.is-hovering {
+  background: #f4f8fd;
+}
+
+.el-select-dropdown__item.is-selected {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.el-picker-panel {
+  border-radius: 10px;
+}
+
+.el-picker-panel__footer {
+  border-top-color: var(--line-2);
+  background: #fafbfd;
+}
+
+.el-date-table td.current:not(.disabled) .el-date-table-cell__text {
+  border-radius: 6px;
+  background: var(--primary);
+}
+
+.el-date-table td.today .el-date-table-cell__text {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.el-tree {
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.el-tree-node__content {
+  height: 34px;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.el-tree-node__content:hover {
+  background: #f4f8fd;
+}
+
+.el-tree-node.is-current > .el-tree-node__content {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.el-steps:not(.el-steps--simple) .el-step__title {
+  font-size: 13px;
+}
+
+.el-step__title.is-process {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.el-step__head.is-process,
+.el-step__head.is-finish {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.el-step__title.is-finish {
+  color: var(--ink-2);
+}
+
+.el-step__line {
+  background-color: var(--line-2);
+}
+
+.el-switch {
+  --el-switch-on-color: var(--primary);
+  --el-switch-off-color: #cbd5e1;
+}
+
+.el-checkbox {
+  --el-checkbox-checked-bg-color: var(--primary);
+  --el-checkbox-checked-input-border-color: var(--primary);
+  --el-checkbox-input-border-color-hover: var(--primary);
+  color: var(--ink-2);
+}
+
+.el-checkbox__inner {
+  border-color: #c3cfdd;
+  border-radius: 4px;
+}
+
+.el-radio__inner {
+  border-color: #c3cfdd;
+}
+
+.el-upload-dragger {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: #fafbfd;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.el-upload-dragger:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.el-upload-list__item {
+  border-radius: 6px;
+}
+
+.el-timeline-item__tail {
+  border-left-color: var(--line-2);
+}
+
+.el-timeline-item__timestamp {
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+.el-message {
+  border-radius: 8px;
+  box-shadow: 0 12px 32px -12px rgb(15 23 42 / 28%);
+}
+
+.el-notification {
+  border-radius: 12px;
+}
+
+.el-card {
+  border-color: var(--line-2);
+  border-radius: 10px;
+  box-shadow: var(--shadow-card) !important;
+}
+
+.el-divider {
+  border-color: var(--line-2);
+}
+
+/* 结果页 / 提示条 / 表单标签：统一收口 */
+.el-result {
+  padding: 32px 20px;
+}
+
+.el-result__icon svg {
+  width: 56px;
+  height: 56px;
+}
+
+.el-result__title p {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.el-result__subtitle p {
+  color: var(--ink-4);
+  font-size: 12.5px;
+}
+
+.el-result__extra {
+  margin-top: 16px;
+}
+
+.el-alert {
+  border-radius: 8px;
+}
+
+.el-form-item__label {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   配置类面板统一：设置分组 / 分组标题 / 紧凑字段行 / 说明条 / 底部操作
+   ========================================================================== */
+.setting-block {
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background:
+    radial-gradient(60% 120% at 0% 0%, rgb(22 119 255 / 4%) 0%, transparent 62%),
+    #fafbfd;
+}
+
+.setting-block + .setting-block {
+  margin-top: 12px;
+}
+
+.setting-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.setting-block__title {
+  position: relative;
+  padding-left: 9px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.setting-block__title::before {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #7db9ff);
+  content: '';
+}
+
+.setting-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 16px;
+}
+
+.setting-form .el-form-item {
+  margin-bottom: 0;
+}
+
+.setting-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.setting-hint .el-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--primary);
+}
+
+.setting-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+
+/* 日期范围控件：不参与 flex 拉伸，统一 260px，避免筛选栏里被拉长 */
+.el-date-editor.el-input__wrapper,
+.el-date-editor.el-range-editor {
+  flex: none;
+}
+
+.el-date-editor--daterange {
+  width: 260px;
 }

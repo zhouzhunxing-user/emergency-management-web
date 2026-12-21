@@ -1962,10 +1962,10 @@ function formatFileSize(size: number) {
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #fff;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .card-head {
