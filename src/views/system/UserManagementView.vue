@@ -47,9 +47,7 @@ interface UserFormData {
 
 const route = useRoute()
 const authStore = useAuthStore()
-const systemReadOnly = computed(
-  () => !authStore.isPlatformAdmin && (authStore.readOnly || authStore.isViewingChildOrg),
-)
+const systemReadOnly = computed(() => authStore.isSystemReadOnly)
 const users = ref<UserVO[]>([])
 const orgs = ref<Org[]>([])
 const roles = ref<Role[]>([])

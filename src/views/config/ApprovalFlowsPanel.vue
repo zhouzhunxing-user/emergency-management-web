@@ -11,10 +11,11 @@ import {
   type ApprovalApproverOptions,
   type ApprovalFlowDef,
 } from '@/api/approval'
+import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
-const readOnly = computed(() => authStore.readOnly)
+const readOnly = computed(() => authStore.isTenantReadOnly)
 const canEdit = computed(() => !readOnly.value && authStore.hasPermission('emg:config:approval:edit'))
 
 const loading = ref(false)
@@ -42,7 +43,10 @@ const form = reactive({
 async function load() {
   loading.value = true
   try {
-    const [flowList, optData] = await Promise.all([listApprovalFlows(), getApprovalOptions()])
+    const [flowList, optData] = await Promise.all([
+      listApprovalFlows(),
+      canEdit.value ? getApprovalOptions() : Promise.resolve(null),
+    ])
     flows.value = flowList || []
     options.value = optData || { roles: [], users: [], permissions: [] }
   } finally {
@@ -156,6 +160,7 @@ async function submitFlow() {
     })
     ElMessage.success('审批流程已保存，新提交与在途待审单据已同步更新')
     drawerOpen.value = false
+    void refreshApprovalTodoCount()
     await load()
   } finally {
     saving.value = false
@@ -164,12 +169,13 @@ async function submitFlow() {
 
 async function handleReset(row: ApprovalFlowDef) {
   await ElMessageBox.confirm(
-    `确定将「${row.flowName}」恢复为平台默认配置？恢复后新提交单据将按平台默认流程流转。`,
+    `确定将「${row.flowName}」恢复为平台默认配置？恢复后新提交与在途待审单据将按平台默认流程流转。`,
     '恢复默认流程',
     { type: 'warning', confirmButtonText: '恢复默认', cancelButtonText: '取消' },
   )
   await resetApprovalFlow(row.bizType)
   ElMessage.success('已恢复为平台默认流程')
+  void refreshApprovalTodoCount()
   await load()
 }
 

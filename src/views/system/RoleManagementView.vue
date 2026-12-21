@@ -33,9 +33,7 @@ interface RoleFormData {
 }
 
 const authStore = useAuthStore()
-const systemReadOnly = computed(
-  () => !authStore.isPlatformAdmin && (authStore.readOnly || authStore.isViewingChildOrg),
-)
+const systemReadOnly = computed(() => authStore.isSystemReadOnly)
 const router = useRouter()
 const roles = ref<Role[]>([])
 const orgs = ref<Org[]>([])

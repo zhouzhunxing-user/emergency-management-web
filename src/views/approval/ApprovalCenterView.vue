@@ -26,7 +26,6 @@ const authStore = useAuthStore()
 
 const BIZ_TYPE_OPTIONS = [
   { value: 'DUTY_DOCUMENT', label: '收发文审批' },
-  { value: 'DUTY_TRANSFER', label: '值班转办交办审批' },
   { value: 'PATROL_PLAN', label: '日常巡查审批' },
   { value: 'ASSURANCE_TASK', label: '保障任务验收' },
   { value: 'ATTENDANCE_APP', label: '考勤请假加班审批' },

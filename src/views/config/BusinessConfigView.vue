@@ -242,6 +242,7 @@ const CONFIG_TABS: ConfigTab[] = [
     name: 'approval',
     label: '审批流程',
     group: 'integration',
+    perms: ['emg:config:view', 'emg:config:approval:edit'],
   },
 ]
 
@@ -1234,7 +1235,7 @@ function dateTypeLabel(type: string) {
           >任务按机构独立调度，配置保存后下一次心跳立即生效，执行时间为北京时间</span
         >
         <span v-else-if="activeTab === 'approval'"
-          >各业务审批流程支持本机构独立覆盖，配置保存后对新提交单据生效</span
+          >各业务审批流程支持本机构独立覆盖，配置保存后对新提交与在途待审单据同步生效</span
         >
         <span>{{ currentOrgName }}</span>
       </div>

@@ -37,9 +37,7 @@ interface DeptFormData {
 }
 
 const authStore = useAuthStore()
-const systemReadOnly = computed(
-  () => !authStore.isPlatformAdmin && (authStore.readOnly || authStore.isViewingChildOrg),
-)
+const systemReadOnly = computed(() => authStore.isSystemReadOnly)
 const orgs = ref<Org[]>([])
 const departments = ref<Dept[]>([])
 const departmentOptions = ref<DeptOption[]>([])

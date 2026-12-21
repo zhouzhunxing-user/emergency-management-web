@@ -28,11 +28,7 @@ interface OrgFormData {
 }
 
 const authStore = useAuthStore()
-const systemReadOnly = computed(
-  () =>
-    !authStore.isPlatformAdmin &&
-    (authStore.readOnly || authStore.isViewingChildOrg),
-)
+const systemReadOnly = computed(() => authStore.isSystemReadOnly)
 const orgs = ref<Org[]>([])
 const currentId = ref<number>()
 const loading = ref(false)

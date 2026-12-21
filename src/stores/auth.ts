@@ -25,6 +25,7 @@ export const useAuthStore = defineStore('auth', () => {
     Boolean(userInfo.value && userInfo.value.currentOrgId !== userInfo.value.user.orgId),
   )
   const isTenantReadOnly = computed(() => readOnly.value || isViewingChildOrg.value)
+  const isSystemReadOnly = computed(() => !isPlatformAdmin.value && isTenantReadOnly.value)
 
   function hasPermission(permission: string): boolean {
     return permissions.value.includes(permission)
@@ -91,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
     isPlatformAdmin,
     isViewingChildOrg,
     isTenantReadOnly,
+    isSystemReadOnly,
     hasPermission,
     fetchUserInfo,
     loginByPassword,
