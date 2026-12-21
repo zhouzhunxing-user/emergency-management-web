@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowUp, Delete, Edit, InfoFilled, Plus, RefreshLeft } from '@element-plus/icons-vue'
 import {
@@ -131,9 +131,9 @@ function canUseDefaultPermission(node: EditableNode) {
 
 function permissionNodeHint(node: EditableNode) {
   if (!node.approverValue || node.approverValue === form.defaultPermission || !node.approverLabel) {
-    return '拥有本业务审批权限的人员'
+    return '本单位拥有该业务审批权限的人员'
   }
-  return `拥有「${node.approverLabel}」权限的人员`
+  return `本单位拥有「${node.approverLabel}」权限的人员`
 }
 
 function onApproverTypeChange(node: EditableNode) {
@@ -227,6 +227,14 @@ async function handleReset(row: ApprovalFlowDef) {
 }
 
 defineExpose({ refresh: load })
+
+watch(
+  () => [authStore.userInfo?.currentOrgId, authStore.isTenantReadOnly],
+  () => {
+    drawerOpen.value = false
+    void load()
+  },
+)
 
 onMounted(() => {
   void load()
@@ -453,7 +461,7 @@ onMounted(() => {
 
 .node-step {
   font-weight: 500;
-  color: var(--ink-1);
+  color: var(--ink);
 }
 
 .node-who {
@@ -482,9 +490,9 @@ onMounted(() => {
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-line);
   color: var(--ink-2);
   font-size: 13px;
   line-height: 1.5;
@@ -492,7 +500,7 @@ onMounted(() => {
 
 .flow-tip-icon {
   margin-top: 2px;
-  color: var(--brand-primary);
+  color: var(--primary);
   flex-shrink: 0;
 }
 
@@ -501,15 +509,15 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 12px 14px;
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
 }
 
 .switch-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--ink-1);
+  color: var(--ink);
   white-space: nowrap;
 }
 
@@ -526,9 +534,9 @@ onMounted(() => {
 
 .direct-pass-box {
   padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  border: 1px dashed var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--thead);
+  border: 1px dashed var(--line);
   color: var(--ink-3);
   font-size: 13px;
   line-height: 1.5;
@@ -551,7 +559,7 @@ onMounted(() => {
 .nodes-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--ink-1);
+  color: var(--ink);
 }
 
 .nodes-sub {
@@ -570,9 +578,9 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--thead);
 }
 
 .step-index {
@@ -582,7 +590,7 @@ onMounted(() => {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--brand-primary);
+  background: var(--primary);
   color: #fff;
   font-size: 12px;
   font-weight: 600;
@@ -601,9 +609,9 @@ onMounted(() => {
 .permission-readonly {
   height: 32px;
   padding: 0 10px;
-  border-radius: 4px;
-  border: 1px solid var(--line-1);
-  background: var(--surface-1);
+  border-radius: var(--r);
+  border: 1px solid var(--line-2);
+  background: var(--panel);
   color: var(--ink-3);
   font-size: 12px;
   line-height: 30px;
