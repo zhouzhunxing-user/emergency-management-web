@@ -81,7 +81,7 @@ const numberDrilldown = ref<Pick<DutyVoiceDrilldown, 'contactNumber' | 'missingN
 const callStatus = ref<string>()
 const page = ref(1)
 const total = ref(0)
-const pageSize = 20
+const pageSize = ref(20)
 let sequence = 0
 const calls = ref<DutyCall[]>([])
 const complaintsPanel = ref<InstanceType<typeof DutyComplaintsPanel>>()
@@ -807,7 +807,7 @@ async function loadCalls() {
       callStatus: callStatus.value,
       ...numberDrilldown.value,
       page: page.value,
-      size: pageSize,
+      size: pageSize.value,
     })
     if (version === sequence) {
       calls.value = data.records
@@ -1356,16 +1356,14 @@ function directionTagType(row: DutyCall) {
           </div>
         </template>
         <template v-if="isCallTab" #footer>
-          <span>语音电话与客服转接统一流水；投诉在「客服工单」办理，其他来电可通过信息记录追溯</span>
-          <div class="footer-right">
-            <AppPagination
-              v-model:page="page"
-              :page-size="pageSize"
-              :total="total"
-              layout="total, prev, pager, next"
-              @change="loadCalls"
-            />
-          </div>
+          <AppPagination
+            v-model:page="page"
+            v-model:page-size="pageSize"
+            :total="total"
+            @change="loadCalls"
+          >
+            语音电话与客服转接统一流水；投诉在「客服工单」办理，其他来电可通过信息记录追溯
+          </AppPagination>
         </template>
       </AppWorkspaceCard>
     </div>

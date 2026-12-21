@@ -604,7 +604,6 @@ onMounted(async () => {
         v-model:page="query.page"
         v-model:page-size="query.size"
         :total="total"
-        :page-sizes="[10, 20, 50]"
         @change="load(false)"
       />
     </div>

@@ -999,9 +999,8 @@ function changePageSize(value: number) {
             </el-table>
             <AppPagination
               :page="reportFilter.pageNum || 1"
-              :page-size="reportFilter.pageSize || 10"
+              :page-size="reportFilter.pageSize || 20"
               :total="reportTotal"
-              :page-sizes="[10, 20, 50]"
               @update:page="changePage"
               @update:page-size="changePageSize"
             />

@@ -147,7 +147,7 @@ const tab = ref<'desk' | 'track' | 'history'>('desk')
 const trackRows = ref<DutyHandoverTrack[]>([])
 const trackTotal = ref(0)
 const trackPage = ref(1)
-const trackSize = 20
+const trackSize = ref(20)
 const trackStatus = ref<'open' | 'closed' | 'all'>('open')
 const trackKeyword = ref('')
 const trackLoading = ref(false)
@@ -248,7 +248,7 @@ const returnEvent = computed(() =>
   active.value?.events?.find((event) => event.action.endsWith('_RETURN')),
 )
 const historyPage = ref(1)
-const historySize = 15
+const historySize = ref(20)
 const historyTotal = ref(0)
 function canAssignHandover(handover?: DutyHandover) {
   return (
@@ -405,7 +405,7 @@ async function loadHistory() {
   const page = await pageDutyHandovers({
     includeChildren: authStore.includeChildren,
     pageNum: historyPage.value,
-    pageSize: historySize,
+    pageSize: historySize.value,
   })
   history.value = page.records
   historyTotal.value = page.total
@@ -431,7 +431,7 @@ async function loadTracking() {
       status: trackStatus.value === 'all' ? undefined : trackStatus.value,
       keyword: trackKeyword.value.trim() || undefined,
       page: trackPage.value,
-      size: trackSize,
+      size: trackSize.value,
     })
     trackRows.value = page.records
     trackTotal.value = page.total
@@ -1668,11 +1668,9 @@ function formatFileSize(size: number) {
             </el-table-column>
           </el-table>
           <AppPagination
-            v-if="trackTotal > trackSize"
             v-model:page="trackPage"
-            :page-size="trackSize"
+            v-model:page-size="trackSize"
             :total="trackTotal"
-            layout="total, prev, pager, next"
             class="history-pagination"
             @change="loadTracking"
           />
@@ -1745,11 +1743,9 @@ function formatFileSize(size: number) {
         </el-table-column>
       </el-table>
       <AppPagination
-        v-if="historyTotal > historySize"
         v-model:page="historyPage"
-        :page-size="historySize"
+        v-model:page-size="historySize"
         :total="historyTotal"
-        layout="total, prev, pager, next"
         class="history-pagination"
         @change="loadHistory"
       />

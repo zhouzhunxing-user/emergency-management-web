@@ -105,7 +105,7 @@ const query = reactive({
   recordStatus: '' as DutyRecordStatus | '',
   shiftDate: '' as string,
   pageNum: 1,
-  pageSize: 10,
+  pageSize: 20,
 })
 
 const detailVisible = ref(false)
@@ -1337,9 +1337,8 @@ function formatFileSize(size: number) {
         <div class="desk-footer">
           <AppPagination
             v-model:page="query.pageNum"
-            :page-size="query.pageSize"
+            v-model:page-size="query.pageSize"
             :total="total"
-            layout="total, prev, pager, next"
             @change="handlePageChange(query.pageNum)"
           />
         </div>

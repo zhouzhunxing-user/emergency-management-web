@@ -45,7 +45,7 @@ const auth = useAuthStore()
 const rows = ref<Complaint[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = 20
+const pageSize = ref(20)
 const status = ref('')
 const slaFilter = ref<'' | 'SOON' | 'OVERDUE'>('')
 const keywordInput = ref('')
@@ -234,7 +234,7 @@ async function load() {
     const [result, stats] = await Promise.all([
       listComplaints(
         page.value,
-        pageSize,
+        pageSize.value,
         status.value || '',
         keyword.value,
         mine.value,
@@ -743,9 +743,8 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
     <div class="pagination">
       <AppPagination
         v-model:page="page"
-        :page-size="pageSize"
+        v-model:page-size="pageSize"
         :total="total"
-        layout="total, prev, pager, next"
         @change="load"
       />
     </div>

@@ -300,15 +300,14 @@ async function confirmArchive() {
       </div>
 
         <template #footer>
-          <span>共 {{ total }} 条 · 只读留痕，不可修改或删除</span>
           <AppPagination
             v-model:page="query.pageNum"
             v-model:page-size="query.pageSize"
-            :page-sizes="[20, 50, 100]"
             :total="total"
-            layout="sizes, prev, pager, next, jumper"
             @change="loadLogs"
-          />
+          >
+            只读留痕，不可修改或删除
+          </AppPagination>
         </template>
     </AppWorkspaceCard>
     </div>

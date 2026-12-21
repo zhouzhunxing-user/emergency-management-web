@@ -18,7 +18,7 @@ const number = ref('')
 const rows = ref<DutyVoiceStatsRow[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = 20
+const pageSize = ref(20)
 const loading = ref(false)
 const failed = ref(false)
 let requestId = 0
@@ -78,7 +78,7 @@ async function load() {
       byNumber: query.byNumber,
       contactNumber: query.number,
       page: page.value,
-      size: pageSize,
+      size: pageSize.value,
     })
     if (current()) {
       rows.value = result.records
@@ -192,17 +192,16 @@ function periodLabel(period: string) {
       </el-table-column>
     </el-table>
     <div class="voice-footer">
-      <span aria-live="polite">{{
-        loading ? '查询中…' : failed ? '统计未更新' : `共 ${total} 个统计分组`
-      }}</span>
       <AppPagination
-        v-if="total > pageSize"
         v-model:page="page"
-        :page-size="pageSize"
+        v-model:page-size="pageSize"
         :total="total"
-        layout="prev, pager, next"
         @change="load"
-      />
+      >
+        <span aria-live="polite">{{
+          loading ? '查询中…' : failed ? '统计未更新' : `共 ${total} 个统计分组`
+        }}</span>
+      </AppPagination>
     </div>
   </el-drawer>
 </template>

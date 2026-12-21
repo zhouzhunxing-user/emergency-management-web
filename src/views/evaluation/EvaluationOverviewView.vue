@@ -396,9 +396,6 @@ function reset() {
         v-model:page="coveragePage.page"
         v-model:page-size="coveragePage.pageSize"
         :total="coveragePage.total"
-        :page-sizes="[20, 50, 100]"
-        layout="total, sizes, prev, pager, next"
-        small
         @change="onCoveragePageChange"
       />
     </div>

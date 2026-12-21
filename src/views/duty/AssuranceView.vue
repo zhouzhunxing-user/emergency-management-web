@@ -39,7 +39,7 @@ const loading = ref(false)
 const rows = ref<DutyAssuranceTask[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 20
+const size = ref(20)
 const query = reactive({
   status: '' as '' | DutyAssuranceStatus,
   keyword: '',
@@ -201,7 +201,7 @@ async function load() {
         mine: query.mine,
         todo: query.todo,
         page: page.value,
-        size,
+        size: size.value,
       }),
       getDutyAssuranceSummary({
         keyword: query.keyword || undefined,
@@ -866,7 +866,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
       </el-table>
 
       <template #footer>
-        <AppPagination v-model:page="page" :page-size="size" :total="total" @change="load" />
+        <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load" />
       </template>
     </AppWorkspaceCard>
     </div>

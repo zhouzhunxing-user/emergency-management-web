@@ -42,7 +42,7 @@ const people = ref<Personnel[]>([])
 const devices = ref<AttendanceDevice[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 20
+const size = ref(20)
 const searchText = ref('')
 const keyword = ref('')
 const type = ref('')
@@ -107,7 +107,7 @@ async function load() {
   people.value = []
   devices.value = []
   try {
-    const query = { page: page.value, size, keyword: keyword.value, type: type.value }
+    const query = { page: page.value, size: size.value, keyword: keyword.value, type: type.value }
     if (isPeople.value) {
       const result = await getPersonnel(query)
       if (current === generation) {
@@ -134,7 +134,7 @@ function open() {
   visible.value = true
 }
 defineExpose({ open })
-watch([visible, section, page, type, keyword], () => {
+watch([visible, section, page, size, type, keyword], () => {
   if (visible.value) void load()
   else {
     generation++
@@ -433,9 +433,8 @@ async function save() {
     </el-table>
     <AppPagination
       v-model:page="page"
-      :page-size="size"
+      v-model:page-size="size"
       :total="total"
-      layout="total, prev, pager, next"
       class="registry-pagination"
     />
   </el-drawer>

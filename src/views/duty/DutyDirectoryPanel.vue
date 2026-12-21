@@ -47,7 +47,7 @@ const filter = reactive({ keyword: '', department: '', category: '' })
 let applied = { ...filter }
 const page = ref(1)
 const total = ref(0)
-const size = 20
+const size = ref(20)
 const loading = ref(false)
 const loadFailed = ref(false)
 let sequence = 0
@@ -157,7 +157,7 @@ async function load() {
   loading.value = true
   loadFailed.value = false
   selected.value = []
-  const paging = { keyword: applied.keyword, page: page.value, size }
+  const paging = { keyword: applied.keyword, page: page.value, size: size.value }
   try {
     if (isPersonal) {
       const result = await directory.personal({ ...paging, category: applied.category })
@@ -548,9 +548,8 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
     <div class="directory-footer">
       <AppPagination
         v-model:page="page"
-        :page-size="size"
+        v-model:page-size="size"
         :total="total"
-        layout="total, prev, pager, next"
         @change="load"
       >
         点击号码交给本机拨号；「语音呼叫」走融合通信网关并在通话记录留痕。
