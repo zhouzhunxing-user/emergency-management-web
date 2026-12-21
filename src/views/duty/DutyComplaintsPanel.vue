@@ -2,9 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
-import DutyComplaintStatusBar from './components/DutyComplaintStatusBar.vue'
 import {
   actOnComplaint,
   complaintActions,
@@ -25,12 +24,10 @@ import {
 } from '@/api/dutyComplaint'
 import { getVoiceIntegrationMode, type VoiceIntegrationMode } from '@/api/dutyVoice'
 import {
-  canOpenIntegrationImport,
   canResync,
   canSimulateComplaint,
   callbackLabel,
   callbackTagType,
-  complaintIntegrationBadge,
   complaintSla,
   hasCallback,
   hasRevisit,
@@ -116,9 +113,6 @@ const canRegister = computed(
     (auth.hasPermission('emg:duty:comm:register') ||
       auth.hasPermission('emg:duty:complaint:dispatch')),
 )
-// /config 需要 config:view，页签与状态接口需要 integration:view，导入需要 integration:import
-const canImport = computed(() => canOpenIntegrationImport(auth.readOnly, auth.hasPermission))
-const badge = computed(() => complaintIntegrationBadge(mode.value))
 const canSimulate = computed(() =>
   canSimulateComplaint(mode.value, canDispatch.value, auth.readOnly),
 )
@@ -179,12 +173,6 @@ const statItems = computed(() => [
   { key: 'CLOSED' as StatKey, label: '已办结', count: summary.value.closed },
 ])
 
-const statusOptions = computed(() => ({
-  PENDING: '待受理',
-  PROCESSING: '办理中',
-  ...complaintStatuses,
-}))
-
 function applyStat(key: StatKey) {
   statFilter.value = key
   slaFilter.value = ''
@@ -198,12 +186,6 @@ function applyStat(key: StatKey) {
   }
   page.value = 1
   void load()
-}
-
-function onStatusChange() {
-  statFilter.value = 'ALL'
-  slaFilter.value = ''
-  search()
 }
 
 const availableActions = computed<ComplaintAction[]>(() => {
@@ -622,30 +604,12 @@ onBeforeUnmount(() => {
   clearReceiptTimer()
 })
 
-// 供外部（含单测）按工单打开详情抽屉、或从通信受理带入来电信息直接转投诉
-defineExpose({ open, openDirect, openById, refresh: load })
+// 供外部（含通信受理页头与单测）触发登记、模拟接收、批量导入、打开详情或刷新
+defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openIntegrationImport })
 </script>
 
 <template>
   <section class="complaints-panel">
-    <DutyComplaintStatusBar
-      :badge="badge"
-      :can-simulate="canSimulate"
-      :can-import="canImport"
-      :loading="simulateBusy"
-      :read-only="auth.readOnly"
-      @simulate="simulatePush"
-      @import="openIntegrationImport"
-    />
-    <div class="complaint-intro">
-      <div class="intro-main">
-        <strong>客服工单</strong>
-        <p>外部客服工单接收（模拟/导入/直接登记）、SLA 监控与调查反馈统一在此办理，原始受理内容可追溯至信息台账。</p>
-      </div>
-      <RouterLink to="/complaints/progress" target="_blank" rel="noopener"
-        >投诉人进度查询 ↗</RouterLink
-      >
-    </div>
     <div class="stat-strip" role="group" aria-label="客服工单状态统计">
       <button
         v-for="item in statItems"
@@ -660,37 +624,27 @@ defineExpose({ open, openDirect, openById, refresh: load })
       </button>
     </div>
     <div class="filters">
-      <el-button v-if="canRegister" type="primary" :icon="Plus" @click="openDirect"
-        >登记投诉工单</el-button
-      >
-      <el-select
-        v-model="status"
-        aria-label="工单状态"
-        clearable
-        placeholder="全部状态"
-        style="width: 132px"
-        @change="onStatusChange"
-      >
-        <el-option
-          v-for="(label, value) in statusOptions"
-          :key="value"
-          :label="label"
-          :value="value"
-        />
-      </el-select>
       <el-input
         v-model="keywordInput"
         aria-label="工单关键词"
         placeholder="工单号 / 原工单号 / 事项"
         clearable
         maxlength="100"
-        style="width: 215px"
+        style="width: 240px"
         @keyup.enter="search"
         @clear="search"
       />
       <el-checkbox v-model="mine" @change="search">仅看我承办</el-checkbox>
       <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
+      <el-button
+        class="filter-refresh"
+        :icon="Refresh"
+        :loading="loading"
+        circle
+        title="刷新"
+        @click="load()"
+      />
     </div>
     <div class="complaint-table">
       <el-table
@@ -1125,60 +1079,14 @@ defineExpose({ open, openDirect, openById, refresh: load })
   display: flex;
   flex-direction: column;
 }
-.complaint-intro,
 .filters,
 .pagination {
-  padding: 10px 16px;
+  padding: 8px 16px 10px;
 }
-.complaint-intro {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--ink);
-}
-.complaint-intro p,
 .subtle {
   margin: 3px 0 0;
   color: #64748b;
   font-size: 12.5px;
-}
-.intro-main {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.mode-pill {
-  padding: 0 8px;
-  height: 22px;
-  line-height: 22px;
-  border-radius: 11px;
-  font-size: 12px;
-}
-.mode-pill.tone-success {
-  color: var(--success);
-  border: 1px solid #86efac;
-  background: var(--success-bg);
-}
-.mode-pill.tone-primary {
-  color: var(--brand);
-  border: 1px solid #bfdbfe;
-  background: var(--primary-soft, #eef5ff);
-}
-.mode-pill.tone-warning {
-  color: var(--warning);
-  border: 1px solid #fcd34d;
-  background: var(--warning-bg);
-}
-.mode-pill.tone-info {
-  color: var(--ink-3);
-  border: 1px solid var(--line-2);
-  background: #f8fafc;
-}
-.complaint-intro a {
-  color: var(--el-color-primary);
-  font-size: 13px;
 }
 .filters,
 .ticket-actions {
@@ -1191,11 +1099,14 @@ defineExpose({ open, openDirect, openById, refresh: load })
 .ticket-actions :deep(.el-button + .el-button) {
   margin-left: 0;
 }
+.filter-refresh {
+  margin-left: auto;
+}
 .stat-strip {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 16px 10px;
+  padding: 12px 16px 4px;
 }
 .stat-chip {
   display: inline-flex;

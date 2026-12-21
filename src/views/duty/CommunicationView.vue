@@ -20,7 +20,7 @@ import {
   recordManualDutyCall,
   registerDutyCall,
 } from '@/api/duty'
-import { simulateComplaintPush } from '@/api/dutyComplaint'
+import { canOpenIntegrationImport, canSimulateComplaint } from './complaintUi'
 import {
   answerVoiceCall,
   controlVoiceCall,
@@ -86,7 +86,6 @@ let sequence = 0
 const calls = ref<DutyCall[]>([])
 const complaintsPanel = ref<InstanceType<typeof DutyComplaintsPanel>>()
 const transferPanel = ref<InstanceType<typeof DutyTransferPanel>>()
-const directoryPanel = ref<InstanceType<typeof DutyDirectoryPanel>>()
 const users = ref<UserOption[]>([])
 
 const registerVisible = ref(false)
@@ -179,9 +178,21 @@ async function removeCall(row: DutyCall) {
     /* 统一提示 */
   }
 }
-/** 客服工单分派权：决定「演练仿真」里是否出现模拟接收客服工单 */
+/** 客服工单相关权限：控制页头操作与更多下拉 */
 const canDispatch = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:complaint:dispatch'),
+)
+const canRegisterComplaint = computed(
+  () =>
+    !authStore.readOnly &&
+    (authStore.hasPermission('emg:duty:comm:register') ||
+      authStore.hasPermission('emg:duty:complaint:dispatch')),
+)
+const canSimulateComplaintNow = computed(() =>
+  canSimulateComplaint(voiceMode.value, canDispatch.value, authStore.readOnly),
+)
+const canImportComplaint = computed(() =>
+  canOpenIntegrationImport(authStore.readOnly, authStore.hasPermission),
 )
 
 const canViewDirectory = computed(() => authStore.hasPermission('emg:duty:directory:list'))
@@ -264,7 +275,7 @@ onMounted(() => {
     tab.value = allowedTabs.value[0] || 'VOICE'
   }
   changeTab()
-  if (canViewCalls.value) {
+  if (canViewCalls.value || canViewComplaints.value) {
     void loadVoiceMode()
   }
   startRealtime()
@@ -525,20 +536,8 @@ async function handleSimulate() {
   }
 }
 
-/** 演练仿真：模拟接收客服工单，成功后直达客服工单页签查看 */
-async function handleSimulateComplaint() {
-  if (!canDispatch.value || simulateBusy) return
-  simulateBusy = true
-  try {
-    await simulateComplaintPush()
-    ElMessage.success('已模拟接收客服工单，未真正对接客服系统')
-    tab.value = 'COMPLAINTS'
-    changeTab()
-  } catch {
-    /* 请求层统一提示 */
-  } finally {
-    simulateBusy = false
-  }
+function openComplaintProgress() {
+  window.open('/complaints/progress', '_blank', 'noopener')
 }
 
 async function handleAnswer(callId: number) {
@@ -1021,23 +1020,49 @@ function directionTagType(row: DutyCall) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button
-          :icon="Refresh"
-          :loading="isCallTab ? loading : false"
-          circle
-          title="刷新"
-          @click="tab === 'COMPLAINTS' ? complaintsPanel?.refresh() : tab === 'TRANSFER' ? transferPanel?.refresh() : tab === 'DIRECTORY' ? directoryPanel?.refresh() : loadCalls()"
-        />
-        <el-button v-if="tab === 'VOICE'" :icon="DataAnalysis" @click="statsVisible = true">
-          语音统计
-        </el-button>
-        <el-button
-          v-if="canRegister && isCallTab"
-          type="primary"
-          :icon="Plus"
-          @click="openRegister()"
-          >手工补录</el-button
-        >
+        <template v-if="tab === 'VOICE'">
+          <el-button :icon="DataAnalysis" @click="statsVisible = true">语音统计</el-button>
+          <el-button
+            v-if="canRegister"
+            type="primary"
+            :icon="Plus"
+            @click="openRegister()"
+            >手工补录</el-button
+          >
+        </template>
+        <template v-else-if="tab === 'COMPLAINTS'">
+          <el-dropdown trigger="click">
+            <el-button>
+              更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-if="canSimulateComplaintNow"
+                  @click="complaintsPanel?.simulatePush()"
+                  >模拟接收客服工单</el-dropdown-item
+                >
+                <el-dropdown-item
+                  v-if="canImportComplaint"
+                  @click="complaintsPanel?.openIntegrationImport()"
+                  >外部接入批量导入</el-dropdown-item
+                >
+                <el-dropdown-item
+                  :divided="canSimulateComplaintNow || canImportComplaint"
+                  @click="openComplaintProgress"
+                  >投诉人进度查询</el-dropdown-item
+                >
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-button
+            v-if="canRegisterComplaint"
+            type="primary"
+            :icon="Plus"
+            @click="complaintsPanel?.openDirect()"
+            >登记投诉工单</el-button
+          >
+        </template>
       </template>
     </AppPageHeader>
     <ReadOnlyAlert v-if="authStore.readOnly" />
@@ -1049,13 +1074,11 @@ function directionTagType(row: DutyCall) {
         :active-count="activeCalls.length"
         :can-call="canCall"
         :can-monitor="canMonitor"
-        :can-dispatch="canDispatch"
         :read-only="authStore.readOnly"
         @dial="handleDial"
         @conference="handleConference"
         @group-call="handleGroupCall"
         @simulate="handleSimulate"
-        @simulate-complaint="handleSimulateComplaint"
       />
       <DutyActiveCalls
         v-if="tab === 'VOICE' && activeCalls.length"
@@ -1071,9 +1094,6 @@ function directionTagType(row: DutyCall) {
         @popup="openCallPopup"
         @register="openRegisterFromActive"
       />
-      <div v-if="tab === 'TRANSFER'" class="transfer-boundary">
-        内部咨询与跨部门协调转办 · 须经审批后派单办理
-      </div>
 
       <AppWorkspaceCard :padded="false">
         <template v-if="isCallTab" #toolbar>
@@ -1138,6 +1158,14 @@ function directionTagType(row: DutyCall) {
                   : `精确号码：${numberDrilldown.contactNumber}`
               }}
             </el-tag>
+            <el-button
+              class="filter-refresh"
+              :icon="Refresh"
+              :loading="loading"
+              circle
+              title="刷新"
+              @click="loadCalls()"
+            />
           </div>
         </template>
 
@@ -1156,7 +1184,6 @@ function directionTagType(row: DutyCall) {
         />
         <DutyDirectoryPanel
           v-else-if="tab === 'DIRECTORY' && canViewDirectory"
-          ref="directoryPanel"
           @call="handleDirectoryCall"
           @bulk="handleDirectoryBulk"
         />
@@ -1210,12 +1237,12 @@ function directionTagType(row: DutyCall) {
                     row.intakeMode === 'MANUAL'
                       ? '手工补录'
                       : row.intakeMode === 'DEMO'
-                        ? '初始化数据'
+                        ? '系统预置'
                         : row.intakeMode === 'SIMULATED'
-                          ? '模拟演练'
+                          ? '语音接入'
                           : row.intakeMode === 'EXTERNAL' || row.intakeMode === 'IMPORT'
                             ? '外部接入'
-                            : '既有记录'
+                            : '语音记录'
                   }}</small>
                 </template>
               </el-table-column>
@@ -1576,14 +1603,8 @@ function directionTagType(row: DutyCall) {
   font-size: 11px;
 }
 
-.transfer-boundary {
-  margin-bottom: 8px;
-  padding: 9px 14px;
-  border: 1px solid #d8e4f2;
-  border-radius: 8px;
-  background: #f3f8ff;
-  color: #31547a;
-  font-size: 13px;
+.filter-refresh {
+  margin-left: auto;
 }
 
 .media-flags {

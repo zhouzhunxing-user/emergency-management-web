@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, Grid, Phone, PhoneFilled, UserFilled } from '@element-plus/icons-vue'
+import { ArrowDown, Grid, PhoneFilled, UserFilled } from '@element-plus/icons-vue'
 import { directory, type EmployeeContact, type PersonalContact } from '@/api/dutyDirectory'
 import type { VoiceIntegrationMode, VoiceParticipant } from '@/api/dutyVoice'
 import { useAuthStore } from '@/stores/auth'
-import { canShowMonitorActions, canShowSimulateEntry, isMockMode } from './voiceUi'
+import { canShowMonitorActions, canShowSimulateEntry } from './voiceUi'
 import DutyVoiceDispatchDialog from './DutyVoiceDispatchDialog.vue'
 
 const props = defineProps<{
@@ -13,8 +13,6 @@ const props = defineProps<{
   activeCount: number
   canCall: boolean
   canMonitor: boolean
-  /** 有客服工单分派权时可模拟接收客服工单 */
-  canDispatch?: boolean
   readOnly: boolean
 }>()
 
@@ -23,18 +21,12 @@ const emit = defineEmits<{
   conference: [payload: { topic: string; participants: VoiceParticipant[] }]
   groupCall: [payload: { topic: string; announcement?: string; participants: VoiceParticipant[] }]
   simulate: []
-  simulateComplaint: []
 }>()
 
 const authStore = useAuthStore()
-/** 模拟模式：后端为 MOCK 或尚未取到模式时一律按模拟展示，绝不显示成已接入 */
-const isMock = computed(() => isMockMode(props.mode))
 const canSimulate = computed(() => canShowSimulateEntry(props.mode, props.canCall, props.readOnly))
-const canSimulateComplaint = computed(
-  () => isMock.value && props.mode?.fusionCommMode === 'MOCK' && !!props.canDispatch && !props.readOnly,
-)
-const showDrill = computed(() => canSimulate.value || canSimulateComplaint.value)
 const showMonitor = computed(() => canShowMonitorActions(props.canMonitor, props.readOnly))
+const showDispatchMenu = computed(() => showMonitor.value || canSimulate.value)
 const canDial = computed(() => props.canCall && !props.readOnly)
 
 /* --------------------------------------------------- 坐席状态（通话中自动联动） */
@@ -274,12 +266,6 @@ function onDispatchConfirm(payload: {
         </el-select>
         <span class="agent-name">{{ userName }}</span>
       </div>
-      <span class="link-badge" :class="isMock ? 'is-mock' : 'is-live'">
-        融合通信 · {{ isMock ? '模拟演练' : '已接入' }}
-      </span>
-      <span class="link-badge" :class="isMock ? 'is-mock' : 'is-live'">
-        ASR · {{ isMock ? '模拟演练' : '已接入' }}
-      </span>
       <span class="online-badge" :class="{ 'is-active': activeCount > 0 }">
         在线通话 {{ activeCount }}
       </span>
@@ -354,22 +340,24 @@ function onDispatchConfirm(payload: {
       </el-popover>
     </div>
 
-    <div class="seat-right">
-      <el-button v-if="showMonitor" :icon="UserFilled" @click="openDispatch('conference')"
-        >发起多人会议</el-button
-      >
-      <el-button v-if="showMonitor" :icon="Phone" @click="openDispatch('group')"
-        >电话群呼</el-button
-      >
-      <el-dropdown v-if="showDrill" trigger="click">
-        <el-button plain>演练仿真<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+    <div v-if="showDispatchMenu" class="seat-right">
+      <el-dropdown trigger="click">
+        <el-button :icon="UserFilled">
+          群组调度<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+        </el-button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item v-if="canSimulate" @click="emit('simulate')"
-              >模拟语音来电</el-dropdown-item
+            <el-dropdown-item v-if="showMonitor" @click="openDispatch('conference')"
+              >发起多人会议</el-dropdown-item
             >
-            <el-dropdown-item v-if="canSimulateComplaint" @click="emit('simulateComplaint')"
-              >模拟接收客服工单</el-dropdown-item
+            <el-dropdown-item v-if="showMonitor" @click="openDispatch('group')"
+              >电话群呼</el-dropdown-item
+            >
+            <el-dropdown-item
+              v-if="canSimulate"
+              :divided="showMonitor"
+              @click="emit('simulate')"
+              >模拟来电</el-dropdown-item
             >
           </el-dropdown-menu>
         </template>
@@ -472,25 +460,6 @@ function onDispatchConfirm(payload: {
   color: #cbd8ee;
   font-size: 12px;
   white-space: nowrap;
-}
-
-.link-badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.link-badge.is-mock {
-  border: 1px solid rgb(251 191 36 / 55%);
-  background: rgb(251 191 36 / 14%);
-  color: #fcd34d;
-}
-
-.link-badge.is-live {
-  border: 1px solid rgb(52 211 153 / 55%);
-  background: rgb(52 211 153 / 14%);
-  color: #6ee7b7;
 }
 
 .online-badge {
