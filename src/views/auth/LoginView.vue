@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Lock, Management, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useRouteTabs } from '@/composables/useRouteTabs'
 import type { FormInstance, FormRules } from 'element-plus'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const { resetTabs } = useRouteTabs()
 const formRef = ref<FormInstance>()
 const loading = ref(false)
 const isDev = import.meta.env.DEV
@@ -27,6 +29,8 @@ async function handleLogin() {
   loading.value = true
   try {
     await authStore.loginByPassword(form.username.trim(), form.password)
+    // 换号登录时清空上一个账号遗留的页签，避免新用户看到旧账号的访问记录
+    resetTabs()
     ElMessage.success('登录成功')
     await router.replace(redirect.value)
   } catch {

@@ -59,9 +59,9 @@ const PRIMARY_WORDS = ['进行中', '办理中', '同步中', '处理中', '处�
  */
 export function resolveStatusTone(status: string, label = ''): StatusTone {
   const text = `${status}${label}`
-  if (SUCCESS_WORDS.some((word) => text.includes(word))) return 'success'
   if (DANGER_WORDS.some((word) => text.includes(word))) return 'danger'
   if (WARNING_WORDS.some((word) => text.includes(word))) return 'warning'
+  if (SUCCESS_WORDS.some((word) => text.includes(word))) return 'success'
   if (PRIMARY_WORDS.some((word) => text.includes(word))) return 'primary'
   return 'info'
 }

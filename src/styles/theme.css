@@ -973,7 +973,15 @@ body {
 .el-date-editor.el-range-editor.is-active {
   box-shadow:
     0 0 0 1px var(--primary) inset,
-    var(--focus-ring) !important;
+    var(--focus-ring);
+}
+
+/* 校验失败优先显示红框，不被聚焦态主色光环覆盖 */
+.el-form-item.is-error .el-input__wrapper,
+.el-form-item.is-error .el-select__wrapper,
+.el-form-item.is-error .el-textarea__inner,
+.el-form-item.is-error .el-date-editor.el-range-editor {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
 }
 
 .el-select__wrapper {
@@ -990,6 +998,12 @@ body {
 .el-select__wrapper.is-disabled {
   background: #f6f8fb;
   box-shadow: 0 0 0 1px var(--line-2) inset;
+}
+
+.el-textarea.is-disabled .el-textarea__inner {
+  background: #f6f8fb;
+  box-shadow: 0 0 0 1px var(--line-2) inset;
+  color: var(--ink-3);
 }
 
 /* 按钮：6px 圆角 + 主按钮轻投影 */
@@ -1015,7 +1029,7 @@ body {
 }
 
 /* 分段控件：浅灰底胶囊 + 选中白底主色字 */
-.el-radio-group:has(.el-radio-button) {
+.el-radio-group:has(.el-radio-button):not(.app-pill-tabs) {
   display: inline-flex;
   gap: 2px;
   padding: 2px;
@@ -1024,7 +1038,7 @@ body {
   vertical-align: middle;
 }
 
-.el-radio-group:has(.el-radio-button) .el-radio-button__inner {
+.el-radio-group:has(.el-radio-button):not(.app-pill-tabs) .el-radio-button__inner {
   height: 28px;
   padding: 0 12px;
   border: 0 !important;
@@ -1040,19 +1054,19 @@ body {
     box-shadow 0.15s ease;
 }
 
-.el-radio-group:has(.el-radio-button) .el-radio-button__inner:hover {
+.el-radio-group:has(.el-radio-button):not(.app-pill-tabs) .el-radio-button__inner:hover {
   color: var(--primary);
 }
 
-.el-radio-group:has(.el-radio-button) .el-radio-button.is-active .el-radio-button__inner,
-.el-radio-group:has(.el-radio-button) .el-radio-button__original-radio:checked + .el-radio-button__inner {
+.el-radio-group:has(.el-radio-button):not(.app-pill-tabs) .el-radio-button.is-active .el-radio-button__inner,
+.el-radio-group:has(.el-radio-button):not(.app-pill-tabs) .el-radio-button__original-radio:checked + .el-radio-button__inner {
   background: #fff;
   box-shadow: 0 1px 3px rgb(15 23 42 / 14%) !important;
   color: var(--primary);
   font-weight: 600;
 }
 
-.el-radio-group:has(.el-radio-button) .el-radio-button--small .el-radio-button__inner {
+.el-radio-group:has(.el-radio-button):not(.app-pill-tabs) .el-radio-button--small .el-radio-button__inner {
   height: 24px;
   padding: 0 10px;
   font-size: 12px;
@@ -1501,6 +1515,13 @@ body {
 
 .setting-form .el-form-item {
   margin-bottom: 0;
+}
+
+@media (max-width: 768px) {
+  .setting-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px 0;
+  }
 }
 
 .setting-hint {

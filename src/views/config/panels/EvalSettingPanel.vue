@@ -155,7 +155,7 @@ defineExpose({ load })
 
     <section class="setting-block">
       <div class="setting-block__head"><span class="setting-block__title">时限与标准</span></div>
-      <el-form label-position="top">
+      <el-form label-position="top" class="deadline-form">
         <el-row :gutter="16">
           <el-col :span="6">
             <el-form-item label="事件类评估时限（天）">
@@ -300,5 +300,10 @@ defineExpose({ load })
   gap: 8px;
   color: var(--ink-3);
   font-size: 12.5px;
+}
+
+.deadline-form :deep(.el-row),
+.deadline-form :deep(.el-row .el-form-item) {
+  margin-top: 12px;
 }
 </style>

@@ -396,9 +396,9 @@ function stopPlay() {
   }
 }
 
-function onScrub(event: Event) {
+function onScrub(event: globalThis.Event) {
   stopPlay()
-  cursorIndex.value = Number((event.target as HTMLInputElement).value)
+  cursorIndex.value = Number((event.target as globalThis.HTMLInputElement).value)
 }
 
 function toggleLayer(key: keyof typeof layers) {
@@ -506,7 +506,7 @@ function escapeHtml(value: string) {
         ref="mapRef"
         theme="light"
         :markers="markers"
-        :city-info="cityInfo"
+        :city-info="layers.risk ? cityInfo : {}"
         :active-city="activeCity"
         :active-marker-id="activeMarkerId"
         :heat-points="heatPoints"

@@ -16,8 +16,8 @@ const authStore = useAuthStore()
 const visible = ref(false)
 const keyword = ref('')
 const activeIndex = ref(0)
-const inputRef = ref<HTMLInputElement | null>(null)
-const listRef = ref<HTMLDivElement | null>(null)
+const inputRef = ref<globalThis.HTMLInputElement | null>(null)
+const listRef = ref<globalThis.HTMLDivElement | null>(null)
 
 const entries = computed<CommandEntry[]>(() => {
   const menus = flattenMenus(authStore.userInfo?.menus || [])
@@ -61,7 +61,7 @@ function move(step: number) {
   if (!total) return
   activeIndex.value = (activeIndex.value + step + total) % total
   void nextTick(() => {
-    const el = listRef.value?.querySelector<HTMLElement>(`[data-index="${activeIndex.value}"]`)
+    const el = listRef.value?.querySelector<globalThis.HTMLElement>(`[data-index="${activeIndex.value}"]`)
     el?.scrollIntoView({ block: 'nearest' })
   })
 }
@@ -73,7 +73,7 @@ function choose(item?: CommandEntry) {
   void router.push(target.path)
 }
 
-function onKeydown(event: KeyboardEvent) {
+function onKeydown(event: globalThis.KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     toggle()

@@ -613,6 +613,7 @@ async function readAllNotices() {
 .live-dot.off {
   background: var(--ink-5);
   box-shadow: 0 0 0 3px rgba(182, 193, 208, 0.2);
+  animation: none;
 }
 
 .ss-progress-row {

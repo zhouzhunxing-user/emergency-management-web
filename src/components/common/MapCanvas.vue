@@ -65,6 +65,12 @@ let leaflet: any = null
 let provinceBounds: any = null
 let resizeObserver: ResizeObserver | null = null
 let userInteracted = false
+/** 组件卸载守卫：异步加载完成后不再初始化地图，避免对已销毁实例操作 */
+let disposed = false
+/** 已绑定交互事件的视口元素，卸载时逐一移除监听 */
+let viewportEl: HTMLDivElement | null = null
+let fitTimer: number | undefined
+let fullscreenTimer: number | undefined
 
 let neighborsLayer: any = null
 let countyLayer: any = null
@@ -178,6 +184,7 @@ const HEAT_COLOR: Record<string, string> = {
 onMounted(async () => {
   try {
     await loadAssets()
+    if (disposed) return
     leaflet = window.L
     const el = container.value
     if (!leaflet || !window.HEBEI_GEO || !el) {
@@ -185,6 +192,7 @@ onMounted(async () => {
       return
     }
     initMap(el)
+    viewportEl = el
     ready.value = true
     restyleAll()
     renderLabels()
@@ -203,13 +211,13 @@ onMounted(async () => {
     }
     if (props.fitOnRender) {
       fit()
-      window.setTimeout(() => {
+      fitTimer = window.setTimeout(() => {
         map?.invalidateSize({ animate: false })
         fit()
       }, 60)
     }
   } catch {
-    error.value = '地图资源加载失败'
+    if (!disposed) error.value = '地图资源加载失败'
   }
 })
 
@@ -222,6 +230,8 @@ watch(
   () => props.cityInfo,
   () => {
     restyleAll()
+    // 市名标签的 has-data 避让偏移依赖 cityInfo，异步取数后要重绘标签才会生效
+    renderLabels()
     updateCityTooltips()
   },
   { deep: true },
@@ -244,8 +254,18 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  disposed = true
   document.removeEventListener('fullscreenchange', onFullscreenChange)
+  if (fitTimer) window.clearTimeout(fitTimer)
+  if (fullscreenTimer) window.clearTimeout(fullscreenTimer)
+  if (viewportEl) {
+    viewportEl.removeEventListener('mousedown', markInteract)
+    viewportEl.removeEventListener('wheel', markInteract)
+    viewportEl.removeEventListener('touchstart', markInteract)
+    viewportEl = null
+  }
   resizeObserver?.disconnect()
+  resizeObserver = null
   map?.remove()
   map = null
   cityLayers.clear()
@@ -791,7 +811,7 @@ function toggleFullscreen() {
 
 function onFullscreenChange() {
   fullscreen.value = document.fullscreenElement === stage.value
-  window.setTimeout(() => {
+  fullscreenTimer = window.setTimeout(() => {
     map?.invalidateSize({ animate: false })
     if (!userInteracted) fit()
   }, 80)
