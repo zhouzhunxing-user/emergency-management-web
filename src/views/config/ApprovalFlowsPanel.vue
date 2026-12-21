@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowUp, Delete, Edit, Plus, RefreshLeft } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, Delete, Edit, InfoFilled, Plus, RefreshLeft } from '@element-plus/icons-vue'
 import {
-  approverTypeLabels,
   getApprovalOptions,
   listApprovalFlows,
   resetApprovalFlow,
   saveApprovalFlow,
   type ApprovalApproverOptions,
   type ApprovalFlowDef,
+  type ApprovalFlowNode,
 } from '@/api/approval'
 import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
+
+interface EditableNode {
+  nodeName: string
+  approverType: 'PERMISSION' | 'ROLE' | 'USER'
+  approverValue: string
+  approverLabel: string
+}
 
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.isTenantReadOnly)
@@ -31,13 +38,8 @@ const form = reactive({
   enabled: 1,
   allowWithdraw: 1,
   remark: '',
-  nodes: [] as Array<{
-    nodeName: string
-    approverType: 'PERMISSION' | 'ROLE' | 'USER'
-    approverValue: string
-    passOpinionRequired: number
-    rejectOpinionRequired: number
-  }>,
+  defaultPermission: '',
+  nodes: [] as EditableNode[],
 })
 
 async function load() {
@@ -54,6 +56,19 @@ async function load() {
   }
 }
 
+function formatNodeApprover(row: ApprovalFlowDef, node: ApprovalFlowNode) {
+  if (node.approverType === 'PERMISSION') {
+    if (!row.defaultPermission || node.approverValue === row.defaultPermission) {
+      return '默认审批权限'
+    }
+    return node.approverLabel || '默认审批权限'
+  }
+  if (node.approverType === 'ROLE') {
+    return `角色：${node.approverLabel || node.approverValue}`
+  }
+  return node.approverLabel || node.approverValue
+}
+
 function openEdit(row: ApprovalFlowDef) {
   editingBizType.value = row.bizType
   form.flowName = row.flowName
@@ -61,12 +76,12 @@ function openEdit(row: ApprovalFlowDef) {
   form.enabled = row.enabled
   form.allowWithdraw = row.allowWithdraw
   form.remark = row.remark || ''
+  form.defaultPermission = row.defaultPermission || ''
   form.nodes = (row.nodes || []).map((n) => ({
     nodeName: n.nodeName,
     approverType: n.approverType,
     approverValue: n.approverValue,
-    passOpinionRequired: n.passOpinionRequired ?? 0,
-    rejectOpinionRequired: n.rejectOpinionRequired ?? 1,
+    approverLabel: n.approverLabel || '',
   }))
   if (form.enabled === 1 && form.nodes.length === 0) {
     addNode()
@@ -76,15 +91,24 @@ function openEdit(row: ApprovalFlowDef) {
 
 function addNode() {
   if (form.nodes.length >= 8) {
-    ElMessage.warning('单个流程最多配置 8 个审批节点')
+    ElMessage.warning('单个流程最多配置 8 个审批步骤')
+    return
+  }
+  const isFirst = form.nodes.length === 0
+  if (isFirst && form.defaultPermission) {
+    form.nodes.push({
+      nodeName: form.flowName || '第 1 级审批',
+      approverType: 'PERMISSION',
+      approverValue: form.defaultPermission,
+      approverLabel: '',
+    })
     return
   }
   form.nodes.push({
     nodeName: `第 ${form.nodes.length + 1} 级审批`,
     approverType: 'ROLE',
     approverValue: options.value.roles[0]?.value || '',
-    passOpinionRequired: 0,
-    rejectOpinionRequired: 1,
+    approverLabel: '',
   })
 }
 
@@ -101,19 +125,36 @@ function moveNode(index: number, delta: -1 | 1) {
   form.nodes.splice(target, 0, item)
 }
 
-function onApproverTypeChange(node: (typeof form.nodes)[number]) {
+function canUseDefaultPermission(node: EditableNode) {
+  return Boolean(form.defaultPermission) || node.approverType === 'PERMISSION'
+}
+
+function permissionNodeHint(node: EditableNode) {
+  if (!node.approverValue || node.approverValue === form.defaultPermission || !node.approverLabel) {
+    return '拥有本业务审批权限的人员'
+  }
+  return `拥有「${node.approverLabel}」权限的人员`
+}
+
+function onApproverTypeChange(node: EditableNode) {
+  node.approverLabel = ''
+  if (node.approverType === 'PERMISSION') {
+    node.approverValue = form.defaultPermission
+    return
+  }
+  if (node.approverType === 'ROLE') {
+    node.approverValue = options.value.roles[0]?.value || ''
+    return
+  }
   node.approverValue = ''
 }
 
-function approverCandidates(type: 'PERMISSION' | 'ROLE' | 'USER') {
+function approverCandidates(type: 'ROLE' | 'USER') {
   if (type === 'ROLE') return options.value.roles
-  if (type === 'USER') {
-    return options.value.users.map((u) => ({
-      value: u.value,
-      label: u.username ? `${u.label}（${u.username}）` : u.label,
-    }))
-  }
-  return options.value.permissions
+  return options.value.users.map((u) => ({
+    value: u.value,
+    label: u.username ? `${u.label}（${u.username}）` : u.label,
+  }))
 }
 
 function onEnabledChange(val: string | number | boolean) {
@@ -125,17 +166,24 @@ function onEnabledChange(val: string | number | boolean) {
 async function submitFlow() {
   if (form.enabled === 1) {
     if (form.nodes.length === 0) {
-      ElMessage.warning('启用审批时至少需要配置 1 个审批节点')
+      ElMessage.warning('启用审批时至少需要配置 1 个审批步骤')
       return
     }
     for (let i = 0; i < form.nodes.length; i++) {
       const n = form.nodes[i]!
       if (!n.nodeName.trim()) {
-        ElMessage.warning(`请填写第 ${i + 1} 步的节点名称`)
+        ElMessage.warning(`请填写第 ${i + 1} 步的步骤名称`)
         return
       }
+      if (n.approverType === 'PERMISSION' && !n.approverValue && form.defaultPermission) {
+        n.approverValue = form.defaultPermission
+      }
       if (!n.approverValue) {
-        ElMessage.warning(`请为第 ${i + 1} 步「${n.nodeName}」选择审批人`)
+        ElMessage.warning(
+          n.approverType === 'PERMISSION'
+            ? `第 ${i + 1} 步暂无默认审批权限，请改选按角色或指定人员`
+            : `请为第 ${i + 1} 步「${n.nodeName}」选择审批对象`,
+        )
         return
       }
     }
@@ -146,15 +194,14 @@ async function submitFlow() {
       flowName: form.flowName.trim(),
       enabled: form.enabled,
       allowWithdraw: form.allowWithdraw,
-      remark: form.remark.trim() || null,
       nodes:
         form.enabled === 1
           ? form.nodes.map((n) => ({
               nodeName: n.nodeName.trim(),
               approverType: n.approverType,
               approverValue: n.approverValue,
-              passOpinionRequired: n.passOpinionRequired,
-              rejectOpinionRequired: n.rejectOpinionRequired,
+              passOpinionRequired: 0,
+              rejectOpinionRequired: 1,
             }))
           : [],
     })
@@ -190,13 +237,13 @@ onMounted(() => {
   <div class="approval-flows-panel">
     <div class="toolbar">
       <div class="toolbar-desc">
-        支持按本机构业务需要开启/关闭审批（免审直通）、配置多级审批节点与审批人范围；保存后新提交单据按新流程流转，在途待审单据自动适配最新节点配置。
+        支持按本机构需要开启或关闭审批（免审直通），并按顺序配置单级或多级审批人；保存后新提交与在途待审单据同步生效。
       </div>
     </div>
 
     <el-table v-loading="loading" :data="flows" border stripe>
       <el-table-column prop="moduleName" label="所属模块" width="116" />
-      <el-table-column prop="flowName" label="审批流程" width="160" show-overflow-tooltip />
+      <el-table-column prop="flowName" label="审批流程" width="168" show-overflow-tooltip />
       <el-table-column label="模式" width="108">
         <template #default="{ row }">
           <el-tag size="small" :type="row.enabled === 1 ? 'primary' : 'info'" effect="light">
@@ -204,12 +251,12 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="审批链路" min-width="280">
+      <el-table-column label="审批链路" min-width="260">
         <template #default="{ row }">
           <div v-if="row.enabled === 1 && row.nodes?.length" class="node-chain">
             <span v-for="(node, idx) in row.nodes" :key="node.stepNo" class="node-pill">
               <span class="node-step">{{ Number(idx) + 1 }}. {{ node.nodeName }}</span>
-              <span class="node-who">（{{ approverTypeLabels[node.approverType] }}：{{ node.approverLabel || node.approverValue }}）</span>
+              <span class="node-who">（{{ formatNodeApprover(row, node) }}）</span>
               <span v-if="Number(idx) < row.nodes.length - 1" class="node-arrow">→</span>
             </span>
           </div>
@@ -218,7 +265,8 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="允许撤回" width="90" align="center">
         <template #default="{ row }">
-          <span>{{ row.allowWithdraw === 1 ? '允许' : '禁止' }}</span>
+          <span v-if="row.enabled === 1">{{ row.allowWithdraw === 1 ? '允许' : '禁止' }}</span>
+          <span v-else class="muted">—</span>
         </template>
       </el-table-column>
       <el-table-column label="来源" width="104" align="center">
@@ -253,109 +301,119 @@ onMounted(() => {
       destroy-on-close
       :title="`配置审批流程 · ${form.flowName}`"
     >
-      <el-form label-width="104px" class="flow-form">
-        <el-form-item label="流程名称">
-          <el-input v-model="form.flowName" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="是否启用审批">
-          <el-switch
-            v-model="form.enabled"
-            :active-value="1"
-            :inactive-value="0"
-            active-text="启用审批"
-            inactive-text="免审直通"
-            @change="onEnabledChange"
-          />
-        </el-form-item>
-        <el-form-item label="允许撤回">
-          <el-switch
-            v-model="form.allowWithdraw"
-            :active-value="1"
-            :inactive-value="0"
-            active-text="审批中允许发起人撤回"
-            inactive-text="禁止撤回"
-          />
-        </el-form-item>
-        <el-form-item label="流程说明">
-          <el-input v-model="form.remark" type="textarea" :rows="2" maxlength="300" show-word-limit />
-        </el-form-item>
+      <div class="flow-drawer-body">
+        <div v-if="form.remark" class="flow-tip-banner">
+          <el-icon class="flow-tip-icon"><InfoFilled /></el-icon>
+          <span>{{ form.remark }}</span>
+        </div>
 
-        <template v-if="form.enabled === 1">
+        <div class="flow-switch-row">
+          <span class="switch-label">是否需要审批</span>
+          <div class="switch-controls">
+            <el-switch
+              v-model="form.enabled"
+              :active-value="1"
+              :inactive-value="0"
+              active-text="启用审批"
+              inactive-text="免审直通"
+              @change="onEnabledChange"
+            />
+            <el-checkbox
+              v-if="form.enabled === 1"
+              v-model="form.allowWithdraw"
+              :true-value="1"
+              :false-value="0"
+              class="withdraw-check"
+            >
+              允许发起人审批中撤回
+            </el-checkbox>
+          </div>
+        </div>
+
+        <div v-if="form.enabled === 0" class="direct-pass-box">
+          当前为免审直通模式，单据提交后自动通过，无需人工审批。
+        </div>
+
+        <template v-else>
           <div class="nodes-header">
-            <span class="nodes-title">审批节点（按顺序逐级审批）</span>
+            <div class="nodes-header-left">
+              <span class="nodes-title">审批步骤（按顺序逐级审批）</span>
+              <span class="nodes-sub">通过意见选填，退回原因必填</span>
+            </div>
             <el-button size="small" type="primary" plain :icon="Plus" @click="addNode">
-              添加审批节点
+              添加步骤
             </el-button>
           </div>
 
-          <div v-for="(node, idx) in form.nodes" :key="idx" class="node-editor-card">
-            <div class="node-editor-head">
-              <span class="step-badge">第 {{ idx + 1 }} 步</span>
-              <div class="node-editor-ops">
+          <div class="node-list">
+            <div v-for="(node, idx) in form.nodes" :key="idx" class="node-row-card">
+              <span class="step-index">{{ idx + 1 }}</span>
+
+              <div class="node-row-fields">
+                <el-input
+                  v-model="node.nodeName"
+                  placeholder="步骤名称，如：初审"
+                  maxlength="64"
+                />
+                <el-select v-model="node.approverType" @change="onApproverTypeChange(node)">
+                  <el-option
+                    v-if="canUseDefaultPermission(node)"
+                    label="默认审批权限"
+                    value="PERMISSION"
+                  />
+                  <el-option label="按角色" value="ROLE" />
+                  <el-option label="指定人员" value="USER" />
+                </el-select>
+
+                <div v-if="node.approverType === 'PERMISSION'" class="permission-readonly">
+                  {{ permissionNodeHint(node) }}
+                </div>
+                <el-select
+                  v-else
+                  v-model="node.approverValue"
+                  filterable
+                  :placeholder="node.approverType === 'ROLE' ? '请选择角色' : '请选择审批人员'"
+                  class="approver-select"
+                >
+                  <el-option
+                    v-for="opt in approverCandidates(node.approverType)"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </div>
+
+              <div v-if="form.nodes.length > 1" class="node-row-ops">
                 <el-button
                   link
                   size="small"
                   :icon="ArrowUp"
+                  title="上移"
                   :disabled="idx === 0"
                   @click="moveNode(idx, -1)"
-                >
-                  上移
-                </el-button>
+                />
                 <el-button
                   link
                   size="small"
                   :icon="ArrowDown"
+                  title="下移"
                   :disabled="idx === form.nodes.length - 1"
                   @click="moveNode(idx, 1)"
-                >
-                  下移
-                </el-button>
+                />
                 <el-button
                   link
                   size="small"
                   type="danger"
                   :icon="Delete"
-                  :disabled="form.nodes.length <= 1"
+                  title="删除步骤"
                   @click="removeNode(idx)"
-                >
-                  删除
-                </el-button>
-              </div>
-            </div>
-
-            <div class="node-editor-grid">
-              <el-input v-model="node.nodeName" placeholder="节点名称，如：值班长初审" maxlength="64" />
-              <el-select v-model="node.approverType" @change="onApproverTypeChange(node)">
-                <el-option label="按角色" value="ROLE" />
-                <el-option label="指定人员" value="USER" />
-                <el-option label="按权限码" value="PERMISSION" />
-              </el-select>
-              <el-select
-                v-model="node.approverValue"
-                filterable
-                placeholder="请选择审批对象"
-                class="approver-select"
-              >
-                <el-option
-                  v-for="opt in approverCandidates(node.approverType)"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
                 />
-              </el-select>
-            </div>
-
-            <div class="node-editor-checks">
-              <el-checkbox v-model="node.passOpinionRequired" :true-value="1" :false-value="0">
-                通过时意见必填
-              </el-checkbox>
-              <el-checkbox v-model="node.rejectOpinionRequired" :true-value="1" :false-value="0">
-                退回时原因必填
-              </el-checkbox>
+              </div>
             </div>
           </div>
         </template>
-      </el-form>
+      </div>
 
       <template #footer>
         <el-button @click="drawerOpen = false">取消</el-button>
@@ -413,11 +471,81 @@ onMounted(() => {
   font-size: 13px;
 }
 
+.flow-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.flow-tip-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line-1);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.flow-tip-icon {
+  margin-top: 2px;
+  color: var(--brand-primary);
+  flex-shrink: 0;
+}
+
+.flow-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.switch-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);
+  white-space: nowrap;
+}
+
+.switch-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+
+.withdraw-check {
+  margin-right: 0;
+}
+
+.direct-pass-box {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px dashed var(--line-1);
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .nodes-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 12px 0 10px;
+  gap: 12px;
+}
+
+.nodes-header-left {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .nodes-title {
@@ -426,41 +554,72 @@ onMounted(() => {
   color: var(--ink-1);
 }
 
-.node-editor-card {
+.nodes-sub {
+  font-size: 12px;
+  color: var(--ink-4);
+}
+
+.node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.node-row-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--line-1);
   border-radius: var(--radius-md);
-  padding: 12px;
-  margin-bottom: 10px;
   background: var(--surface-2);
 }
 
-.node-editor-head {
-  display: flex;
+.step-index {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.step-badge {
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand-primary);
+  color: #fff;
   font-size: 12px;
   font-weight: 600;
-  color: var(--brand-primary);
+  flex-shrink: 0;
 }
 
-.node-editor-ops {
-  display: flex;
-  gap: 4px;
-}
-
-.node-editor-grid {
+.node-row-fields {
+  flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1.1fr 0.8fr 1.3fr;
+  grid-template-columns: 1fr 132px 1.25fr;
   gap: 8px;
-  margin-bottom: 8px;
+  align-items: center;
 }
 
-.node-editor-checks {
+.permission-readonly {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line-1);
+  background: var(--surface-1);
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 30px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.node-row-ops {
   display: flex;
-  gap: 18px;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.node-row-ops :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 </style>

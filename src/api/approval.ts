@@ -48,6 +48,7 @@ export interface ApprovalFlowDef {
   enabled: number
   allowWithdraw: number
   remark: string | null
+  defaultPermission?: string | null
   customized: boolean
   updateTime?: string | null
   nodes: ApprovalFlowNode[]
@@ -274,7 +275,7 @@ export function approvalActionTone(action: string): 'success' | 'danger' | 'warn
 
 /** 审批人类型中文名 */
 export const approverTypeLabels: Record<string, string> = {
-  PERMISSION: '按权限码',
+  PERMISSION: '默认审批权限',
   ROLE: '按角色',
   USER: '指定人员',
 }
