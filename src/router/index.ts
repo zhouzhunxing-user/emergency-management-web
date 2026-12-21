@@ -70,6 +70,15 @@ const router = createRouter({
         // 预览页只在开发环境注册，生产环境手输 /preview/... 直接落到 404
         ...selectPreviewRoutes(import.meta.env.DEV),
         {
+          path: 'approval',
+          name: 'ApprovalCenter',
+          component: () => import('@/views/approval/ApprovalCenterView.vue'),
+          meta: {
+            title: '审批中心',
+            permission: ['emg:approval:center:list', 'emg:approval:center:handle'],
+          },
+        },
+        {
           path: 'plan/editor',
           name: 'PlanEditorHidden',
           component: () => import('@/views/plan/PlanEditorView.vue'),

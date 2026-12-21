@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, Expand, Fold, Management } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, Expand, Fold, Management, Stamp } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MenuTree from '@/components/layout/MenuTree.vue'
-import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
+import { approvalTodoCount, refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useMenuTitle } from '@/composables/useMenuTitle'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -125,6 +125,19 @@ const noticeFilter = ref<'all' | 'unread'>('all')
 let noticeTimer: number | undefined
 
 const unreadBadge = computed(() => formatUnreadBadge(unreadCount.value))
+const canAccessApproval = computed(
+  () =>
+    authStore.hasPermission('emg:approval:center:list') ||
+    authStore.hasPermission('emg:approval:center:handle'),
+)
+const approvalBadge = computed(() => formatUnreadBadge(approvalTodoCount.value))
+const isApprovalRoute = computed(() => route.path === '/approval')
+
+function openApprovalCenter() {
+  if (route.path !== '/approval') {
+    void router.push('/approval')
+  }
+}
 
 async function refreshUnread() {
   try {
@@ -191,7 +204,9 @@ function startNoticePolling() {
   noticeTimer = window.setInterval(() => {
     if (!document.hidden) {
       void refreshUnread()
-      void refreshApprovalTodoCount()
+      if (canAccessApproval.value) {
+        void refreshApprovalTodoCount()
+      }
     }
   }, 60000)
 }
@@ -213,7 +228,9 @@ async function handleLogout() {
 onMounted(() => {
   window.addEventListener('resize', handleResize)
   void refreshUnread()
-  void refreshApprovalTodoCount()
+  if (canAccessApproval.value) {
+    void refreshApprovalTodoCount()
+  }
   startNoticePolling()
 })
 
@@ -229,7 +246,9 @@ watch(
     noticeVisible.value = false
     notices.value = []
     void refreshUnread()
-    void refreshApprovalTodoCount()
+    if (canAccessApproval.value) {
+      void refreshApprovalTodoCount()
+    }
   },
 )
 </script>
@@ -298,6 +317,25 @@ watch(
         </el-radio-group>
         <el-tag v-if="authStore.readOnly" type="info" effect="plain" size="small">只读</el-tag>
         <el-tag v-if="isDev" type="warning" effect="plain" size="small">开发环境</el-tag>
+
+        <el-badge
+          v-if="canAccessApproval"
+          :value="approvalBadge"
+          :hidden="approvalTodoCount === 0 || authStore.readOnly"
+          :max="99"
+          class="notice-badge"
+        >
+          <button
+            class="notice-button"
+            :class="{ 'is-active': isApprovalRoute }"
+            type="button"
+            title="审批中心"
+            aria-label="审批中心"
+            @click="openApprovalCenter"
+          >
+            <el-icon :size="17"><Stamp /></el-icon>
+          </button>
+        </el-badge>
 
         <el-badge
           :value="unreadBadge"
@@ -588,8 +626,10 @@ watch(
   transition: background 0.15s;
 }
 
-.notice-button:hover {
-  background: rgb(255 255 255 / 22%);
+.notice-button:hover,
+.notice-button.is-active {
+  border-color: rgb(255 255 255 / 52%);
+  background: rgb(255 255 255 / 26%);
 }
 
 .notice-head {
