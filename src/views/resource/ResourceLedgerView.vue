@@ -51,7 +51,6 @@ import {
   saveVehicle,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
-import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -370,7 +369,6 @@ watch(
     companyDialog.value = false
     vehicleDialog.value = false
     driverDialog.value = false
-    historyVisible.value = false
     editingApproved.value = false
     void reload()
   },
@@ -691,20 +689,6 @@ async function auditRow(type: string, id: number, approved: boolean) {
   } catch {
     /* request 层提示 */
   }
-}
-
-// ------------------------------------------------------------------ 审批留痕（7 类台账共用）
-const historyVisible = ref(false)
-const historyBizType = ref('')
-const historyBizId = ref<number>()
-const historyTitle = ref('审批留痕')
-
-function openLedgerHistory(type: string, id: number, name?: string) {
-  if (!id) return
-  historyBizType.value = `RESOURCE_${type.toUpperCase()}`
-  historyBizId.value = id
-  historyTitle.value = `${name || '台账'} · 审批留痕`
-  historyVisible.value = true
 }
 
 async function exportOrgs() {
@@ -1532,7 +1516,7 @@ function vehicleStatusLabel(status: string) {
                 {{ row.duties || '—' }}<span class="muted">｜{{ row.coverage || '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="审核" width="120" align="center" fixed="right">
+            <el-table-column label="审核" width="100" align="center" fixed="right">
               <template #default="{ row }">
                 <el-tooltip
                   :disabled="!(row.auditStatus === 'REJECTED' && row.auditRemark)"
@@ -1541,14 +1525,6 @@ function vehicleStatusLabel(status: string) {
                 >
                   <AppStatusTag :status="auditLabel(row.auditStatus)" />
                 </el-tooltip>
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  class="history-link"
-                  @click="openLedgerHistory('org', row.emergencyOrgId, row.orgName)"
-                  >留痕</el-button
-                >
                 <div v-if="row.auditStatus === 'REJECTED' && row.auditRemark" class="muted remark-line">
                   {{ row.auditRemark }}
                 </div>
@@ -1644,7 +1620,7 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column prop="location" label="驻地" min-width="170" show-overflow-tooltip />
                 <el-table-column prop="peopleCount" label="规模" width="70" align="center" />
                 <el-table-column prop="eventTypes" label="处置事件" min-width="180" show-overflow-tooltip />
-                <el-table-column label="审核" width="120" align="center">
+                <el-table-column label="审核" width="100" align="center">
                   <template #default="{ row }">
                     <el-tooltip
                       :disabled="!(row.auditStatus === 'REJECTED' && row.auditRemark)"
@@ -1653,14 +1629,6 @@ function vehicleStatusLabel(status: string) {
                     >
                       <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                     </el-tooltip>
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      class="history-link"
-                      @click="openLedgerHistory('team', row.teamId, row.teamName)"
-                      >留痕</el-button
-                    >
                     <div v-if="row.auditStatus === 'REJECTED' && row.auditRemark" class="muted remark-line">
                       {{ row.auditRemark }}
                     </div>
@@ -1752,7 +1720,7 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column label="离岗截止" width="110" align="center">
                   <template #default="{ row }">{{ row.leaveEndDate || '—' }}</template>
                 </el-table-column>
-                <el-table-column label="审核" width="120" align="center">
+                <el-table-column label="审核" width="100" align="center">
                   <template #default="{ row }">
                     <el-tooltip
                       :disabled="!(row.auditStatus === 'REJECTED' && row.auditRemark)"
@@ -1761,14 +1729,6 @@ function vehicleStatusLabel(status: string) {
                     >
                       <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                     </el-tooltip>
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      class="history-link"
-                      @click="openLedgerHistory('staff', row.staffId, row.staffName)"
-                      >留痕</el-button
-                    >
                     <div v-if="row.auditStatus === 'REJECTED' && row.auditRemark" class="muted remark-line">
                       {{ row.auditRemark }}
                     </div>
@@ -1882,7 +1842,7 @@ function vehicleStatusLabel(status: string) {
             <el-table-column prop="field" label="专业领域" width="150" />
             <el-table-column prop="specialties" label="专业特长" min-width="200" show-overflow-tooltip />
             <el-table-column prop="phone" label="联系方式" width="130" />
-            <el-table-column label="审核" width="120" align="center">
+            <el-table-column label="审核" width="100" align="center">
               <template #default="{ row }">
                 <el-tooltip
                   :disabled="!(row.auditStatus === 'REJECTED' && row.auditRemark)"
@@ -1891,14 +1851,6 @@ function vehicleStatusLabel(status: string) {
                 >
                   <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                 </el-tooltip>
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  class="history-link"
-                  @click="openLedgerHistory('expert', row.expertId, row.expertName)"
-                  >留痕</el-button
-                >
                 <div v-if="row.auditStatus === 'REJECTED' && row.auditRemark" class="muted remark-line">
                   {{ row.auditRemark }}
                 </div>
@@ -1960,7 +1912,7 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column prop="phone" label="联系电话" width="140" />
                 <el-table-column prop="vehicleCount" label="车辆" width="70" align="center" />
                 <el-table-column prop="driverCount" label="驾驶员" width="80" align="center" />
-                <el-table-column label="审核" width="120" align="center">
+                <el-table-column label="审核" width="100" align="center">
                   <template #default="{ row }">
                     <el-tooltip
                       :disabled="!(row.auditStatus === 'REJECTED' && row.auditNote)"
@@ -1969,14 +1921,6 @@ function vehicleStatusLabel(status: string) {
                     >
                       <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                     </el-tooltip>
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      class="history-link"
-                      @click="openLedgerHistory('company', row.companyId, row.companyName)"
-                      >留痕</el-button
-                    >
                     <div v-if="row.auditStatus === 'REJECTED' && row.auditNote" class="muted remark-line">
                       {{ row.auditNote }}
                     </div>
@@ -2021,7 +1965,7 @@ function vehicleStatusLabel(status: string) {
                   <template #default="{ row }">{{ vehicleStatusLabel(row.vehicleStatus) }}</template>
                 </el-table-column>
                 <el-table-column prop="location" label="当前位置" min-width="160" show-overflow-tooltip />
-                <el-table-column label="审核" width="120" align="center">
+                <el-table-column label="审核" width="100" align="center">
                   <template #default="{ row }">
                     <el-tooltip
                       :disabled="!(row.auditStatus === 'REJECTED' && row.auditRemark)"
@@ -2030,14 +1974,6 @@ function vehicleStatusLabel(status: string) {
                     >
                       <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                     </el-tooltip>
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      class="history-link"
-                      @click="openLedgerHistory('vehicle', row.vehicleId, row.plate)"
-                      >留痕</el-button
-                    >
                     <div v-if="row.auditStatus === 'REJECTED' && row.auditRemark" class="muted remark-line">
                       {{ row.auditRemark }}
                     </div>
@@ -2080,7 +2016,7 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column prop="skillType" label="技能分类" width="120" />
                 <el-table-column prop="licenseExpire" label="驾驶证有效期" width="130" />
                 <el-table-column prop="trips" label="出勤" width="70" align="center" />
-                <el-table-column label="审核" width="120" align="center">
+                <el-table-column label="审核" width="100" align="center">
                   <template #default="{ row }">
                     <el-tooltip
                       :disabled="!(row.auditStatus === 'REJECTED' && row.auditRemark)"
@@ -2089,14 +2025,6 @@ function vehicleStatusLabel(status: string) {
                     >
                       <el-tag :type="auditTag(row.auditStatus)" size="small">{{ auditLabel(row.auditStatus) }}</el-tag>
                     </el-tooltip>
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      class="history-link"
-                      @click="openLedgerHistory('driver', row.driverId, row.driverName)"
-                      >留痕</el-button
-                    >
                     <div v-if="row.auditStatus === 'REJECTED' && row.auditRemark" class="muted remark-line">
                       {{ row.auditRemark }}
                     </div>
@@ -2837,14 +2765,6 @@ function vehicleStatusLabel(status: string) {
         <el-button type="primary" :loading="submitting" @click="submitDriver">保存</el-button>
       </template>
     </el-dialog>
-
-    <el-drawer v-model="historyVisible" :title="historyTitle" size="var(--drawer-sm)">
-      <AppApprovalHistory
-        :biz-type="historyBizType"
-        :biz-id="historyBizId"
-        empty-text="暂无审批留痕"
-      />
-    </el-drawer>
   </section>
 </template>
 
@@ -2889,12 +2809,8 @@ function vehicleStatusLabel(status: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 108px;
+  max-width: 88px;
   margin-top: 2px;
-}
-
-.history-link {
-  margin-left: 2px;
 }
 
 /* 锁高工作区：外层零滚动，页签内容区内部滚动 */
