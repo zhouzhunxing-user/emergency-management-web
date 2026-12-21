@@ -888,6 +888,12 @@ function isExternalManaged(record: DutyRecord) {
   return ['CUSTOMER', 'TRANSFER', 'ASSURANCE'].includes(record.source || '')
 }
 
+/** 外置业务镜像仅在未闭环且可写视图下才提示「前往办理」；已办结/已归档仅通过详情「查看原始来源」追溯 */
+function canGoExternalHandle(record: DutyRecord) {
+  if (!isExternalManaged(record) || authStore.readOnly) return false
+  return record.recordStatus !== 'COMPLETED' && record.recordStatus !== 'ARCHIVED'
+}
+
 /** 根据时间邻近度（±24h）与路段/地点/标题关键词判断是否疑似与外部事件为同一事件 */
 function isSuspectedDuplicateEvent(event: PlanEvent, record: DutyRecord | null | undefined) {
   if (!record) return false
@@ -1290,7 +1296,7 @@ function formatFileSize(size: number) {
               <div class="ev-ops" @click.stop>
                 <button type="button" class="link" @click="openDetail(record.recordId)">查看</button>
                 <button
-                  v-if="isExternalManaged(record)"
+                  v-if="canGoExternalHandle(record)"
                   type="button"
                   class="link warn"
                   @click="openSource(record)"
@@ -1659,7 +1665,7 @@ function formatFileSize(size: number) {
             >归档</el-button
           >
           <el-button
-            v-if="isExternalManaged(detailRecord)"
+            v-if="canGoExternalHandle(detailRecord)"
             type="primary"
             @click="openSource(detailRecord)"
             >前往原模块办理</el-button
