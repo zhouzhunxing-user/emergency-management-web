@@ -97,7 +97,7 @@ function mountWarehouseOptions(currentWarehouseId?: number | null) {
     .filter((item) => item.orgId === currentOrgId.value && item.status === 1)
     .map((item) => ({
       value: item.warehouseId,
-      label: item.longitude !== null && item.latitude !== null
+      label: item.longitude != null && item.latitude != null
         ? item.warehouseName
         : `${item.warehouseName} · 未标坐标`,
       disabled: false,

@@ -327,7 +327,7 @@ function iotTag(status: string) {
       <div class="res-map-stage">
         <ResourceMap
           ref="mapRef"
-          :warehouses="distribution.warehouses"
+          :warehouses="visibleWarehouses"
           :active-layer="activeLayer"
           :active-warehouse-id="selectedWarehouse?.warehouseId ?? null"
           @select="openWarehouse"

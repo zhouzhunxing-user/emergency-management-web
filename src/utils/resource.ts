@@ -31,3 +31,40 @@ export function warehouseLayerSummary(hub: WarehouseMapHub, layer: string) {
 function layerLabel(layer: WarehouseSingleLayer) {
   return { material: '物资', org: '应急机构', team: '救援队伍', vehicle: '应急运力', expert: '应急专家' }[layer]
 }
+
+/** 坐标归一：非有限数值统一转 null */
+export function normalizeCoord(value?: number | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+/** 仓库坐标展示：缺失或非法返回空串，合法返回 6 位小数「经度, 纬度」 */
+export function formatWarehouseCoord(lng?: number | null, lat?: number | null): string {
+  if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return ''
+  return `${lng.toFixed(6)}, ${lat.toFixed(6)}`
+}
+
+export type WarehouseCoordPairResult =
+  | { ok: true; longitude: number | null; latitude: number | null }
+  | { ok: false; message: string }
+
+/**
+ * 仓库坐标成对校验：经纬度要么同时为空，要么同时非空且在合法范围内。
+ */
+export function validateWarehouseCoordPair(
+  lng?: number | null,
+  lat?: number | null,
+): WarehouseCoordPairResult {
+  const longitude = normalizeCoord(lng)
+  const latitude = normalizeCoord(lat)
+  if ((longitude === null) !== (latitude === null)) {
+    return { ok: false, message: '经纬度须成对填写' }
+  }
+  if (
+    longitude !== null &&
+    latitude !== null &&
+    (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90)
+  ) {
+    return { ok: false, message: '经度须在 -180~180、纬度须在 -90~90 之间' }
+  }
+  return { ok: true, longitude, latitude }
+}

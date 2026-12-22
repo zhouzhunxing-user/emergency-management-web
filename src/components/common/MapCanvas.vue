@@ -450,9 +450,8 @@ function initMap(el: HTMLDivElement) {
 
   leaflet.control.scale({ position: 'bottomright', metric: true, imperial: false }).addTo(map)
 
-  // 选点模式：点击地图回传坐标，光标为十字准星
+  // 选点模式：点击地图回传坐标，光标由 is-picking 样式统一为十字准星
   map.on('click', onMapPick)
-  syncPickCursor()
   map.on('zoomend', updateCountyVisibility)
   updateCountyVisibility()
 }
@@ -465,18 +464,6 @@ function onMapPick(event: any) {
     lat: Number(Number(event.latlng.lat).toFixed(6)),
   })
 }
-
-/** 选点模式光标：十字准星，关闭时恢复默认 */
-function syncPickCursor() {
-  const el = container.value
-  if (!el) return
-  el.style.cursor = props.pickCoordinate ? 'crosshair' : ''
-}
-
-watch(
-  () => props.pickCoordinate,
-  () => syncPickCursor(),
-)
 
 function createPane(name: string, zIndex: number, className: string) {
   const pane = map.createPane(name)
@@ -850,7 +837,11 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 </script>
 
 <template>
-  <div ref="stage" class="map-canvas" :class="[`is-${theme}`, { 'is-fullscreen': fullscreen }]">
+  <div
+    ref="stage"
+    class="map-canvas"
+    :class="[`is-${theme}`, { 'is-fullscreen': fullscreen, 'is-picking': pickCoordinate }]"
+  >
     <div ref="container" class="map-canvas__viewport" :style="{ height }" />
     <div v-if="customControls && ready" class="map-canvas__controls">
       <button type="button" title="放大" aria-label="放大" @click="zoomIn">
@@ -896,6 +887,12 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   width: 100%;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* 选点模式：容器与省内可交互图形（地市多边形等）统一保持十字准星 */
+.map-canvas.is-picking,
+.map-canvas.is-picking :deep(.leaflet-interactive) {
+  cursor: crosshair;
 }
 
 .map-canvas.is-light .map-canvas__viewport {

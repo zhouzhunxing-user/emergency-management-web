@@ -63,6 +63,7 @@ import type {
 } from '@/types/resource'
 import type { TransferSupplyOption } from '@/api/resource'
 import { downloadBlob } from '@/utils/download'
+import { formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
 import { getUserOptions } from '@/api/system'
 import type { UserOption } from '@/types/system'
 import { useDictOptions } from '@/composables/useDictOptions'
@@ -300,32 +301,14 @@ function clearWarehouseCoord() {
   warehouseForm.latitude = null
 }
 
-function normalizeCoord(value?: number | null) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function coordText(row: ResourceWarehouse) {
-  if (row.longitude === null || row.latitude === null) return ''
-  return `${Number(row.longitude).toFixed(6)}, ${Number(row.latitude).toFixed(6)}`
-}
-
 async function submitWarehouse() {
   if (!warehouseForm.warehouseName?.trim()) {
     ElMessage.warning('请填写仓库名称')
     return
   }
-  const longitude = normalizeCoord(warehouseForm.longitude)
-  const latitude = normalizeCoord(warehouseForm.latitude)
-  if ((longitude === null) !== (latitude === null)) {
-    ElMessage.warning('经纬度须成对填写')
-    return
-  }
-  if (
-    longitude !== null &&
-    latitude !== null &&
-    (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90)
-  ) {
-    ElMessage.warning('经度须在 -180~180、纬度须在 -90~90 之间')
+  const coordinate = validateWarehouseCoordPair(warehouseForm.longitude, warehouseForm.latitude)
+  if (!coordinate.ok) {
+    ElMessage.warning(coordinate.message)
     return
   }
   submitting.value = true
@@ -333,8 +316,8 @@ async function submitWarehouse() {
     await saveWarehouse({
       ...warehouseForm,
       warehouseName: warehouseForm.warehouseName.trim(),
-      longitude,
-      latitude,
+      longitude: coordinate.longitude,
+      latitude: coordinate.latitude,
     })
     ElMessage.success(warehouseForm.warehouseId ? '仓库已更新' : '仓库已新增')
     warehouseDialog.value = false
@@ -2130,7 +2113,9 @@ function canCancelTransfer(row: ResourceTransfer) {
             <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
             <el-table-column label="坐标" width="170" align="center">
               <template #default="{ row }">
-                <span v-if="coordText(row)" class="coord-text">{{ coordText(row) }}</span>
+                <span v-if="formatWarehouseCoord(row.longitude, row.latitude)" class="coord-text">{{
+                  formatWarehouseCoord(row.longitude, row.latitude)
+                }}</span>
                 <span v-else class="muted">未标注</span>
               </template>
             </el-table-column>

@@ -17,6 +17,7 @@ import {
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
+import { formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
 import type {
   ResourceCategory,
   ResourceSetting,
@@ -187,37 +188,23 @@ function clearWarehouseCoord() {
   warehouseForm.latitude = null
 }
 
-function normalizeCoord(value?: number | null) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function coordText(row: ResourceWarehouse) {
-  if (row.longitude === null || row.latitude === null) return ''
-  return `${Number(row.longitude).toFixed(6)}, ${Number(row.latitude).toFixed(6)}`
-}
-
 async function submitWarehouse() {
   if (!warehouseForm.warehouseName?.trim()) {
     ElMessage.warning('请填写仓库名称')
     return
   }
-  const longitude = normalizeCoord(warehouseForm.longitude)
-  const latitude = normalizeCoord(warehouseForm.latitude)
-  if ((longitude === null) !== (latitude === null)) {
-    ElMessage.warning('经纬度须成对填写')
-    return
-  }
-  if (
-    longitude !== null &&
-    latitude !== null &&
-    (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90)
-  ) {
-    ElMessage.warning('经度须在 -180~180、纬度须在 -90~90 之间')
+  const coordinate = validateWarehouseCoordPair(warehouseForm.longitude, warehouseForm.latitude)
+  if (!coordinate.ok) {
+    ElMessage.warning(coordinate.message)
     return
   }
   submitting.value = true
   try {
-    await saveWarehouse({ ...warehouseForm, longitude, latitude })
+    await saveWarehouse({
+      ...warehouseForm,
+      longitude: coordinate.longitude,
+      latitude: coordinate.latitude,
+    })
     ElMessage.success('仓库已保存')
     warehouseDialog.value = false
     await load()
@@ -370,7 +357,9 @@ defineExpose({ load })
         <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
         <el-table-column label="坐标" width="170" align="center">
           <template #default="{ row }">
-            <span v-if="coordText(row)" class="coord-text">{{ coordText(row) }}</span>
+            <span v-if="formatWarehouseCoord(row.longitude, row.latitude)" class="coord-text">{{
+              formatWarehouseCoord(row.longitude, row.latitude)
+            }}</span>
             <span v-else class="muted">未标注</span>
           </template>
         </el-table-column>

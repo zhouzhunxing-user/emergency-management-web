@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Delete, Location } from '@element-plus/icons-vue'
 import MapCanvas from '@/components/common/MapCanvas.vue'
+import { formatWarehouseCoord, normalizeCoord } from '@/utils/resource'
 import type { BaseMapMarker } from '@/types/visualization'
 
 /**
@@ -47,7 +48,7 @@ const markers = computed<BaseMapMarker[]>(() => {
       html:
         '<span class="wcp-pin"><span class="wcp-pin__dot">仓</span></span>',
       label: props.warehouseName || '仓库坐标',
-      sub: `${formatCoord(previewLng.value)}, ${formatCoord(previewLat.value)}`,
+      sub: formatWarehouseCoord(previewLng.value, previewLat.value),
     },
   ]
 })
@@ -91,14 +92,6 @@ function clearPick() {
   visible.value = false
 }
 
-function normalizeCoord(value?: number | null) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function formatCoord(value: number | null) {
-  return value === null ? '—' : value.toFixed(6)
-}
-
 defineExpose({ confirmPick })
 </script>
 
@@ -125,7 +118,7 @@ defineExpose({ confirmPick })
     <div class="wcp-hint">
       <el-icon><Location /></el-icon>
       <span v-if="hasPreview" class="wcp-coord">
-        经度 {{ formatCoord(previewLng) }} ｜ 纬度 {{ formatCoord(previewLat) }}
+        经度 / 纬度 {{ formatWarehouseCoord(previewLng, previewLat) }}
       </span>
       <span v-else class="wcp-coord is-empty">点击地图任意位置拾取仓库坐标</span>
     </div>
