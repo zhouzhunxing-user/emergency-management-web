@@ -32,6 +32,8 @@ const props = withDefaults(
     customControls?: boolean
     /** 适配浮层留白：[上, 右, 下, 左] */
     fitPadding?: [number, number, number, number]
+    /** 选点模式：十字准星并回调点击坐标 */
+    pickCoordinate?: boolean
   }>(),
   {
     markers: () => [],
@@ -46,12 +48,14 @@ const props = withDefaults(
     heatPoints: () => [],
     customControls: true,
     fitPadding: () => [24, 24, 24, 24],
+    pickCoordinate: false,
   },
 )
 
 const emit = defineEmits<{
   select: [marker: BaseMapMarker]
   'select-city': [city: string]
+  pick: [coords: { lng: number; lat: number }]
 }>()
 
 const stage = ref<HTMLDivElement | null>(null)
@@ -266,6 +270,7 @@ onBeforeUnmount(() => {
   }
   resizeObserver?.disconnect()
   resizeObserver = null
+  map?.off('click', onMapPick)
   map?.remove()
   map = null
   cityLayers.clear()
@@ -445,9 +450,33 @@ function initMap(el: HTMLDivElement) {
 
   leaflet.control.scale({ position: 'bottomright', metric: true, imperial: false }).addTo(map)
 
+  // 选点模式：点击地图回传坐标，光标为十字准星
+  map.on('click', onMapPick)
+  syncPickCursor()
   map.on('zoomend', updateCountyVisibility)
   updateCountyVisibility()
 }
+
+/** 地图点击选点回调：经纬度保留 6 位小数 */
+function onMapPick(event: any) {
+  if (!props.pickCoordinate || !event?.latlng) return
+  emit('pick', {
+    lng: Number(Number(event.latlng.lng).toFixed(6)),
+    lat: Number(Number(event.latlng.lat).toFixed(6)),
+  })
+}
+
+/** 选点模式光标：十字准星，关闭时恢复默认 */
+function syncPickCursor() {
+  const el = container.value
+  if (!el) return
+  el.style.cursor = props.pickCoordinate ? 'crosshair' : ''
+}
+
+watch(
+  () => props.pickCoordinate,
+  () => syncPickCursor(),
+)
 
 function createPane(name: string, zIndex: number, className: string) {
   const pane = map.createPane(name)

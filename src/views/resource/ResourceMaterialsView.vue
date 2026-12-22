@@ -3,7 +3,7 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Location, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import {
   approveTransfer,
   auditStockCheck,
@@ -50,6 +50,7 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import ResourceAttachmentDrawer from './ResourceAttachmentDrawer.vue'
+import WarehouseCoordPicker from './WarehouseCoordPicker.vue'
 import type {
   ResourceCategory,
   ResourceMaterial,
@@ -267,6 +268,7 @@ function onWarehouseManagerChange(name: string) {
 // ------------------------------------------------------------------ 仓库与分类就地维护
 const warehouseDialog = ref(false)
 const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
+const coordPickerVisible = ref(false)
 const categoryDialog = ref(false)
 const categoryForm = reactive<Partial<ResourceCategory>>({})
 
@@ -278,8 +280,8 @@ function openWarehouse(row?: ResourceWarehouse) {
     address: row?.address || '',
     manager: row?.manager || '',
     phone: row?.phone || '',
-    longitude: row?.longitude ?? undefined,
-    latitude: row?.latitude ?? undefined,
+    longitude: row?.longitude ?? null,
+    latitude: row?.latitude ?? null,
     area: row?.area ?? undefined,
     usedArea: row?.usedArea ?? undefined,
     status: row?.status ?? 1,
@@ -287,14 +289,53 @@ function openWarehouse(row?: ResourceWarehouse) {
   warehouseDialog.value = true
 }
 
+/** 地图选点回传：确认坐标写入表单，清空则同步置空 */
+function onWarehouseCoordConfirm(coords: { lng: number | null; lat: number | null }) {
+  warehouseForm.longitude = coords.lng
+  warehouseForm.latitude = coords.lat
+}
+
+function clearWarehouseCoord() {
+  warehouseForm.longitude = null
+  warehouseForm.latitude = null
+}
+
+function normalizeCoord(value?: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function coordText(row: ResourceWarehouse) {
+  if (row.longitude === null || row.latitude === null) return ''
+  return `${Number(row.longitude).toFixed(6)}, ${Number(row.latitude).toFixed(6)}`
+}
+
 async function submitWarehouse() {
   if (!warehouseForm.warehouseName?.trim()) {
     ElMessage.warning('请填写仓库名称')
     return
   }
+  const longitude = normalizeCoord(warehouseForm.longitude)
+  const latitude = normalizeCoord(warehouseForm.latitude)
+  if ((longitude === null) !== (latitude === null)) {
+    ElMessage.warning('经纬度须成对填写')
+    return
+  }
+  if (
+    longitude !== null &&
+    latitude !== null &&
+    (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90)
+  ) {
+    ElMessage.warning('经度须在 -180~180、纬度须在 -90~90 之间')
+    return
+  }
   submitting.value = true
   try {
-    await saveWarehouse({ ...warehouseForm, warehouseName: warehouseForm.warehouseName.trim() })
+    await saveWarehouse({
+      ...warehouseForm,
+      warehouseName: warehouseForm.warehouseName.trim(),
+      longitude,
+      latitude,
+    })
     ElMessage.success(warehouseForm.warehouseId ? '仓库已更新' : '仓库已新增')
     warehouseDialog.value = false
     await loadBase()
@@ -2087,6 +2128,12 @@ function canCancelTransfer(row: ResourceTransfer) {
             <el-table-column prop="warehouseName" label="仓库" min-width="180" />
             <el-table-column prop="warehouseType" label="类型" width="110" />
             <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
+            <el-table-column label="坐标" width="170" align="center">
+              <template #default="{ row }">
+                <span v-if="coordText(row)" class="coord-text">{{ coordText(row) }}</span>
+                <span v-else class="muted">未标注</span>
+              </template>
+            </el-table-column>
             <el-table-column label="物联网" width="90" align="center">
               <template #default="{ row }">
                 <el-tag
@@ -3030,6 +3077,41 @@ function canCancelTransfer(row: ResourceTransfer) {
         <el-form-item label="地址">
           <el-input v-model="warehouseForm.address" maxlength="200" />
         </el-form-item>
+        <el-form-item label="坐标（仓库为唯一地图锚点，经纬度须成对填写）">
+          <el-row :gutter="12" class="coord-row">
+            <el-col :span="11">
+              <el-input-number
+                v-model="warehouseForm.longitude"
+                :min="-180"
+                :max="180"
+                :precision="6"
+                :step="0.001"
+                :controls="false"
+                placeholder="经度 如 114.514860"
+                class="coord-input"
+              />
+            </el-col>
+            <el-col :span="11">
+              <el-input-number
+                v-model="warehouseForm.latitude"
+                :min="-90"
+                :max="90"
+                :precision="6"
+                :step="0.001"
+                :controls="false"
+                placeholder="纬度 如 38.042307"
+                class="coord-input"
+              />
+            </el-col>
+            <el-col :span="2">
+              <el-button link type="primary" @click="clearWarehouseCoord">清空</el-button>
+            </el-col>
+          </el-row>
+          <div class="coord-actions">
+            <el-button size="small" :icon="Location" @click="coordPickerVisible = true">地图选点</el-button>
+            <span class="muted">未标注坐标的仓库不上图，仅计入未上图统计</span>
+          </div>
+        </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="warehouseForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" />
         </el-form-item>
@@ -3039,6 +3121,14 @@ function canCancelTransfer(row: ResourceTransfer) {
         <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
       </template>
     </el-dialog>
+
+    <WarehouseCoordPicker
+      v-model="coordPickerVisible"
+      :lng="warehouseForm.longitude ?? null"
+      :lat="warehouseForm.latitude ?? null"
+      :warehouse-name="warehouseForm.warehouseName"
+      @confirm="onWarehouseCoordConfirm"
+    />
 
     <!-- 分类就地维护 -->
     <el-dialog
@@ -3150,6 +3240,24 @@ function canCancelTransfer(row: ResourceTransfer) {
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.coord-text {
+  color: var(--ink-3);
+  font-family: var(--num-font);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.coord-row {
+  width: 100%;
+}
+.coord-input {
+  width: 100%;
+}
+.coord-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
 }
 .audit-target {
   margin: 0 0 12px;

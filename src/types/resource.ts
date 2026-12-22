@@ -155,6 +155,10 @@ export interface ResourceStockCheckItem {
 export interface EmergencyOrg {
   emergencyOrgId: number
   orgId: number
+  /** 挂载仓库ID：资源总览地图的唯一空间坐标锚点 */
+  warehouseId?: number | null
+  /** 挂载仓库名称（列表回填） */
+  warehouseName?: string | null
   orgName: string
   orgType: string
   creditCode: string | null
@@ -189,6 +193,10 @@ export interface EmergencyOrgLink {
 export interface RescueTeam {
   teamId: number
   orgId: number
+  /** 挂载仓库ID：资源总览地图的唯一空间坐标锚点 */
+  warehouseId?: number | null
+  /** 挂载仓库名称（列表回填） */
+  warehouseName?: string | null
   teamName: string
   teamType: string
   peopleCount: number
@@ -263,6 +271,10 @@ export interface RescueTask {
 export interface EmergencyExpert {
   expertId: number
   orgId: number
+  /** 挂载仓库ID：资源总览地图的唯一空间坐标锚点 */
+  warehouseId?: number | null
+  /** 挂载仓库名称（列表回填） */
+  warehouseName?: string | null
   expertName: string
   unit: string | null
   birthMonth: string | null
@@ -299,6 +311,10 @@ export interface TransportCompany {
 export interface TransportVehicle {
   vehicleId: number
   orgId: number
+  /** 挂载仓库ID：资源总览地图的唯一空间坐标锚点 */
+  warehouseId?: number | null
+  /** 挂载仓库名称（列表回填） */
+  warehouseName?: string | null
   plate: string
   vehicleType: string
   capacity: string | null
@@ -442,15 +458,126 @@ export interface ResourceTemplate {
   enabled: number
 }
 
-export interface ResourceMapPoint {
-  layer: 'material' | 'warehouse' | 'org' | 'team' | 'vehicle' | 'expert'
+/** 仓库五类挂载资源计数 */
+export interface WarehouseResourceCounts {
+  material: number
+  materialWarn: number
+  org: number
+  team: number
+  vehicle: number
+  expert: number
+  /** 五类挂载资源合计 */
+  total: number
+}
+
+export interface WarehouseMaterialItem {
   id: number
   name: string
-  sub: string
+  categoryName: string | null
+  spec: string | null
+  quantity: number | null
+  warnThreshold: number | null
+  unit: string | null
+  location: string | null
+  warn: boolean
+}
+
+export interface WarehouseOrgItem {
+  id: number
+  name: string
+  type: string | null
+  leader: string | null
+  phone: string | null
+  staffCount: number | null
+}
+
+export interface WarehouseTeamItem {
+  id: number
+  name: string
+  type: string | null
+  leader: string | null
+  phone: string | null
+  peopleCount: number | null
+  status: string | null
+  location: string | null
+}
+
+export interface WarehouseVehicleItem {
+  id: number
+  plate: string
+  type: string | null
+  capacity: string | null
+  driver: string | null
+  status: string | null
+  location: string | null
+}
+
+export interface WarehouseExpertItem {
+  id: number
+  name: string
+  unit: string | null
+  title: string | null
+  field: string | null
+  phone: string | null
+}
+
+/** 单仓库五类挂载资源明细 */
+export interface WarehouseResourceItems {
+  materials: WarehouseMaterialItem[]
+  orgs: WarehouseOrgItem[]
+  teams: WarehouseTeamItem[]
+  vehicles: WarehouseVehicleItem[]
+  experts: WarehouseExpertItem[]
+}
+
+/** 资源总览地图仓库聚合锚点 */
+export interface WarehouseMapHub {
+  warehouseId: number
+  warehouseName: string
+  warehouseType: string | null
+  orgId: number
+  orgName: string
+  address: string | null
+  manager: string | null
+  phone: string | null
+  iotStatus: string
+  iotStatusLabel: string
+  lastSync: string | null
   lng: number
   lat: number
-  count?: number | null
-  warn?: boolean
+  /** 仓库物联告警或仓内物资库存预警 */
+  warn: boolean
+  counts: WarehouseResourceCounts
+  items: WarehouseResourceItems
+}
+
+/** 图层合计：有坐标仓库数与已挂入仓库的五类资源条数 */
+export interface ResourceLayerTotals {
+  warehouse: number
+  material: number
+  org: number
+  team: number
+  vehicle: number
+  expert: number
+}
+
+/** 未上图统计：启用但无坐标的仓库数与未挂载/挂载失效的五类资源条数 */
+export interface ResourceUnmountedTotals {
+  warehouseWithoutCoord: number
+  material: number
+  org: number
+  team: number
+  vehicle: number
+  expert: number
+  /** 五类未上图资源合计，不含 warehouseWithoutCoord */
+  total: number
+}
+
+/** 资源总览地图聚合响应 */
+export interface ResourceDistributionResponse {
+  warehouses: WarehouseMapHub[]
+  layerTotals: ResourceLayerTotals
+  unmounted: ResourceUnmountedTotals
 }
 
 export interface ResourceSummary {

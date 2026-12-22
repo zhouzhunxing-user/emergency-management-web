@@ -10,8 +10,8 @@ import type {
   RescueTask,
   RescueTeam,
   ResourceCategory,
+  ResourceDistributionResponse,
   ResourceMaterial,
-  ResourceMapPoint,
   ResourceSetting,
   ResourceShareRecord,
   ResourceShareRule,
@@ -51,7 +51,7 @@ export function exportResourceOverview() {
 }
 
 export function getResourceDistribution() {
-  return request.get<ResourceMapPoint[]>('/emgResourceOverview/distribution')
+  return request.get<ResourceDistributionResponse>('/emgResourceOverview/distribution')
 }
 
 export function getResourceSetting() {

@@ -1,46 +1,95 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Aim, Box, Download, Plus, Refresh } from '@element-plus/icons-vue'
+import { Aim, Box, Download, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import { exportResourceOverview, getResourceDistribution, getResourceSummary, listMaterials } from '@/api/resource'
 import ResourceMap from './ResourceMap.vue'
 import { RESOURCE_LAYERS, resourceLayerStyle } from '@/config/resourceLayers'
+import { isWarehouseSingleLayer, warehouseLayerSummary, warehouseSummary } from '@/utils/resource'
+import type { WarehouseSingleLayer } from '@/utils/resource'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import type { ResourceMapPoint, ResourceMaterial, ResourceSummary } from '@/types/resource'
+import type {
+  ResourceDistributionResponse,
+  ResourceMaterial,
+  ResourceSummary,
+  WarehouseMapHub,
+} from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const loading = ref(false)
 const summary = ref<ResourceSummary>({ kpi: {}, todo: {}, categories: [], warehouses: [] })
-const distribution = ref<ResourceMapPoint[]>([])
+const distribution = ref<ResourceDistributionResponse>(emptyDistribution())
 const monthUseRows = ref<ResourceMaterial[]>([])
 const activeLayer = ref('')
 const mapRef = ref<InstanceType<typeof ResourceMap>>()
-const selectedPoint = ref<ResourceMapPoint>()
+const selectedWarehouse = ref<WarehouseMapHub>()
+const drawerVisible = ref(false)
+const drawerTab = ref<WarehouseSingleLayer>('material')
+const searchKeyword = ref('')
 const layers = RESOURCE_LAYERS
-const layerStyle = resourceLayerStyle
-const visiblePoints = computed(() =>
-  distribution.value.filter((point) => !activeLayer.value || point.layer === activeLayer.value),
-)
-const activePointKey = computed(() =>
-  selectedPoint.value ? `${selectedPoint.value.layer}-${selectedPoint.value.id}` : '',
-)
 
-function selectPoint(point: ResourceMapPoint) {
-  selectedPoint.value = point
-  mapRef.value?.focus(Number(point.lng), Number(point.lat))
+/** 空聚合结果：无数据时图层数字统一为 0 */
+function emptyDistribution(): ResourceDistributionResponse {
+  return {
+    warehouses: [],
+    layerTotals: { warehouse: 0, material: 0, org: 0, team: 0, vehicle: 0, expert: 0 },
+    unmounted: { warehouseWithoutCoord: 0, material: 0, org: 0, team: 0, vehicle: 0, expert: 0, total: 0 },
+  }
 }
 
 const canExport = computed(() => authStore.hasPermission('resource:overview:export'))
 const readOnly = computed(() => authStore.readOnly)
 const canMaterialList = computed(() => authStore.hasPermission('resource:material:list'))
+const canLedgerView = computed(() => authStore.hasPermission('resource:ledger:view'))
 const canCreateMaterial = computed(
   () => !readOnly.value && canMaterialList.value && authStore.hasPermission('resource:material:create'),
 )
+
+/** 已上图资源总数：五类挂入有坐标仓库的有效资源 */
+const mountedTotal = computed(() => {
+  const totals = distribution.value.layerTotals
+  return totals.material + totals.org + totals.team + totals.vehicle + totals.expert
+})
+
+/** 未上图提示总数：未标坐标仓库 + 未挂载或挂载失效资源 */
+const unmountedTotal = computed(
+  () => distribution.value.unmounted.total + distribution.value.unmounted.warehouseWithoutCoord,
+)
+
+const hasUnmounted = computed(
+  () => distribution.value.unmounted.total > 0 || distribution.value.unmounted.warehouseWithoutCoord > 0,
+)
+
+/** 搜索匹配：仓库名称或仓内挂载的资源名称 */
+function warehouseResourceNames(hub: WarehouseMapHub) {
+  return [
+    ...hub.items.materials.map((item) => item.name),
+    ...hub.items.orgs.map((item) => item.name),
+    ...hub.items.teams.map((item) => item.name),
+    ...hub.items.vehicles.map((item) => item.plate),
+    ...hub.items.experts.map((item) => item.name),
+  ]
+}
+
+const visibleWarehouses = computed(() => {
+  const layer = activeLayer.value
+  let rows = distribution.value.warehouses
+  if (isWarehouseSingleLayer(layer)) {
+    rows = rows.filter((item) => item.counts[layer] > 0)
+  }
+  const keyword = searchKeyword.value.trim()
+  if (!keyword) return rows
+  return rows.filter(
+    (item) => item.warehouseName.includes(keyword)
+      || warehouseResourceNames(item).some((name) => name.includes(keyword)),
+  )
+})
+
 const todoItems = computed(() => {
   const todo = summary.value.todo
   const companyPending = todo.companyPending || 0
@@ -161,14 +210,41 @@ const topUsage = computed(() => {
   }))
 })
 
+/** 图层按钮数字：全部图层与仓库图层取仓库锚点数，单图层取该类已上图条数 */
+function layerCount(key: string) {
+  const totals = distribution.value.layerTotals
+  if (!key || key === 'warehouse') return totals.warehouse
+  return isWarehouseSingleLayer(key) ? totals[key] : 0
+}
+
+function currentLayerStyle() {
+  return resourceLayerStyle(isWarehouseSingleLayer(activeLayer.value) ? activeLayer.value : 'warehouse')
+}
+
+function openWarehouse(hub: WarehouseMapHub) {
+  selectedWarehouse.value = hub
+  drawerTab.value = defaultTabOf(hub)
+  drawerVisible.value = true
+  mapRef.value?.focus(Number(hub.lng), Number(hub.lat))
+}
+
+/** 抽屉默认页签：单图层优先定位该类，否则取首个有数量的类型，全空回退物资 */
+function defaultTabOf(hub: WarehouseMapHub): WarehouseSingleLayer {
+  if (isWarehouseSingleLayer(activeLayer.value)) return activeLayer.value
+  const order: WarehouseSingleLayer[] = ['material', 'org', 'team', 'vehicle', 'expert']
+  return order.find((key) => hub.counts[key] > 0) || 'material'
+}
+
 onMounted(load)
 watch(
   () => authStore.scopeVersion,
   () => {
     summary.value = { kpi: {}, todo: {}, categories: [], warehouses: [] }
-    distribution.value = []
+    distribution.value = emptyDistribution()
     monthUseRows.value = []
-    selectedPoint.value = undefined
+    selectedWarehouse.value = undefined
+    drawerVisible.value = false
+    searchKeyword.value = ''
     void load()
   },
 )
@@ -176,12 +252,12 @@ watch(
 async function load() {
   loading.value = true
   try {
-    const [summaryData, points] = await Promise.all([getResourceSummary(), getResourceDistribution()])
+    const [summaryData, distributionData] = await Promise.all([getResourceSummary(), getResourceDistribution()])
     summary.value = summaryData
-    distribution.value = points
+    distribution.value = distributionData
   } catch {
     summary.value = { kpi: {}, todo: {}, categories: [], warehouses: [] }
-    distribution.value = []
+    distribution.value = emptyDistribution()
   } finally {
     loading.value = false
   }
@@ -201,10 +277,6 @@ async function loadMonthUse() {
   }
 }
 
-function layerCount(key: string) {
-  return distribution.value.filter((point) => point.layer === key).length
-}
-
 function go(path: string, query: Record<string, string | undefined>) {
   void router.push({ path, query })
 }
@@ -222,14 +294,17 @@ async function exportCsv() {
   }
 }
 
-function iotLabel(status: string) {
-  return { ONLINE: '已接入', ALARM: '告警', OFFLINE: '离线' }[status] || '未接入'
+function teamStatusLabel(status: string | null) {
+  return { ON_DUTY: '在岗', STANDBY: '备勤', TRAINING: '培训' }[status || ''] || status || '—'
+}
+
+function vehicleStatusLabel(status: string | null) {
+  return { AVAILABLE: '可用', IN_USE: '在用', REPAIR: '维修', DISABLED: '停用' }[status || ''] || status || '—'
 }
 
 function iotTag(status: string) {
   return status === 'ONLINE' ? 'success' : status === 'ALARM' ? 'warning' : 'info'
 }
-
 </script>
 
 <template>
@@ -252,24 +327,60 @@ function iotTag(status: string) {
       <div class="res-map-stage">
         <ResourceMap
           ref="mapRef"
-          :points="distribution"
+          :warehouses="distribution.warehouses"
           :active-layer="activeLayer"
-          :active-id="activePointKey"
-          @select="selectPoint"
+          :active-warehouse-id="selectedWarehouse?.warehouseId ?? null"
+          @select="openWarehouse"
         />
 
         <div class="res-topbar">
           <div class="res-topbar__title">
             <b>应急资源空间分布</b>
-            <span>河北省 · {{ visiblePoints.length }} 个点位 · 离线底图</span>
+            <span>
+              河北省 · {{ distribution.layerTotals.warehouse }} 个仓库点位 · 已上图资源 {{ mountedTotal }} 项
+            </span>
           </div>
-          <el-button size="small" :icon="Aim" @click="mapRef?.fit()">复位视野</el-button>
+          <div class="res-topbar__actions">
+            <el-popover v-if="hasUnmounted" placement="bottom-end" :width="292" trigger="click">
+              <template #reference>
+                <span class="res-unmounted">
+                  <el-icon><WarningFilled /></el-icon>
+                  另有 {{ unmountedTotal }} 项未上图
+                </span>
+              </template>
+              <div class="res-unmounted__panel">
+                <div class="res-unmounted__row">
+                  <span>未标坐标仓库</span>
+                  <b>{{ distribution.unmounted.warehouseWithoutCoord }} 个</b>
+                </div>
+                <div class="res-unmounted__row">
+                  <span>物资</span><b>{{ distribution.unmounted.material }} 项</b>
+                </div>
+                <div class="res-unmounted__row">
+                  <span>应急机构</span><b>{{ distribution.unmounted.org }} 项</b>
+                </div>
+                <div class="res-unmounted__row">
+                  <span>救援队伍</span><b>{{ distribution.unmounted.team }} 项</b>
+                </div>
+                <div class="res-unmounted__row">
+                  <span>应急运力</span><b>{{ distribution.unmounted.vehicle }} 项</b>
+                </div>
+                <div class="res-unmounted__row">
+                  <span>应急专家</span><b>{{ distribution.unmounted.expert }} 项</b>
+                </div>
+                <p class="res-unmounted__note">
+                  未绑定仓库、所属仓库停用或无坐标的资源不上图，请在物资装备或资源台账中补齐挂载仓库。
+                </p>
+              </div>
+            </el-popover>
+            <el-button size="small" :icon="Aim" @click="mapRef?.fit()">复位视野</el-button>
+          </div>
         </div>
 
         <div class="res-layers">
           <div class="res-layers__head">
             <span>资源图层</span>
-            <small>{{ visiblePoints.length }} 个点位</small>
+            <small>{{ visibleWarehouses.length }} 个仓库</small>
           </div>
           <button
             type="button"
@@ -279,7 +390,7 @@ function iotTag(status: string) {
           >
             <i class="res-layer-dot res-layer-dot--all" />
             <span class="res-layer-name">全部图层</span>
-            <em>{{ distribution.length }}</em>
+            <em>{{ layerCount('') }}</em>
           </button>
           <button
             v-for="layer in layers"
@@ -297,52 +408,34 @@ function iotTag(status: string) {
 
         <aside class="res-side">
           <div class="res-side__head">
-            <span>资源点位</span>
-            <em>{{ visiblePoints.length }}</em>
+            <span>仓库点位</span>
+            <em>{{ visibleWarehouses.length }}</em>
           </div>
-          <ul v-if="visiblePoints.length" class="res-list">
+          <el-input
+            v-model="searchKeyword"
+            class="res-side__search"
+            size="small"
+            clearable
+            :prefix-icon="Search"
+            placeholder="仓库名 / 资源名"
+          />
+          <ul v-if="visibleWarehouses.length" class="res-list">
             <li
-              v-for="point in visiblePoints"
-              :key="`${point.layer}-${point.id}`"
-              :class="{
-                'is-active':
-                  selectedPoint &&
-                  selectedPoint.layer === point.layer &&
-                  selectedPoint.id === point.id,
-              }"
-              @click="selectPoint(point)"
+              v-for="hub in visibleWarehouses"
+              :key="hub.warehouseId"
+              :class="{ 'is-active': selectedWarehouse?.warehouseId === hub.warehouseId }"
+              @click="openWarehouse(hub)"
             >
-              <i :style="{ background: layerStyle(point.layer).color }">{{
-                layerStyle(point.layer).char
-              }}</i>
+              <i :style="{ background: currentLayerStyle().color }">{{ currentLayerStyle().char }}</i>
               <div class="res-list__main">
-                <b>{{ point.name }}</b>
-                <span>{{ point.sub }}</span>
+                <b>{{ hub.warehouseName }}</b>
+                <span>{{ hub.orgName }} · {{ warehouseLayerSummary(hub, activeLayer) }}</span>
               </div>
-              <em v-if="point.warn" class="res-warn">预警</em>
+              <em v-if="hub.warn" class="res-warn">预警</em>
             </li>
           </ul>
-          <div v-else class="res-empty">当前图层暂无点位</div>
+          <div v-else class="res-empty">当前图层与搜索条件下暂无仓库</div>
         </aside>
-
-        <div v-if="selectedPoint" class="res-detail">
-          <div class="res-detail__main">
-            <i :style="{ background: layerStyle(selectedPoint.layer).color }">{{
-              layerStyle(selectedPoint.layer).char
-            }}</i>
-            <div>
-              <b>{{ selectedPoint.name }}</b>
-              <span>{{ selectedPoint.sub }}</span>
-            </div>
-          </div>
-          <div class="res-detail__foot">
-            <span class="res-tag">{{ layerStyle(selectedPoint.layer).label }}</span>
-            <span v-if="selectedPoint.warn" class="res-tag res-tag--warn">
-              {{ selectedPoint.layer === 'warehouse' ? '仓库告警' : '库存预警' }}
-            </span>
-            <el-button link type="primary" @click="selectedPoint = undefined">关闭</el-button>
-          </div>
-        </div>
 
         <div class="res-foot">离线底图 · 非实时坐标</div>
       </div>
@@ -411,7 +504,7 @@ function iotTag(status: string) {
         <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
         <el-table-column label="物联网" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="iotTag(row.iotStatus)" size="small">{{ iotLabel(row.iotStatus) }}</el-tag>
+            <el-tag :type="iotTag(row.iotStatus)" size="small">{{ row.iotStatusLabel }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="lastSync" label="最后同步" width="150" />
@@ -427,6 +520,144 @@ function iotTag(status: string) {
         物联状态与最近同步时间只由仓储物联接入更新，页面不可手工填写；未接入时状态为“未接入”，库存以手工录入或导入为准。
       </p>
     </section>
+
+    <el-drawer
+      v-model="drawerVisible"
+      :title="selectedWarehouse ? `${selectedWarehouse.warehouseName} · 仓库资源明细` : '仓库资源明细'"
+      size="var(--drawer-md)"
+      append-to-body
+    >
+      <template v-if="selectedWarehouse">
+        <el-descriptions :column="2" size="small" border class="w-drawer__profile">
+          <el-descriptions-item label="仓库类型">
+            {{ selectedWarehouse.warehouseType || '—' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="所属单位">{{ selectedWarehouse.orgName }}</el-descriptions-item>
+          <el-descriptions-item label="负责人 / 电话">
+            {{ selectedWarehouse.manager || '—' }} / {{ selectedWarehouse.phone || '—' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="物联状态">
+            <el-tag :type="iotTag(selectedWarehouse.iotStatus)" size="small">
+              {{ selectedWarehouse.iotStatusLabel }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="坐标">
+            {{ Number(selectedWarehouse.lng).toFixed(6) }}, {{ Number(selectedWarehouse.lat).toFixed(6) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="详细地址">
+            {{ selectedWarehouse.address || '—' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="挂载合计" :span="2">
+            {{ warehouseSummary(selectedWarehouse.counts) }}
+            <el-tag v-if="selectedWarehouse.warn" type="danger" size="small" effect="plain">预警</el-tag>
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <el-tabs v-model="drawerTab" class="w-drawer__tabs">
+          <el-tab-pane :label="`物资 ${selectedWarehouse.counts.material}`" name="material">
+            <el-table
+              v-if="selectedWarehouse.items.materials.length"
+              :data="selectedWarehouse.items.materials"
+              size="small"
+              row-key="id"
+            >
+              <el-table-column prop="name" label="物资名称" min-width="150" show-overflow-tooltip />
+              <el-table-column prop="categoryName" label="分类" width="110" />
+              <el-table-column prop="spec" label="规格" width="100" show-overflow-tooltip />
+              <el-table-column label="库存" width="96" align="right">
+                <template #default="{ row }">{{ row.quantity ?? '—' }} {{ row.unit || '' }}</template>
+              </el-table-column>
+              <el-table-column prop="location" label="货位" width="100" show-overflow-tooltip />
+              <el-table-column label="状态" width="80" align="center">
+                <template #default="{ row }">
+                  <el-tag v-if="row.warn" type="danger" size="small" effect="plain">预警</el-tag>
+                  <span v-else class="muted">正常</span>
+                </template>
+              </el-table-column>
+            </el-table>
+            <div v-else class="app-inline-empty">暂无挂载物资</div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="`应急机构 ${selectedWarehouse.counts.org}`" name="org">
+            <el-table
+              v-if="selectedWarehouse.items.orgs.length"
+              :data="selectedWarehouse.items.orgs"
+              size="small"
+              row-key="id"
+            >
+              <el-table-column prop="name" label="机构名称" min-width="170" show-overflow-tooltip />
+              <el-table-column prop="type" label="类型" width="110" />
+              <el-table-column prop="leader" label="负责人" width="100" />
+              <el-table-column prop="phone" label="联系电话" width="130" />
+              <el-table-column prop="staffCount" label="人员规模" width="90" align="center" />
+            </el-table>
+            <div v-else class="app-inline-empty">暂无挂载应急机构</div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="`救援队伍 ${selectedWarehouse.counts.team}`" name="team">
+            <el-table
+              v-if="selectedWarehouse.items.teams.length"
+              :data="selectedWarehouse.items.teams"
+              size="small"
+              row-key="id"
+            >
+              <el-table-column prop="name" label="队伍名称" min-width="160" show-overflow-tooltip />
+              <el-table-column prop="type" label="类型" width="100" />
+              <el-table-column prop="leader" label="队长" width="90" />
+              <el-table-column prop="phone" label="联系电话" width="130" />
+              <el-table-column prop="peopleCount" label="规模" width="70" align="center" />
+              <el-table-column label="状态" width="80" align="center">
+                <template #default="{ row }">{{ teamStatusLabel(row.status) }}</template>
+              </el-table-column>
+            </el-table>
+            <div v-else class="app-inline-empty">暂无挂载救援队伍</div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="`应急运力 ${selectedWarehouse.counts.vehicle}`" name="vehicle">
+            <el-table
+              v-if="selectedWarehouse.items.vehicles.length"
+              :data="selectedWarehouse.items.vehicles"
+              size="small"
+              row-key="id"
+            >
+              <el-table-column prop="plate" label="车牌" width="110" />
+              <el-table-column prop="type" label="车辆类型" min-width="140" show-overflow-tooltip />
+              <el-table-column prop="capacity" label="载重/能力" width="110" />
+              <el-table-column prop="driver" label="驾驶员" width="90" />
+              <el-table-column label="状态" width="80" align="center">
+                <template #default="{ row }">{{ vehicleStatusLabel(row.status) }}</template>
+              </el-table-column>
+              <el-table-column prop="location" label="当前位置" min-width="130" show-overflow-tooltip />
+            </el-table>
+            <div v-else class="app-inline-empty">暂无挂载应急运力</div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="`应急专家 ${selectedWarehouse.counts.expert}`" name="expert">
+            <el-table
+              v-if="selectedWarehouse.items.experts.length"
+              :data="selectedWarehouse.items.experts"
+              size="small"
+              row-key="id"
+            >
+              <el-table-column prop="name" label="姓名" width="100" />
+              <el-table-column prop="unit" label="所属单位" min-width="150" show-overflow-tooltip />
+              <el-table-column prop="title" label="职称" width="100" />
+              <el-table-column prop="field" label="专业领域" width="120" />
+              <el-table-column prop="phone" label="联系电话" width="130" />
+            </el-table>
+            <div v-else class="app-inline-empty">暂无挂载应急专家</div>
+          </el-tab-pane>
+        </el-tabs>
+      </template>
+
+      <template #footer>
+        <div class="w-drawer__foot">
+          <el-button v-if="canMaterialList" @click="go('/resource/materials', {})">前往物资装备</el-button>
+          <el-button v-if="canLedgerView" @click="go('/resource/ledger', {})">前往资源台账</el-button>
+          <el-button type="primary" @click="drawerVisible = false">关闭</el-button>
+        </div>
+      </template>
+    </el-drawer>
   </section>
 </template>
 
@@ -507,6 +738,51 @@ function iotTag(status: string) {
   color: var(--ink-4);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+.res-topbar__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.res-unmounted {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border: 1px solid #f6d9a8;
+  border-radius: 999px;
+  background: #fff8ec;
+  color: #a2650a;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.res-unmounted__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.res-unmounted__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.res-unmounted__row b {
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+}
+.res-unmounted__note {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line-3);
+  color: var(--ink-4);
+  font-size: 11px;
+  line-height: 1.5;
 }
 .res-layers {
   position: absolute;
@@ -621,6 +897,9 @@ function iotTag(status: string) {
   font-style: normal;
   font-weight: 400;
 }
+.res-side__search {
+  margin-bottom: 6px;
+}
 .res-list {
   display: flex;
   min-height: 0;
@@ -697,72 +976,6 @@ function iotTag(status: string) {
   font-size: 12px;
   text-align: center;
 }
-.res-detail {
-  position: absolute;
-  z-index: 513;
-  bottom: 14px;
-  left: 14px;
-  width: 240px;
-  padding: 10px 12px;
-  border: 1px solid rgb(229 234 242 / 90%);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 92%);
-  box-shadow: 0 12px 30px -18px rgb(15 23 42 / 40%);
-  backdrop-filter: blur(8px);
-}
-.res-detail__main {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.res-detail__main > i {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 700;
-}
-.res-detail__main b {
-  display: block;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-}
-.res-detail__main span {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink-4);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.res-detail__foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-3);
-}
-.res-tag {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--thead);
-  color: var(--ink-3);
-  font-size: 10.5px;
-}
-.res-tag--warn {
-  background: var(--danger-bg);
-  color: var(--danger);
-  font-weight: 600;
-}
-.res-detail__foot .el-button {
-  margin-left: auto;
-}
 .res-foot {
   position: absolute;
   z-index: 510;
@@ -776,6 +989,30 @@ function iotTag(status: string) {
   transform: translateX(-50%);
   backdrop-filter: blur(6px);
   pointer-events: none;
+}
+.w-drawer__profile {
+  margin-bottom: 6px;
+}
+.w-drawer__tabs :deep(.el-tabs__header) {
+  margin: 0 0 8px;
+}
+.w-drawer__tabs :deep(.el-tabs__item) {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  line-height: 34px;
+}
+.w-drawer__tabs :deep(.el-tabs__nav-wrap::after) {
+  height: 1px;
+}
+.w-drawer__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.muted {
+  color: var(--el-text-color-secondary);
 }
 @media (max-width: 1100px) {
   .res-map-stage {
@@ -867,9 +1104,6 @@ function iotTag(status: string) {
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.6;
-}
-.muted {
-  color: var(--el-text-color-secondary);
 }
 .usage-list {
   display: flex;

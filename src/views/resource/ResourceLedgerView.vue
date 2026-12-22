@@ -39,6 +39,7 @@ import {
   listRescueTeams,
   listStaffCerts,
   listVehicles,
+  listWarehouses,
   matchRescueStaff,
   saveCompany,
   saveDriver,
@@ -62,6 +63,7 @@ import type {
   RescueStaff,
   RescueTask,
   RescueTeam,
+  ResourceWarehouse,
   StaffCert,
   TransportCompany,
   TransportDriver,
@@ -78,6 +80,48 @@ const staffTab = ref<'team' | 'person' | 'task'>('person')
 const transportTab = ref<'company' | 'vehicle' | 'driver'>('company')
 const loading = ref(false)
 const submitting = ref(false)
+
+/** 全量仓库列表：挂载仓库下拉与列表回填使用，不受列表搜索与分页过滤影响 */
+const allWarehouses = ref<ResourceWarehouse[]>([])
+
+const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
+
+/**
+ * 挂载仓库下拉选项：仅本机构启用仓库，未标坐标附轻量提示；
+ * 编辑已绑定停用仓库的记录时单独追加该仓库并禁用，仅用于回显原值。
+ *
+ * @param currentWarehouseId 当前记录已绑定的仓库ID
+ */
+function mountWarehouseOptions(currentWarehouseId?: number | null) {
+  const options = allWarehouses.value
+    .filter((item) => item.orgId === currentOrgId.value && item.status === 1)
+    .map((item) => ({
+      value: item.warehouseId,
+      label: item.longitude !== null && item.latitude !== null
+        ? item.warehouseName
+        : `${item.warehouseName} · 未标坐标`,
+      disabled: false,
+    }))
+  if (currentWarehouseId) {
+    const bound = allWarehouses.value.find((item) => item.warehouseId === currentWarehouseId)
+    if (bound && bound.status !== 1) {
+      options.push({ value: bound.warehouseId, label: `${bound.warehouseName}（已停用）`, disabled: true })
+    }
+  }
+  return options
+}
+
+/** 挂载仓库列文案：优先用后端回填名称，回退全量仓库查找 */
+function warehouseLabel(row: { warehouseId?: number | null; warehouseName?: string | null }) {
+  if (row.warehouseName) return row.warehouseName
+  if (!row.warehouseId) return '—'
+  return allWarehouses.value.find((item) => item.warehouseId === row.warehouseId)?.warehouseName || '—'
+}
+
+/** 提交前归一挂载仓库：清空统一传 null，交由后端显式置空 */
+function normalizeWarehouseId(value?: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
 
 const can = (permission: string) => authStore.hasPermission(permission)
 const readOnly = computed(() => authStore.readOnly)
@@ -355,6 +399,7 @@ watch(
     allDrivers.value = []
     tasks.value = []
     orgLinks.value = []
+    allWarehouses.value = []
     certs.value = []
     certStaff.value = undefined
     matchRows.value = []
@@ -391,6 +436,7 @@ async function reload() {
       loadTasks(),
       loadOrgLinks(),
       loadDictOptions(),
+      loadAllWarehouses(),
     ])
   } finally {
     loading.value = false
@@ -432,6 +478,15 @@ async function loadOrgLinks() {
     orgLinks.value = await listOrgLinks()
   } catch {
     orgLinks.value = []
+  }
+}
+
+/** 全量仓库：机构、队伍、车辆、专家挂载下拉与列表回填共用 */
+async function loadAllWarehouses() {
+  try {
+    allWarehouses.value = await listWarehouses()
+  } catch {
+    allWarehouses.value = []
   }
 }
 
@@ -608,8 +663,7 @@ function resetOrgForm() {
     orgType: '救援机构',
     creditCode: '',
     address: '',
-    longitude: undefined,
-    latitude: undefined,
+    warehouseId: null,
     phone: '',
     leader: '',
     leaderTitle: '',
@@ -640,7 +694,7 @@ async function submitOrg() {
   }
   submitting.value = true
   try {
-    await saveResourceOrg(orgForm)
+    await saveResourceOrg({ ...orgForm, warehouseId: normalizeWarehouseId(orgForm.warehouseId) })
     ElMessage.success(
       orgForm.emergencyOrgId
         ? editingApproved.value
@@ -788,8 +842,7 @@ function openTeam(row?: RescueTeam) {
     leader: row?.leader || '',
     phone: row?.phone || '',
     location: row?.location || '',
-    longitude: row?.longitude ?? undefined,
-    latitude: row?.latitude ?? undefined,
+    warehouseId: row?.warehouseId ?? null,
     eventTypes: row?.eventTypes || '',
     equipment: row?.equipment || '',
     expertNames: row?.expertNames || '',
@@ -807,7 +860,7 @@ async function submitTeam() {
   }
   submitting.value = true
   try {
-    await saveRescueTeam(teamForm)
+    await saveRescueTeam({ ...teamForm, warehouseId: normalizeWarehouseId(teamForm.warehouseId) })
     ElMessage.success(
       teamForm.teamId
         ? editingApproved.value
@@ -1062,6 +1115,7 @@ function openExpert(row?: EmergencyExpert) {
     address: row?.address || '',
     field: row?.field || '',
     specialties: row?.specialties || '',
+    warehouseId: row?.warehouseId ?? null,
   })
   markApprovedEdit(row, canExpertAudit.value)
   expertDialog.value = true
@@ -1074,7 +1128,7 @@ async function submitExpert() {
   }
   submitting.value = true
   try {
-    await saveExpert(expertForm)
+    await saveExpert({ ...expertForm, warehouseId: normalizeWarehouseId(expertForm.warehouseId) })
     ElMessage.success(
       expertForm.expertId
         ? editingApproved.value
@@ -1187,8 +1241,7 @@ function openVehicle(row?: TransportVehicle) {
     driver: row?.driver || '',
     vehicleStatus: row?.vehicleStatus || 'AVAILABLE',
     location: row?.location || '',
-    longitude: row?.longitude ?? undefined,
-    latitude: row?.latitude ?? undefined,
+    warehouseId: row?.warehouseId ?? null,
     mileage: row?.mileage ?? 0,
     insuranceExpire: row?.insuranceExpire || '',
     inspectionExpire: row?.inspectionExpire || '',
@@ -1204,7 +1257,7 @@ async function submitVehicle() {
   }
   submitting.value = true
   try {
-    await saveVehicle(vehicleForm)
+    await saveVehicle({ ...vehicleForm, warehouseId: normalizeWarehouseId(vehicleForm.warehouseId) })
     ElMessage.success(
       vehicleForm.vehicleId
         ? editingApproved.value
@@ -1511,6 +1564,9 @@ function vehicleStatusLabel(status: string) {
               <template #default="{ row }">{{ row.leader || '—' }} {{ row.leaderTitle || '' }}</template>
             </el-table-column>
             <el-table-column prop="phone" label="联系电话" width="140" />
+            <el-table-column label="挂载仓库" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ warehouseLabel(row) }}</template>
+            </el-table-column>
             <el-table-column prop="duties" label="职能与覆盖" min-width="240" show-overflow-tooltip>
               <template #default="{ row }">
                 {{ row.duties || '—' }}<span class="muted">｜{{ row.coverage || '—' }}</span>
@@ -1613,6 +1669,9 @@ function vehicleStatusLabel(status: string) {
                   <template #default="{ row }">{{
                     row.emergencyOrgName || emergencyOrgName(row.emergencyOrgId)
                   }}</template>
+                </el-table-column>
+                <el-table-column label="挂载仓库" min-width="180" show-overflow-tooltip>
+                  <template #default="{ row }">{{ warehouseLabel(row) }}</template>
                 </el-table-column>
                 <el-table-column prop="leader" label="队长 / 电话" width="160">
                   <template #default="{ row }">{{ row.leader || '—' }} / {{ row.phone || '—' }}</template>
@@ -1839,6 +1898,9 @@ function vehicleStatusLabel(status: string) {
           <el-table :data="experts" size="small" row-key="expertId" empty-text="暂无专家">
             <el-table-column prop="expertName" label="姓名" width="100" />
             <el-table-column prop="unit" label="所属单位" min-width="170" />
+            <el-table-column label="挂载仓库" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ warehouseLabel(row) }}</template>
+            </el-table-column>
             <el-table-column prop="field" label="专业领域" width="150" />
             <el-table-column prop="specialties" label="专业特长" min-width="200" show-overflow-tooltip />
             <el-table-column prop="phone" label="联系方式" width="130" />
@@ -1959,6 +2021,9 @@ function vehicleStatusLabel(status: string) {
                 <el-table-column prop="capacity" label="载重/能力" width="120" />
                 <el-table-column label="所属企业" min-width="200">
                   <template #default="{ row }">{{ companyName(row.companyId) }}</template>
+                </el-table-column>
+                <el-table-column label="挂载仓库" min-width="180" show-overflow-tooltip>
+                  <template #default="{ row }">{{ warehouseLabel(row) }}</template>
                 </el-table-column>
                 <el-table-column prop="driver" label="驾驶员" width="100" />
                 <el-table-column label="状态" width="90" align="center">
@@ -2090,32 +2155,24 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="24"
             ><el-form-item label="详细地址"><el-input v-model="orgForm.address" /></el-form-item
           ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="经度（可选）"
-              ><el-input-number
-                v-model="orgForm.longitude"
-                :min="-180"
-                :max="180"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="如 114.514860"
+          <el-col :span="24"
+            ><el-form-item label="挂载仓库（可选）">
+              <el-select
+                v-model="orgForm.warehouseId"
+                clearable
+                filterable
+                placeholder="选择后将在资源总览地图对应仓库点位展示"
                 style="width: 100%"
-            /></el-form-item>
-          </el-col>
-          <el-col :span="12"
-            ><el-form-item label="纬度（可选）"
-              ><el-input-number
-                v-model="orgForm.latitude"
-                :min="-90"
-                :max="90"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="如 38.042307"
-                style="width: 100%"
-            /></el-form-item>
-          </el-col>
+              >
+                <el-option
+                  v-for="item in mountWarehouseOptions(orgForm.warehouseId)"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                  :disabled="item.disabled"
+                />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="12"
             ><el-form-item label="核心职能"><el-input v-model="orgForm.duties" /></el-form-item
           ></el-col>
@@ -2242,32 +2299,24 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="24"
             ><el-form-item label="驻地"><el-input v-model="teamForm.location" /></el-form-item
           ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="经度（可选）"
-              ><el-input-number
-                v-model="teamForm.longitude"
-                :min="-180"
-                :max="180"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="如 114.514860"
+          <el-col :span="24"
+            ><el-form-item label="挂载仓库（可选）">
+              <el-select
+                v-model="teamForm.warehouseId"
+                clearable
+                filterable
+                placeholder="选择后将在资源总览地图对应仓库点位展示"
                 style="width: 100%"
-            /></el-form-item>
-          </el-col>
-          <el-col :span="12"
-            ><el-form-item label="纬度（可选）"
-              ><el-input-number
-                v-model="teamForm.latitude"
-                :min="-90"
-                :max="90"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="如 38.042307"
-                style="width: 100%"
-            /></el-form-item>
-          </el-col>
+              >
+                <el-option
+                  v-for="item in mountWarehouseOptions(teamForm.warehouseId)"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                  :disabled="item.disabled"
+                />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="24"
             ><el-form-item label="处置事件类型">
               <el-select
@@ -2547,6 +2596,24 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="24"
             ><el-form-item label="家庭住址"><el-input v-model="expertForm.address" /></el-form-item
           ></el-col>
+          <el-col :span="24"
+            ><el-form-item label="挂载仓库（可选）">
+              <el-select
+                v-model="expertForm.warehouseId"
+                clearable
+                filterable
+                placeholder="选择后将在资源总览地图对应仓库点位展示"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in mountWarehouseOptions(expertForm.warehouseId)"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                  :disabled="item.disabled"
+                />
+              </el-select></el-form-item
+          ></el-col>
         </el-row>
       </el-form>
       <template #footer>
@@ -2665,32 +2732,24 @@ function vehicleStatusLabel(status: string) {
           <el-col :span="24"
             ><el-form-item label="当前位置"><el-input v-model="vehicleForm.location" /></el-form-item
           ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="经度（可选）"
-              ><el-input-number
-                v-model="vehicleForm.longitude"
-                :min="-180"
-                :max="180"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="如 114.514860"
+          <el-col :span="24"
+            ><el-form-item label="挂载仓库（可选）">
+              <el-select
+                v-model="vehicleForm.warehouseId"
+                clearable
+                filterable
+                placeholder="选择后将在资源总览地图对应仓库点位展示"
                 style="width: 100%"
-            /></el-form-item>
-          </el-col>
-          <el-col :span="12"
-            ><el-form-item label="纬度（可选）"
-              ><el-input-number
-                v-model="vehicleForm.latitude"
-                :min="-90"
-                :max="90"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="如 38.042307"
-                style="width: 100%"
-            /></el-form-item>
-          </el-col>
+              >
+                <el-option
+                  v-for="item in mountWarehouseOptions(vehicleForm.warehouseId)"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                  :disabled="item.disabled"
+                />
+              </el-select></el-form-item
+          ></el-col>
           <el-col :span="12"
             ><el-form-item label="保险到期"
               ><el-date-picker v-model="vehicleForm.insuranceExpire" type="date" value-format="YYYY-MM-DD" style="width: 100%"

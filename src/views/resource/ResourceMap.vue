@@ -2,92 +2,65 @@
 import { computed, ref } from 'vue'
 import MapCanvas from '@/components/common/MapCanvas.vue'
 import { RESOURCE_WARN_COLOR, resourceLayerStyle } from '@/config/resourceLayers'
-import type { ResourceMapPoint } from '@/types/resource'
+import { isWarehouseSingleLayer, warehouseLayerCount, warehouseLayerSummary } from '@/utils/resource'
+import type { WarehouseMapHub } from '@/types/resource'
 import type { BaseMapMarker } from '@/types/visualization'
 
+/**
+ * 资源总览地图：以仓库为唯一坐标锚点，每个仓库只绘制一个主标点，
+ * 单图层按仓聚合数量过滤，全部图层展示五类资源合计。
+ */
 const props = withDefaults(
   defineProps<{
-    points: ResourceMapPoint[]
+    warehouses: WarehouseMapHub[]
     activeLayer: string
-    activeId?: string
+    activeWarehouseId?: number | null
   }>(),
-  { activeId: '' },
+  { activeWarehouseId: null },
 )
-const emit = defineEmits<{ select: [point: ResourceMapPoint] }>()
+const emit = defineEmits<{ select: [warehouse: WarehouseMapHub] }>()
 
 const mapRef = ref<InstanceType<typeof MapCanvas>>()
 
-const visiblePoints = computed(() =>
-  props.points.filter((point) => !props.activeLayer || point.layer === props.activeLayer),
-)
+/** 当前可见仓库：全部/仓库图层展示全部锚点，单图层仅展示该图层计数大于 0 的仓库 */
+const visibleWarehouses = computed(() => {
+  const layer = props.activeLayer
+  if (!isWarehouseSingleLayer(layer)) return props.warehouses
+  return props.warehouses.filter((item) => item.counts[layer] > 0)
+})
 
-function pointKey(point: ResourceMapPoint) {
-  return `${point.layer}-${point.id}`
-}
-
-/** 同一坐标有多个点位时按像素扇形错开，避免完全重叠 */
-function spreadOffsets(points: ResourceMapPoint[]) {
-  const groups = new Map<string, ResourceMapPoint[]>()
-  for (const point of points) {
-    const key = `${Number(point.lng).toFixed(4)},${Number(point.lat).toFixed(4)}`
-    const list = groups.get(key) || []
-    list.push(point)
-    groups.set(key, list)
-  }
-  const offsets = new Map<string, [number, number]>()
-  for (const list of groups.values()) {
-    if (list.length === 1) {
-      offsets.set(pointKey(list[0]), [0, 0])
-      continue
-    }
-    list.forEach((point, index) => {
-      const angle = (Math.PI * 2 * index) / list.length - Math.PI / 2
-      const radius = list.length === 2 ? 17 : 20
-      offsets.set(pointKey(point), [
-        Math.round(Math.cos(angle) * radius),
-        Math.round(Math.sin(angle) * radius),
-      ])
-    })
-  }
-  return offsets
-}
-
-const markers = computed<BaseMapMarker[]>(() => {
-  const offsets = spreadOffsets(visiblePoints.value)
-  return visiblePoints.value.map((point) => {
-    const style = resourceLayerStyle(point.layer)
-    const color = point.warn ? RESOURCE_WARN_COLOR : style.color
-    const key = pointKey(point)
-    const [dx, dy] = offsets.get(key) || [0, 0]
-    const active = props.activeId === key
-    const warnText = point.warn
-      ? point.layer === 'warehouse'
-        ? '仓库告警'
-        : '库存预警'
-      : ''
+const markers = computed<BaseMapMarker[]>(() =>
+  visibleWarehouses.value.map((hub) => {
+    const single = isWarehouseSingleLayer(props.activeLayer)
+    const style = resourceLayerStyle(single ? props.activeLayer : 'warehouse')
+    const warn = single ? props.activeLayer === 'material' && hub.counts.materialWarn > 0 : hub.warn
+    const color = warn ? RESOURCE_WARN_COLOR : style.color
+    const count = warehouseLayerCount(hub, props.activeLayer)
+    const active = props.activeWarehouseId === hub.warehouseId
     return {
-      id: key,
-      lng: point.lng,
-      lat: point.lat,
+      id: hub.warehouseId,
+      lng: hub.lng,
+      lat: hub.lat,
       shape: 'pin',
       color,
       html:
-        `<span class="rm-pin${point.warn ? ' is-warn' : ''}${active ? ' is-active' : ''}" ` +
-        `style="--rm-color:${color};transform:translate(${dx}px, ${dy}px)">` +
-        (point.warn ? '<span class="rm-pin__pulse"></span>' : '') +
+        `<span class="rm-pin${warn ? ' is-warn' : ''}${active ? ' is-active' : ''}" style="--rm-color:${color}">` +
+        (warn ? '<span class="rm-pin__pulse"></span>' : '') +
         `<span class="rm-pin__dot">${style.char}</span>` +
+        (count > 0 ? `<span class="rm-pin__badge">${count}</span>` : '') +
         '</span>',
       tooltipHtml:
-        `<div class="bm-tip__title">${escapeHtml(point.name)}</div>` +
-        `<div class="bm-tip__sub">${escapeHtml(point.sub)}</div>` +
-        `<div class="bm-tip__meta"><i class="atlas-dot" style="background:${color}"></i>${style.label}${warnText ? ` · ${warnText}` : ''}</div>`,
-      data: point,
+        `<div class="bm-tip__title">${escapeHtml(hub.warehouseName)}</div>` +
+        `<div class="bm-tip__sub">${escapeHtml(hub.orgName)}</div>` +
+        `<div class="bm-tip__meta"><i class="atlas-dot" style="background:${color}"></i>` +
+        `${escapeHtml(warehouseLayerSummary(hub, props.activeLayer))}</div>`,
+      data: hub,
     }
-  })
-})
+  }),
+)
 
 function onSelect(marker: BaseMapMarker) {
-  emit('select', marker.data as ResourceMapPoint)
+  emit('select', marker.data as WarehouseMapHub)
 }
 
 function fit() {
@@ -160,6 +133,27 @@ defineExpose({ fit, focus })
     box-shadow 0.15s ease,
     background-color 0.15s ease,
     color 0.15s ease;
+}
+
+.rm-pin__badge {
+  position: absolute;
+  top: -6px;
+  right: -9px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  place-items: center;
+  border: 1.5px solid #fff;
+  border-radius: 999px;
+  background: var(--rm-color);
+  box-shadow: 0 2px 6px rgb(15 23 42 / 26%);
+  color: #fff;
+  font-family: var(--num-font);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .rm-pin:hover .rm-pin__dot {

@@ -1,0 +1,189 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Delete, Location } from '@element-plus/icons-vue'
+import MapCanvas from '@/components/common/MapCanvas.vue'
+import type { BaseMapMarker } from '@/types/visualization'
+
+/**
+ * 仓库坐标选点弹窗：复用离线底图，点击地图实时预览坐标，确认后回传。
+ * 物资仓库维护与业务配置仓库维护两个入口共用，保证行为一致。
+ */
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    lng?: number | null
+    lat?: number | null
+    warehouseName?: string | null
+  }>(),
+  { lng: null, lat: null, warehouseName: '' },
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  confirm: [coords: { lng: number | null; lat: number | null }]
+}>()
+
+const mapRef = ref<InstanceType<typeof MapCanvas>>()
+const previewLng = ref<number | null>(null)
+const previewLat = ref<number | null>(null)
+let focusTimer: number | undefined
+
+const visible = computed({
+  get: () => props.modelValue,
+  set: (value: boolean) => emit('update:modelValue', value),
+})
+
+const hasPreview = computed(() => previewLng.value !== null && previewLat.value !== null)
+
+const markers = computed<BaseMapMarker[]>(() => {
+  if (!hasPreview.value) return []
+  return [
+    {
+      id: 'warehouse-preview',
+      lng: previewLng.value as number,
+      lat: previewLat.value as number,
+      shape: 'pin',
+      color: '#0f9d76',
+      html:
+        '<span class="wcp-pin"><span class="wcp-pin__dot">仓</span></span>',
+      label: props.warehouseName || '仓库坐标',
+      sub: `${formatCoord(previewLng.value)}, ${formatCoord(previewLat.value)}`,
+    },
+  ]
+})
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (!open) return
+    previewLng.value = normalizeCoord(props.lng)
+    previewLat.value = normalizeCoord(props.lat)
+    // 底图脚本异步加载，稍后把视野落到当前坐标
+    if (focusTimer) window.clearTimeout(focusTimer)
+    focusTimer = window.setTimeout(() => {
+      if (!hasPreview.value) {
+        mapRef.value?.fit()
+        return
+      }
+      mapRef.value?.flyTo(previewLng.value as number, previewLat.value as number, 10)
+    }, 320)
+  },
+)
+
+onBeforeUnmount(() => {
+  if (focusTimer) window.clearTimeout(focusTimer)
+})
+
+function onPick(coords: { lng: number; lat: number }) {
+  previewLng.value = coords.lng
+  previewLat.value = coords.lat
+}
+
+function confirmPick() {
+  emit('confirm', { lng: previewLng.value, lat: previewLat.value })
+  visible.value = false
+}
+
+function clearPick() {
+  previewLng.value = null
+  previewLat.value = null
+  emit('confirm', { lng: null, lat: null })
+  visible.value = false
+}
+
+function normalizeCoord(value?: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function formatCoord(value: number | null) {
+  return value === null ? '—' : value.toFixed(6)
+}
+
+defineExpose({ confirmPick })
+</script>
+
+<template>
+  <el-dialog
+    v-model="visible"
+    :title="`地图选点 · ${warehouseName || '仓库坐标'}`"
+    width="760px"
+    align-center
+    :close-on-click-modal="false"
+    append-to-body
+  >
+    <div class="wcp-stage">
+      <MapCanvas
+        ref="mapRef"
+        theme="light"
+        height="380px"
+        :markers="markers"
+        :fit-padding="[24, 24, 24, 24]"
+        pick-coordinate
+        @pick="onPick"
+      />
+    </div>
+    <div class="wcp-hint">
+      <el-icon><Location /></el-icon>
+      <span v-if="hasPreview" class="wcp-coord">
+        经度 {{ formatCoord(previewLng) }} ｜ 纬度 {{ formatCoord(previewLat) }}
+      </span>
+      <span v-else class="wcp-coord is-empty">点击地图任意位置拾取仓库坐标</span>
+    </div>
+    <template #footer>
+      <el-button :icon="Delete" :disabled="!hasPreview" @click="clearPick">清空坐标</el-button>
+      <el-button @click="visible = false">取消</el-button>
+      <el-button type="primary" :disabled="!hasPreview" @click="confirmPick">确认坐标</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<style scoped>
+.wcp-stage {
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.wcp-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.wcp-coord {
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.wcp-coord.is-empty {
+  color: var(--ink-4);
+}
+</style>
+
+<style>
+.wcp-pin {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+}
+
+.wcp-pin__dot {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 2px solid #0f9d76;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 96%);
+  box-shadow:
+    0 2px 8px rgb(15 23 42 / 20%),
+    0 0 0 4px rgb(255 255 255 / 55%);
+  color: #0f9d76;
+  font-size: 11px;
+  font-weight: 700;
+}
+</style>
