@@ -713,8 +713,14 @@ export function deleteShareRule(id: number) {
   return request.delete<void>(`/emgResourceKnowledge/share/rules/${id}`)
 }
 
-export function listShareRecords() {
-  return request.get<ResourceShareRecord[]>('/emgResourceKnowledge/share/records')
+export function listShareRecords(direction?: 'OUTBOUND' | 'INBOUND' | 'ALL') {
+  const query = new URLSearchParams()
+  if (direction) query.set('direction', direction)
+  return request.get<ResourceShareRecord[]>(`/emgResourceKnowledge/share/records${qs(query)}`)
+}
+
+export function ackShareRecord(recordId: number) {
+  return request.post<void>(`/emgResourceKnowledge/share/records/${recordId}/ack`)
 }
 
 export function exportShareResources(data: {

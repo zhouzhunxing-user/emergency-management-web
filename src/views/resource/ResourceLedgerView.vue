@@ -299,15 +299,23 @@ function onTeamLeaderChange(name: string) {
   if (matched?.phone) teamForm.phone = matched.phone
 }
 
-/** 车辆驾驶员下拉：已选企业时优先展示该企业驾驶员，否则展示全部（基于全量驾驶员） */
+/** 车辆驾驶员下拉：已选企业时严格仅展示该企业驾驶员（空则提示可手动录入），未选企业展示全部 */
 const vehicleDriverOptions = computed(() => {
   const companyId = vehicleForm.companyId
   if (companyId != null) {
-    const scoped = allDrivers.value.filter((item) => item.companyId === companyId)
-    if (scoped.length) return scoped
+    return allDrivers.value.filter((item) => item.companyId === companyId)
   }
   return allDrivers.value
 })
+
+/** 切换企业：当前已选驾驶员不属于新企业时清空，避免跨企业错挂驾驶员 */
+function onVehicleCompanyChange(companyId?: number) {
+  if (companyId == null || !vehicleForm.driver) return
+  const belongs = allDrivers.value.some(
+    (item) => item.companyId === companyId && item.driverName === vehicleForm.driver,
+  )
+  if (!belongs) vehicleForm.driver = ''
+}
 
 // ------------------------------------------------------------------ 专家
 const experts = ref<EmergencyExpert[]>([])
@@ -682,7 +690,23 @@ function openOrgCreate() {
 }
 
 function openOrgEdit(row: EmergencyOrg) {
-  Object.assign(orgForm, row)
+  resetOrgForm()
+  // 白名单回填：不再透传已废弃的历史经纬度列
+  Object.assign(orgForm, {
+    emergencyOrgId: row.emergencyOrgId,
+    orgName: row.orgName || '',
+    orgType: row.orgType || '',
+    creditCode: row.creditCode || '',
+    address: row.address || '',
+    warehouseId: row.warehouseId ?? null,
+    phone: row.phone || '',
+    leader: row.leader || '',
+    leaderTitle: row.leaderTitle || '',
+    duties: row.duties || '',
+    coverage: row.coverage || '',
+    eventTypes: row.eventTypes || '',
+    staffCount: row.staffCount ?? 0,
+  })
   markApprovedEdit(row, canOrgAudit.value)
   orgDialog.value = true
 }
@@ -1058,7 +1082,7 @@ async function submitTask() {
     await createRescueTask(taskForm)
     ElMessage.success('任务已派发')
     taskDialog.value = false
-    await Promise.all([loadTasks(), loadStaff()])
+    await Promise.all([loadTasks(), loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -1070,7 +1094,7 @@ async function acceptTask(row: RescueTask) {
   try {
     await acceptRescueTask(row.taskId)
     ElMessage.success('已接受任务')
-    await Promise.all([loadTasks(), loadStaff()])
+    await Promise.all([loadTasks(), loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   }
@@ -1080,7 +1104,7 @@ async function completeTask(row: RescueTask) {
   try {
     await completeRescueTask(row.taskId)
     ElMessage.success('任务已完成')
-    await Promise.all([loadTasks(), loadStaff()])
+    await Promise.all([loadTasks(), loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   }
@@ -1094,7 +1118,7 @@ async function cancelTask(row: RescueTask) {
   try {
     await cancelRescueTask(row.taskId)
     ElMessage.success('任务已取消，人员已释放')
-    await Promise.all([loadTasks(), loadStaff()])
+    await Promise.all([loadTasks(), loadStaff(), loadAllStaff()])
   } catch {
     /* request 层提示 */
   }
@@ -1182,8 +1206,6 @@ function openCompany(row?: TransportCompany) {
     contact: row?.contact || '',
     phone: row?.phone || '',
     address: row?.address || '',
-    longitude: row?.longitude ?? undefined,
-    latitude: row?.latitude ?? undefined,
     vehicleCount: row?.vehicleCount ?? 0,
     driverCount: row?.driverCount ?? 0,
   })
@@ -2699,7 +2721,12 @@ function vehicleStatusLabel(status: string) {
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="所属企业">
-              <el-select v-model="vehicleForm.companyId" clearable style="width: 100%">
+              <el-select
+                v-model="vehicleForm.companyId"
+                clearable
+                style="width: 100%"
+                @change="onVehicleCompanyChange"
+              >
                 <el-option v-for="item in allCompanies" :key="item.companyId" :label="item.companyName" :value="item.companyId" />
               </el-select></el-form-item
           ></el-col>
@@ -2712,6 +2739,7 @@ function vehicleStatusLabel(status: string) {
                 allow-create
                 default-first-option
                 placeholder="请选择或录入驾驶员"
+                :no-data-text="vehicleForm.companyId != null ? '该企业暂无驾驶员，可手动录入' : '暂无驾驶员'"
                 style="width: 100%"
               >
                 <el-option
@@ -2720,7 +2748,14 @@ function vehicleStatusLabel(status: string) {
                   :label="item.driverName"
                   :value="item.driverName"
                 />
-              </el-select></el-form-item
+              </el-select>
+              <div
+                v-if="vehicleForm.companyId != null && !vehicleDriverOptions.length"
+                class="muted"
+              >
+                该企业暂无驾驶员，可手动录入
+              </div>
+            </el-form-item>
           ></el-col>
           <el-col :span="12"
             ><el-form-item label="车辆状态">

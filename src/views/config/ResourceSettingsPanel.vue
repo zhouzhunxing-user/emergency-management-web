@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { InfoFilled, Location, Plus } from '@element-plus/icons-vue'
+import { InfoFilled, Plus } from '@element-plus/icons-vue'
 import {
   deleteCategory,
   deleteShareRule,
@@ -10,14 +10,13 @@ import {
   listCategories,
   listShareRules,
   listWarehouses,
-  saveCategory,
   saveResourceSetting,
-  saveShareRule,
-  saveWarehouse,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
-import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
-import { formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
+import ResourceCategoryDialog from '@/views/resource/ResourceCategoryDialog.vue'
+import ResourceShareRuleDialog from '@/views/resource/ResourceShareRuleDialog.vue'
+import ResourceWarehouseDialog from '@/views/resource/ResourceWarehouseDialog.vue'
+import { formatWarehouseCoord } from '@/utils/resource'
 import type {
   ResourceCategory,
   ResourceSetting,
@@ -62,12 +61,11 @@ const warehouses = ref<ResourceWarehouse[]>([])
 const rules = ref<ResourceShareRule[]>([])
 
 const categoryDialog = ref(false)
-const categoryForm = reactive<Partial<ResourceCategory>>({})
+const editingCategory = ref<ResourceCategory | null>(null)
 const warehouseDialog = ref(false)
-const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
-const coordPickerVisible = ref(false)
+const editingWarehouse = ref<ResourceWarehouse | null>(null)
 const ruleDialog = ref(false)
-const ruleForm = reactive<Partial<ResourceShareRule>>({})
+const editingRule = ref<ResourceShareRule | null>(null)
 
 onMounted(load)
 
@@ -119,33 +117,8 @@ async function saveSetting() {
 }
 
 function openCategory(row?: ResourceCategory) {
-  Object.assign(categoryForm, {
-    categoryId: row?.categoryId,
-    categoryName: row?.categoryName || '',
-    description: row?.description || '',
-    unitHint: row?.unitHint || '',
-    techSupport: row?.techSupport ?? 0,
-    sortOrder: row?.sortOrder ?? 0,
-  })
+  editingCategory.value = row ?? null
   categoryDialog.value = true
-}
-
-async function submitCategory() {
-  if (!categoryForm.categoryName?.trim()) {
-    ElMessage.warning('请填写分类名称')
-    return
-  }
-  submitting.value = true
-  try {
-    await saveCategory(categoryForm)
-    ElMessage.success('分类已保存')
-    categoryDialog.value = false
-    await load()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
 }
 
 async function removeCategory(row: ResourceCategory) {
@@ -163,56 +136,8 @@ async function removeCategory(row: ResourceCategory) {
 }
 
 function openWarehouse(row?: ResourceWarehouse) {
-  Object.assign(warehouseForm, {
-    warehouseId: row?.warehouseId,
-    warehouseName: row?.warehouseName || '',
-    warehouseType: row?.warehouseType || '综合仓库',
-    address: row?.address || '',
-    manager: row?.manager || '',
-    phone: row?.phone || '',
-    longitude: row?.longitude ?? null,
-    latitude: row?.latitude ?? null,
-    status: row?.status ?? 1,
-  })
+  editingWarehouse.value = row ?? null
   warehouseDialog.value = true
-}
-
-/** 地图选点回传：确认坐标写入表单，清空则同步置空 */
-function onWarehouseCoordConfirm(coords: { lng: number | null; lat: number | null }) {
-  warehouseForm.longitude = coords.lng
-  warehouseForm.latitude = coords.lat
-}
-
-function clearWarehouseCoord() {
-  warehouseForm.longitude = null
-  warehouseForm.latitude = null
-}
-
-async function submitWarehouse() {
-  if (!warehouseForm.warehouseName?.trim()) {
-    ElMessage.warning('请填写仓库名称')
-    return
-  }
-  const coordinate = validateWarehouseCoordPair(warehouseForm.longitude, warehouseForm.latitude)
-  if (!coordinate.ok) {
-    ElMessage.warning(coordinate.message)
-    return
-  }
-  submitting.value = true
-  try {
-    await saveWarehouse({
-      ...warehouseForm,
-      longitude: coordinate.longitude,
-      latitude: coordinate.latitude,
-    })
-    ElMessage.success('仓库已保存')
-    warehouseDialog.value = false
-    await load()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
 }
 
 async function removeWarehouse(row: ResourceWarehouse) {
@@ -230,34 +155,8 @@ async function removeWarehouse(row: ResourceWarehouse) {
 }
 
 function openRule(row?: ResourceShareRule) {
-  Object.assign(ruleForm, {
-    ruleId: row?.ruleId,
-    ruleName: row?.ruleName || '',
-    target: row?.target || '',
-    categories: row?.categories || '',
-    shareMode: row?.shareMode || 'MANUAL',
-    enabled: row?.enabled ?? 1,
-    note: row?.note || '',
-  })
+  editingRule.value = row ?? null
   ruleDialog.value = true
-}
-
-async function submitRule() {
-  if (!ruleForm.ruleName?.trim()) {
-    ElMessage.warning('请填写规则名称')
-    return
-  }
-  submitting.value = true
-  try {
-    await saveShareRule(ruleForm)
-    ElMessage.success('共享规则已保存')
-    ruleDialog.value = false
-    await load()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
 }
 
 async function removeRule(row: ResourceShareRule) {
@@ -275,7 +174,7 @@ async function removeRule(row: ResourceShareRule) {
 }
 
 function shareModeLabel(mode: string) {
-  return { MANUAL: '人工导出', AUTO: '自动推送', AGREEMENT: '协议推送' }[mode] || mode
+  return { MANUAL: '人工导出', AUTO: '自动推送', AGREEMENT: '协议推送', PUSH: '一键推送' }[mode] || mode
 }
 
 function iotLabel(status: string) {
@@ -400,111 +299,17 @@ defineExpose({ load })
       </el-table>
     </section>
 
-    <el-dialog v-model="categoryDialog" :title="categoryForm.categoryId ? '编辑分类' : '新增分类'" width="480px">
-      <el-form label-position="top">
-        <el-form-item label="分类名称" required><el-input v-model="categoryForm.categoryName" /></el-form-item>
-        <el-form-item label="说明"><el-input v-model="categoryForm.description" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item label="常用单位"><el-input v-model="categoryForm.unitHint" /></el-form-item>
-        <el-form-item label="技术保障资源">
-          <el-switch v-model="categoryForm.techSupport" :active-value="1" :inactive-value="0" />
-          <span class="muted">开启后该分类物资计入资源总览的技术保障统计</span>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="categoryDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitCategory">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="warehouseDialog" :title="warehouseForm.warehouseId ? '编辑仓库' : '新增仓库'" width="560px">
-      <el-form label-position="top">
-        <el-form-item label="仓库名称" required><el-input v-model="warehouseForm.warehouseName" /></el-form-item>
-        <el-row :gutter="12">
-          <el-col :span="12"
-            ><el-form-item label="仓库类型"><el-input v-model="warehouseForm.warehouseType" /></el-form-item
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="负责人"><el-input v-model="warehouseForm.manager" /></el-form-item
-          ></el-col>
-          <el-col :span="24"
-            ><el-form-item label="地址"><el-input v-model="warehouseForm.address" /></el-form-item
-          ></el-col>
-          <el-col :span="12"
-            ><el-form-item label="联系电话"><el-input v-model="warehouseForm.phone" /></el-form-item
-          ></el-col>
-        </el-row>
-        <el-form-item label="坐标（仓库为唯一地图锚点，经纬度须成对填写）">
-          <el-row :gutter="12" class="coord-row">
-            <el-col :span="11">
-              <el-input-number
-                v-model="warehouseForm.longitude"
-                :min="-180"
-                :max="180"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="经度 如 114.514860"
-                class="coord-input"
-              />
-            </el-col>
-            <el-col :span="11">
-              <el-input-number
-                v-model="warehouseForm.latitude"
-                :min="-90"
-                :max="90"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="纬度 如 38.042307"
-                class="coord-input"
-              />
-            </el-col>
-            <el-col :span="2">
-              <el-button link type="primary" @click="clearWarehouseCoord">清空</el-button>
-            </el-col>
-          </el-row>
-          <div class="coord-actions">
-            <el-button size="small" :icon="Location" @click="coordPickerVisible = true">地图选点</el-button>
-            <span class="muted">未标注坐标的仓库不上图，仅计入未上图统计</span>
-          </div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="warehouseDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <WarehouseCoordPicker
-      v-model="coordPickerVisible"
-      :lng="warehouseForm.longitude ?? null"
-      :lat="warehouseForm.latitude ?? null"
-      :warehouse-name="warehouseForm.warehouseName"
-      @confirm="onWarehouseCoordConfirm"
+    <ResourceCategoryDialog
+      v-model="categoryDialog"
+      :category="editingCategory"
+      @saved="load"
     />
-
-    <el-dialog v-model="ruleDialog" :title="ruleForm.ruleId ? '编辑共享规则' : '新增共享规则'" width="520px">
-      <el-form label-position="top">
-        <el-form-item label="规则名称" required><el-input v-model="ruleForm.ruleName" /></el-form-item>
-        <el-form-item label="共享对象"><el-input v-model="ruleForm.target" /></el-form-item>
-        <el-form-item label="共享分类"><el-input v-model="ruleForm.categories" /></el-form-item>
-        <el-form-item label="共享方式">
-          <el-select v-model="ruleForm.shareMode" style="width: 100%">
-            <el-option label="人工导出" value="MANUAL" />
-            <el-option label="自动推送" value="AUTO" />
-            <el-option label="协议推送" value="AGREEMENT" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="启用"
-          ><el-switch v-model="ruleForm.enabled" :active-value="1" :inactive-value="0"
-        /></el-form-item>
-        <el-form-item label="说明"><el-input v-model="ruleForm.note" type="textarea" :rows="2" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="ruleDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitRule">保存</el-button>
-      </template>
-    </el-dialog>
+    <ResourceWarehouseDialog
+      v-model="warehouseDialog"
+      :warehouse="editingWarehouse"
+      @saved="load"
+    />
+    <ResourceShareRuleDialog v-model="ruleDialog" :rule="editingRule" @saved="load" />
   </div>
 </template>
 
@@ -536,21 +341,6 @@ defineExpose({ load })
   font-family: var(--num-font);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.coord-row {
-  width: 100%;
-}
-
-.coord-input {
-  width: 100%;
-}
-
-.coord-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
 }
 
 @media (max-width: 768px) {

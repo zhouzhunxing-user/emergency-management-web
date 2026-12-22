@@ -400,14 +400,17 @@ export interface ResourceShareRecord {
   recordId: number
   orgId: number
   target: string
+  targetOrgId?: number | null
   channel: string | null
   shareMode: string | null
   scope: string | null
+  materialIds?: string | null
   format: string | null
   shareTime: string | null
   recordStatus: string
   operator: string | null
   ackTime: string | null
+  orgName?: string | null
 }
 
 export interface ResourceAttachment {

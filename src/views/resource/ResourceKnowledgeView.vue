@@ -447,7 +447,10 @@ function docStatusLabel(status: string) {
         <el-table-column label="来源" width="110" align="center">
           <template #default="{ row }">
             <el-tag v-if="isOwnDoc(row)" size="small" effect="plain">本机构</el-tag>
-            <el-tag v-else size="small" type="success" effect="plain">共享</el-tag>
+            <el-tag v-else-if="row.shared !== 1" size="small" type="info" effect="plain"
+              >下级机构</el-tag
+            >
+            <el-tag v-else size="small" type="success" effect="plain">跨机构共享</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="对外共享" width="90" align="center">

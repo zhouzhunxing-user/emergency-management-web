@@ -3,7 +3,7 @@ import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import { ArrowDown, Download, Location, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import {
   approveTransfer,
   auditStockCheck,
@@ -37,7 +37,6 @@ import {
   returnTransfer,
   saveCategory,
   saveMaterial,
-  saveWarehouse,
   signTransfer,
   submitStockCheck,
   type ResourceEventOption,
@@ -48,8 +47,9 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import ResourceAttachmentDrawer from './ResourceAttachmentDrawer.vue'
+import ResourceCategoryDialog from './ResourceCategoryDialog.vue'
 import ResourceTransferDialog from './ResourceTransferDialog.vue'
-import WarehouseCoordPicker from './WarehouseCoordPicker.vue'
+import ResourceWarehouseDialog from './ResourceWarehouseDialog.vue'
 import type {
   ResourceCategory,
   ResourceMaterial,
@@ -61,7 +61,7 @@ import type {
   ResourceWarehouse,
 } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
-import { formatMaterialOptionLabel, formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
+import { formatMaterialOptionLabel, formatWarehouseCoord } from '@/utils/resource'
 import { getUserOptions } from '@/api/system'
 import type { UserOption } from '@/types/system'
 import { useDictOptions } from '@/composables/useDictOptions'
@@ -220,103 +220,42 @@ function onMaterialOwnerChange(name: string) {
   if (matched?.phone) materialForm.ownerPhone = matched.phone
 }
 
-function onWarehouseManagerChange(name: string) {
-  const matched = localUserOptions.value.find((item) => item.nickName === name)
-  if (matched?.phone) warehouseForm.phone = matched.phone
-}
-
-// ------------------------------------------------------------------ 仓库与分类就地维护
+// ------------------------------------------------------------------ 仓库与分类公共弹窗
 const warehouseDialog = ref(false)
-const warehouseForm = reactive<Partial<ResourceWarehouse>>({})
-const coordPickerVisible = ref(false)
+const editingWarehouse = ref<ResourceWarehouse | null>(null)
 const categoryDialog = ref(false)
-const categoryForm = reactive<Partial<ResourceCategory>>({})
+const editingCategory = ref<ResourceCategory | null>(null)
 
 function openWarehouse(row?: ResourceWarehouse) {
-  Object.assign(warehouseForm, {
-    warehouseId: row?.warehouseId,
-    warehouseName: row?.warehouseName || '',
-    warehouseType: row?.warehouseType || '',
-    address: row?.address || '',
-    manager: row?.manager || '',
-    phone: row?.phone || '',
-    longitude: row?.longitude ?? null,
-    latitude: row?.latitude ?? null,
-    area: row?.area ?? undefined,
-    usedArea: row?.usedArea ?? undefined,
-    status: row?.status ?? 1,
-  })
+  editingWarehouse.value = row ?? null
   warehouseDialog.value = true
 }
 
-/** 地图选点回传：确认坐标写入表单，清空则同步置空 */
-function onWarehouseCoordConfirm(coords: { lng: number | null; lat: number | null }) {
-  warehouseForm.longitude = coords.lng
-  warehouseForm.latitude = coords.lat
-}
-
-function clearWarehouseCoord() {
-  warehouseForm.longitude = null
-  warehouseForm.latitude = null
-}
-
-async function submitWarehouse() {
-  if (!warehouseForm.warehouseName?.trim()) {
-    ElMessage.warning('请填写仓库名称')
-    return
-  }
-  const coordinate = validateWarehouseCoordPair(warehouseForm.longitude, warehouseForm.latitude)
-  if (!coordinate.ok) {
-    ElMessage.warning(coordinate.message)
-    return
-  }
-  submitting.value = true
-  try {
-    await saveWarehouse({
-      ...warehouseForm,
-      warehouseName: warehouseForm.warehouseName.trim(),
-      longitude: coordinate.longitude,
-      latitude: coordinate.latitude,
-    })
-    ElMessage.success(warehouseForm.warehouseId ? '仓库已更新' : '仓库已新增')
-    warehouseDialog.value = false
-    await loadBase()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
 function openCategory(row?: ResourceCategory) {
-  Object.assign(categoryForm, {
-    categoryId: row?.categoryId,
-    categoryName: row?.categoryName || '',
-    description: row?.description || '',
-    unitHint: row?.unitHint || '',
-    sortOrder: row?.sortOrder ?? 0,
-    status: row?.status ?? 1,
-  })
+  editingCategory.value = row ?? null
   categoryDialog.value = true
 }
 
-async function submitCategory() {
-  if (!categoryForm.categoryName?.trim()) {
-    ElMessage.warning('请填写分类名称')
-    return
+/** 物资编辑仓库下拉：启用仓库 + 当前已绑定的停用仓库（仅保留原绑定，禁止新选其他停用仓库） */
+const materialWarehouseOptions = computed(() => {
+  const options = activeWarehouses.value.map((item) => ({
+    warehouseId: item.warehouseId,
+    label: item.warehouseName,
+    disabled: false,
+  }))
+  const boundId = materialForm.warehouseId
+  if (boundId != null && !options.some((item) => item.warehouseId === boundId)) {
+    const inactive = warehouses.value.find((item) => item.warehouseId === boundId)
+    if (inactive) {
+      options.push({
+        warehouseId: inactive.warehouseId,
+        label: `${inactive.warehouseName}（已停用，保留当前绑定）`,
+        disabled: true,
+      })
+    }
   }
-  submitting.value = true
-  try {
-    await saveCategory({ ...categoryForm, categoryName: categoryForm.categoryName.trim() })
-    ElMessage.success(categoryForm.categoryId ? '分类已更新' : '分类已新增')
-    categoryDialog.value = false
-    await loadBase()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
+  return options
+})
 
 async function enableCategory(row: ResourceCategory) {
   submitting.value = true
@@ -375,7 +314,9 @@ function openTransferFromQuery() {
   }
   const materialId = Number(route.query.materialId)
   if (!materialId) return
-  const target = materials.value.find((item) => item.materialId === materialId)
+  const target =
+    activeMaterials.value.find((item) => item.materialId === materialId) ||
+    materials.value.find((item) => item.materialId === materialId)
   if (!target) return
   const qty = Number(route.query.qty)
   // 数量在打开弹窗前传入，确保弹窗首次初始化即拿到预设值
@@ -686,6 +627,16 @@ function openMove(type: 'IN' | 'OUT', row?: ResourceMaterial) {
 async function submitMove() {
   if (!moveForm.materialId || !moveForm.quantity || moveForm.quantity <= 0) {
     ElMessage.warning('请选择物资并填写大于 0 的数量')
+    return
+  }
+  if (
+    moveForm.moveType === 'OUT' &&
+    moveMaterial.value &&
+    moveForm.quantity > Number(moveMaterial.value.quantity)
+  ) {
+    ElMessage.warning(
+      `库存不足，当前库存 ${moveMaterial.value.quantity}${moveMaterial.value.unit || ''}`,
+    )
     return
   }
   submitting.value = true
@@ -1165,24 +1116,29 @@ async function submitCheck() {
   }
   submitting.value = true
   try {
+    const hasDiff = targetItems.some(
+      (item) => Number(item.realQty) !== Number(item.bookQty),
+    )
     const payload = {
       warehouseId: checkForm.warehouseId,
       checkDate: checkForm.checkDate,
       checkMethod: checkForm.checkMethod,
-      assignee: checkForm.assignee.trim() || undefined,
+      assignee: checkForm.assignee.trim(),
       note: checkForm.note,
       items: targetItems.map((item) => ({ materialId: item.materialId, realQty: item.realQty })),
     }
     if (editingCheckId.value) {
       await submitStockCheck(editingCheckId.value, payload)
-      ElMessage.success('盘点实盘数已提交，有差异需审批')
+      ElMessage.success(
+        hasDiff ? '盘点实盘数已提交，已进入差异审批' : '实盘无差异，盘点单已完成',
+      )
     } else {
       await createStockCheck(payload)
       ElMessage.success('盘点单已生成，有差异需审批')
     }
     checkDialog.value = false
     editingCheckId.value = undefined
-    await loadChecks()
+    await Promise.all([loadChecks(), loadMaterials(), loadActiveMaterials()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -1414,7 +1370,11 @@ function warehouseName(id: number | null | undefined) {
   return warehouses.value.find((item) => item.warehouseId === id)?.warehouseName || '—'
 }
 function materialName(id: number | null | undefined) {
-  return materials.value.find((item) => item.materialId === id)?.materialName || '—'
+  return (
+    activeMaterials.value.find((item) => item.materialId === id)?.materialName ||
+    materials.value.find((item) => item.materialId === id)?.materialName ||
+    '—'
+  )
 }
 function isFromOrg(row: ResourceTransfer) {
   return row.fromOrgId === currentOrgId.value
@@ -1681,6 +1641,14 @@ function canCancelTransfer(row: ResourceTransfer) {
               @keyup.enter="loadMoves"
             />
             <el-button :icon="Search" @click="loadMoves">查询</el-button>
+            <div class="toolbar-right">
+              <el-button v-if="canStockIn" type="success" plain @click="openMove('IN')"
+                >物资入库</el-button
+              >
+              <el-button v-if="canStockOut" type="warning" plain @click="openMove('OUT')"
+                >物资出库</el-button
+              >
+            </div>
           </div>
           <div class="pane-table">
             <el-table
@@ -2256,10 +2224,11 @@ function canCancelTransfer(row: ResourceTransfer) {
                 style="width: 100%"
               >
                 <el-option
-                  v-for="item in activeWarehouses"
+                  v-for="item in materialWarehouseOptions"
                   :key="item.warehouseId"
-                  :label="item.warehouseName"
+                  :label="item.label"
                   :value="item.warehouseId"
+                  :disabled="item.disabled"
                 />
               </el-select></el-form-item
           ></el-col>
@@ -2367,6 +2336,11 @@ function canCancelTransfer(row: ResourceTransfer) {
               :value="item.materialId"
             />
           </el-select>
+          <div v-if="moveMaterial" class="field-hint">
+            当前仓库：{{ moveMaterial.warehouseName || '—' }} · 实时库存：{{
+              moveMaterial.quantity
+            }}{{ moveMaterial.unit || '' }}
+          </div>
           <el-alert
             v-if="moveMaterial?.expireState === 'EXPIRED'"
             class="expire-alert"
@@ -2381,6 +2355,12 @@ function canCancelTransfer(row: ResourceTransfer) {
             ><el-form-item label="数量" required
               ><el-input-number v-model="moveForm.quantity" :min="0.01" style="width: 100%"
             /></el-form-item>
+            <div
+              v-if="moveForm.moveType === 'OUT' && moveMaterial"
+              class="field-hint"
+            >
+              出库数量不得超过实时库存 {{ moveMaterial.quantity }}{{ moveMaterial.unit || '' }}
+            </div>
           </el-col>
           <el-col :span="12"
             ><el-form-item label="批次号"><el-input v-model="moveForm.batchNo" /></el-form-item>
@@ -2671,160 +2651,19 @@ function canCancelTransfer(row: ResourceTransfer) {
       </template>
     </el-dialog>
 
-    <!-- 仓库就地维护 -->
-    <el-dialog
+    <!-- 仓库公共弹窗 -->
+    <ResourceWarehouseDialog
       v-model="warehouseDialog"
-      :title="warehouseForm.warehouseId ? '编辑仓库' : '新增仓库'"
-      width="560px"
-      align-center
-      :close-on-click-modal="false"
-    >
-      <el-form label-position="top">
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="仓库名称" required>
-              <el-input v-model="warehouseForm.warehouseName" maxlength="80" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="仓库类型">
-              <el-select
-                v-model="warehouseForm.warehouseType"
-                filterable
-                clearable
-                allow-create
-                default-first-option
-                placeholder="请选择仓库类型"
-                style="width: 100%"
-              >
-                <el-option
-                  v-for="item in dictOptions.emg_warehouse_type"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="负责人">
-              <el-select
-                v-model="warehouseForm.manager"
-                filterable
-                clearable
-                allow-create
-                default-first-option
-                placeholder="请选择或录入负责人"
-                style="width: 100%"
-                @change="onWarehouseManagerChange"
-              >
-                <el-option
-                  v-for="item in localUserOptions"
-                  :key="item.userId"
-                  :label="item.phone ? `${item.nickName}（${item.phone}）` : item.nickName"
-                  :value="item.nickName"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="联系电话">
-              <el-input v-model="warehouseForm.phone" maxlength="30" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="地址">
-          <el-input v-model="warehouseForm.address" maxlength="200" />
-        </el-form-item>
-        <el-form-item label="坐标（仓库为唯一地图锚点，经纬度须成对填写）">
-          <el-row :gutter="12" class="coord-row">
-            <el-col :span="11">
-              <el-input-number
-                v-model="warehouseForm.longitude"
-                :min="-180"
-                :max="180"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="经度 如 114.514860"
-                class="coord-input"
-              />
-            </el-col>
-            <el-col :span="11">
-              <el-input-number
-                v-model="warehouseForm.latitude"
-                :min="-90"
-                :max="90"
-                :precision="6"
-                :step="0.001"
-                :controls="false"
-                placeholder="纬度 如 38.042307"
-                class="coord-input"
-              />
-            </el-col>
-            <el-col :span="2">
-              <el-button link type="primary" @click="clearWarehouseCoord">清空</el-button>
-            </el-col>
-          </el-row>
-          <div class="coord-actions">
-            <el-button size="small" :icon="Location" @click="coordPickerVisible = true">地图选点</el-button>
-            <span class="muted">未标注坐标的仓库不上图，仅计入未上图统计</span>
-          </div>
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-switch v-model="warehouseForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="warehouseDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitWarehouse">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <WarehouseCoordPicker
-      v-model="coordPickerVisible"
-      :lng="warehouseForm.longitude ?? null"
-      :lat="warehouseForm.latitude ?? null"
-      :warehouse-name="warehouseForm.warehouseName"
-      @confirm="onWarehouseCoordConfirm"
+      :warehouse="editingWarehouse"
+      @saved="loadBase"
     />
 
-    <!-- 分类就地维护 -->
-    <el-dialog
+    <!-- 分类公共弹窗 -->
+    <ResourceCategoryDialog
       v-model="categoryDialog"
-      :title="categoryForm.categoryId ? '编辑分类' : '新增分类'"
-      width="520px"
-      align-center
-      :close-on-click-modal="false"
-    >
-      <el-form label-position="top">
-        <el-form-item label="分类名称" required>
-          <el-input v-model="categoryForm.categoryName" maxlength="60" />
-        </el-form-item>
-        <el-form-item label="说明">
-          <el-input v-model="categoryForm.description" type="textarea" :rows="2" maxlength="200" />
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="常用单位">
-              <el-input v-model="categoryForm.unitHint" maxlength="30" placeholder="如 袋 / 台" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="排序">
-              <el-input-number v-model="categoryForm.sortOrder" :min="0" :max="999" style="width: 100%" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="状态">
-          <el-switch v-model="categoryForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="categoryDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitCategory">保存</el-button>
-      </template>
-    </el-dialog>
+      :category="editingCategory"
+      @saved="loadBase"
+    />
 
   </section>
 </template>
