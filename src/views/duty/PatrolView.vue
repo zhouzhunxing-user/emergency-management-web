@@ -1187,6 +1187,12 @@ async function removeTask(task: DutyPatrolTask) {
         <el-table-column prop="cameraName" label="摄像机" min-width="140" />
         <el-table-column prop="pointName" label="点位" min-width="180" />
         <el-table-column prop="cameraCode" label="编号" min-width="135" />
+        <el-table-column label="挂载仓库" min-width="140">
+          <template #default="{ row }">{{ warehouseName(row.warehouseId) }}</template>
+        </el-table-column>
+        <el-table-column label="坐标" width="170">
+          <template #default="{ row }">{{ coordinateText(row.longitude, row.latitude) }}</template>
+        </el-table-column>
         <el-table-column label="来源 / 状态" min-width="170">
           <template #default="{ row }"
             ><el-tag :type="row.videoSource === 'DEMO' ? 'info' : 'success'" effect="light">{{
@@ -1811,6 +1817,16 @@ async function removeTask(task: DutyPatrolTask) {
               placeholder="选择本级标准点位"
               @change="onStandardPointPicked"
             >
+              <el-option
+                v-if="
+                  revisingTask?.pointId &&
+                  !currentPointOptions.some((item) => item.pointId === revisingTask?.pointId)
+                "
+                :key="`revising-point-${revisingTask.pointId}`"
+                :value="revisingTask.pointId"
+                :label="`${revisingTask.pointName || '原标准点位'}（已停用）`"
+                disabled
+              />
               <el-option
                 v-for="point in currentPointOptions"
                 :key="point.pointId"

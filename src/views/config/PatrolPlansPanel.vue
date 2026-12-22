@@ -233,6 +233,13 @@ async function save() {
             @change="onStandardPointPicked"
           >
             <el-option
+              v-if="selected?.plan.pointId && !points.some((item) => item.pointId === selected?.plan.pointId)"
+              :key="`selected-point-${selected.plan.pointId}`"
+              :value="selected.plan.pointId"
+              :label="`${selected.plan.pointName || '原标准点位'}（已停用）`"
+              disabled
+            />
+            <el-option
               v-for="item in points"
               :key="item.pointId"
               :label="`${item.pointName}${item.address ? ` · ${item.address}` : ''}`"
