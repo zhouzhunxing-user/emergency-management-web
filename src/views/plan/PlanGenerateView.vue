@@ -202,10 +202,6 @@ const selectedCandidate = computed<PlanMatchCandidate | undefined>(() =>
   matches.value?.candidates.find((item) => item.candidateKey === selectedCandidateKey.value),
 )
 
-const phoneColumnLabel = computed(() =>
-  detail.value?.phonePlain || matches.value?.phonePlain ? '联系电话' : '联系方式（掩码）',
-)
-
 const disposal = computed(() => detail.value?.disposal || undefined)
 const disposalNodes = computed(() => disposal.value?.nodes || [])
 const disposalTasks = computed(() => disposal.value?.tasks || [])
@@ -1411,7 +1407,7 @@ async function sinkTemplate() {
                 <el-table-column prop="role" label="角色" width="130" />
                 <el-table-column prop="post" label="岗位" width="130" />
                 <el-table-column prop="team" label="队伍" min-width="160" />
-                <el-table-column prop="phone" :label="phoneColumnLabel" width="150" />
+                <el-table-column prop="phone" label="联系电话" width="150" />
               </el-table>
 
               <div class="sub-head">联动物资</div>
@@ -1541,7 +1537,7 @@ async function sinkTemplate() {
               <el-table-column prop="role" label="角色" width="130" />
               <el-table-column prop="post" label="岗位" width="130" />
               <el-table-column prop="team" label="队伍" min-width="160" />
-              <el-table-column prop="phone" :label="phoneColumnLabel" width="150" />
+              <el-table-column prop="phone" label="联系电话" width="150" />
             </el-table>
 
             <div class="sub-head">物资</div>

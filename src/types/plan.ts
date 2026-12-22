@@ -341,7 +341,6 @@ export interface PlanEventDetail {
   pushes: PlanPush[]
   pushChannel?: PlanPushChannel | null
   stockMoves?: PlanEventStockMove[]
-  phonePlain?: boolean
   /** 已沉淀的历史案例ID */
   caseId?: number | null
   /** 已沉淀的预案模板ID */
@@ -418,7 +417,6 @@ export interface PlanEventMatches {
   candidates: PlanMatchCandidate[]
   excluded: number
   plans: Array<{ plan: PlanDoc; score: number }>
-  phonePlain?: boolean
 }
 
 export interface PlanCompareRow {
