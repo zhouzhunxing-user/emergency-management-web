@@ -477,10 +477,11 @@ export function createMovesFromEvent(eventId: number) {
   }>(`/emgResourceMaterial/moves/from-event/${eventId}`)
 }
 
-export function listTransfers(params: { status?: string; keyword?: string }) {
+export function listTransfers(params: { status?: string; keyword?: string; scope?: string }) {
   const query = new URLSearchParams()
   if (params.status) query.set('status', params.status)
   if (params.keyword) query.set('keyword', params.keyword)
+  if (params.scope) query.set('scope', params.scope)
   return request.get<ResourceTransfer[]>(
     `/emgResourceMaterial/transfers${qs(query)}`,
   )
@@ -498,7 +499,26 @@ export interface TransferSupplyOption {
   categoryName: string
   unit: string | null
   location: string | null
+  /** 外部物资所在仓库，用于调入时展示来源仓库 */
+  warehouseId?: number | null
+  warehouseName?: string | null
   availableQty: number
+}
+
+/** 调入去向仓库选项：仅脱敏基础字段 */
+export interface TransferWarehouseOption {
+  warehouseId: number
+  orgId: number
+  warehouseName: string
+  warehouseType: string | null
+}
+
+export function listTransferTargetWarehouses(orgId?: number) {
+  const query = new URLSearchParams()
+  if (orgId) query.set('orgId', String(orgId))
+  return request.get<TransferWarehouseOption[]>(
+    `/emgResourceMaterial/transfers/warehouses${qs(query)}`,
+  )
 }
 
 export function listTransferSupplyOptions(params: { keyword?: string; fromOrgId?: number } = {}) {

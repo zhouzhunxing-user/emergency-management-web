@@ -92,12 +92,19 @@ export interface ResourceTransfer {
   toOrgId?: number
   fromOrgName?: string
   toOrgName?: string
+  /** 调拨场景：本机构内 / 跨机构调出 / 跨机构调入 / 上级只读视图跨机构 */
+  transferScope?: 'INTERNAL' | 'CROSS_OUT' | 'CROSS_IN' | 'CROSS'
   toMaterialId?: number | null
   eventId?: number | null
   eventNo?: string | null
   eventTitle?: string | null
   transferNo: string
   materialId: number
+  /** 调出仓库ID与名称，用于双行展示调出位置 */
+  fromWarehouseId?: number | null
+  fromWarehouseName?: string | null
+  /** 目标去向类型：WAREHOUSE-调入仓库 / LOCATION-具体地点 */
+  targetType?: 'WAREHOUSE' | 'LOCATION'
   quantity: number
   fromLocation: string | null
   toLocation: string

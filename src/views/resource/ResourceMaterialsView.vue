@@ -12,7 +12,6 @@ import {
   cancelTransfer,
   createStockCheck,
   createStockMove,
-  createTransfer,
   deleteMaterial,
   deleteStockCheck,
   deleteStockMove,
@@ -29,7 +28,6 @@ import {
   listStockChecks,
   listStockMoves,
   listTransferLogs,
-  listTransferSupplyOptions,
   listTransfers,
   listTransferTargets,
   listWarehouses,
@@ -50,6 +48,7 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import ResourceAttachmentDrawer from './ResourceAttachmentDrawer.vue'
+import ResourceTransferDialog from './ResourceTransferDialog.vue'
 import WarehouseCoordPicker from './WarehouseCoordPicker.vue'
 import type {
   ResourceCategory,
@@ -61,7 +60,6 @@ import type {
   ResourceTransferLog,
   ResourceWarehouse,
 } from '@/types/resource'
-import type { TransferSupplyOption } from '@/api/resource'
 import { downloadBlob } from '@/utils/download'
 import { formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
 import { getUserOptions } from '@/api/system'
@@ -111,7 +109,6 @@ const activeMaterials = ref<ResourceMaterial[]>([])
 // 行级提交锁：防止双击导致同一单据重复审批/重复扣减库存
 const busyIds = ref<Set<string>>(new Set())
 const eventOptions = ref<ResourceEventOption[]>([])
-const transferEventOptions = ref<ResourceEventOption[]>([])
 const materialPage = ref(1)
 const materialPageSize = ref(20)
 const pagedMaterials = computed(() =>
@@ -147,20 +144,17 @@ const materialForm = reactive<Partial<ResourceMaterial>>({})
 const moveDialog = ref(false)
 const moveForm = reactive<Partial<ResourceStockMove>>({})
 const transferDialog = ref(false)
-const transferForm = reactive<Partial<ResourceTransfer>>({})
-const transferMode = ref<'outbound' | 'inbound'>('outbound')
-const transferSupplyOptions = ref<TransferSupplyOption[]>([])
-const transferSupplyLoading = ref(false)
-const supplyFallbackHint = ref('')
-const selectedSupply = computed(() =>
-  transferSupplyOptions.value.find((item) => item.materialId === transferForm.materialId),
-)
+const transferInitialMode = ref<'internal' | 'cross_out' | 'cross_in'>('internal')
+const transferPresetMaterialId = ref<number>()
+const transferPresetQuantity = ref<number>()
+const transferInboundQuery = ref<{ materialName?: string; qty?: number; eventId?: number }>()
+const transferScope = ref('')
 const currentUserId = computed(() => authStore.userInfo?.user.userId)
 const signDialog = ref(false)
 const signTarget = ref<ResourceTransfer>()
 const signForm = reactive<{ receiveWarehouseId?: number; receiveLocation: string }>({
   receiveWarehouseId: undefined,
-  receiveLocation: '调拨接收',
+  receiveLocation: '',
 })
 const checkDialog = ref(false)
 const editingCheckId = ref<number>()
@@ -184,11 +178,6 @@ const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
 
 const transferTargets = ref<Array<{ orgId: number; orgName: string; orgLevel?: number }>>([])
-const transferMaterial = computed(
-  () =>
-    activeMaterials.value.find((item) => item.materialId === transferForm.materialId) ||
-    materials.value.find((item) => item.materialId === transferForm.materialId),
-)
 const moveMaterial = computed(
   () =>
     activeMaterials.value.find((item) => item.materialId === moveForm.materialId) ||
@@ -229,26 +218,6 @@ function materialOptionLabel(item: ResourceMaterial): string {
         : ''
   return `${item.materialName}${item.spec ? ` ${item.spec}` : ''}（库存 ${item.quantity}${item.unit}）${suffix}`
 }
-
-function transferableOf(item: ResourceMaterial): number {
-  if (item.transferableQty != null) return Number(item.transferableQty)
-  const reserve = Number(item.selfReserveQty || 0)
-  if (reserve <= 0) return Math.max(0, Number(item.quantity || 0))
-  return Math.max(0, Number(item.quantity || 0) - reserve)
-}
-
-const transferCrossOrg = computed(
-  () =>
-    transferForm.toOrgId != null &&
-    currentOrgId.value != null &&
-    transferForm.toOrgId !== currentOrgId.value,
-)
-const showTransferReserve = computed(
-  () =>
-    transferMode.value === 'outbound' &&
-    (transferMaterial.value?.selfReserveQty ?? 0) > 0 &&
-    transferCrossOrg.value,
-)
 
 /** 负责人下拉：优先本机构用户，本机构无人时回退全部用户 */
 const localUserOptions = computed(() => {
@@ -402,7 +371,8 @@ onMounted(() => {
  */
 function openTransferFromQuery() {
   if (!canTransferCreate.value || authStore.readOnly) return
-  if (String(route.query.mode || '') === 'inbound') {
+  const queryMode = String(route.query.mode || '')
+  if (queryMode === 'inbound' || queryMode === 'cross_in') {
     const materialName = typeof route.query.materialName === 'string' ? route.query.materialName : ''
     const qty = Number(route.query.qty)
     const eventId = Number(route.query.eventId)
@@ -417,9 +387,9 @@ function openTransferFromQuery() {
   if (!materialId) return
   const target = materials.value.find((item) => item.materialId === materialId)
   if (!target) return
-  openTransfer(target)
   const qty = Number(route.query.qty)
-  if (qty > 0) transferForm.quantity = qty
+  openTransfer(target)
+  transferPresetQuantity.value = qty > 0 ? qty : undefined
 }
 
 watch(
@@ -446,8 +416,9 @@ watch(
     materialDialog.value = false
     moveDialog.value = false
     transferDialog.value = false
-    transferMode.value = 'outbound'
-    transferSupplyOptions.value = []
+    transferScope.value = ''
+    transferPresetMaterialId.value = undefined
+    transferInboundQuery.value = undefined
     signDialog.value = false
     checkDialog.value = false
     checkDetailVisible.value = false
@@ -580,6 +551,7 @@ async function loadTransfers() {
     transfers.value = await listTransfers({
       status: transferStatus.value,
       keyword: transferKeyword.value.trim(),
+      scope: transferScope.value,
     })
   } catch {
     transfers.value = []
@@ -917,185 +889,32 @@ async function handleDeleteCheck(row: ResourceStockCheck) {
 
 // ------------------------------------------------------------------ 调拨
 
-async function loadTransferEvents(targetOrgId?: number) {
-  try {
-    transferEventOptions.value = await listResourceEvents(targetOrgId)
-  } catch {
-    transferEventOptions.value = eventOptions.value
-  }
-}
-
 function eventOptionLabel(item: ResourceEventOption) {
   const closedTag = item.status === 'CLOSED' ? '（已闭环）' : ''
   const orgTag = item.orgName && item.orgId && item.orgId !== currentOrgId.value ? ` · ${item.orgName}` : ''
   return `${item.eventNo} ${item.title}${closedTag}${orgTag}`
 }
 
+/** 从物资台账行发起本机构内调拨：预选该物资 */
 function openTransfer(row?: ResourceMaterial) {
-  transferMode.value = 'outbound'
-  Object.assign(transferForm, {
-    materialId: row?.materialId,
-    fromOrgId: undefined,
-    quantity: 1,
-    toOrgId: currentOrgId.value,
-    toLocation: '',
-    reason: '',
-    priority: 'NORMAL',
-    planTime: '',
-    logistics: '',
-    cost: undefined,
-    eventId: undefined,
-  })
-  transferEventOptions.value = eventOptions.value
-  void loadTransferEvents(currentOrgId.value)
+  transferInitialMode.value = 'internal'
+  transferPresetMaterialId.value = row?.materialId
+  transferPresetQuantity.value = undefined
+  transferInboundQuery.value = undefined
   transferDialog.value = true
 }
 
-async function loadTransferSupplyOptions(keyword = '') {
-  transferSupplyLoading.value = true
-  try {
-    transferSupplyOptions.value = await listTransferSupplyOptions({
-      keyword: keyword.trim() || undefined,
-    })
-  } catch {
-    transferSupplyOptions.value = []
-  } finally {
-    transferSupplyLoading.value = false
-  }
-}
-
-function selectTransferSupply(supply?: TransferSupplyOption) {
-  if (!supply) {
-    transferForm.materialId = undefined
-    transferForm.fromOrgId = undefined
-    return
-  }
-  transferForm.materialId = supply.materialId
-  transferForm.fromOrgId = supply.orgId
-  transferForm.toOrgId = currentOrgId.value
-  if (!transferForm.toLocation) {
-    transferForm.toLocation = `接收${supply.materialName}`
-  }
-}
-
+/** 处置方案缺口直达：以跨机构调入模式打开并预填物资名、数量与关联事件 */
 function openInboundTransfer(query: { materialName?: string; qty?: number; eventId?: number }) {
-  transferMode.value = 'inbound'
-  transferSupplyOptions.value = []
-  supplyFallbackHint.value = ''
-  Object.assign(transferForm, {
-    materialId: undefined,
-    fromOrgId: undefined,
-    quantity: query.qty && query.qty > 0 ? query.qty : 1,
-    toOrgId: currentOrgId.value,
-    toLocation: '',
-    reason: query.materialName ? `处置方案物资缺口补充：${query.materialName}` : '',
-    priority: 'NORMAL',
-    planTime: '',
-    logistics: '',
-    cost: undefined,
-    eventId: query.eventId,
-  })
-  transferEventOptions.value = eventOptions.value
-  void loadTransferEvents(currentOrgId.value)
+  transferInitialMode.value = 'cross_in'
+  transferPresetMaterialId.value = undefined
+  transferPresetQuantity.value = undefined
+  transferInboundQuery.value = { ...query }
   transferDialog.value = true
-  void loadTransferSupplyOptions(query.materialName || '').then(async () => {
-    if (query.materialName && !transferSupplyOptions.value.length) {
-      await loadTransferSupplyOptions('')
-      if (transferSupplyOptions.value.length) {
-        supplyFallbackHint.value = '未按名称精确匹配到外部物资，已加载全部外部可调拨物资供选择'
-      }
-    }
-    if (transferSupplyOptions.value.length) {
-      selectTransferSupply(transferSupplyOptions.value[0])
-    }
-  })
 }
 
-function handleTransferModeChange(value: string | number | boolean | undefined) {
-  const mode = value === 'inbound' ? 'inbound' : 'outbound'
-  transferMode.value = mode
-  supplyFallbackHint.value = ''
-  transferForm.materialId = undefined
-  transferForm.fromOrgId = undefined
-  transferForm.toOrgId = currentOrgId.value
-  transferForm.reason = ''
-  if (mode === 'inbound') {
-    void loadTransferSupplyOptions('')
-  }
-}
-
-function handleTransferToOrgChange(orgId?: number) {
-  transferForm.eventId = undefined
-  void loadTransferEvents(orgId)
-}
-
-async function submitTransfer() {
-  if (transferMode.value === 'inbound') {
-    const supply = selectedSupply.value
-    if (!supply) {
-      ElMessage.warning('请选择外部可供调拨的物资')
-      return
-    }
-    if (!transferForm.quantity || transferForm.quantity <= 0) {
-      ElMessage.warning('请填写大于 0 的调拨数量')
-      return
-    }
-    if (transferForm.quantity > Number(supply.availableQty)) {
-      ElMessage.warning(`超出该机构对外可调拨数量（可调拨 ${supply.availableQty}${supply.unit || ''}）`)
-      return
-    }
-    if (!transferForm.toLocation?.trim()) {
-      ElMessage.warning('请填写调入位置')
-      return
-    }
-    submitting.value = true
-    try {
-      await createTransfer({
-        ...transferForm,
-        materialId: supply.materialId,
-        fromOrgId: supply.orgId,
-        toOrgId: currentOrgId.value,
-        toLocation: transferForm.toLocation.trim(),
-      })
-      ElMessage.success('调入申请已提交，待调出机构审批')
-      transferDialog.value = false
-      await loadTransfers()
-    } catch {
-      /* request 层提示 */
-    } finally {
-      submitting.value = false
-    }
-    return
-  }
-  if (!transferForm.materialId || !transferForm.quantity || transferForm.quantity <= 0) {
-    ElMessage.warning('请选择物资并填写大于 0 的数量')
-    return
-  }
-  if (!transferForm.toOrgId || !transferForm.toLocation?.trim()) {
-    ElMessage.warning('请选择调入机构并填写调入位置')
-    return
-  }
-  if (
-    showTransferReserve.value &&
-    transferMaterial.value &&
-    transferForm.quantity > transferableOf(transferMaterial.value)
-  ) {
-    ElMessage.warning(
-      `超出对外可调拨数量（当前库存 ${transferMaterial.value.quantity}，本级自留 ${transferMaterial.value.selfReserveQty}，可调拨 ${transferableOf(transferMaterial.value)}${transferMaterial.value.unit}）`,
-    )
-    return
-  }
-  submitting.value = true
-  try {
-    await createTransfer({ ...transferForm, fromOrgId: undefined })
-    ElMessage.success('调拨申请已提交，待调出机构审批')
-    transferDialog.value = false
-    await loadTransfers()
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
+function onTransferSubmitted() {
+  void loadTransfers()
 }
 
 async function approveTransferRow(row: ResourceTransfer, approved: boolean) {
@@ -1176,31 +995,61 @@ async function doRejectOutbound(row: ResourceTransfer) {
   })
 }
 
+/** 是否为入库去向：新单按 targetType，未带去向的老跨机构单兼容按入库处理 */
+function isWarehouseTarget(row: ResourceTransfer) {
+  return row.targetType === 'WAREHOUSE' || (row.targetType == null && row.fromOrgId !== row.toOrgId)
+}
+
+/** 签收可选仓库：本机构内移库自动排除来源仓库，避免签回源仓 */
+const signWarehouseOptions = computed(() =>
+  activeWarehouses.value.filter(
+    (item) =>
+      !(
+        signTarget.value &&
+        signTarget.value.fromOrgId === signTarget.value.toOrgId &&
+        item.warehouseId === signTarget.value.fromWarehouseId
+      ),
+  ),
+)
+
 async function doSign(row: ResourceTransfer) {
-  if (row.fromOrgId !== row.toOrgId) {
-    signTarget.value = row
-    signForm.receiveWarehouseId = activeWarehouses.value[0]?.warehouseId
-    signForm.receiveLocation = row.toLocation || '调拨接收'
-    signDialog.value = true
+  if (!isWarehouseTarget(row)) {
+    const confirmed = await ElMessageBox.confirm(
+      `确认「${row.materialName} ${row.quantity}${row.unit || ''}」已送达「${row.toLocation}」并完成现场签收？（现场直供，不入仓库台账）`,
+      '现场签收',
+      { type: 'warning' },
+    ).catch(() => false)
+    if (!confirmed) return
+    const key = `transfer:${row.transferId}`
+    if (isBusy(key)) return
+    await withRowLock(key, async () => {
+      try {
+        await signTransfer(row.transferId)
+        ElMessage.success('已现场签收')
+        await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
+      } catch {
+        /* request 层提示 */
+      }
+    })
     return
   }
-  const confirmed = await ElMessageBox.confirm('确认签收该调拨单？', '调拨签收').catch(() => false)
-  if (!confirmed) return
-  const key = `transfer:${row.transferId}`
-  if (isBusy(key)) return
-  await withRowLock(key, async () => {
-    try {
-      await signTransfer(row.transferId)
-      ElMessage.success('已签收')
-      await Promise.all([loadTransfers(), loadMaterials(), loadActiveMaterials()])
-    } catch {
-      /* request 层提示 */
-    }
-  })
+  signTarget.value = row
+  const candidates = signWarehouseOptions.value
+  const prefilled = row.receiveWarehouseId
+  signForm.receiveWarehouseId =
+    prefilled != null && candidates.some((item) => item.warehouseId === prefilled)
+      ? prefilled
+      : candidates[0]?.warehouseId
+  signForm.receiveLocation = row.receiveLocation || ''
+  signDialog.value = true
 }
 
 async function confirmSignTransfer() {
   if (!signTarget.value) return
+  if (!signForm.receiveWarehouseId) {
+    ElMessage.warning('请选择接收仓库')
+    return
+  }
   const key = `transfer:${signTarget.value.transferId}`
   if (isBusy(key)) return
   submitting.value = true
@@ -1530,6 +1379,24 @@ function moveStatusLabel(status: string) {
 }
 function transferStatusLabel(status: string) {
   return TRANSFER_STATUS[status] || status
+}
+const TRANSFER_SCOPE: Record<string, string> = {
+  INTERNAL: '本机构内',
+  CROSS_OUT: '跨机构调出',
+  CROSS_IN: '跨机构调入',
+  CROSS: '跨机构',
+}
+function transferScopeLabel(scope?: string) {
+  return TRANSFER_SCOPE[scope || ''] || '跨机构'
+}
+function transferScopeTag(scope?: string): 'info' | 'primary' | 'success' | 'warning' {
+  return scope === 'INTERNAL'
+    ? 'info'
+    : scope === 'CROSS_OUT'
+      ? 'primary'
+      : scope === 'CROSS_IN'
+        ? 'success'
+        : 'warning'
 }
 function checkStatusLabel(status: string) {
   return CHECK_STATUS[status] || status
@@ -1911,6 +1778,17 @@ function canCancelTransfer(row: ResourceTransfer) {
               <el-option label="已驳回" value="REJECTED" />
               <el-option label="已取消" value="CANCELLED" />
             </el-select>
+            <el-select
+              v-model="transferScope"
+              placeholder="调拨类型"
+              clearable
+              style="width: 130px"
+              @change="loadTransfers"
+            >
+              <el-option label="本机构内" value="INTERNAL" />
+              <el-option label="跨机构调出" value="CROSS_OUT" />
+              <el-option label="跨机构调入" value="CROSS_IN" />
+            </el-select>
             <el-input
               v-model="transferKeyword"
               placeholder="调拨单 / 物资 / 位置"
@@ -1929,6 +1807,13 @@ function canCancelTransfer(row: ResourceTransfer) {
               height="100%"
             >
             <el-table-column prop="transferNo" label="调拨单" width="150" />
+            <el-table-column label="类型" width="96" align="center">
+              <template #default="{ row }">
+                <el-tag :type="transferScopeTag(row.transferScope)" size="small">{{
+                  transferScopeLabel(row.transferScope)
+                }}</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="物资 / 数量" min-width="160">
               <template #default="{ row }"
                 >{{ row.materialName }} {{ row.quantity }}{{ row.unit }}</template
@@ -1937,7 +1822,16 @@ function canCancelTransfer(row: ResourceTransfer) {
             <el-table-column label="调出 → 调入" min-width="260">
               <template #default="{ row }">
                 <div>{{ row.fromOrgName }} → {{ row.toOrgName }}</div>
-                <span class="muted">{{ row.toLocation }}</span>
+                <div class="muted transfer-location">
+                  <span>{{ row.fromLocation || row.fromWarehouseName || '未标来源' }} →</span>
+                  <el-tag
+                    size="small"
+                    :type="row.targetType === 'WAREHOUSE' ? 'success' : 'info'"
+                    class="transfer-target-tag"
+                    >{{ row.targetType === 'WAREHOUSE' ? '仓库' : '地点' }}</el-tag
+                  >
+                  <span>{{ row.toLocation }}</span>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="关联事件" width="160" show-overflow-tooltip>
@@ -2527,254 +2421,42 @@ function canCancelTransfer(row: ResourceTransfer) {
       </template>
     </el-dialog>
 
-    <!-- 调拨表单 -->
-    <el-dialog
+    <!-- 调拨表单：本机构内调拨 / 跨机构调出 / 跨机构调入 -->
+    <ResourceTransferDialog
       v-model="transferDialog"
-      :title="transferMode === 'inbound' ? '申请外部调入' : '发起调拨'"
-      width="620px"
-      align-center
-      :close-on-click-modal="false"
-      class="emg-form-dialog"
-    >
-      <el-radio-group
-        v-model="transferMode"
-        class="transfer-mode-switch"
-        @change="handleTransferModeChange"
-      >
-        <el-radio-button value="outbound">本级调出</el-radio-button>
-        <el-radio-button value="inbound">申请外部调入</el-radio-button>
-      </el-radio-group>
-      <el-form label-position="top">
-        <template v-if="transferMode === 'inbound'">
-          <el-form-item label="外部可调拨物资" required>
-            <el-select
-              v-model="transferForm.materialId"
-              :loading="transferSupplyLoading"
-              filterable
-              placeholder="请选择外部机构的可调拨物资"
-              style="width: 100%"
-              @change="
-                (id: number) =>
-                  selectTransferSupply(transferSupplyOptions.find((item) => item.materialId === id))
-              "
-            >
-              <el-option
-                v-for="item in transferSupplyOptions"
-                :key="item.materialId"
-                :label="`${item.orgName} · ${item.materialName} · 可调数量 ${item.availableQty}${item.unit || ''}`"
-                :value="item.materialId"
-              />
-            </el-select>
-            <el-alert
-              v-if="supplyFallbackHint && transferSupplyOptions.length"
-              class="expire-alert"
-              :title="supplyFallbackHint"
-              type="info"
-              :closable="false"
-              show-icon
-            />
-            <el-alert
-              v-if="!transferSupplyLoading && !transferSupplyOptions.length"
-              class="expire-alert"
-              title="暂无可供调拨的外部物资，无法提交调入申请"
-              type="warning"
-              :closable="false"
-              show-icon
-            />
-            <div v-else-if="selectedSupply" class="reserve-hint">
-              调出机构 {{ selectedSupply.orgName }} · 对外可调拨
-              <b>{{ selectedSupply.availableQty }}{{ selectedSupply.unit || '' }}</b>
-            </div>
-          </el-form-item>
-        </template>
-        <template v-else>
-          <el-form-item label="调拨物资" required>
-            <el-select
-              v-model="transferForm.materialId"
-              filterable
-              placeholder="请选择需要调拨的物资"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="item in sortedActiveMaterials"
-                :key="item.materialId"
-                :label="materialOptionLabel(item)"
-                :value="item.materialId"
-              />
-            </el-select>
-            <el-alert
-              v-if="transferMaterial?.expireState === 'EXPIRED'"
-              class="expire-alert"
-              title="所选物资已过期，请核实后谨慎使用"
-              type="error"
-              :closable="false"
-              show-icon
-            />
-            <div v-if="showTransferReserve && transferMaterial" class="reserve-hint">
-              当前库存 {{ transferMaterial.quantity }}{{ transferMaterial.unit }} · 本级自留
-              {{ transferMaterial.selfReserveQty }}{{ transferMaterial.unit }} · 对外可调拨
-              <b>{{ transferableOf(transferMaterial) }}{{ transferMaterial.unit }}</b>
-            </div>
-            <div v-else-if="transferMaterial" class="field-hint">
-              当前库存
-              <b>{{ transferMaterial.quantity }}{{ transferMaterial.unit }}</b>
-              <span v-if="transferMaterial.warehouseName">
-                · 存放于 {{ transferMaterial.warehouseName }}</span
-              >
-            </div>
-          </el-form-item>
-        </template>
-        <el-row :gutter="16">
-          <el-col :span="12"
-            ><el-form-item label="调拨数量" required
-              ><el-input-number
-                v-model="transferForm.quantity"
-                :min="0.01"
-                :precision="2"
-                style="width: 100%"
-            /></el-form-item>
-          </el-col>
-          <el-col :span="12"
-            ><el-form-item label="优先级">
-              <el-select
-                v-model="transferForm.priority"
-                placeholder="请选择优先级"
-                style="width: 100%"
-              >
-                <el-option label="普通" value="NORMAL" />
-                <el-option label="高" value="HIGH" />
-                <el-option label="紧急" value="URGENT" />
-                <el-option label="低" value="LOW" />
-              </el-select></el-form-item
-          ></el-col>
-        </el-row>
-        <el-form-item label="调入机构" required>
-          <el-input
-            v-if="transferMode === 'inbound'"
-            :model-value="`${authStore.currentOrg?.orgName || '当前机构'}（本机构）`"
-            disabled
-          />
-          <el-select
-            v-else
-            v-model="transferForm.toOrgId"
-            filterable
-            placeholder="请选择调入机构（支持跨集团）"
-            style="width: 100%"
-            @change="(val: number) => handleTransferToOrgChange(val)"
-          >
-            <el-option
-              v-for="item in transferTargets"
-              :key="item.orgId"
-              :label="item.orgName + (item.orgId === currentOrgId ? '（本机构）' : '')"
-              :value="item.orgId"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="调入位置" required>
-          <el-input v-model="transferForm.toLocation" placeholder="如 K245 现场 / 某仓库" />
-        </el-form-item>
-        <el-form-item label="关联事件">
-          <el-select
-            v-model="transferForm.eventId"
-            clearable
-            filterable
-            placeholder="可选，支持关联本机构/调入机构事件及近 90 天已闭环事件"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="item in transferEventOptions"
-              :key="item.eventId"
-              :label="eventOptionLabel(item)"
-              :value="item.eventId"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="调拨原因">
-          <el-input
-            v-model="transferForm.reason"
-            type="textarea"
-            :rows="3"
-            maxlength="200"
-            show-word-limit
-            placeholder="请说明调拨用途与紧急程度"
-          />
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="8">
-            <el-form-item label="计划送达时间">
-              <el-date-picker
-                v-model="transferForm.planTime"
-                type="datetime"
-                value-format="YYYY-MM-DD HH:mm:ss"
-                placeholder="请选择计划送达时间"
-                style="width: 100%"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="运输方式">
-              <el-select
-                v-model="transferForm.logistics"
-                clearable
-                filterable
-                allow-create
-                default-first-option
-                placeholder="请选择运输方式"
-                style="width: 100%"
-              >
-                <el-option
-                  v-for="item in dictOptions.emg_transfer_logistics"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="预计成本（元，可选）">
-              <el-input-number
-                v-model="transferForm.cost"
-                :min="0"
-                :precision="2"
-                :controls="false"
-                placeholder="留空按默认台班价"
-                style="width: 100%"
-              />
-            </el-form-item>
-          </el-col>
-        </el-row>
-      </el-form>
-      <template #footer>
-        <el-button @click="transferDialog = false">取消</el-button>
-        <el-button
-          type="primary"
-          :loading="submitting"
-          :disabled="transferMode === 'inbound' && !transferSupplyOptions.length"
-          @click="submitTransfer"
-          >提交</el-button
-        >
-      </template>
-    </el-dialog>
-
-    <!-- 跨机构调拨签收弹窗 -->
-    <el-dialog v-model="signDialog" title="跨机构调拨签收" width="460px">
+      :initial-mode="transferInitialMode"
+      :preset-material-id="transferPresetMaterialId"
+      :preset-quantity="transferPresetQuantity"
+      :inbound-query="transferInboundQuery"
+      :materials="activeMaterials"
+      :warehouses="warehouses"
+      :organizations="transferTargets"
+      :current-org-id="currentOrgId"
+      :current-org-name="authStore.currentOrg?.orgName"
+      @submitted="onTransferSubmitted"
+    />
+    <!-- 调拨签收弹窗：入库去向登记目标仓库，现场直供走确认框 -->
+    <el-dialog v-model="signDialog" title="调拨签收 · 入库登记" width="460px" align-center>
       <el-form label-position="top">
         <el-form-item label="调拨物资">
-          <span
-            >{{ signTarget?.materialName }} {{ signTarget?.quantity }}{{ signTarget?.unit }}（来自
-            {{ signTarget?.fromOrgName }}）</span
-          >
+          <span>
+            {{ signTarget?.materialName }} {{ signTarget?.quantity }}{{ signTarget?.unit }}
+            （来自 {{ signTarget?.fromOrgName
+            }}<template v-if="signTarget?.fromWarehouseName"> · {{ signTarget?.fromWarehouseName }}</template>）
+          </span>
         </el-form-item>
-        <el-form-item label="接收仓库">
+        <el-form-item label="目标预选仓库">
+          <span class="muted">{{ signTarget?.receiveWarehouseName || '未预选，可在下方选择' }}</span>
+        </el-form-item>
+        <el-form-item label="接收仓库" required>
           <el-select
             v-model="signForm.receiveWarehouseId"
             clearable
-            placeholder="请选择入账仓库（默认本机构首个启用仓库）"
+            placeholder="请选择入账仓库"
             style="width: 100%"
           >
             <el-option
-              v-for="item in activeWarehouses"
+              v-for="item in signWarehouseOptions"
               :key="item.warehouseId"
               :label="item.warehouseName"
               :value="item.warehouseId"
@@ -2782,7 +2464,7 @@ function canCancelTransfer(row: ResourceTransfer) {
           </el-select>
         </el-form-item>
         <el-form-item label="接收货位">
-          <el-input v-model="signForm.receiveLocation" placeholder="如 A区-01货位 / 调拨接收" />
+          <el-input v-model="signForm.receiveLocation" placeholder="如 A区-01货位（可选）" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -2790,7 +2472,6 @@ function canCancelTransfer(row: ResourceTransfer) {
         <el-button type="primary" :loading="submitting" @click="confirmSignTransfer">确认签收</el-button>
       </template>
     </el-dialog>
-
     <!-- 盘点表单 -->
     <el-dialog v-model="checkDialog" :title="editingCheckId ? '填报周期盘点单' : '新建盘点'" width="720px">
       <el-form label-position="top">
@@ -3320,5 +3001,16 @@ function canCancelTransfer(row: ResourceTransfer) {
 }
 .expire-alert {
   margin-top: 6px;
+}
+.transfer-location {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.transfer-target-tag {
+  flex: none;
 }
 </style>
