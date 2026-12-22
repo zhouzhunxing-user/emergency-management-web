@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { createTransfer, listResourceEvents, listTransferSupplyOptions, listTransferTargetWarehouses } from '@/api/resource'
 import type { ResourceEventOption, TransferSupplyOption, TransferWarehouseOption } from '@/api/resource'
 import type { ResourceMaterial, ResourceTransfer, ResourceWarehouse } from '@/types/resource'
+import { formatMaterialOptionLabel } from '@/utils/resource'
 import { useDictOptions } from '@/composables/useDictOptions'
 
 /**
@@ -113,6 +114,7 @@ const targetWarehouseDisabled = computed(
 )
 
 const warehouseHint = computed(() => {
+  if (form.targetType !== 'WAREHOUSE') return ''
   if (mode.value === 'internal' && !targetWarehouseOptions.value.length) {
     return '本机构暂无其他启用仓库，可切换为具体地点'
   }
@@ -134,10 +136,6 @@ const showReserve = computed(
     form.toOrgId != null &&
     form.toOrgId !== props.currentOrgId,
 )
-
-function materialOptionLabel(item: ResourceMaterial) {
-  return `${item.materialName}${item.spec ? ` ${item.spec}` : ''}（库存 ${item.quantity}${item.unit}）`
-}
 
 function supplyLabel(item: TransferSupplyOption) {
   const warehouse = item.warehouseName ? ` · ${item.warehouseName}` : ''
@@ -513,10 +511,18 @@ async function submitCrossIn() {
           <el-option
             v-for="item in activeMaterials"
             :key="item.materialId"
-            :label="materialOptionLabel(item)"
+            :label="formatMaterialOptionLabel(item)"
             :value="item.materialId"
           />
         </el-select>
+        <el-alert
+          v-if="transferMaterial?.expireState === 'EXPIRED'"
+          class="expire-alert"
+          title="该物资已过有效期，请谨慎调拨"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
         <div v-if="showReserve && transferMaterial" class="reserve-hint">
           当前库存 {{ transferMaterial.quantity }}{{ transferMaterial.unit }} · 本级自留
           {{ transferMaterial.selfReserveQty }}{{ transferMaterial.unit }} · 对外可调拨
@@ -549,9 +555,9 @@ async function submitCrossIn() {
         </el-col>
       </el-row>
 
-      <el-form-item label="调入机构" required>
+      <el-form-item v-if="mode !== 'internal'" label="调入机构" required>
         <el-input
-          v-if="mode !== 'cross_out'"
+          v-if="mode === 'cross_in'"
           :model-value="`${currentOrgName || '当前机构'}（本机构）`"
           disabled
         />
@@ -686,7 +692,9 @@ async function submitCrossIn() {
     </el-form>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="submit">提交</el-button>
+      <el-button type="primary" :loading="submitting" :disabled="mode === 'cross_in' && !supplyOptions.length" @click="submit"
+        >提交</el-button
+      >
     </template>
   </el-dialog>
 </template>

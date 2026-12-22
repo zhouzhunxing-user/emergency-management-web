@@ -61,7 +61,7 @@ import type {
   ResourceWarehouse,
 } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
-import { formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
+import { formatMaterialOptionLabel, formatWarehouseCoord, validateWarehouseCoordPair } from '@/utils/resource'
 import { getUserOptions } from '@/api/system'
 import type { UserOption } from '@/types/system'
 import { useDictOptions } from '@/composables/useDictOptions'
@@ -208,16 +208,6 @@ const sortedActiveMaterials = computed(() =>
     return a.materialId - b.materialId
   }),
 )
-
-function materialOptionLabel(item: ResourceMaterial): string {
-  const suffix =
-    item.expireState === 'EXPIRING'
-      ? ` [临期·优先使用·剩${item.expireDaysLeft ?? 0}天]`
-      : item.expireState === 'EXPIRED'
-        ? ' [已过期]'
-        : ''
-  return `${item.materialName}${item.spec ? ` ${item.spec}` : ''}（库存 ${item.quantity}${item.unit}）${suffix}`
-}
 
 /** 负责人下拉：优先本机构用户，本机构无人时回退全部用户 */
 const localUserOptions = computed(() => {
@@ -388,8 +378,8 @@ function openTransferFromQuery() {
   const target = materials.value.find((item) => item.materialId === materialId)
   if (!target) return
   const qty = Number(route.query.qty)
-  openTransfer(target)
-  transferPresetQuantity.value = qty > 0 ? qty : undefined
+  // 数量在打开弹窗前传入，确保弹窗首次初始化即拿到预设值
+  openTransfer(target, qty > 0 ? qty : undefined)
 }
 
 watch(
@@ -895,11 +885,11 @@ function eventOptionLabel(item: ResourceEventOption) {
   return `${item.eventNo} ${item.title}${closedTag}${orgTag}`
 }
 
-/** 从物资台账行发起本机构内调拨：预选该物资 */
-function openTransfer(row?: ResourceMaterial) {
+/** 从物资台账行发起本机构内调拨：预选该物资并预填数量 */
+function openTransfer(row?: ResourceMaterial, presetQty?: number) {
   transferInitialMode.value = 'internal'
   transferPresetMaterialId.value = row?.materialId
-  transferPresetQuantity.value = undefined
+  transferPresetQuantity.value = presetQty && presetQty > 0 ? presetQty : undefined
   transferInboundQuery.value = undefined
   transferDialog.value = true
 }
@@ -1057,7 +1047,7 @@ async function confirmSignTransfer() {
     await withRowLock(key, async () => {
       await signTransfer(signTarget.value!.transferId, {
         receiveWarehouseId: signForm.receiveWarehouseId,
-        receiveLocation: signForm.receiveLocation.trim() || undefined,
+        receiveLocation: signForm.receiveLocation.trim(),
       })
       ElMessage.success('已签收并登记至目标仓库台账')
       signDialog.value = false
@@ -1071,7 +1061,10 @@ async function confirmSignTransfer() {
 }
 
 async function doReturn(row: ResourceTransfer) {
-  const confirmed = await ElMessageBox.confirm('确认归还？调入方库存将扣回，调出方库存恢复。', '调拨归还', {
+  const message = isWarehouseTarget(row)
+    ? '确认归还？调入方库存将扣回，调出方库存恢复。'
+    : '确认归还？本次为现场直供未入库，归还后将直接恢复调出方库存。'
+  const confirmed = await ElMessageBox.confirm(message, '调拨归还', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -2370,7 +2363,7 @@ function canCancelTransfer(row: ResourceTransfer) {
             <el-option
               v-for="item in sortedActiveMaterials"
               :key="item.materialId"
-              :label="materialOptionLabel(item)"
+              :label="formatMaterialOptionLabel(item)"
               :value="item.materialId"
             />
           </el-select>
@@ -2428,7 +2421,7 @@ function canCancelTransfer(row: ResourceTransfer) {
       :preset-material-id="transferPresetMaterialId"
       :preset-quantity="transferPresetQuantity"
       :inbound-query="transferInboundQuery"
-      :materials="activeMaterials"
+      :materials="sortedActiveMaterials"
       :warehouses="warehouses"
       :organizations="transferTargets"
       :current-org-id="currentOrgId"

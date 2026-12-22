@@ -1,4 +1,4 @@
-import type { WarehouseMapHub, WarehouseResourceCounts } from '@/types/resource'
+import type { ResourceMaterial, WarehouseMapHub, WarehouseResourceCounts } from '@/types/resource'
 
 /** 单图层键：与资源图层配置一致，排除全部图层与仓库图层 */
 export const WAREHOUSE_SINGLE_LAYERS = ['material', 'org', 'team', 'vehicle', 'expert'] as const
@@ -32,8 +32,20 @@ function layerLabel(layer: WarehouseSingleLayer) {
   return { material: '物资', org: '应急机构', team: '救援队伍', vehicle: '应急运力', expert: '应急专家' }[layer]
 }
 
-/** 坐标归一：非有限数值统一转 null */
-export function normalizeCoord(value?: number | null): number | null {
+/** 物资下拉统一文案：临期优先使用、已过期均带后缀提示 */
+export function formatMaterialOptionLabel(item: ResourceMaterial): string {
+  const suffix =
+    item.expireState === 'EXPIRING'
+      ? item.expireDaysLeft == null
+        ? ' [临期·优先使用]'
+        : ` [临期·优先使用·剩${item.expireDaysLeft}天]`
+      : item.expireState === 'EXPIRED'
+        ? ' [已过期]'
+        : ''
+  return `${item.materialName}${item.spec ? ` ${item.spec}` : ''}（库存 ${item.quantity}${item.unit}）${suffix}`
+}
+
+/** 坐标归一：非有限数值统一转 null */export function normalizeCoord(value?: number | null): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
