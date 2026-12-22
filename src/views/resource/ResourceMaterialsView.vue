@@ -2505,7 +2505,7 @@ function canCancelTransfer(row: ResourceTransfer) {
             ><el-form-item label="盘点日期"
               ><el-date-picker v-model="checkForm.checkDate" type="date" value-format="YYYY-MM-DD" style="width: 100%"
             /></el-form-item>
-          ></el-col>
+          </el-col>
           <el-col :span="5"
             ><el-form-item label="盘点方法">
               <el-select
