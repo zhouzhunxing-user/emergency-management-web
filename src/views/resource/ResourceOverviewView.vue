@@ -210,10 +210,11 @@ const topUsage = computed(() => {
   }))
 })
 
-/** 图层按钮数字：全部图层与仓库图层取仓库锚点数，单图层取该类已上图条数 */
+/** 图层按钮数字：全部图层取已上图资源总数，仓库图层取仓库锚点数，单图层取该类已上图条数 */
 function layerCount(key: string) {
   const totals = distribution.value.layerTotals
-  if (!key || key === 'warehouse') return totals.warehouse
+  if (!key) return mountedTotal.value
+  if (key === 'warehouse') return totals.warehouse
   return isWarehouseSingleLayer(key) ? totals[key] : 0
 }
 
