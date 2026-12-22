@@ -28,6 +28,9 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.test.ts'],
       testTimeout: 15000,
       hookTimeout: 15000,
+      // 限制并行 worker，避免组件测试在大量 worker 启动时因资源争用超时
+      maxWorkers: 4,
+      minWorkers: 2,
     },
   }
 })

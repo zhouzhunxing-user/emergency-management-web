@@ -5,22 +5,18 @@ import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus
 import { MapLocation, Plus, Refresh, TrendCharts, Upload, User, View } from '@element-plus/icons-vue'
 import {
   addDutyPatrolCamera,
-  addDutyPatrolPoint,
   assignDutyPatrolTask,
   completeDutyPatrolTask,
   createDutyPatrolTask,
   deleteDutyPatrol,
   deleteDutyPatrolCamera,
-  deleteDutyPatrolPoint,
   downloadDutyPatrolAttachment,
   editDutyPatrolCamera,
-  editDutyPatrolPoint,
   getDutyAssigneeOptions,
   getDutyHandoverShiftContext,
   getDutyPatrolStats,
   listDutyPatrolAttachments,
   listDutyPatrolCameras,
-  listDutyPatrolPoints,
   listDutyPatrolTasks,
   reviewDutyPatrolTask,
   reportDutyPatrolException,
@@ -41,7 +37,6 @@ import { useCompactViewport } from '@/composables/useCompactViewport'
 import type {
   DutyPatrolAttachment,
   DutyPatrolCamera,
-  DutyPatrolPoint,
   DutyPatrolStatus,
   DutyPatrolStats,
   DutyPatrolTask,
@@ -68,10 +63,8 @@ let shiftFallbackWarned = false
 const tasks = ref<DutyPatrolTask[]>([])
 const users = ref<UserOption[]>([])
 const cameras = ref<DutyPatrolCamera[]>([])
-/** 现场巡查标准点位台账 */
-const points = ref<DutyPatrolPoint[]>([])
 const warehouses = ref<ResourceWarehouse[]>([])
-const sourceView = ref<'tasks' | 'points' | 'cameras'>('tasks')
+const sourceView = ref<'tasks' | 'cameras'>('tasks')
 const previewCamera = ref<DutyPatrolCamera>()
 const previewVisible = ref(false)
 const patrolTableRef = ref<{ clearSelection: () => void }>()
@@ -84,7 +77,7 @@ const stats = ref<DutyPatrolStats>()
 const reviewRemark = ref('')
 const revisingTask = ref<DutyPatrolTask>()
 const videoQuality = ref<DutyVideoQuality>()
-/** 点位离线或无可用视频流时，是否已通过监控大屏/现场人工核验 */
+/** 点位离线或无可用视频流时，是否已通过监控大屏人工核验 */
 const manualVerified = ref(false)
 const streamUnavailable = computed(() => {
   const task = detailTask.value
@@ -108,17 +101,18 @@ const planStatus = { PENDING: '待审批', APPROVED: '审批通过', RETURNED: '
 const currentCameraOptions = computed(() =>
   cameras.value.filter((item) => item.orgId === authStore.userInfo?.currentOrgId),
 )
-/** 本级启用标准点位：现场巡查标准点位下拉 */
-const currentPointOptions = computed(() =>
-  points.value.filter(
-    (item) => item.orgId === authStore.userInfo?.currentOrgId && item.status === 1,
-  ),
-)
-/** 本级启用仓库：点位可选挂载 */
+/** 退回任务原视频点位已删除或不在本级下拉列表时，提供禁用兜底项只读回显 */
+const revisingCameraFallback = computed(() => {
+  const task = revisingTask.value
+  if (!task?.cameraCode) return ''
+  if (currentCameraOptions.value.some((item) => item.cameraCode === task.cameraCode)) return ''
+  return `${task.cameraName || task.pointName}（已失效）`
+})
+/** 本级启用仓库：视频点位可选挂载 */
 const currentWarehouseOptions = computed(() =>
   warehouses.value.filter((item) => item.orgId === authStore.userInfo?.currentOrgId && item.status === 1),
 )
-/** 点位台账维护权限：巡查创建或值守配置编辑均可 */
+/** 视频点位台账维护权限：巡查创建或值守配置编辑均可 */
 const canManagePoints = computed(
   () =>
     !authStore.readOnly &&
@@ -139,13 +133,8 @@ const activeTask = ref<DutyPatrolTask>()
 const submitting = ref(false)
 const createVisible = ref(false)
 const assignVisible = ref(false)
-/** 巡查方式：现场巡查 / 视频巡查 */
-const createMode = ref<'FIELD' | 'VIDEO'>('FIELD')
-/** 现场巡查点位来源：标准点位 / 临时地点 */
-const pointSource = ref<'STANDARD' | 'TEMP'>('STANDARD')
 const createForm = reactive({
   cameraId: undefined as number | undefined,
-  pointId: undefined as number | undefined,
   pointName: '',
   patrolItem: '',
   planTime: '',
@@ -245,7 +234,6 @@ function canDeleteTask(task: DutyPatrolTask) {
 onMounted(async () => {
   if (route.query.review === '1') statusFilter.value = 'PLAN_PENDING'
   void loadCameras()
-  void loadPoints()
   void loadWarehouses()
   void loadUsers()
   void loadShiftContext()
@@ -322,7 +310,6 @@ watch(
   () => {
     tasks.value = []
     cameras.value = []
-    points.value = []
     warehouses.value = []
     previewVisible.value = false
     previewCamera.value = undefined
@@ -335,7 +322,6 @@ watch(
     assignVisible.value = false
     activeTask.value = undefined
     void loadCameras()
-    void loadPoints()
     void loadWarehouses()
     void loadTasks()
     void loadUsers()
@@ -400,16 +386,6 @@ async function loadCameras() {
   }
 }
 
-async function loadPoints() {
-  const scope = authStore.scopeVersion
-  try {
-    const data = await listDutyPatrolPoints()
-    if (scope === authStore.scopeVersion) points.value = data
-  } catch {
-    /* request 层统一提示 */
-  }
-}
-
 async function loadWarehouses() {
   const scope = authStore.scopeVersion
   try {
@@ -420,41 +396,10 @@ async function loadWarehouses() {
   }
 }
 
-/** 切换巡查方式时清空另一模式的点位残留，避免旧点位名被误提交 */
-function onPatrolModeChange() {
-  if (createMode.value === 'VIDEO') {
-    pointSource.value = 'STANDARD'
-    createForm.pointId = undefined
-    createForm.pointName = ''
-    return
-  }
-  createForm.cameraId = undefined
-  createForm.pointId = undefined
-  createForm.pointName = ''
-}
-
-/** 切换点位来源：标准点位与临时地点互不保留 */
-function onPointSourceChange() {
-  createForm.pointId = undefined
-  createForm.pointName = ''
-}
-
-/** 选中标准点位自动回填点位名与 pointId */
-function onStandardPointPicked(pointId: number | undefined) {
-  const point = currentPointOptions.value.find((item) => item.pointId === pointId)
-  createForm.pointId = point?.pointId
-  createForm.pointName = point?.pointName ?? ''
-}
-
+/** 选中视频点位自动带出只读巡查点位；清空时同步清空点位名 */
 function selectCamera(id: number | undefined) {
   const camera = currentCameraOptions.value.find((item) => item.cameraId === id)
-  if (camera) {
-    createForm.pointName = camera.pointName
-  } else {
-    // 清空摄像机时同步清空残留点位名与标准点位
-    createForm.pointName = ''
-  }
-  createForm.pointId = undefined
+  createForm.pointName = camera?.pointName ?? ''
 }
 
 function openPreview(camera: DutyPatrolCamera) {
@@ -467,100 +412,7 @@ function cameraState(camera: DutyPatrolCamera) {
   return { ONLINE: '已连接', OFFLINE: '离线', UNKNOWN: '状态未同步' }[camera.connectionStatus]
 }
 
-// ------------------------------------------------------------------ 点位台账维护
-
-const pointDialogVisible = ref(false)
-const editingPointId = ref<number>()
-const pointSubmitting = ref(false)
-const pointCoordPickerVisible = ref(false)
-const pointForm = reactive({
-  pointName: '',
-  pointType: 'FIELD' as 'FIELD' | 'FACILITY',
-  warehouseId: undefined as number | undefined,
-  address: '',
-  longitude: null as number | null,
-  latitude: null as number | null,
-  status: 1,
-  remark: '',
-})
-
-function openPointDialog(row?: DutyPatrolPoint) {
-  editingPointId.value = row?.pointId
-  Object.assign(pointForm, {
-    pointName: row?.pointName ?? '',
-    pointType: row?.pointType ?? 'FIELD',
-    warehouseId: row?.warehouseId ?? undefined,
-    address: row?.address ?? '',
-    longitude: row?.longitude ?? null,
-    latitude: row?.latitude ?? null,
-    status: row?.status ?? 1,
-    remark: row?.remark ?? '',
-  })
-  pointDialogVisible.value = true
-}
-
-function onPointCoordPicked(coords: { lng: number | null; lat: number | null }) {
-  pointForm.longitude = coords.lng
-  pointForm.latitude = coords.lat
-}
-
-function clearPointCoordinate() {
-  pointForm.longitude = null
-  pointForm.latitude = null
-}
-
-async function savePoint() {
-  if (!pointForm.pointName.trim()) {
-    ElMessage.warning('请填写点位名称')
-    return
-  }
-  const coordinate = validateWarehouseCoordPair(pointForm.longitude, pointForm.latitude)
-  if (!coordinate.ok) {
-    ElMessage.warning(coordinate.message)
-    return
-  }
-  pointSubmitting.value = true
-  try {
-    const payload = {
-      ...pointForm,
-      pointName: pointForm.pointName.trim(),
-      warehouseId: pointForm.warehouseId ?? null,
-      address: pointForm.address.trim() || null,
-      longitude: coordinate.longitude,
-      latitude: coordinate.latitude,
-      remark: pointForm.remark.trim() || null,
-    }
-    if (editingPointId.value) {
-      await editDutyPatrolPoint(editingPointId.value, payload)
-      ElMessage.success('点位已更新')
-    } else {
-      await addDutyPatrolPoint(payload)
-      ElMessage.success('点位已新增')
-    }
-    pointDialogVisible.value = false
-    await loadPoints()
-  } catch {
-    /* request 层统一提示 */
-  } finally {
-    pointSubmitting.value = false
-  }
-}
-
-async function removePoint(row: DutyPatrolPoint) {
-  const confirmed = await ElMessageBox.confirm(
-    `确认删除标准点位「${row.pointName}」？被启用中的巡查计划引用时无法删除。`,
-    '删除点位',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
-  try {
-    await deleteDutyPatrolPoint(row.pointId)
-    ElMessage.success('点位已删除')
-    await loadPoints()
-  } catch {
-    /* request 层统一提示 */
-  }
-}
+// ------------------------------------------------------------------ 视频点位台账维护
 
 const cameraDialogVisible = ref(false)
 const editingCameraId = ref<number>()
@@ -661,7 +513,6 @@ async function removeCamera(row: DutyPatrolCamera) {
 function refresh() {
   void loadTasks()
   void loadCameras()
-  void loadPoints()
   void loadWarehouses()
 }
 
@@ -682,7 +533,7 @@ async function uploadAttachment(options: UploadRequestOptions) {
   attachmentUploading.value = true
   try {
     await uploadDutyPatrolAttachment(task.taskId, options.file)
-    ElMessage.success('现场照片已上传')
+    ElMessage.success('巡查截图已上传')
     await loadAttachments(task.taskId)
   } catch {
     /* request 层统一提示 */
@@ -764,14 +615,11 @@ function openCreate(camera?: DutyPatrolCamera) {
   revisingTask.value = undefined
   reviewRemark.value = ''
   createForm.cameraId = camera?.cameraId
-  createForm.pointId = undefined
   createForm.pointName = camera?.pointName ?? ''
   createForm.patrolItem = ''
   createForm.planTime = `${date.value} 08:30:00`
   createForm.ownerId = undefined
   createForm.priority = 'NORMAL'
-  createMode.value = camera ? 'VIDEO' : 'FIELD'
-  pointSource.value = 'STANDARD'
   createVisible.value = true
 }
 
@@ -779,32 +627,19 @@ function openRevision(task: DutyPatrolTask) {
   const camera = currentCameraOptions.value.find((item) => item.cameraCode === task.cameraCode)
   openCreate(camera)
   revisingTask.value = task
-  createForm.pointId = task.pointId ?? undefined
   createForm.pointName = task.pointName
   createForm.patrolItem = task.patrolItem ?? ''
   createForm.planTime = task.planTime
   createForm.ownerId = task.ownerId ?? undefined
   createForm.priority = task.priority ?? 'NORMAL'
-  createMode.value = task.cameraCode ? 'VIDEO' : 'FIELD'
-  pointSource.value = task.pointId ? 'STANDARD' : 'TEMP'
   resultVisible.value = false
 }
 
 async function saveCreate() {
   if (submitting.value) return
-  if (createMode.value === 'VIDEO' && !createForm.cameraId) {
+  if (!createForm.cameraId) {
     ElMessage.warning('请选择视频点位')
     return
-  }
-  if (createMode.value === 'FIELD') {
-    if (pointSource.value === 'STANDARD' && !createForm.pointId) {
-      ElMessage.warning('请选择标准点位')
-      return
-    }
-    if (pointSource.value === 'TEMP' && !createForm.pointName.trim()) {
-      ElMessage.warning('请填写临时巡查地点')
-      return
-    }
   }
   if (!createForm.planTime) {
     ElMessage.warning('请选择计划时间')
@@ -813,11 +648,7 @@ async function saveCreate() {
   submitting.value = true
   try {
     const payload = {
-      cameraId: createMode.value === 'VIDEO' ? createForm.cameraId : undefined,
-      pointId:
-        createMode.value === 'FIELD' && pointSource.value === 'STANDARD'
-          ? createForm.pointId
-          : undefined,
+      cameraId: createForm.cameraId,
       pointName: createForm.pointName.trim(),
       patrolItem: createForm.patrolItem.trim() || undefined,
       planTime: createForm.planTime,
@@ -1094,7 +925,6 @@ async function removeTask(task: DutyPatrolTask) {
       <template #tabs>
         <el-radio-group v-model="sourceView" aria-label="日常巡查工作区">
           <el-radio-button value="tasks">巡查任务</el-radio-button>
-          <el-radio-button value="points">现场点位</el-radio-button>
           <el-radio-button value="cameras">视频点位</el-radio-button>
         </el-radio-group>
       </template>
@@ -1118,54 +948,6 @@ async function removeTask(task: DutyPatrolTask) {
     <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <div class="app-page__body">
-
-    <AppWorkspaceCard v-if="sourceView === 'points'" :padded="false">
-      <template #toolbar>
-        <span class="card-title">现场巡查点位台账</span>
-        <small class="muted">标准点位可挂载仓库并维护坐标，供巡查任务与周期计划直接选择</small>
-        <el-button
-          v-if="canManagePoints && !authStore.includeChildren"
-          type="primary"
-          size="small"
-          :icon="Plus"
-          @click="openPointDialog()"
-          >新增点位</el-button
-        >
-      </template>
-      <el-table :data="points" row-key="pointId" height="100%" empty-text="当前范围尚无标准点位" stripe>
-        <el-table-column v-if="authStore.includeChildren" label="机构" width="130"
-          ><template #default="{ row }">{{ orgName(row.orgId) }}</template></el-table-column
-        >
-        <el-table-column prop="pointName" label="点位名称" min-width="170" />
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.pointType === 'FACILITY' ? 'warning' : 'info'">{{
-              row.pointType === 'FACILITY' ? '设施仓库' : '现场点位'
-            }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="挂载仓库" min-width="140">
-          <template #default="{ row }">{{ warehouseName(row.warehouseId) }}</template>
-        </el-table-column>
-        <el-table-column prop="address" label="地址/桩号" min-width="160" show-overflow-tooltip />
-        <el-table-column label="坐标" width="170">
-          <template #default="{ row }">{{ coordinateText(row.longitude, row.latitude) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="80" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">{{
-              row.status === 1 ? '启用' : '停用'
-            }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="canManagePoints && !authStore.includeChildren" label="操作" width="120" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openPointDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="removePoint(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </AppWorkspaceCard>
 
     <AppWorkspaceCard v-if="sourceView === 'cameras'" :padded="false">
       <template #toolbar>
@@ -1470,12 +1252,12 @@ async function removeTask(task: DutyPatrolTask) {
         </div>
 
         <div class="result-grid">
-          <!-- 左栏：监控画面与现场照片 -->
+          <!-- 左栏：监控画面与画面截图 -->
           <div class="result-col">
             <section class="result-card">
               <div class="card-head">
                 <div class="card-head-left">
-                  <strong>{{ detailTask.cameraCode ? detailTask.cameraName : '现场巡查' }}</strong>
+                  <strong>{{ detailTask.cameraCode ? detailTask.cameraName : '历史巡查任务' }}</strong>
                   <el-tag
                     v-if="detailTask.cameraCode && detailTask.videoSource === 'DEMO'"
                     type="info"
@@ -1516,13 +1298,13 @@ async function removeTask(task: DutyPatrolTask) {
                 />
                 <el-alert v-else title="当前没有可播放画面" type="warning" :closable="false" />
               </template>
-              <p v-else class="muted">现场巡查任务，无关联监控画面。</p>
+              <p v-else class="muted">历史任务未关联视频点位画面。</p>
             </section>
 
             <section class="result-card">
               <div class="card-head">
                 <div class="card-head-left">
-                  <strong>现场照片</strong>
+                  <strong>画面截图 / 佐证图片</strong>
                   <span class="muted">{{ patrolAttachments.length }}/6</span>
                 </div>
               </div>
@@ -1547,7 +1329,7 @@ async function removeTask(task: DutyPatrolTask) {
                 >
                   <button type="button" class="photo-upload-card" :disabled="attachmentUploading">
                     <el-icon><Upload /></el-icon>
-                    <span>{{ attachmentUploading ? '上传中…' : '上传照片' }}</span>
+                    <span>{{ attachmentUploading ? '上传中…' : '上传截图' }}</span>
                   </button>
                 </el-upload>
               </div>
@@ -1559,7 +1341,7 @@ async function removeTask(task: DutyPatrolTask) {
                 "
                 class="muted"
               >
-                暂无现场照片
+                暂无画面截图或佐证图片
               </p>
             </section>
           </div>
@@ -1603,9 +1385,9 @@ async function removeTask(task: DutyPatrolTask) {
               class="manual-verify"
             >
               <el-checkbox v-model="manualVerified"
-                >已通过监控大屏/现场人工核验，确认正常</el-checkbox
+                >已通过监控大屏人工核验，确认正常</el-checkbox
               >
-              <p class="muted">当前点位离线或无可播放画面，勾选后可凭大屏/现场核验结果按正常办结。</p>
+              <p class="muted">当前点位离线或无可播放画面，勾选后可凭监控大屏核验结果按正常办结。</p>
             </section>
 
             <section v-if="detailTask.executable && canReport" class="result-card">
@@ -1615,7 +1397,7 @@ async function removeTask(task: DutyPatrolTask) {
                 type="textarea"
                 :rows="2"
                 maxlength="1000"
-                placeholder="可记录现场情况，发现问题请走异常上报"
+                placeholder="可记录画面与路况核查情况，发现异常请走异常上报"
               />
             </section>
 
@@ -1738,7 +1520,7 @@ async function removeTask(task: DutyPatrolTask) {
               :rows="4"
               maxlength="1000"
               show-word-limit
-              placeholder="现场情况、异常位置和影响范围"
+              placeholder="画面情况、异常位置和影响范围"
             />
           </el-form-item>
           <div class="form-grid">
@@ -1778,21 +1560,22 @@ async function removeTask(task: DutyPatrolTask) {
           type="warning"
           :closable="false"
         />
-        <el-form-item label="巡查方式">
-          <el-radio-group v-model="createMode" @change="onPatrolModeChange">
-            <el-radio-button value="FIELD">现场巡查</el-radio-button>
-            <el-radio-button value="VIDEO">视频巡查</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="createMode === 'VIDEO'" label="摄像点位" required>
+        <el-form-item label="视频点位（摄像点位）" required>
           <el-select
             v-model="createForm.cameraId"
             clearable
             filterable
             class="full-width"
-            placeholder="选择本级摄像点位"
+            placeholder="选择本级视频点位"
             @change="selectCamera"
           >
+            <el-option
+              v-if="revisingCameraFallback"
+              :key="`revising-camera-${revisingTask?.cameraCode}`"
+              :value="revisingTask?.cameraCode"
+              :label="`${revisingTask?.cameraName || revisingTask?.pointName}（已失效）`"
+              disabled
+            />
             <el-option
               v-for="camera in currentCameraOptions"
               :key="camera.cameraId"
@@ -1801,48 +1584,13 @@ async function removeTask(task: DutyPatrolTask) {
             />
           </el-select>
         </el-form-item>
-        <template v-else>
-          <el-form-item label="点位来源">
-            <el-radio-group v-model="pointSource" @change="onPointSourceChange">
-              <el-radio-button value="STANDARD">标准点位</el-radio-button>
-              <el-radio-button value="TEMP">临时地点</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item v-if="pointSource === 'STANDARD'" label="标准点位" required>
-            <el-select
-              v-model="createForm.pointId"
-              clearable
-              filterable
-              class="full-width"
-              placeholder="选择本级标准点位"
-              @change="onStandardPointPicked"
-            >
-              <el-option
-                v-if="
-                  revisingTask?.pointId &&
-                  !currentPointOptions.some((item) => item.pointId === revisingTask?.pointId)
-                "
-                :key="`revising-point-${revisingTask.pointId}`"
-                :value="revisingTask.pointId"
-                :label="`${revisingTask.pointName || '原标准点位'}（已停用）`"
-                disabled
-              />
-              <el-option
-                v-for="point in currentPointOptions"
-                :key="point.pointId"
-                :value="point.pointId"
-                :label="`${point.pointName}${point.address ? ` · ${point.address}` : ''}`"
-              />
-            </el-select>
-          </el-form-item>
-        </template>
         <div class="form-grid">
-          <el-form-item label="巡查点位" :required="pointSource === 'TEMP' || createMode === 'VIDEO'">
+          <el-form-item label="巡查点位" required>
             <el-input
               v-model="createForm.pointName"
-              :disabled="createMode === 'VIDEO' || pointSource === 'STANDARD'"
+              disabled
               maxlength="200"
-              placeholder="如 省路网中心机房"
+              placeholder="选择视频点位后自动带出"
             />
           </el-form-item>
           <el-form-item label="责任人">
@@ -1891,83 +1639,6 @@ async function removeTask(task: DutyPatrolTask) {
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="saveCreate">提交审批</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="pointDialogVisible"
-      :title="editingPointId ? '编辑标准点位' : '新增标准点位'"
-      width="560px"
-      align-center
-    >
-      <el-form label-position="top">
-        <div class="form-grid">
-          <el-form-item label="点位名称" required>
-            <el-input v-model="pointForm.pointName" maxlength="200" placeholder="如 东门卡口" />
-          </el-form-item>
-          <el-form-item label="点位类型">
-            <el-select v-model="pointForm.pointType" class="full-width">
-              <el-option label="现场点位" value="FIELD" />
-              <el-option label="设施仓库" value="FACILITY" />
-            </el-select>
-          </el-form-item>
-        </div>
-        <el-form-item label="挂载仓库（选填）">
-          <el-select v-model="pointForm.warehouseId" clearable filterable class="full-width" placeholder="选择本级启用仓库">
-            <el-option
-              v-for="item in currentWarehouseOptions"
-              :key="item.warehouseId"
-              :label="item.warehouseName"
-              :value="item.warehouseId"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="地址或桩号">
-          <el-input v-model="pointForm.address" maxlength="200" placeholder="如 K245+300" />
-        </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="经度">
-            <el-input-number
-              v-model="pointForm.longitude"
-              :precision="6"
-              :min="-180"
-              :max="180"
-              controls-position="right"
-              class="full-width"
-            />
-          </el-form-item>
-          <el-form-item label="纬度">
-            <el-input-number
-              v-model="pointForm.latitude"
-              :precision="6"
-              :min="-90"
-              :max="90"
-              controls-position="right"
-              class="full-width"
-            />
-          </el-form-item>
-        </div>
-        <div class="coord-actions">
-          <el-button size="small" :icon="MapLocation" @click="pointCoordPickerVisible = true"
-            >地图选点</el-button
-          >
-          <el-button size="small" @click="clearPointCoordinate">清空坐标</el-button>
-        </div>
-        <div class="form-grid">
-          <el-form-item label="状态">
-            <el-select v-model="pointForm.status" class="full-width">
-              <el-option label="启用" :value="1" />
-              <el-option label="停用" :value="0" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="备注">
-            <el-input v-model="pointForm.remark" maxlength="300" />
-          </el-form-item>
-        </div>
-      </el-form>
-      <template #footer>
-        <el-button @click="pointDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pointSubmitting" @click="savePoint">保存</el-button>
       </template>
     </el-dialog>
 
@@ -2052,14 +1723,6 @@ async function removeTask(task: DutyPatrolTask) {
       </template>
     </el-dialog>
 
-    <WarehouseCoordPicker
-      v-model="pointCoordPickerVisible"
-      title="巡查点位选点"
-      :lng="pointForm.longitude"
-      :lat="pointForm.latitude"
-      :subject-name="pointForm.pointName"
-      @confirm="onPointCoordPicked"
-    />
     <WarehouseCoordPicker
       v-model="cameraCoordPickerVisible"
       title="视频点位选点"

@@ -2,9 +2,9 @@ import request from '@/utils/request'
 
 export type PatrolPlanForm = {
   planName: string
+  /** 点位名称由所选视频点位带出，仅用于历史计划只读回显 */
   pointName: string
-  /** 关联标准巡查点位ID；临时地点为空 */
-  pointId?: number | null
+  /** 本级视频点位（摄像点位），必选 */
   cameraId?: number | null
   checklist: string
   ownerId?: number

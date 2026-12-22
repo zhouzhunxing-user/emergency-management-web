@@ -12,18 +12,12 @@ import {
   type PatrolPlanRow,
 } from '@/api/dutyPatrolPlan'
 import { useAuthStore } from '@/stores/auth'
-import { listDutyPatrolPoints } from '@/api/duty'
-import type { DutyPatrolPoint } from '@/types/duty'
 
 const auth = useAuthStore()
 const canEdit = computed(() => !auth.readOnly && auth.hasPermission('emg:config:duty:patrol:edit'))
 const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const rows = ref<PatrolPlanRow[]>([])
 const cameras = ref<PatrolPlanCamera[]>([])
-/** 现场巡查点位来源：标准点位 / 临时自定义地点 */
-const pointSource = ref<'STANDARD' | 'TEMP'>('STANDARD')
-const points = ref<DutyPatrolPoint[]>([])
-const patrolMode = ref<'FIELD' | 'VIDEO'>('FIELD')
 const owners = ref<{ id: number; name: string }[]>([])
 const loading = ref(false)
 const opening = ref(false)
@@ -36,7 +30,6 @@ function newForm(): PatrolPlanForm {
   return {
     planName: '',
     pointName: '',
-    pointId: null,
     checklist: '',
     frequency: 'DAILY',
     weekday: 1,
@@ -46,17 +39,10 @@ function newForm(): PatrolPlanForm {
   }
 }
 
-/** 选中标准点位自动回填点位名 */
-function onStandardPointPicked(pointId: number | undefined) {
-  const point = points.value.find((item) => item.pointId === pointId)
-  form.value.pointId = point?.pointId ?? null
-  form.value.pointName = point?.pointName ?? ''
-}
-
-/** 切换点位来源时清空已选点位，避免标准点位与临时地点混用 */
-function onPointSourceChange() {
-  form.value.pointId = null
-  form.value.pointName = ''
+/** 选中视频点位自动回填点位名 */
+function onCameraPicked(cameraId: number | undefined) {
+  const camera = cameras.value.find((item) => item.id === cameraId)
+  form.value.pointName = camera?.pointName ?? ''
 }
 
 async function load() {
@@ -78,19 +64,15 @@ async function edit(row?: PatrolPlanRow) {
   opening.value = true
   const scope = auth.scopeVersion
   try {
-    const [options, cameraOptions, pointOptions] = await Promise.all([
+    const [options, cameraOptions] = await Promise.all([
       listPatrolPlanOwners(),
       listPatrolPlanCameras(),
-      listDutyPatrolPoints(),
     ])
     if (scope !== auth.scopeVersion) return
     owners.value = options
     cameras.value = cameraOptions
-    points.value = pointOptions.filter((item) => item.status === 1)
     selected.value = row
     form.value = row ? { ...row.plan } : newForm()
-    patrolMode.value = form.value.cameraId ? 'VIDEO' : 'FIELD'
-    pointSource.value = form.value.pointId ? 'STANDARD' : 'TEMP'
     visible.value = true
   } catch {
     /* request 层统一提示 */
@@ -101,34 +83,21 @@ async function edit(row?: PatrolPlanRow) {
 
 async function save() {
   const value = form.value
-  const pointMissing =
-    patrolMode.value === 'FIELD' &&
-    (pointSource.value === 'STANDARD' ? !value.pointId : !value.pointName.trim())
   if (
     !value.planName.trim() ||
-    pointMissing ||
-    (patrolMode.value === 'VIDEO' && !value.cameraId) ||
+    !value.cameraId ||
     !value.checklist.trim() ||
     !value.ownerId ||
     !value.planAt ||
     !value.startsOn ||
     (value.frequency === 'WEEKLY' && !value.weekday)
   ) {
-    ElMessage.warning('请填写计划名称、点位、检查标准、执行人和生效时间')
+    ElMessage.warning('请选择视频点位，并填写计划名称、检查标准、执行人和生效时间')
     return
   }
   saving.value = true
   try {
-    const fieldStandardPoint =
-      patrolMode.value === 'FIELD' && pointSource.value === 'STANDARD'
-    await savePatrolPlan(
-      {
-        ...value,
-        cameraId: patrolMode.value === 'VIDEO' ? value.cameraId : null,
-        pointId: fieldStandardPoint ? value.pointId : null,
-      },
-      selected.value?.plan.planId,
-    )
+    await savePatrolPlan({ ...value }, selected.value?.plan.planId)
     ElMessage.success('已保存巡查计划，已派发任务不受影响')
     visible.value = false
     await load()
@@ -160,11 +129,8 @@ async function save() {
         min-width="150"
         show-overflow-tooltip
       />
-      <el-table-column label="方式 / 点位" min-width="180">
+      <el-table-column label="视频点位" min-width="180">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.plan.cameraId ? 'primary' : 'info'">{{
-            row.plan.cameraId ? '视频' : '现场'
-          }}</el-tag>
           {{ row.cameraName || row.plan.pointName }}
           <el-tag v-if="!row.cameraAvailable" size="small" type="warning">点位失效</el-tag>
         </template>
@@ -211,56 +177,18 @@ async function save() {
         <el-form-item label="计划名称" required
           ><el-input v-model="form.planName" maxlength="100"
         /></el-form-item>
-        <el-form-item label="巡查方式" required>
-          <el-radio-group v-model="patrolMode">
-            <el-radio-button value="FIELD">现场巡查</el-radio-button>
-            <el-radio-button value="VIDEO">视频巡查</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="patrolMode === 'FIELD'" label="点位来源">
-          <el-radio-group v-model="pointSource" @change="onPointSourceChange">
-            <el-radio-button value="STANDARD">标准点位</el-radio-button>
-            <el-radio-button value="TEMP">临时地点</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="patrolMode === 'FIELD' && pointSource === 'STANDARD'" label="标准点位" required>
-          <el-select
-            v-model="form.pointId"
-            filterable
-            clearable
-            placeholder="选择本级标准点位"
-            class="selector"
-            @change="onStandardPointPicked"
-          >
-            <el-option
-              v-if="selected?.plan.pointId && !points.some((item) => item.pointId === selected?.plan.pointId)"
-              :key="`selected-point-${selected.plan.pointId}`"
-              :value="selected.plan.pointId"
-              :label="`${selected.plan.pointName || '原标准点位'}（已停用）`"
-              disabled
-            />
-            <el-option
-              v-for="item in points"
-              :key="item.pointId"
-              :label="`${item.pointName}${item.address ? ` · ${item.address}` : ''}`"
-              :value="item.pointId"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-else-if="patrolMode === 'FIELD'" label="巡查点位" required>
-          <el-input v-model="form.pointName" maxlength="200" placeholder="填写现场巡查地点" />
-        </el-form-item>
-        <el-form-item v-else label="摄像点位" required>
+        <el-form-item label="视频点位" required>
           <el-select
             v-model="form.cameraId"
             filterable
-            placeholder="选择本级摄像点位"
+            placeholder="选择本级视频点位"
             class="selector"
+            @change="onCameraPicked"
           >
             <el-option
               v-if="selected?.plan.cameraId && !selected.cameraAvailable"
               :value="selected.plan.cameraId"
-              label="原摄像点位（已失效）"
+              :label="`${selected.plan.pointName || '原视频点位'}（已失效）`"
               disabled
             />
             <el-option

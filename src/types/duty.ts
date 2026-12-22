@@ -271,22 +271,6 @@ export interface DutyPatrolCamera {
   latitude?: number | null
 }
 
-/** 现场巡查标准点位台账 */
-export interface DutyPatrolPoint {
-  pointId: number
-  orgId: number
-  pointName: string
-  pointType: 'FIELD' | 'FACILITY'
-  warehouseId?: number | null
-  address?: string | null
-  longitude?: number | null
-  latitude?: number | null
-  status: number
-  remark?: string | null
-  createTime?: string
-  updateTime?: string
-}
-
 export interface DutyPatrolReviewEntry {
   logId: number
   action: DutyPatrolReviewAction
@@ -314,8 +298,6 @@ export interface DutyPatrolTask {
   planReviewStatus: 'PENDING' | 'APPROVED' | 'RETURNED' | null
   planReviewRemark: string | null
   pointName: string
-  /** 关联标准巡查点位ID */
-  pointId?: number | null
   patrolItem: string | null
   planTime: string
   /** 班次软归属快照 */
@@ -347,10 +329,10 @@ export interface DutyPatrolReportRequest {
 }
 
 export interface DutyPatrolCreateRequest {
-  cameraId?: number
+  /** 本级视频点位（摄像点位），必选 */
+  cameraId: number
+  /** 巡查点位由所选视频点位自动带出 */
   pointName: string
-  /** 现场巡查选择标准点位时传入 */
-  pointId?: number
   patrolItem?: string
   planTime: string
   ownerId?: number
