@@ -15,6 +15,7 @@ export function buildEvalPeriodOptions(year?: number): EvalPeriodOption[] {
   const base = year ?? new Date().getFullYear()
   const quarters = ['第一季度', '第二季度', '第三季度', '第四季度']
   return [
+    { label: `${base - 1}年度`, value: `${base - 1}年度` },
     { label: `${base}年度`, value: `${base}年度` },
     { label: `${base + 1}年度`, value: `${base + 1}年度` },
     { label: `${base}年上半年`, value: `${base}年上半年` },

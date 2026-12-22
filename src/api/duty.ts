@@ -18,6 +18,7 @@ import type {
   DutyHandoverAttachment,
   DutyPendingShift,
   DutyPatrolCamera,
+  DutyPatrolPoint,
   DutyPatrolAttachment,
   DutyPatrolReviewAction,
   DutyPatrolReviewEntry,
@@ -184,6 +185,34 @@ export function listDutyPatrolTasks(params: {
 
 export function listDutyPatrolCameras() {
   return request.get<DutyPatrolCamera[]>('/emgDutyPatrol/cameras')
+}
+
+export function listDutyPatrolPoints() {
+  return request.get<DutyPatrolPoint[]>('/emgDutyPatrol/points')
+}
+
+export function addDutyPatrolPoint(data: Partial<DutyPatrolPoint>) {
+  return request.post<DutyPatrolPoint>('/emgDutyPatrol/points', data)
+}
+
+export function editDutyPatrolPoint(id: number, data: Partial<DutyPatrolPoint>) {
+  return request.put<DutyPatrolPoint>(`/emgDutyPatrol/points/${id}`, data)
+}
+
+export function deleteDutyPatrolPoint(id: number) {
+  return request.delete<void>(`/emgDutyPatrol/points/${id}`)
+}
+
+export function addDutyPatrolCamera(data: Partial<DutyPatrolCamera>) {
+  return request.post<DutyPatrolCamera>('/emgDutyPatrol/cameras', data)
+}
+
+export function editDutyPatrolCamera(id: number, data: Partial<DutyPatrolCamera>) {
+  return request.put<DutyPatrolCamera>(`/emgDutyPatrol/cameras/${id}`, data)
+}
+
+export function deleteDutyPatrolCamera(id: number) {
+  return request.delete<void>(`/emgDutyPatrol/cameras/${id}`)
 }
 
 export function listDutyPatrolReviews(taskId: number) {

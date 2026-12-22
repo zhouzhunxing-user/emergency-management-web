@@ -18,6 +18,8 @@ import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
 import StatFilterBar from '@/components/visualization/StatFilterBar.vue'
+import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
+import { validateWarehouseCoordPair } from '@/utils/resource'
 import {
   addVisualRegion,
   deleteVisualRegion,
@@ -81,8 +83,30 @@ let playTimer: number | undefined
 
 const regionDialogVisible = ref(false)
 const regionFormVisible = ref(false)
+const regionCoordPickerVisible = ref(false)
 const editingRegion = ref<VisualRegion | null>(null)
-const regionForm = ref({
+/** 河北 11 地市：与底图 GeoJSON 城市名精确对齐 */
+const HEBEI_CITIES = [
+  '石家庄市',
+  '唐山市',
+  '秦皇岛市',
+  '邯郸市',
+  '邢台市',
+  '保定市',
+  '张家口市',
+  '承德市',
+  '沧州市',
+  '廊坊市',
+  '衡水市',
+]
+const regionForm = ref<{
+  regionName: string
+  road: string
+  cityName: string
+  lng: number | null
+  lat: number | null
+  sortOrder: number
+}>({
   regionName: '',
   road: '',
   cityName: '',
@@ -453,17 +477,44 @@ function openRegionForm(row?: VisualRegion) {
   regionFormVisible.value = true
 }
 
+/** 地图选点回填：保留 6 位小数，与手动输入口径一致 */
+function onRegionCoordPicked(coords: { lng: number | null; lat: number | null }) {
+  regionForm.value.lng = coords.lng
+  regionForm.value.lat = coords.lat
+}
+
+function clearRegionCoord() {
+  regionForm.value.lng = null
+  regionForm.value.lat = null
+}
+
 async function saveRegion() {
   if (!regionForm.value.regionName.trim()) {
     ElMessage.warning('请填写区域名称')
     return
   }
+  const coordinate = validateWarehouseCoordPair(regionForm.value.lng, regionForm.value.lat)
+  if (!coordinate.ok) {
+    ElMessage.warning(coordinate.message)
+    return
+  }
+  if (coordinate.longitude === null || coordinate.latitude === null) {
+    ElMessage.warning('请填写经度与纬度，或使用地图选点')
+    return
+  }
+  // 城市清空时显式提交 null，交由后端可空更新真正清空
+  const payload = {
+    ...regionForm.value,
+    cityName: regionForm.value.cityName || null,
+    lng: coordinate.longitude,
+    lat: coordinate.latitude,
+  }
   try {
     if (editingRegion.value) {
-      await editVisualRegion(editingRegion.value.regionId, regionForm.value)
+      await editVisualRegion(editingRegion.value.regionId, payload)
       ElMessage.success('区域坐标已更新')
     } else {
-      await addVisualRegion(regionForm.value)
+      await addVisualRegion(payload)
       ElMessage.success('区域坐标已新增')
     }
     regionFormVisible.value = false
@@ -862,17 +913,45 @@ function escapeHtml(value: string) {
           <el-input v-model="regionForm.regionName" maxlength="50" placeholder="与事件上的区域字段一致" />
         </el-form-item>
         <el-form-item label="所在城市">
-          <el-input v-model="regionForm.cityName" maxlength="50" />
+          <el-select
+            v-model="regionForm.cityName"
+            filterable
+            clearable
+            placeholder="选择河北地市"
+            style="width: 100%"
+          >
+            <el-option v-for="city in HEBEI_CITIES" :key="city" :label="city" :value="city" />
+          </el-select>
         </el-form-item>
         <el-form-item label="所在路段">
           <el-input v-model="regionForm.road" maxlength="100" />
         </el-form-item>
-        <el-form-item label="经度">
-          <el-input-number v-model="regionForm.lng" :precision="6" :min="-180" :max="180" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="纬度">
-          <el-input-number v-model="regionForm.lat" :precision="6" :min="-90" :max="90" style="width: 100%" />
-        </el-form-item>
+        <div class="coord-grid">
+          <el-form-item label="经度">
+            <el-input-number
+              v-model="regionForm.lng"
+              :precision="6"
+              :min="-180"
+              :max="180"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="纬度">
+            <el-input-number
+              v-model="regionForm.lat"
+              :precision="6"
+              :min="-90"
+              :max="90"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </div>
+        <div class="coord-actions">
+          <el-button size="small" :icon="MapLocation" @click="regionCoordPickerVisible = true"
+            >地图选点</el-button
+          >
+          <el-button size="small" @click="clearRegionCoord">清空坐标</el-button>
+        </div>
         <el-form-item label="排序">
           <el-input-number v-model="regionForm.sortOrder" :min="0" :max="999" style="width: 100%" />
         </el-form-item>
@@ -882,6 +961,15 @@ function escapeHtml(value: string) {
         <el-button type="primary" @click="saveRegion">保存</el-button>
       </template>
     </el-dialog>
+
+    <WarehouseCoordPicker
+      v-model="regionCoordPickerVisible"
+      title="区域坐标选点"
+      :lng="regionForm.lng"
+      :lat="regionForm.lat"
+      :subject-name="regionForm.regionName"
+      @confirm="onRegionCoordPicked"
+    />
   </section>
 </template>
 
@@ -890,6 +978,18 @@ function escapeHtml(value: string) {
   margin: -12px -16px;
   height: calc(100% + 24px);
   gap: 0;
+}
+
+.coord-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.coord-actions {
+  display: flex;
+  gap: 8px;
+  margin: -8px 0 14px;
 }
 
 .atlas-stage {

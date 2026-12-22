@@ -331,6 +331,10 @@ function openTransferFromQuery() {
  * transferId 自动打开调拨进度抽屉，checkId 自动打开盘点详情，moveId 高亮定位该行。
  */
 async function openBizFromQuery() {
+  const moveId = Number(route.query.moveId)
+  // 每次进入都重算高亮：切离出入库页签或不再带 moveId 时自动清除
+  highlightMoveId.value =
+    Number.isFinite(moveId) && moveId > 0 && tab.value === 'move' ? moveId : undefined
   const transferId = Number(route.query.transferId)
   if (Number.isFinite(transferId) && transferId > 0 && tab.value === 'transfer') {
     const target = transfers.value.find((item) => item.transferId === transferId)
@@ -341,11 +345,6 @@ async function openBizFromQuery() {
   if (Number.isFinite(checkId) && checkId > 0 && tab.value === 'check') {
     const target = checks.value.find((item) => item.checkId === checkId)
     if (target) await openCheckDetail(target)
-    return
-  }
-  const moveId = Number(route.query.moveId)
-  if (Number.isFinite(moveId) && moveId > 0 && tab.value === 'move') {
-    highlightMoveId.value = moveId
   }
 }
 

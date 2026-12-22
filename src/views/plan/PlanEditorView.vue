@@ -29,11 +29,14 @@ import {
   type PlanTemplate,
 } from '@/types/plan'
 import { materialOptionLabel } from '@/utils/share'
+import { useVisualRegions } from '@/composables/useVisualRegions'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
+/** 标准区域与路线候选：适用条件统一从一张图区域坐标选择 */
+const { regionOptions, roadOptions } = useVisualRegions()
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -800,7 +803,17 @@ const summaryRows = computed(() => [
               </el-col>
               <el-col :span="12">
                 <el-form-item label="适用路段" required>
-                  <el-input v-model="form.roads" placeholder="如 G4 京港澳高速 K45—K230" />
+                  <el-select
+                    v-model="form.roads"
+                    filterable
+                    clearable
+                    allow-create
+                    default-first-option
+                    placeholder="选择或录入适用路段"
+                    style="width: 100%"
+                  >
+                    <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
+                  </el-select>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
@@ -818,7 +831,22 @@ const summaryRows = computed(() => [
               </el-col>
               <el-col :span="6">
                 <el-form-item label="管辖区域" required>
-                  <el-input v-model="form.region" placeholder="如 保定段" />
+                  <el-select
+                    v-model="form.region"
+                    filterable
+                    clearable
+                    allow-create
+                    default-first-option
+                    placeholder="选择或录入区域"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in regionOptions"
+                      :key="item.regionId"
+                      :label="item.regionName"
+                      :value="item.regionName"
+                    />
+                  </el-select>
                 </el-form-item>
               </el-col>
               <el-col :span="12">

@@ -71,6 +71,11 @@ export function listVisualRegions() {
   return request.get<VisualRegion[]>('/emgVisualRegion/list')
 }
 
+/** 跨模块标准区域只读选项：预案、事件、值班等业务角色登录即可读取 */
+export function listVisualRegionOptions() {
+  return request.get<VisualRegion[]>('/emgVisualRegion/options')
+}
+
 export function addVisualRegion(data: Partial<VisualRegion>) {
   return request.post<number>('/emgVisualRegion', data)
 }

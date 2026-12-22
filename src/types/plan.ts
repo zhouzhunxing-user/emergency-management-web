@@ -213,6 +213,12 @@ export interface PlanEvent {
   road?: string
   direction?: string
   region?: string
+  /** 关联标准区域ID */
+  regionId?: number | null
+  /** 事发经度 */
+  longitude?: number | null
+  /** 事发纬度 */
+  latitude?: number | null
   location?: string
   occurredAt?: string
   sourceType?: string

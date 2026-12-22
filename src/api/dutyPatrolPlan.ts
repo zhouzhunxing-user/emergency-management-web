@@ -3,6 +3,8 @@ import request from '@/utils/request'
 export type PatrolPlanForm = {
   planName: string
   pointName: string
+  /** 关联标准巡查点位ID；临时地点为空 */
+  pointId?: number | null
   cameraId?: number | null
   checklist: string
   ownerId?: number

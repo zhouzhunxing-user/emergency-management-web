@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Edit, MapLocation, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanEvent,
   addPlanReview,
@@ -35,6 +35,9 @@ import { useDictOptions } from '@/composables/useDictOptions'
 import { listExperts } from '@/api/resource'
 import type { EmergencyExpert } from '@/types/resource'
 import { buildTransferRoute, materialOptionLabel } from '@/utils/share'
+import { validateWarehouseCoordPair } from '@/utils/resource'
+import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
+import { useVisualRegions } from '@/composables/useVisualRegions'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
 import {
@@ -55,6 +58,9 @@ const route = useRoute()
 const router = useRouter()
 /** 流程节点责任岗位候选：统一取系统字典，支持手输自定义 */
 const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
+/** 标准区域与路线候选：一张图区域坐标跨模块复用 */
+const { regions: visualRegions, regionOptions, roadOptions } = useVisualRegions()
+const eventCoordPickerVisible = ref(false)
 const loading = ref(false)
 const detailLoading = ref(false)
 const matchesLoading = ref(false)
@@ -190,6 +196,9 @@ const registerForm = reactive({
   road: '',
   direction: '',
   region: '',
+  regionId: null as number | null,
+  longitude: null as number | null,
+  latitude: null as number | null,
   location: '',
   occurredAt: '',
   sourceSystem: '',
@@ -554,6 +563,9 @@ function openRegister() {
     road: '',
     direction: '',
     region: '',
+    regionId: null,
+    longitude: null,
+    latitude: null,
     location: '',
     occurredAt: nowText(),
     sourceSystem: '',
@@ -581,6 +593,9 @@ function openEditEvent() {
     road: event.road || '',
     direction: event.direction || '',
     region: event.region || '',
+    regionId: event.regionId ?? null,
+    longitude: event.longitude == null ? null : Number(event.longitude),
+    latitude: event.latitude == null ? null : Number(event.latitude),
     location: event.location || '',
     occurredAt: event.occurredAt || '',
     sourceSystem: event.sourceSystem || '',
@@ -594,6 +609,36 @@ function openEditEvent() {
   registerVisible.value = true
 }
 
+/** 选中标准区域：写入 regionId，路线为空时带出区域默认路线；手输名称不关联 */
+function onRegionPicked(name: string) {
+  const hit = regionOptions.value.find((item) => item.regionName === name)
+  registerForm.regionId = hit ? hit.regionId : null
+  if (hit?.road && !registerForm.road.trim()) {
+    registerForm.road = hit.road
+  }
+}
+
+/** 采用标准区域中心坐标，免去逐点录入 */
+function applyRegionCoordinate() {
+  const hit = visualRegions.value.find((item) => item.regionName === registerForm.region)
+  if (!hit) {
+    ElMessage.warning('请先选择标准区域')
+    return
+  }
+  registerForm.longitude = Number(hit.lng)
+  registerForm.latitude = Number(hit.lat)
+}
+
+function clearEventCoordinate() {
+  registerForm.longitude = null
+  registerForm.latitude = null
+}
+
+function onEventCoordPicked(coords: { lng: number | null; lat: number | null }) {
+  registerForm.longitude = coords.lng
+  registerForm.latitude = coords.lat
+}
+
 async function submitRegister() {
   if (!registerForm.title.trim()) {
     ElMessage.warning('请填写事件标题')
@@ -601,6 +646,11 @@ async function submitRegister() {
   }
   if (!registerForm.category) {
     ElMessage.warning('请选择事件类别')
+    return
+  }
+  const coordinate = validateWarehouseCoordPair(registerForm.longitude, registerForm.latitude)
+  if (!coordinate.ok) {
+    ElMessage.warning(coordinate.message)
     return
   }
   submitting.value = true
@@ -615,6 +665,9 @@ async function submitRegister() {
       road: registerForm.road.trim() || undefined,
       direction: registerForm.direction || undefined,
       region: registerForm.region.trim() || undefined,
+      regionId: registerForm.regionId ?? undefined,
+      longitude: coordinate.longitude ?? undefined,
+      latitude: coordinate.latitude ?? undefined,
       location: registerForm.location.trim() || undefined,
       occurredAt: registerForm.occurredAt || undefined,
       sourceSystem: registerForm.sourceSystem.trim() || undefined,
@@ -1625,7 +1678,12 @@ async function sinkTemplate() {
                   <el-button size="small" type="primary" plain @click="goTransfer(item)"
                     >发起调拨</el-button
                   >
-                  <el-button size="small" text type="primary" @click="goTransfer(item, 'internal')"
+                  <el-button
+                    v-if="item.materialId != null"
+                    size="small"
+                    text
+                    type="primary"
+                    @click="goTransfer(item, 'internal')"
                     >本机构内调拨</el-button
                   >
                 </div>
@@ -2009,7 +2067,17 @@ async function sinkTemplate() {
           </el-col>
           <el-col :span="8">
             <el-form-item label="路线">
-              <el-input v-model="registerForm.road" placeholder="如 G4 京港澳高速" />
+              <el-select
+                v-model="registerForm.road"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="选择或录入路线"
+                style="width: 100%"
+              >
+                <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="5">
@@ -2027,7 +2095,23 @@ async function sinkTemplate() {
           </el-col>
           <el-col :span="5">
             <el-form-item label="区域">
-              <el-input v-model="registerForm.region" placeholder="如 保定段" />
+              <el-select
+                v-model="registerForm.region"
+                filterable
+                clearable
+                allow-create
+                default-first-option
+                placeholder="选择或录入区域"
+                style="width: 100%"
+                @change="onRegionPicked"
+              >
+                <el-option
+                  v-for="item in regionOptions"
+                  :key="item.regionId"
+                  :label="item.regionName"
+                  :value="item.regionName"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="6">
@@ -2066,6 +2150,33 @@ async function sinkTemplate() {
             </el-form-item>
           </el-col>
           <el-col :span="24">
+            <el-form-item label="事发坐标（可选）">
+              <div class="event-coord-row">
+                <el-input-number
+                  v-model="registerForm.longitude"
+                  :precision="6"
+                  :min="-180"
+                  :max="180"
+                  placeholder="经度"
+                  controls-position="right"
+                />
+                <el-input-number
+                  v-model="registerForm.latitude"
+                  :precision="6"
+                  :min="-90"
+                  :max="90"
+                  placeholder="纬度"
+                  controls-position="right"
+                />
+                <el-button size="small" @click="applyRegionCoordinate">采用区域坐标</el-button>
+                <el-button size="small" :icon="MapLocation" @click="eventCoordPickerVisible = true"
+                  >地图选点</el-button
+                >
+                <el-button size="small" @click="clearEventCoordinate">清空坐标</el-button>
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
             <el-form-item label="事件描述">
               <el-input v-model="registerForm.description" type="textarea" :rows="3" maxlength="600" />
             </el-form-item>
@@ -2079,6 +2190,15 @@ async function sinkTemplate() {
         }}</el-button>
       </template>
     </el-dialog>
+
+    <WarehouseCoordPicker
+      v-model="eventCoordPickerVisible"
+      title="事发坐标选点"
+      :lng="registerForm.longitude"
+      :lat="registerForm.latitude"
+      :subject-name="registerForm.title"
+      @confirm="onEventCoordPicked"
+    />
 
     <!-- 编辑草稿方案内容 -->
     <el-dialog
@@ -2589,6 +2709,18 @@ async function sinkTemplate() {
   align-items: center;
   gap: 4px;
   margin-left: auto;
+}
+
+.event-coord-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.event-coord-row :deep(.el-input-number) {
+  width: 170px;
 }
 
 .shortfall-name {

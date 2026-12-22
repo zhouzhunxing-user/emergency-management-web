@@ -41,6 +41,12 @@ export interface DutyRecordLinkEventPayload {
   road?: string
   direction?: string
   region?: string
+  /** 关联标准区域ID */
+  regionId?: number
+  /** 事发经度 */
+  longitude?: number
+  /** 事发纬度 */
+  latitude?: number
   occurredAt?: string
   location?: string
   description?: string

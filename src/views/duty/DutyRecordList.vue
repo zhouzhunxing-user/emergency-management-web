@@ -7,6 +7,7 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import {
   ArrowDown,
+  MapLocation,
   Plus,
   Printer,
   Refresh,
@@ -49,6 +50,9 @@ import DutyDocumentsPanel from './DutyDocumentsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { getOrgOptions } from '@/api/system'
 import { useDictOptions } from '@/composables/useDictOptions'
+import { useVisualRegions } from '@/composables/useVisualRegions'
+import { validateWarehouseCoordPair } from '@/utils/resource'
+import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
 import { linkDutyRecordEvent } from '@/api/event'
 import { listPlanEvents } from '@/api/plan'
 import type { UserOption } from '@/types/system'
@@ -125,10 +129,16 @@ const linkForm = reactive({
   road: '',
   direction: '',
   region: '',
+  regionId: null as number | null,
+  longitude: null as number | null,
+  latitude: null as number | null,
   occurredAt: '',
   location: '',
   description: '',
 })
+/** 标准区域与路线候选：一张图区域坐标跨模块复用 */
+const { regions: visualRegions, regionOptions, roadOptions } = useVisualRegions()
+const linkCoordPickerVisible = ref(false)
 const canLinkEvent = computed(() => !authStore.readOnly && authStore.hasPermission('event:link'))
 const detailLoading = ref(false)
 
@@ -471,6 +481,9 @@ async function openLinkEvent() {
   linkForm.road = ''
   linkForm.direction = ''
   linkForm.region = ''
+  linkForm.regionId = null
+  linkForm.longitude = null
+  linkForm.latitude = null
   linkForm.occurredAt = record.happenTime || ''
   linkForm.location = record.location || ''
   linkForm.description = record.recordContent || ''
@@ -486,6 +499,36 @@ async function openLinkEvent() {
   }
 }
 
+/** 选中标准区域：写入 regionId，并在路线为空时带出默认路线 */
+function onLinkRegionPicked(name: string) {
+  const hit = regionOptions.value.find((item) => item.regionName === name)
+  linkForm.regionId = hit ? hit.regionId : null
+  if (hit?.road && !linkForm.road.trim()) {
+    linkForm.road = hit.road
+  }
+}
+
+/** 采用标准区域中心坐标 */
+function applyLinkRegionCoordinate() {
+  const hit = visualRegions.value.find((item) => item.regionName === linkForm.region)
+  if (!hit) {
+    ElMessage.warning('请先选择标准区域')
+    return
+  }
+  linkForm.longitude = Number(hit.lng)
+  linkForm.latitude = Number(hit.lat)
+}
+
+function clearLinkCoordinate() {
+  linkForm.longitude = null
+  linkForm.latitude = null
+}
+
+function onLinkCoordPicked(coords: { lng: number | null; lat: number | null }) {
+  linkForm.longitude = coords.lng
+  linkForm.latitude = coords.lat
+}
+
 async function submitLinkEvent() {
   const record = detailRecord.value
   if (!record) return
@@ -495,6 +538,11 @@ async function submitLinkEvent() {
   }
   if (linkForm.mode === 'new' && (!linkForm.title.trim() || !linkForm.category)) {
     ElMessage.warning('请填写事件标题与事件类别')
+    return
+  }
+  const coordinate = validateWarehouseCoordPair(linkForm.longitude, linkForm.latitude)
+  if (!coordinate.ok) {
+    ElMessage.warning(coordinate.message)
     return
   }
   linkSaving.value = true
@@ -508,6 +556,9 @@ async function submitLinkEvent() {
       road: linkForm.mode === 'new' ? linkForm.road.trim() || undefined : undefined,
       direction: linkForm.mode === 'new' ? linkForm.direction.trim() || undefined : undefined,
       region: linkForm.mode === 'new' ? linkForm.region.trim() || undefined : undefined,
+      regionId: linkForm.mode === 'new' ? (linkForm.regionId ?? undefined) : undefined,
+      longitude: linkForm.mode === 'new' ? (coordinate.longitude ?? undefined) : undefined,
+      latitude: linkForm.mode === 'new' ? (coordinate.latitude ?? undefined) : undefined,
       occurredAt: linkForm.mode === 'new' ? linkForm.occurredAt || undefined : undefined,
       location: linkForm.mode === 'new' ? linkForm.location || undefined : undefined,
       description: linkForm.mode === 'new' ? linkForm.description || undefined : undefined,
@@ -1850,7 +1901,17 @@ function formatFileSize(size: number) {
             </el-col>
             <el-col :span="8">
               <el-form-item label="路线">
-                <el-input v-model="linkForm.road" placeholder="如 G4 京港澳高速" maxlength="100" />
+                <el-select
+                  v-model="linkForm.road"
+                  filterable
+                  clearable
+                  allow-create
+                  default-first-option
+                  placeholder="选择或录入路线"
+                  style="width: 100%"
+                >
+                  <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
+                </el-select>
               </el-form-item>
             </el-col>
             <el-col :span="8">
@@ -1872,7 +1933,50 @@ function formatFileSize(size: number) {
             </el-col>
             <el-col :span="8">
               <el-form-item label="区域">
-                <el-input v-model="linkForm.region" placeholder="如 保定段" maxlength="60" />
+                <el-select
+                  v-model="linkForm.region"
+                  filterable
+                  clearable
+                  allow-create
+                  default-first-option
+                  placeholder="选择或录入区域"
+                  style="width: 100%"
+                  @change="onLinkRegionPicked"
+                >
+                  <el-option
+                    v-for="item in regionOptions"
+                    :key="item.regionId"
+                    :label="item.regionName"
+                    :value="item.regionName"
+                  />
+                </el-select>
+              </el-form-item>
+            </el-col>
+            <el-col :span="24">
+              <el-form-item label="事发坐标（可选）">
+                <div class="link-coord-row">
+                  <el-input-number
+                    v-model="linkForm.longitude"
+                    :precision="6"
+                    :min="-180"
+                    :max="180"
+                    placeholder="经度"
+                    controls-position="right"
+                  />
+                  <el-input-number
+                    v-model="linkForm.latitude"
+                    :precision="6"
+                    :min="-90"
+                    :max="90"
+                    placeholder="纬度"
+                    controls-position="right"
+                  />
+                  <el-button size="small" @click="applyLinkRegionCoordinate">采用区域坐标</el-button>
+                  <el-button size="small" :icon="MapLocation" @click="linkCoordPickerVisible = true"
+                    >地图选点</el-button
+                  >
+                  <el-button size="small" @click="clearLinkCoordinate">清空坐标</el-button>
+                </div>
               </el-form-item>
             </el-col>
             <el-col :span="24">
@@ -1893,6 +1997,15 @@ function formatFileSize(size: number) {
         <el-button type="primary" :loading="linkSaving" @click="submitLinkEvent">确定</el-button>
       </template>
     </el-dialog>
+
+    <WarehouseCoordPicker
+      v-model="linkCoordPickerVisible"
+      title="事发坐标选点"
+      :lng="linkForm.longitude"
+      :lat="linkForm.latitude"
+      :subject-name="linkForm.title"
+      @confirm="onLinkCoordPicked"
+    />
 
     <el-dialog v-model="processVisible" title="处理事项" width="560px">
       <div v-if="processRecord" class="dialog-body">
@@ -1979,6 +2092,17 @@ function formatFileSize(size: number) {
 </template>
 
 <style scoped>
+.link-coord-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.link-coord-row :deep(.el-input-number) {
+  width: 170px;
+}
 .record-page {
   gap: var(--space-3);
 }

@@ -51,8 +51,11 @@ import {
   type PlanVersion,
 } from '@/types/plan'
 import { downloadBlob } from '@/utils/download'
+import { useVisualRegions } from '@/composables/useVisualRegions'
 
 const authStore = useAuthStore()
+/** 标准区域与路线候选：预案匹配条件统一从一张图区域坐标选择 */
+const { regionOptions, roadOptions } = useVisualRegions()
 const route = useRoute()
 const router = useRouter()
 const readOnly = computed(() => authStore.readOnly)
@@ -1744,10 +1747,35 @@ function text(value?: string | number | null) {
           </el-select>
         </el-form-item>
         <el-form-item label="路段">
-          <el-input v-model="matchForm.road" placeholder="如：G4 京港澳高速" />
+          <el-select
+            v-model="matchForm.road"
+            filterable
+            clearable
+            allow-create
+            default-first-option
+            placeholder="选择或录入路段"
+            style="width: 100%"
+          >
+            <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
+          </el-select>
         </el-form-item>
         <el-form-item label="区域">
-          <el-input v-model="matchForm.region" placeholder="如：保定段" />
+          <el-select
+            v-model="matchForm.region"
+            filterable
+            clearable
+            allow-create
+            default-first-option
+            placeholder="选择或录入区域"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in regionOptions"
+              :key="item.regionId"
+              :label="item.regionName"
+              :value="item.regionName"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="关键字">
           <el-input v-model="matchForm.keyword" placeholder="如：追尾、雾、清障" />

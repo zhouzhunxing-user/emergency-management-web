@@ -529,7 +529,14 @@ function handleMore(command: string) {
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
         <AppFilterBar>
-          <el-select v-model="filter.period" clearable filterable placeholder="评估期间">
+          <el-select
+            v-model="filter.period"
+            clearable
+            filterable
+            allow-create
+            default-first-option
+            placeholder="评估期间"
+          >
             <el-option
               v-for="item in periodOptions"
               :key="item.value"

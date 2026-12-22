@@ -6,8 +6,8 @@ import { formatWarehouseCoord, normalizeCoord } from '@/utils/resource'
 import type { BaseMapMarker } from '@/types/visualization'
 
 /**
- * 仓库坐标选点弹窗：复用离线底图，点击地图实时预览坐标，确认后回传。
- * 物资仓库维护与业务配置仓库维护两个入口共用，保证行为一致。
+ * 公共地图选点弹窗：复用离线底图，点击地图实时预览坐标，确认后回传。
+ * 物资仓库、区域坐标、突发事件与巡查点位共用，保证行为一致。
  */
 const props = withDefaults(
   defineProps<{
@@ -15,8 +15,18 @@ const props = withDefaults(
     lng?: number | null
     lat?: number | null
     warehouseName?: string | null
+    /** 弹窗标题前缀，默认按仓库坐标选点 */
+    title?: string
+    /** 选点主体名称，未传时回退仓库名称 */
+    subjectName?: string | null
   }>(),
-  { lng: null, lat: null, warehouseName: '' },
+  {
+    lng: null,
+    lat: null,
+    warehouseName: '',
+    title: '仓库坐标选点',
+    subjectName: null,
+  },
 )
 
 const emit = defineEmits<{
@@ -36,6 +46,9 @@ const visible = computed({
 
 const hasPreview = computed(() => previewLng.value !== null && previewLat.value !== null)
 
+/** 选点主体：优先 subjectName，兼容原 warehouseName 调用方 */
+const subjectLabel = computed(() => (props.subjectName || props.warehouseName || '').trim())
+
 const markers = computed<BaseMapMarker[]>(() => {
   if (!hasPreview.value) return []
   return [
@@ -47,7 +60,7 @@ const markers = computed<BaseMapMarker[]>(() => {
       color: '#0f9d76',
       html:
         '<span class="wcp-pin"><span class="wcp-pin__dot">仓</span></span>',
-      label: props.warehouseName || '仓库坐标',
+      label: subjectLabel.value || '选点坐标',
       sub: formatWarehouseCoord(previewLng.value, previewLat.value),
     },
   ]
@@ -98,7 +111,7 @@ defineExpose({ confirmPick })
 <template>
   <el-dialog
     v-model="visible"
-    :title="`地图选点 · ${warehouseName || '仓库坐标'}`"
+    :title="subjectLabel ? `${title} · ${subjectLabel}` : title"
     width="760px"
     align-center
     :close-on-click-modal="false"
@@ -120,7 +133,7 @@ defineExpose({ confirmPick })
       <span v-if="hasPreview" class="wcp-coord">
         经度 / 纬度 {{ formatWarehouseCoord(previewLng, previewLat) }}
       </span>
-      <span v-else class="wcp-coord is-empty">点击地图任意位置拾取仓库坐标</span>
+      <span v-else class="wcp-coord is-empty">点击地图任意位置拾取坐标</span>
     </div>
     <template #footer>
       <el-button :icon="Delete" :disabled="!hasPreview" @click="clearPick">清空坐标</el-button>
