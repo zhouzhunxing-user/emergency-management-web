@@ -128,9 +128,17 @@ export function getEvalOverview(period?: string) {
   )
 }
 
-export function getEvalObjects(evalType: string, keyword?: string) {
+/**
+ * 评估对象候选。
+ *
+ * @param evalType 评估类型
+ * @param keyword 关键词
+ * @param excludeEvaluated 是否在服务端排除本机构已评估事件（仅事件类评估有效）
+ */
+export function getEvalObjects(evalType: string, keyword?: string, excludeEvaluated?: boolean) {
   const query = new URLSearchParams({ evalType })
   if (keyword) query.set('keyword', keyword)
+  if (excludeEvaluated) query.set('excludeEvaluated', 'true')
   return request.get<EvalObject[]>(`/emgEvalTask/objects?${query.toString()}`)
 }
 

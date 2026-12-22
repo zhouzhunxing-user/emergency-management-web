@@ -11,6 +11,7 @@ import type {
   MenuOptions,
   MenuSaveData,
   Org,
+  OrgOption,
   OrgSaveData,
   Role,
   RoleSaveData,
@@ -21,6 +22,11 @@ import type {
 
 export function getOrgTree() {
   return request.get<Org[]>('/sys/org/tree')
+}
+
+/** 机构只读脱敏选项：已登录即可访问，供业务页面机构下拉使用 */
+export function getOrgOptions() {
+  return request.get<OrgOption[]>('/sys/org/options')
 }
 
 export function addOrg(data: OrgSaveData) {

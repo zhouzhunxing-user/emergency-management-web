@@ -176,6 +176,8 @@ const checkItems = ref<
 const selectedCheckCount = computed(() => checkItems.value.filter((item) => item.selected).length)
 const checkDetailVisible = ref(false)
 const checkDetail = ref<{ check: ResourceStockCheck; items: ResourceStockCheckItem[] }>()
+/** 审批中心跳转定位的出入库单ID：命中行高亮显示 */
+const highlightMoveId = ref<number>()
 
 const transferTargets = ref<Array<{ orgId: number; orgName: string; orgLevel?: number }>>([])
 const moveMaterial = computed(
@@ -291,6 +293,7 @@ onMounted(() => {
   void reload().then(() => {
     if (route.query.create === '1') openMaterial()
     openTransferFromQuery()
+    void openBizFromQuery()
   })
 })
 
@@ -323,11 +326,37 @@ function openTransferFromQuery() {
   openTransfer(target, qty > 0 ? qty : undefined)
 }
 
+/**
+ * 审批中心「原单据」直达：按 query 中的单据主键定位并打开对应视图。
+ * transferId 自动打开调拨进度抽屉，checkId 自动打开盘点详情，moveId 高亮定位该行。
+ */
+async function openBizFromQuery() {
+  const transferId = Number(route.query.transferId)
+  if (Number.isFinite(transferId) && transferId > 0 && tab.value === 'transfer') {
+    const target = transfers.value.find((item) => item.transferId === transferId)
+    if (target) await openProgress(target)
+    return
+  }
+  const checkId = Number(route.query.checkId)
+  if (Number.isFinite(checkId) && checkId > 0 && tab.value === 'check') {
+    const target = checks.value.find((item) => item.checkId === checkId)
+    if (target) await openCheckDetail(target)
+    return
+  }
+  const moveId = Number(route.query.moveId)
+  if (Number.isFinite(moveId) && moveId > 0 && tab.value === 'move') {
+    highlightMoveId.value = moveId
+  }
+}
+
 watch(
   () => route.query,
   () => {
     applyRouteQuery()
-    void reload().then(() => openTransferFromQuery())
+    void reload().then(() => {
+      openTransferFromQuery()
+      void openBizFromQuery()
+    })
   },
 )
 
@@ -495,6 +524,11 @@ async function loadChecks() {
   } catch {
     checks.value = []
   }
+}
+
+/** 审批中心按 moveId 跳转时高亮目标行 */
+function moveRowClassName({ row }: { row: ResourceStockMove }) {
+  return highlightMoveId.value != null && row.moveId === highlightMoveId.value ? 'row-highlight' : ''
 }
 
 // ------------------------------------------------------------------ 物资
@@ -1659,6 +1693,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               row-key="moveId"
               empty-text="暂无出入库单"
               height="100%"
+              :row-class-name="moveRowClassName"
             >
             <el-table-column prop="moveNo" label="单号" width="150" />
             <el-table-column label="类型" width="85" align="center">
@@ -2673,6 +2708,11 @@ function canCancelTransfer(row: ResourceTransfer) {
 <style scoped>
 .resource-page {
   gap: var(--space-3);
+}
+
+/* 审批中心跳转定位到的出入库单行高亮 */
+.resource-page :deep(.row-highlight) > td {
+  background: var(--el-color-primary-light-9) !important;
 }
 
 /* 锁高工作区：外层零滚动，页签内容区内部滚动，表头吸顶 */

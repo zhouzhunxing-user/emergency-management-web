@@ -50,6 +50,13 @@ export interface DeptOption {
   parentId: number
 }
 
+/** 机构只读脱敏选项：普通业务角色渲染机构下拉使用 */
+export interface OrgOption {
+  orgId: number
+  orgName: string
+  parentId: number
+}
+
 export interface UserVO {
   userId: number
   username: string

@@ -30,6 +30,7 @@ import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
+import { buildEvalPeriodOptions } from '@/utils/evalPeriod'
 import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 import type { PlanDoc } from '@/types/plan'
 import { downloadBlob } from '@/utils/download'
@@ -156,6 +157,8 @@ const canStartNewPeriod = computed(
 
 const periodDialogVisible = ref(false)
 const newPeriod = ref('')
+/** 年度/半年/季度统一期间候选 */
+const periodOptions = buildEvalPeriodOptions()
 
 function openPeriodDialog() {
   newPeriod.value = periodText(String(new Date().getFullYear())) as string
@@ -517,28 +520,10 @@ async function recalculate() {
         <el-form-item label="评估期间" required>
           <el-select v-model="newPeriod" style="width: 100%" placeholder="选择年度/半年/季度">
             <el-option
-              v-for="year in [new Date().getFullYear(), new Date().getFullYear() + 1]"
-              :key="year"
-              :label="`${year}年度`"
-              :value="`${year}年度`"
-            />
-            <el-option
-              v-for="year in [new Date().getFullYear()]"
-              :key="`${year}上半年`"
-              :label="`${year}年上半年`"
-              :value="`${year}年上半年`"
-            />
-            <el-option
-              v-for="year in [new Date().getFullYear()]"
-              :key="`${year}下半年`"
-              :label="`${year}年下半年`"
-              :value="`${year}年下半年`"
-            />
-            <el-option
-              v-for="quarter in ['第一季度', '第二季度', '第三季度', '第四季度']"
-              :key="`${new Date().getFullYear()}${quarter}`"
-              :label="`${new Date().getFullYear()}年${quarter}`"
-              :value="`${new Date().getFullYear()}年${quarter}`"
+              v-for="item in periodOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
             />
           </el-select>
         </el-form-item>

@@ -47,7 +47,7 @@ import {
 } from '@/config/duty'
 import DutyDocumentsPanel from './DutyDocumentsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
-import { getOrgTree } from '@/api/system'
+import { getOrgOptions } from '@/api/system'
 import { useDictOptions } from '@/composables/useDictOptions'
 import { linkDutyRecordEvent } from '@/api/event'
 import { listPlanEvents } from '@/api/plan'
@@ -178,18 +178,8 @@ const orgOptions = ref<{ orgId: number; orgName: string }[]>([])
 
 async function loadOrgOptions() {
   try {
-    const tree = await getOrgTree()
-    const flat: { orgId: number; orgName: string }[] = []
-    const walk = (nodes: typeof tree) => {
-      for (const node of nodes || []) {
-        if (node.orgId != null && node.orgName) {
-          flat.push({ orgId: node.orgId, orgName: node.orgName })
-        }
-        if (node.children?.length) walk(node.children)
-      }
-    }
-    walk(tree)
-    orgOptions.value = flat
+    // 走只读脱敏机构选项，普通业务角色无需 sys:org:list 菜单权限
+    orgOptions.value = await getOrgOptions()
   } catch {
     orgOptions.value = []
   }

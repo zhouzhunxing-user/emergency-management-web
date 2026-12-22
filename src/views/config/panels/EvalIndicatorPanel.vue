@@ -55,23 +55,32 @@ const SCORE_TYPES = [
   { value: 'FORMULA', label: '自动取数' },
 ]
 const CALC_CODES = [
-  'DUTY_ATTEND_RATE',
-  'RECORD_ONTIME_RATE',
-  'STAFF_CERT_RATE',
-  'STAFF_SUFFICIENCY',
-  'MATERIAL_WARN_RATE',
-  'DRILL_COMPLETION_RATE',
-  'CAMERA_ONLINE_RATE',
-  'EQUIPMENT_INTACT_RATE',
-  'TEAM_ARRIVE_SPEED',
-  'TEAM_COMMAND_TIME',
-  'DISPATCH_RESPONSE_TIME',
-  'SCHEME_GENERATE_TIME',
-  'PLAN_RES_GAP_RATE',
-  'PLAN_DISPOSE_EFFICIENCY',
-  'COMPLAINT_SATISFACTION',
-  'ARRIVE_PUNCTUALITY',
+  { value: 'DUTY_ATTEND_RATE', label: '值守出勤率' },
+  { value: 'RECORD_ONTIME_RATE', label: '值班记录及时率' },
+  { value: 'STAFF_CERT_RATE', label: '救援人员持证率' },
+  { value: 'STAFF_SUFFICIENCY', label: '救援人员在岗充足率' },
+  { value: 'MATERIAL_WARN_RATE', label: '物资低库存预警率' },
+  { value: 'DRILL_COMPLETION_RATE', label: '预案演练完成率' },
+  { value: 'CAMERA_ONLINE_RATE', label: '视频巡查点位在线率' },
+  { value: 'EQUIPMENT_INTACT_RATE', label: '装备完好率' },
+  { value: 'TEAM_ARRIVE_SPEED', label: '队伍到场速度' },
+  { value: 'TEAM_COMMAND_TIME', label: '指挥指令响应时长' },
+  { value: 'DISPATCH_RESPONSE_TIME', label: '调度响应时长' },
+  { value: 'SCHEME_GENERATE_TIME', label: '处置方案生成时长' },
+  { value: 'PLAN_RES_GAP_RATE', label: '方案物资缺口率' },
+  { value: 'PLAN_DISPOSE_EFFICIENCY', label: '预案处置效率' },
+  { value: 'COMPLAINT_SATISFACTION', label: '投诉回访满意度' },
+  { value: 'ARRIVE_PUNCTUALITY', label: '到场准点率' },
 ]
+const CALC_CODE_LABELS: Record<string, string> = Object.fromEntries(
+  CALC_CODES.map((item) => [item.value, item.label]),
+)
+
+/** 自动取数编码中文名：未收录的历史编码原样展示，避免空白 */
+function calcCodeLabel(code?: string | null) {
+  if (!code) return '—'
+  return CALC_CODE_LABELS[code] || code
+}
 
 const pagedSystems = computed(() =>
   systems.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
@@ -659,7 +668,15 @@ defineExpose({ load })
                         style="width: 100%"
                         :disabled="drawerMode === 'view' || selectedNode.scoreType !== 'FORMULA'"
                       >
-                        <el-option v-for="code in CALC_CODES" :key="code" :label="code" :value="code" />
+                        <el-option
+                          v-for="item in CALC_CODES"
+                          :key="item.value"
+                          :label="calcCodeLabel(item.value)"
+                          :value="item.value"
+                        >
+                          <span>{{ item.label }}</span>
+                          <small class="calc-code-hint">{{ item.value }}</small>
+                        </el-option>
                       </el-select>
                     </el-form-item>
                   </el-col>
@@ -739,6 +756,12 @@ defineExpose({ load })
 </template>
 
 <style scoped>
+.calc-code-hint {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .filter-bar {
   display: flex;
   align-items: center;

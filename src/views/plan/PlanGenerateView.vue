@@ -31,9 +31,10 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
+import { useDictOptions } from '@/composables/useDictOptions'
 import { listExperts } from '@/api/resource'
 import type { EmergencyExpert } from '@/types/resource'
-import { buildTransferRoute } from '@/utils/share'
+import { buildTransferRoute, materialOptionLabel } from '@/utils/share'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
 import {
@@ -52,6 +53,8 @@ import {
 const authStore = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+/** 流程节点责任岗位候选：统一取系统字典，支持手输自定义 */
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
 const loading = ref(false)
 const detailLoading = ref(false)
 const matchesLoading = ref(false)
@@ -117,6 +120,13 @@ const canStockRequestForCurrent = computed(
   () =>
     canStockRequest.value &&
     ['GENERATED', 'PUSHED', 'HANDLING'].includes(currentEvent.value?.status || ''),
+)
+/** 缺口调拨入口权限：预案岗位无物资权限时直接隐藏，避免点进去撞 /403 */
+const canTransferCreate = computed(
+  () =>
+    writable.value &&
+    can('resource:material:list') &&
+    can('resource:transfer:create'),
 )
 const canClose = computed(() => writable.value && can('plan:event:close'))
 const canEditOutcome = computed(() => writable.value && can('event:outcome:edit'))
@@ -234,6 +244,7 @@ const canRegenerate = computed(
 )
 
 onMounted(async () => {
+  void loadDictOptions()
   await reloadAll()
 })
 
@@ -271,7 +282,6 @@ watch(
     editingEventId.value = null
     synergyLinks.value = []
     expertOptions.value = []
-    shortfalls.value = []
     linkOptions.value = { materials: [], staff: [], teams: [] }
     void reloadAll()
   },
@@ -379,7 +389,6 @@ async function selectEvent(row: PlanEvent) {
   matches.value = undefined
   selectedCandidateKey.value = undefined
   adjustNote.value = ''
-  shortfalls.value = []
   await loadDetail(row.eventId!)
   await loadMatches()
 }
@@ -618,6 +627,9 @@ async function submitRegister() {
     }
     if (editingEventId.value) {
       const targetId = editingEventId.value
+      // 编辑时显式回传空白串：后端据此清空已确认的事件级别与影响程度
+      payload.level = registerForm.level || ''
+      payload.impactDegree = registerForm.impactDegree || ''
       await editPlanEvent(targetId, payload)
       ElMessage.success('事件信息已更新')
       registerVisible.value = false
@@ -751,7 +763,11 @@ function onAdjustMaterialChange(row: PlanSnapshotRow) {
   if (mat) {
     row.name = mat.materialName
     row.unit = mat.unit
+    return
   }
+  // 清空台账关联后恢复自由录入自定义物资
+  row.name = ''
+  row.unit = ''
 }
 function onAdjustStaffChange(row: PlanSnapshotRow) {
   const person = linkOptions.value.staff.find((item) => item.staffId === row.staffId)
@@ -819,19 +835,45 @@ async function submitAdjust() {
 
 // ------------------------------------------------------------------ 出库申请
 
-/** 物资缺口常驻面板：不再只在 3 秒 Toast 一闪而过 */
-const shortfalls = ref<
-  Array<{ materialId: number; materialName: string; unit?: string; need: number; gap: number }>
->([])
+/** 物资缺口常驻清单：直接由方案联动物资推导，刷新页面或切换事件都不丢失 */
+const persistentShortfalls = computed(() =>
+  disposalResources.value
+    .filter((row) => Number(row.gap) > 0)
+    .map((row) => ({
+      materialId: row.materialId == null ? null : Number(row.materialId),
+      materialName: String(row.name || ''),
+      unit: row.unit ? String(row.unit) : undefined,
+      need: Number(row.qty ?? 0),
+      gap: Number(row.gap ?? 0),
+    })),
+)
 
-/** 发起调拨：跳转物资页并自动打开外机构调入申请、预填物资名称与缺口数量 */
-function goTransfer(shortfall: { materialId: number; gap: number; materialName?: string }) {
+/**
+ * 发起调拨：默认向外部机构发起调入申请；本机构其他仓库有可用余量时可按本机构内调拨跳转。
+ *
+ * @param shortfall 缺口明细
+ * @param mode 调拨方式，默认 cross_in
+ */
+function goTransfer(
+  shortfall: { materialId: number | null; gap: number; materialName?: string },
+  mode: 'internal' | 'cross_in' = 'cross_in',
+) {
   void router.push(
     buildTransferRoute({
       ...shortfall,
+      mode,
       eventId: currentEvent.value?.eventId,
     }),
   )
+}
+
+/** 方案物资行转调拨入参：物资页按名称预填，无需用户再查找 */
+function transferShortfallOf(row: PlanSnapshotRow) {
+  return {
+    materialId: row.materialId == null ? null : Number(row.materialId),
+    materialName: String(row.name || ''),
+    gap: Number(row.gap ?? 0),
+  }
 }
 
 async function requestStockMoves() {
@@ -844,14 +886,9 @@ async function requestStockMoves() {
   try {
     const result = await createMovesFromEvent(eventId)
     const skipped = result.skipped?.length ? `；说明：${result.skipped.join('，')}` : ''
-    shortfalls.value = (result.shortfalls || []).map((item) => ({
-      materialId: item.materialId,
-      materialName: item.materialName,
-      unit: item.unit,
-      need: Number(item.need ?? 0),
-      gap: Number(item.gap ?? 0),
-    }))
-    ElMessage.success(`已生成 ${result.count} 条待审批出库申请${skipped}`)
+    const gapCount = (result.shortfalls || []).filter((item) => Number(item.gap) > 0).length
+    const gapText = gapCount > 0 ? `，仍有 ${gapCount} 项缺口可在下方发起调拨` : ''
+    ElMessage.success(`已生成 ${result.count} 条待审批出库申请${gapText}${skipped}`)
     await loadDetail(eventId)
   } catch {
     /* request 层提示 */
@@ -972,7 +1009,6 @@ async function doDeleteEvent() {
     detail.value = undefined
     matches.value = undefined
     selectedCandidateKey.value = undefined
-    shortfalls.value = []
     await Promise.all([loadEvents(), loadKpi()])
     if (events.value.length) {
       await selectEvent(events.value[0])
@@ -1035,10 +1071,15 @@ async function loadExpertOptions() {
   }
 }
 
-/** 选中专家后自动带出专业领域，避免重复手填 */
+/** 选中专家后自动带出专业领域与专家库ID，避免重复手填且能回溯档案 */
 function onExpertPicked(name: string) {
   const hit = expertOptions.value.find((item) => item.expertName === name)
-  if (!hit) return
+  if (!hit) {
+    // 手工录入的外部专家没有专家库档案，不提交 expertId
+    reviewForm.expertId = undefined
+    return
+  }
+  reviewForm.expertId = hit.expertId
   reviewForm.expertField = hit.field || hit.specialties || ''
 }
 
@@ -1055,6 +1096,7 @@ async function submitReview() {
   try {
     await addPlanReview({
       eventId,
+      expertId: reviewForm.expertId,
       expertName: reviewForm.expertName.trim(),
       expertField: reviewForm.expertField?.trim() || undefined,
       score: reviewForm.score,
@@ -1062,6 +1104,7 @@ async function submitReview() {
       reviewDate: reviewForm.reviewDate || today(),
     })
     ElMessage.success('专家评价已提交')
+    reviewForm.expertId = undefined
     reviewForm.expertName = ''
     reviewForm.expertField = ''
     reviewForm.opinion = ''
@@ -1554,22 +1597,38 @@ async function sinkTemplate() {
                   }}</el-tag>
                 </template>
               </el-table-column>
+              <el-table-column v-if="canTransferCreate" label="操作" width="100" align="center">
+                <template #default="{ row }">
+                  <el-button
+                    v-if="Number(row.gap) > 0"
+                    link
+                    type="primary"
+                    @click="goTransfer(transferShortfallOf(row))"
+                    >发起调拨</el-button
+                  >
+                </template>
+              </el-table-column>
             </el-table>
 
-            <div v-if="shortfalls.length" class="shortfall-panel">
+            <div v-if="persistentShortfalls.length" class="shortfall-panel">
               <div class="shortfall-head">
-                <span>物资缺口提醒（{{ shortfalls.length }} 项）</span>
+                <span>物资缺口提醒（{{ persistentShortfalls.length }} 项）</span>
                 <small>缺口不会自动补齐，可直接发起调拨或申请补充采购</small>
               </div>
-              <div v-for="item in shortfalls" :key="item.materialId" class="shortfall-row">
+              <div v-for="(item, index) in persistentShortfalls" :key="`${item.materialId}-${index}`" class="shortfall-row">
                 <span class="shortfall-name">{{ item.materialName }}</span>
                 <span class="shortfall-meta"
                   >需求 {{ item.need }}{{ item.unit || '' }} · 缺口
                   <b>{{ item.gap }}{{ item.unit || '' }}</b></span
                 >
-                <el-button size="small" type="primary" plain @click="goTransfer(item)"
-                  >发起调拨</el-button
-                >
+                <div v-if="canTransferCreate" class="shortfall-actions">
+                  <el-button size="small" type="primary" plain @click="goTransfer(item)"
+                    >发起调拨</el-button
+                  >
+                  <el-button size="small" text type="primary" @click="goTransfer(item, 'internal')"
+                    >本机构内调拨</el-button
+                  >
+                </div>
               </div>
             </div>
 
@@ -2044,8 +2103,26 @@ async function sinkTemplate() {
             <el-table-column label="时限" width="120">
               <template #default="{ row }"><el-input v-model="row.duration" size="small" /></template>
             </el-table-column>
-            <el-table-column label="责任岗位" width="140">
-              <template #default="{ row }"><el-input v-model="row.owner" size="small" /></template>
+            <el-table-column label="责任岗位" width="160">
+              <template #default="{ row }">
+                <el-select
+                  v-model="row.owner"
+                  size="small"
+                  filterable
+                  clearable
+                  allow-create
+                  default-first-option
+                  placeholder="选择或录入岗位"
+                  style="width: 100%"
+                >
+                  <el-option
+                    v-for="item in dictOptions.emg_rescue_post"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
+                  />
+                </el-select>
+              </template>
             </el-table-column>
             <el-table-column label="输出物" width="130">
               <template #default="{ row }"><el-input v-model="row.output" size="small" /></template>
@@ -2073,8 +2150,36 @@ async function sinkTemplate() {
             <el-table-column label="任务内容" min-width="180">
               <template #default="{ row }"><el-input v-model="row.task" size="small" /></template>
             </el-table-column>
-            <el-table-column label="责任单位" width="150">
-              <template #default="{ row }"><el-input v-model="row.owner" size="small" /></template>
+            <el-table-column label="责任单位" width="180">
+              <template #default="{ row }">
+                <el-select
+                  v-model="row.owner"
+                  size="small"
+                  filterable
+                  clearable
+                  allow-create
+                  default-first-option
+                  placeholder="选择部门/队伍或录入"
+                  style="width: 100%"
+                >
+                  <el-option-group v-if="linkOptions.departments?.length" label="本机构部门">
+                    <el-option
+                      v-for="item in linkOptions.departments"
+                      :key="`dept-${item.deptId}`"
+                      :label="item.deptName"
+                      :value="item.deptName"
+                    />
+                  </el-option-group>
+                  <el-option-group v-if="linkOptions.teams.length" label="应急队伍">
+                    <el-option
+                      v-for="item in linkOptions.teams"
+                      :key="`team-${item.teamId}`"
+                      :label="item.teamName"
+                      :value="item.teamName"
+                    />
+                  </el-option-group>
+                </el-select>
+              </template>
             </el-table-column>
             <el-table-column label="时限" width="120">
               <template #default="{ row }"><el-input v-model="row.due" size="small" /></template>
@@ -2110,14 +2215,16 @@ async function sinkTemplate() {
                   <el-option
                     v-for="item in linkOptions.materials"
                     :key="item.materialId"
-                    :label="`${item.materialName}（${item.unit}）`"
+                    :label="materialOptionLabel(item)"
                     :value="item.materialId"
                   />
                 </el-select>
               </template>
             </el-table-column>
             <el-table-column label="名称" min-width="160">
-              <template #default="{ row }"><el-input v-model="row.name" size="small" /></template>
+              <template #default="{ row }">
+                <el-input v-model="row.name" size="small" :disabled="row.materialId != null" />
+              </template>
             </el-table-column>
             <el-table-column label="需求数量" width="130">
               <template #default="{ row }">
@@ -2125,7 +2232,9 @@ async function sinkTemplate() {
               </template>
             </el-table-column>
             <el-table-column label="单位" width="90">
-              <template #default="{ row }"><el-input v-model="row.unit" size="small" /></template>
+              <template #default="{ row }">
+                <el-input v-model="row.unit" size="small" :disabled="row.materialId != null" />
+              </template>
             </el-table-column>
             <el-table-column label="说明" min-width="150">
               <template #default="{ row }"><el-input v-model="row.note" size="small" /></template>
@@ -2473,6 +2582,13 @@ async function sinkTemplate() {
   gap: 12px;
   padding: 6px 0;
   border-top: 1px dashed #f0dcbc;
+}
+
+.shortfall-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .shortfall-name {

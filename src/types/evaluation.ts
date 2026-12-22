@@ -332,6 +332,8 @@ export interface EvalReward {
   eventId?: number
   kind: 'REWARD' | 'DUTY'
   targetType: 'UNIT' | 'PERSON'
+  /** 关联机构/部门/人员ID，手工录入自由文本时为 null */
+  targetId?: number | null
   targetName: string
   deed: string
   basis?: string | null

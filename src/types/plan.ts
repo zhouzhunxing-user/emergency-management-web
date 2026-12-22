@@ -256,6 +256,8 @@ export interface PlanReview {
   reviewId?: number
   eventId: number
   disposalId?: number
+  /** 关联应急专家库ID：从专家库选中时提交，手工录入为空 */
+  expertId?: number
   expertName: string
   expertField?: string
   /** 专家所属单位：从专家库选中时自动带出，仅用于界面提示 */
@@ -375,7 +377,16 @@ export interface PlanSynergyLink {
 }
 
 export interface PlanLinkOptions {
-  materials: Array<{ materialId: number; materialName: string; unit: string }>
+  materials: Array<{
+    materialId: number
+    materialName: string
+    unit: string
+    /** 所属仓库ID与名称：同名物资跨仓库时用于区分 */
+    warehouseId?: number | null
+    warehouseName?: string | null
+    /** 当前实时库存 */
+    quantity?: number | null
+  }>
   staff: Array<{
     staffId: number
     staffName: string
@@ -386,6 +397,8 @@ export interface PlanLinkOptions {
     unavailableReason?: string | null
   }>
   teams: Array<{ teamId: number; teamName: string }>
+  /** 本机构启用部门：任务「责任单位」下拉使用 */
+  departments?: Array<{ deptId: number; deptName: string }>
 }
 
 export interface PlanMatchCandidate {

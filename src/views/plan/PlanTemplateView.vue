@@ -36,6 +36,7 @@ import {
   type PlanVariable,
 } from '@/types/plan'
 import { downloadBlob } from '@/utils/download'
+import { materialOptionLabel } from '@/utils/share'
 
 const authStore = useAuthStore()
 const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
@@ -357,7 +358,11 @@ function onResourceLink(row: PlanResourceRef) {
   if (material) {
     row.name = material.materialName
     row.unit = material.unit
+    return
   }
+  // 清空台账关联后恢复自由录入自定义物资
+  row.name = ''
+  row.unit = ''
 }
 
 function onStaffLink(row: PlanStaffRule) {
@@ -895,7 +900,22 @@ async function submitFeedback() {
               </el-table-column>
               <el-table-column label="责任岗位" width="170">
                 <template #default="{ row }">
-                  <el-input v-model="row.owner" placeholder="如 应急值守室" />
+                  <el-select
+                    v-model="row.owner"
+                    filterable
+                    clearable
+                    allow-create
+                    default-first-option
+                    placeholder="选择或录入岗位"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in dictOptions.emg_rescue_post"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
                 </template>
               </el-table-column>
               <el-table-column label="输出物" width="150">
@@ -934,7 +954,32 @@ async function submitFeedback() {
               </el-table-column>
               <el-table-column label="责任单位" width="200">
                 <template #default="{ row }">
-                  <el-input v-model="row.owner" placeholder="如 养护工区" />
+                  <el-select
+                    v-model="row.owner"
+                    filterable
+                    clearable
+                    allow-create
+                    default-first-option
+                    placeholder="选择部门/队伍或录入"
+                    style="width: 100%"
+                  >
+                    <el-option-group v-if="linkOptions.departments?.length" label="本机构部门">
+                      <el-option
+                        v-for="item in linkOptions.departments"
+                        :key="`dept-${item.deptId}`"
+                        :label="item.deptName"
+                        :value="item.deptName"
+                      />
+                    </el-option-group>
+                    <el-option-group v-if="linkOptions.teams.length" label="应急队伍">
+                      <el-option
+                        v-for="item in linkOptions.teams"
+                        :key="`team-${item.teamId}`"
+                        :label="item.teamName"
+                        :value="item.teamName"
+                      />
+                    </el-option-group>
+                  </el-select>
                 </template>
               </el-table-column>
               <el-table-column label="时限" width="160">
@@ -974,7 +1019,7 @@ async function submitFeedback() {
                     <el-option
                       v-for="item in linkOptions.materials"
                       :key="item.materialId"
-                      :label="`${item.materialName}（${item.unit}）`"
+                      :label="materialOptionLabel(item)"
                       :value="item.materialId"
                     />
                   </el-select>
@@ -982,7 +1027,7 @@ async function submitFeedback() {
               </el-table-column>
               <el-table-column label="名称" min-width="200">
                 <template #default="{ row }">
-                  <el-input v-model="row.name" placeholder="如 反光锥桶" />
+                  <el-input v-model="row.name" placeholder="如 反光锥桶" :disabled="row.materialId != null" />
                 </template>
               </el-table-column>
               <el-table-column label="数量" width="150">
@@ -992,7 +1037,7 @@ async function submitFeedback() {
               </el-table-column>
               <el-table-column label="单位" width="110">
                 <template #default="{ row }">
-                  <el-input v-model="row.unit" placeholder="个 / 套" />
+                  <el-input v-model="row.unit" placeholder="个 / 套" :disabled="row.materialId != null" />
                 </template>
               </el-table-column>
               <el-table-column label="说明" min-width="240">

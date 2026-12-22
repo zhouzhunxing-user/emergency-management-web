@@ -57,25 +57,50 @@ export function resolveShareTargets(
 }
 
 /**
- * 方案物资缺口「发起调拨」跳转参数：带物资与缺口数量，物资页自动打开调拨弹窗预填。
+ * 联动物资下拉标签：物资名 · 仓库名（库存 X 单位），无仓库名时省略仓库段。
+ *
+ * @param item 物资选项
+ */
+export function materialOptionLabel(item: {
+  materialName: string
+  unit?: string | null
+  warehouseName?: string | null
+  quantity?: number | null
+}): string {
+  const base = item.warehouseName
+    ? `${item.materialName} · ${item.warehouseName}`
+    : item.materialName
+  if (item.quantity == null) {
+    return base
+  }
+  return `${base}（库存 ${item.quantity}${item.unit || ''}）`
+}
+
+/**
+ * 方案物资缺口「发起调拨」跳转参数：
+ * internal 为本机构内调拨（走普通调拨弹窗），cross_in 为向外部机构发起调入申请（默认）。
  *
  * @param shortfall 缺口明细
+ * @param shortfall.mode 调拨方式，默认 cross_in
  */
 export function buildTransferRoute(shortfall: {
-  materialId: number
+  materialId?: number | null
   gap: number
   materialName?: string
   eventId?: number
+  mode?: 'internal' | 'cross_in'
 }): {
   path: string
   query: Record<string, string>
 } {
   const query: Record<string, string> = {
     tab: 'transfer',
-    materialId: String(shortfall.materialId),
-    mode: 'inbound',
+    mode: shortfall.mode === 'internal' ? 'internal' : 'cross_in',
     materialName: shortfall.materialName || '',
     qty: String(Math.max(0, Math.ceil(shortfall.gap))),
+  }
+  if (shortfall.materialId != null && shortfall.materialId > 0) {
+    query.materialId = String(shortfall.materialId)
   }
   if (shortfall.eventId != null) {
     query.eventId = String(shortfall.eventId)

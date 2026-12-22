@@ -18,6 +18,7 @@ import {
 } from '@/api/approval'
 import { setApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
+import { flattenMenus, normalizeMenuPath } from '@/utils/menu'
 import { formatDateTime } from '@/utils/format'
 
 const route = useRoute()
@@ -29,11 +30,12 @@ const BIZ_TYPE_OPTIONS = [
   { value: 'PATROL_PLAN', label: '日常巡查审批' },
   { value: 'ASSURANCE_TASK', label: '保障任务验收' },
   { value: 'ATTENDANCE_APP', label: '考勤请假加班审批' },
+  { value: 'DUTY_TRANSFER', label: '值班转办交办审批' },
   { value: 'PLAN_DOC', label: '应急预案审批' },
   { value: 'KNOWLEDGE_DOC', label: '知识文献审核' },
   { value: 'STOCK_MOVE', label: '物资出入库审批' },
   { value: 'STOCK_CHECK', label: '物资盘点审批' },
-  { value: 'STOCK_TRANSFER', label: '物资跨机构调拨审批' },
+  { value: 'STOCK_TRANSFER', label: '物资调拨审批' },
   { value: 'EVAL_REPORT', label: '评估报告审核' },
 ]
 
@@ -112,9 +114,41 @@ function openDetail(row: ApprovalInstanceRow) {
 }
 
 function jumpToBiz(row: ApprovalInstanceRow) {
-  if (!row.routePath) return
+  if (!row.routePath || !canJumpToBiz(row)) return
   drawerOpen.value = false
   void router.push(row.routePath)
+}
+
+/**
+ * 原单据路由可达性校验：菜单未注册或缺少目标路由权限时，禁止跳转，避免直撞 /403。
+ *
+ * @param row 审批实例
+ * @returns 当前账号是否可访问原业务页面
+ */
+function canJumpToBiz(row: ApprovalInstanceRow): boolean {
+  const raw = (row.routePath || '').trim()
+  if (!raw) return false
+  const path = normalizeMenuPath(raw.split('?')[0].split('#')[0])
+  if (!path) return false
+  const resolved = router.resolve(raw)
+  // 未注册路由会落到 404/403 兜底，菜单不可达
+  if (
+    !resolved.matched.length ||
+    resolved.name === 'GlobalNotFound' ||
+    resolved.name === 'NotFound' ||
+    resolved.name === 'Forbidden'
+  ) {
+    return false
+  }
+  const menus = flattenMenus(authStore.userInfo?.menus || [])
+  if (menus.some(({ node }) => normalizeMenuPath(node.route || '') === path)) {
+    return true
+  }
+  const permission = resolved.meta?.permission as string | string[] | undefined
+  if (!permission) return false
+  return Array.isArray(permission)
+    ? permission.some((code) => authStore.hasPermission(code))
+    : authStore.hasPermission(permission)
 }
 
 function handleApprovalLoaded(detail: ApprovalInstanceDetail | null) {
@@ -278,7 +312,7 @@ onMounted(async () => {
                 {{ row.canApprove ? '去办理' : '查看详情' }}
               </el-button>
               <el-button
-                v-if="row.routePath"
+                v-if="row.routePath && canJumpToBiz(row)"
                 link
                 type="info"
                 @click.stop="jumpToBiz(row)"
@@ -335,9 +369,18 @@ onMounted(async () => {
         </div>
 
         <div v-if="currentRow.routePath" class="drawer-jump">
-          <el-button size="small" plain type="primary" @click="jumpToBiz(currentRow)">
+          <el-button
+            v-if="canJumpToBiz(currentRow)"
+            size="small"
+            plain
+            type="primary"
+            @click="jumpToBiz(currentRow)"
+          >
             跳转到原业务页面查看完整内容
           </el-button>
+          <span v-else class="drawer-jump__hint">
+            当前账号无原业务页面菜单权限，请在上方查看核心摘要并办理
+          </span>
         </div>
 
         <AppApprovalPanel
@@ -408,5 +451,10 @@ onMounted(async () => {
 
 .drawer-jump {
   margin-bottom: 14px;
+}
+
+.drawer-jump__hint {
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 </style>

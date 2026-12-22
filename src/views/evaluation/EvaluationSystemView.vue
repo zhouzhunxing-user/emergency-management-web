@@ -47,6 +47,7 @@ import type {
   EvalTaskDetail,
 } from '@/types/evaluation'
 import { downloadBlob } from '@/utils/download'
+import { buildEvalPeriodOptions } from '@/utils/evalPeriod'
 
 const route = useRoute()
 const router = useRouter()
@@ -116,6 +117,8 @@ const changeText = computed(() => {
 
 const createVisible = ref(false)
 const createPeriod = ref(periodText(String(new Date().getFullYear())) as string)
+/** 年度/半年/季度统一期间候选 */
+const periodOptions = buildEvalPeriodOptions()
 
 onMounted(async () => {
   await loadTasks()
@@ -579,12 +582,14 @@ function switchTab(name: string | number | boolean | undefined) {
     <AppWorkspaceCard :padded="false">
       <template v-if="activeTab === 'system'" #toolbar>
         <AppFilterBar>
-          <el-date-picker
-            v-model="filter.period"
-            type="year"
-            value-format="YYYY"
-            placeholder="评估期间"
-          />
+          <el-select v-model="filter.period" clearable filterable placeholder="评估期间">
+            <el-option
+              v-for="item in periodOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
           <el-select v-model="filter.status" placeholder="状态" clearable>
             <el-option label="草稿" value="DRAFT" />
             <el-option label="已确认" value="CONFIRMED" />
@@ -819,13 +824,14 @@ function switchTab(name: string | number | boolean | undefined) {
     <el-dialog v-model="createVisible" title="发起体系评估" width="460px">
       <el-form label-position="top">
         <el-form-item label="评估期间" required>
-          <el-date-picker
-            v-model="createPeriod"
-            type="year"
-            value-format="YYYY"
-            placeholder="选择评估期间"
-            style="width: 100%"
-          />
+          <el-select v-model="createPeriod" filterable placeholder="选择年度/半年/季度" style="width: 100%">
+            <el-option
+              v-for="item in periodOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>

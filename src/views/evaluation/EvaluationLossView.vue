@@ -36,6 +36,7 @@ import {
   suggestEvalRewards,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
+import { getDeptOptions, getOrgOptions, getUserOptions } from '@/api/system'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -345,10 +346,12 @@ function fillDraft(draft: EvalRewardDraft) {
   draftVisible.value = false
   openRewardDialog(draft.kind)
   rewardForm.targetType = draft.targetType
+  rewardForm.targetId = null
   rewardForm.targetName = draft.targetName
   rewardForm.deed = draft.deed
   rewardForm.basis = draft.basis || ''
   rewardForm.measure = draft.measure || ''
+  void loadRewardTargetOptions().then(resolveRewardTargetId)
 }
 
 function mapCost(item: EvalCostItem): CostRow {
@@ -739,7 +742,7 @@ function viewReport() {
     ElMessage.warning('没有报告管理页面的访问权限，请联系管理员授权')
     return
   }
-  void router.push({ path: '/visualization/reports', query: { reportId: String(reportId) } })
+  void router.push({ path: '/visualization/reports', query: { tab: 'report', reportId: String(reportId) } })
 }
 
 async function generateReport() {
@@ -759,11 +762,78 @@ const rewardDialogVisible = ref(false)
 const rewardKind = ref<'REWARD' | 'DUTY'>('REWARD')
 const rewardForm = reactive({
   targetType: 'UNIT' as 'UNIT' | 'PERSON',
+  /** 选中系统内机构/部门/人员时写入主键，自由录入时为 null */
+  targetId: null as number | null,
   targetName: '',
   deed: '',
   basis: '',
   measure: '',
 })
+/** 奖励对象候选：机构、本机构部门、本机构用户 */
+const rewardOrgOptions = ref<{ orgId: number; orgName: string }[]>([])
+const rewardDeptOptions = ref<{ deptId: number; deptName: string }[]>([])
+const rewardUserOptions = ref<{ userId: number; nickName: string }[]>([])
+
+/** 奖励对象候选按对象类型加载：单位取系统内机构 + 本机构部门，个人取本机构用户 */
+async function loadRewardTargetOptions() {
+  const currentOrgId = authStore.userInfo?.currentOrgId
+  if (rewardForm.targetType === 'UNIT') {
+    await Promise.all([
+      getOrgOptions()
+        .then((rows) => {
+          rewardOrgOptions.value = rows || []
+        })
+        .catch(() => {
+          rewardOrgOptions.value = []
+        }),
+      currentOrgId
+        ? getDeptOptions(currentOrgId)
+            .then((rows) => {
+              rewardDeptOptions.value = rows || []
+            })
+            .catch(() => {
+              rewardDeptOptions.value = []
+            })
+        : Promise.resolve(),
+    ])
+    return
+  }
+  await getUserOptions()
+    .then((rows) => {
+      rewardUserOptions.value = rows || []
+    })
+    .catch(() => {
+      rewardUserOptions.value = []
+    })
+}
+
+/** 按对象名称反查系统主键：命中机构/部门/人员时写入 targetId，自由录入保持为空 */
+function resolveRewardTargetId() {
+  const name = rewardForm.targetName.trim()
+  if (!name) {
+    rewardForm.targetId = null
+    return
+  }
+  if (rewardForm.targetType === 'UNIT') {
+    const org = rewardOrgOptions.value.find((item) => item.orgName === name)
+    if (org) {
+      rewardForm.targetId = org.orgId
+      return
+    }
+    const dept = rewardDeptOptions.value.find((item) => item.deptName === name)
+    rewardForm.targetId = dept ? dept.deptId : null
+    return
+  }
+  const user = rewardUserOptions.value.find((item) => item.nickName === name)
+  rewardForm.targetId = user ? user.userId : null
+}
+
+/** 切换对象类型时清空已选对象，避免机构ID被当作人员ID提交 */
+function onRewardTargetTypeChange() {
+  rewardForm.targetId = null
+  rewardForm.targetName = ''
+  void loadRewardTargetOptions()
+}
 const adjustVisible = ref(false)
 const adjustForm = reactive({ rewardId: 0, measure: '', basis: '', note: '' })
 const logVisible = ref(false)
@@ -805,11 +875,13 @@ function openRewardDialog(kind: 'REWARD' | 'DUTY') {
   rewardKind.value = kind
   editingRewardId.value = null
   rewardForm.targetType = kind === 'REWARD' ? 'UNIT' : 'PERSON'
+  rewardForm.targetId = null
   rewardForm.targetName = ''
   rewardForm.deed = ''
   rewardForm.basis = ''
   rewardForm.measure = ''
   rewardDialogVisible.value = true
+  void loadRewardTargetOptions()
 }
 
 /** 编辑待确认奖励：复用新增弹窗，提交时按 editingRewardId 分流。 */
@@ -818,11 +890,18 @@ function openEditReward(item: EvalReward) {
   rewardKind.value = item.kind === 'DUTY' ? 'DUTY' : 'REWARD'
   editingRewardId.value = item.rewardId
   rewardForm.targetType = item.targetType === 'PERSON' ? 'PERSON' : 'UNIT'
+  rewardForm.targetId = item.targetId ?? null
   rewardForm.targetName = item.targetName ?? ''
   rewardForm.deed = item.deed ?? ''
   rewardForm.basis = item.basis ?? ''
   rewardForm.measure = item.measure ?? ''
   rewardDialogVisible.value = true
+  // 历史手工录入记录没有 targetId，名称命中系统对象时补全关联，便于后续追溯
+  void loadRewardTargetOptions().then(() => {
+    if (rewardForm.targetId == null) {
+      resolveRewardTargetId()
+    }
+  })
 }
 
 async function submitReward() {
@@ -835,6 +914,7 @@ async function submitReward() {
     const payload = {
       kind: rewardKind.value,
       targetType: rewardForm.targetType,
+      targetId: rewardForm.targetId,
       targetName: rewardForm.targetName.trim(),
       deed: rewardForm.deed.trim(),
       basis: rewardForm.basis || null,
@@ -950,11 +1030,8 @@ async function openCreateEventTask() {
   createEventId.value = undefined
   createVisible.value = true
   try {
-    const all = await getEvalObjects('LOSS')
-    const existingEventIds = new Set(
-      tasks.value.filter((item) => item.status !== 'CANCELLED' && item.eventId).map((item) => item.eventId),
-    )
-    eventObjects.value = all.filter((item) => !existingEventIds.has(item.objectId))
+    // 服务端直接排除已评估事件，避免受当前筛选与分页影响漏判
+    eventObjects.value = await getEvalObjects('LOSS', undefined, true)
   } catch {
     eventObjects.value = []
   }
@@ -1546,13 +1623,49 @@ async function submitCreateEventTask() {
       <el-form label-position="top">
         <div class="form-grid">
           <el-form-item label="对象类型">
-            <el-select v-model="rewardForm.targetType" style="width: 100%">
+            <el-select v-model="rewardForm.targetType" style="width: 100%" @change="onRewardTargetTypeChange">
               <el-option label="单位" value="UNIT" />
               <el-option label="个人" value="PERSON" />
             </el-select>
           </el-form-item>
           <el-form-item label="对象名称" required>
-            <el-input v-model="rewardForm.targetName" maxlength="100" />
+            <el-select
+              v-model="rewardForm.targetName"
+              filterable
+              clearable
+              allow-create
+              default-first-option
+              placeholder="选择系统内对象，或直接录入"
+              style="width: 100%"
+              @change="resolveRewardTargetId"
+            >
+              <template v-if="rewardForm.targetType === 'UNIT'">
+                <el-option-group v-if="rewardOrgOptions.length" label="系统内机构">
+                  <el-option
+                    v-for="item in rewardOrgOptions"
+                    :key="`org-${item.orgId}`"
+                    :label="item.orgName"
+                    :value="item.orgName"
+                  />
+                </el-option-group>
+                <el-option-group v-if="rewardDeptOptions.length" label="本机构部门">
+                  <el-option
+                    v-for="item in rewardDeptOptions"
+                    :key="`dept-${item.deptId}`"
+                    :label="item.deptName"
+                    :value="item.deptName"
+                  />
+                </el-option-group>
+              </template>
+              <el-option-group v-else-if="rewardUserOptions.length" label="本机构人员">
+                <el-option
+                  v-for="item in rewardUserOptions"
+                  :key="`user-${item.userId}`"
+                  :label="item.nickName"
+                  :value="item.nickName"
+                />
+              </el-option-group>
+            </el-select>
           </el-form-item>
         </div>
         <el-form-item label="主要事迹或主要问题" required>

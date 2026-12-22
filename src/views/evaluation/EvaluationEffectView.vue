@@ -396,11 +396,8 @@ async function openCreateEventTask() {
   createEventId.value = undefined
   createVisible.value = true
   try {
-    const all = await getEvalObjects('EFFECT')
-    const existingEventIds = new Set(
-      tasks.value.filter((item) => item.status !== 'CANCELLED' && item.eventId).map((item) => item.eventId),
-    )
-    eventObjects.value = all.filter((item) => !existingEventIds.has(item.objectId))
+    // 服务端直接排除已评估事件，避免受当前筛选与分页影响漏判
+    eventObjects.value = await getEvalObjects('EFFECT', undefined, true)
   } catch {
     eventObjects.value = []
   }
