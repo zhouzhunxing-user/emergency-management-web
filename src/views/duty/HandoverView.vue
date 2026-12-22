@@ -968,14 +968,26 @@ function currentStatusText(item: DutyHandoverItem) {
 }
 
 function isAssignable(item: DutyHandoverItem) {
+  // 与后端可指派口径严格对齐：待登记来电/收发文只能前往原模块办理
+  if (item.source === 'CALL' || item.source === 'DOCUMENT') {
+    return false
+  }
   // 巡查类事项未生成信息记录时，只有待处理状态才可勾选指派，避免批量指派整单失败
   if (item.source === 'PATROL' && !item.recordId) {
     return item.currentRecordStatus === 'TODO'
   }
+  if (item.source === 'ASSURANCE') {
+    return ['ASSIGNED', 'IN_PROGRESS', 'RETURNED'].includes(item.currentRecordStatus || '')
+  }
+  if (item.source === 'TRANSFER') {
+    return ['ASSIGNED', 'IN_PROGRESS'].includes(item.currentRecordStatus || '')
+  }
+  if (item.source === 'COMPLAINT') {
+    return ['NEW', 'ASSIGNED', 'IN_PROGRESS'].includes(item.currentRecordStatus || '')
+  }
   return (
-    !item.recordId ||
-    item.currentRecordStatus === 'PENDING' ||
-    item.currentRecordStatus === 'PROCESSING'
+    item.manualFlag ||
+    ['PENDING', 'PROCESSING'].includes(item.currentRecordStatus || '')
   )
 }
 

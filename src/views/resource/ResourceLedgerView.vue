@@ -2756,7 +2756,7 @@ function vehicleStatusLabel(status: string) {
                 该企业暂无驾驶员，可手动录入
               </div>
             </el-form-item>
-          ></el-col>
+          </el-col>
           <el-col :span="12"
             ><el-form-item label="车辆状态">
               <el-select v-model="vehicleForm.vehicleStatus" style="width: 100%">

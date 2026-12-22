@@ -142,7 +142,7 @@ async function confirmReceive(row: ResourceShareRecord) {
 /** 从共享摘要提取首项物资名称（摘要格式：物资名 数量单位、物资名 数量单位） */
 function firstMaterialName(scope?: string | null) {
   const first = (scope || '').split('、')[0]?.trim() || ''
-  const matched = first.match(/^(.+?)\s+[\d.,]+\s*\S*$/)
+  const matched = first.match(/^(.+?)\s+[\d.,]+.*$/)
   return matched ? matched[1].trim() : first
 }
 
@@ -317,6 +317,7 @@ async function pushShare() {
     if (result.simulated) parts.push(`模拟推送 ${result.simulated} 家`)
     if (result.failed) parts.push(`失败 ${result.failed} 家`)
     ElMessage.success(`共享已发起：${parts.join('，')}`)
+    recordDirection.value = 'OUTBOUND'
     await loadRecords()
     shareTab.value = 'records'
   } catch {
@@ -342,6 +343,7 @@ async function exportShare() {
     const ext = shareFormat.value === 'TEXT' ? 'txt' : 'csv'
     downloadBlob(blob, `应急资源共享-${target}.${ext}`)
     ElMessage.success('已导出共享清单并记录共享台账')
+    recordDirection.value = 'OUTBOUND'
     await loadRecords()
     shareTab.value = 'records'
   } catch {

@@ -1134,7 +1134,9 @@ async function submitCheck() {
       )
     } else {
       await createStockCheck(payload)
-      ElMessage.success('盘点单已生成，有差异需审批')
+      ElMessage.success(
+        hasDiff ? '盘点单已生成，已进入差异审批' : '实盘无差异，盘点单已完成',
+      )
     }
     checkDialog.value = false
     editingCheckId.value = undefined

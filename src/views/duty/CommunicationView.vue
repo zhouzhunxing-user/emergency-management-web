@@ -887,9 +887,11 @@ async function saveRegister() {
       : await recordManualDutyCall({ ...manualForm, channel: 'VOICE', workOrderNo: '', registration })
     if (scope !== authStore.scopeVersion) return
     ElMessage.success(
-      directClose
-        ? `已登记并直接办结（${record.recordNo}）`
-        : `已登记并同步至信息记录（${record.recordNo}）`,
+      registration.eventCategory === 'COMPLAINT'
+        ? '已生成投诉工单并同步信息台账'
+        : directClose
+          ? `已登记并直接办结（${record.recordNo}）`
+          : `已登记并同步至信息记录（${record.recordNo}）`,
     )
     closeRegister()
     if (isManual) {

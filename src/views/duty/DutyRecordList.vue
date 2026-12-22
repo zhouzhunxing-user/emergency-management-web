@@ -47,6 +47,8 @@ import {
 } from '@/config/duty'
 import DutyDocumentsPanel from './DutyDocumentsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import { getOrgTree } from '@/api/system'
+import { useDictOptions } from '@/composables/useDictOptions'
 import { linkDutyRecordEvent } from '@/api/event'
 import { listPlanEvents } from '@/api/plan'
 import type { UserOption } from '@/types/system'
@@ -168,6 +170,30 @@ const typeOptions = computed(() =>
   TYPE_OPTIONS.filter((item) => formMode.value === 'edit' || item.value !== 'PHONE'),
 )
 const currentTypeFields = computed(() => RECORD_TYPE_FIELDS[form.type] || [])
+const { dictOptions, loadDictOptions } = useDictOptions([
+  'emg_weather_warning_type',
+  'emg_weather_warning_level',
+])
+const orgOptions = ref<{ orgId: number; orgName: string }[]>([])
+
+async function loadOrgOptions() {
+  try {
+    const tree = await getOrgTree()
+    const flat: { orgId: number; orgName: string }[] = []
+    const walk = (nodes: typeof tree) => {
+      for (const node of nodes || []) {
+        if (node.orgId != null && node.orgName) {
+          flat.push({ orgId: node.orgId, orgName: node.orgName })
+        }
+        if (node.children?.length) walk(node.children)
+      }
+    }
+    walk(tree)
+    orgOptions.value = flat
+  } catch {
+    orgOptions.value = []
+  }
+}
 const fieldLabels = (() => {
   const labels: Record<string, string> = { ...EXTRA_FIELD_LABELS }
   Object.values(RECORD_TYPE_FIELDS).forEach((fields) => {
@@ -224,6 +250,8 @@ function changeViewTab() {
 }
 
 onMounted(() => {
+  void loadDictOptions()
+  void loadOrgOptions()
   if (!canViewRecords.value && canViewDocuments.value) {
     viewTab.value = 'documents'
   }
@@ -1384,7 +1412,30 @@ function formatFileSize(size: number) {
             <el-input v-model="form.location" placeholder="发生地点或路段" />
           </el-form-item>
           <el-form-item label="涉及单位">
-            <el-input v-model="form.involvedUnit" placeholder="相关单位" />
+            <el-select
+              v-model="form.involvedUnit"
+              filterable
+              clearable
+              allow-create
+              default-first-option
+              placeholder="请选择或录入相关单位"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="org in orgOptions"
+                :key="org.orgId"
+                :label="org.orgName"
+                :value="org.orgName"
+              />
+              <el-option
+                v-if="
+                  form.involvedUnit &&
+                  !orgOptions.some((item) => item.orgName === form.involvedUnit)
+                "
+                :label="form.involvedUnit"
+                :value="form.involvedUnit"
+              />
+            </el-select>
           </el-form-item>
         </div>
         <div class="app-form-grid-2">
@@ -1421,7 +1472,49 @@ function formatFileSize(size: number) {
         </el-form-item>
         <div v-if="currentTypeFields.length" class="type-fields">
           <el-form-item v-for="field in currentTypeFields" :key="field.key" :label="field.label">
-            <el-input v-model="form.extraFields[field.key]" :placeholder="field.placeholder" />
+            <el-date-picker
+              v-if="field.widget === 'datetime'"
+              v-model="form.extraFields[field.key]"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              :placeholder="field.placeholder"
+              style="width: 100%"
+            />
+            <el-select
+              v-else-if="field.widget === 'dict'"
+              v-model="form.extraFields[field.key]"
+              filterable
+              clearable
+              allow-create
+              default-first-option
+              :placeholder="field.placeholder"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="item in dictOptions[field.dictType || ''] || []"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+            <el-select
+              v-else-if="field.widget === 'org'"
+              v-model="form.extraFields[field.key]"
+              filterable
+              clearable
+              allow-create
+              default-first-option
+              :placeholder="field.placeholder"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="org in orgOptions"
+                :key="org.orgId"
+                :label="org.orgName"
+                :value="org.orgName"
+              />
+            </el-select>
+            <el-input v-else v-model="form.extraFields[field.key]" :placeholder="field.placeholder" />
           </el-form-item>
         </div>
         <el-form-item label="事项内容" required>

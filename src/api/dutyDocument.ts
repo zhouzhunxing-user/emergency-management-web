@@ -7,6 +7,9 @@ export interface DutyDocument {
   category: string
   title: string
   counterpartyUnit?: string | null
+  counterpartyOrgId?: number | null
+  sourceDocumentId?: number | null
+  sourceOrgId?: number | null
   docDate?: string | null
   content?: string
   confidentiality: 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL'
@@ -21,6 +24,27 @@ export interface DutyDocument {
   archivedAt?: string | null
   recipientCount?: number
   receivedCount?: number
+  orgDispatchCount?: number
+  orgAckCount?: number
+  orgDispatches?: {
+    dispatchId: number
+    toOrgId: number
+    toOrgName: string
+    targetDocumentId: number
+    status: 'SENT' | 'ACKNOWLEDGED' | string
+    ackByName?: string | null
+    ackAt?: string | null
+    ackRemark?: string | null
+  }[]
+  crossOrgReceipt?: {
+    dispatchId: number
+    fromOrgId: number
+    fromOrgName?: string | null
+    status: 'SENT' | 'ACKNOWLEDGED' | string
+    ackByName?: string | null
+    ackAt?: string | null
+    ackRemark?: string | null
+  } | null
   recipients?: {
     recipientId?: number
     userId: number
@@ -59,6 +83,7 @@ export interface DutyDocumentSavePayload {
   category: string
   title: string
   counterpartyUnit?: string | null
+  counterpartyOrgId?: number | null
   docDate?: string | null
   content: string
   confidentiality: 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL'
@@ -102,6 +127,10 @@ export const getDocument = (id: number) => request.get<DutyDocument>(`/emgDutyDo
 export const getDocumentCandidates = () =>
   request.get<{ userId: number; nickName: string }[]>('/emgDutyDocument/candidates')
 
+/** 系统内启用机构候选（排除当前机构） */
+export const getDocumentOrgOptions = () =>
+  request.get<{ orgId: number; orgName: string }[]>('/emgDutyDocument/org-options')
+
 export const createDocument = (data: DutyDocumentSavePayload) =>
   request.post<DutyDocument>('/emgDutyDocument', data)
 
@@ -117,11 +146,24 @@ export const submitDocument = (id: number, version: number) =>
 export const approveDocument = (id: number, version: number, approved: boolean, opinion: string) =>
   request.post<DutyDocument>(`/emgDutyDocument/${id}/approval`, { version, approved, opinion })
 
-export const distributeDocument = (id: number, version: number, userIds: number[]) =>
-  request.post<DutyDocument>(`/emgDutyDocument/${id}/distribution`, { version, userIds })
+export const distributeDocument = (
+  id: number,
+  version: number,
+  userIds: number[] = [],
+  targetOrgIds: number[] = [],
+) =>
+  request.post<DutyDocument>(`/emgDutyDocument/${id}/distribution`, {
+    version,
+    userIds,
+    targetOrgIds,
+  })
 
 export const acknowledgeDocument = (id: number, remark: string) =>
   request.post<DutyDocument>(`/emgDutyDocument/${id}/acknowledge`, { remark })
+
+/** 接收机构确认跨机构来文签收 */
+export const acknowledgeOrgDocument = (id: number, remark: string) =>
+  request.post<DutyDocument>(`/emgDutyDocument/${id}/acknowledge-org`, { remark })
 
 export const archiveDocument = (id: number, version: number) =>
   request.post<DutyDocument>(`/emgDutyDocument/${id}/archive`, { version })

@@ -211,11 +211,19 @@ async function submitAction() {
   if (!task) return
   const action = actionType.value
   if (action === 'RETURN' && !actionRemark.value.trim()) return ElMessage.warning('请填写退回原因')
+  if (action === 'APPROVE' && !actionRemark.value.trim()) return ElMessage.warning('请填写审批意见')
   if (action === 'PROGRESS' && !actionRemark.value.trim()) return ElMessage.warning('请填写进展说明')
   if (action === 'RESOLVE' && !actionResolution.value.trim()) return ElMessage.warning('请填写处理结果')
   if (action === 'REASSIGN' && !actionForm.assigneeId) return ElMessage.warning('请选择新承办人')
   if (action === 'CLOSE' && !actionFeedback.value.trim()) return ElMessage.warning('请填写回访记录')
   if (action === 'CLOSE' && (!satisfaction.value || satisfaction.value < 1)) return ElMessage.warning('请选择满意度')
+  if (action === 'RESUBMIT') {
+    if (!actionForm.title.trim()) return ElMessage.warning('任务主题不能为空')
+    if (!actionForm.description.trim()) return ElMessage.warning('任务描述不能为空')
+    if (actionForm.dueAt && new Date(actionForm.dueAt.replace(' ', 'T')).getTime() <= Date.now()) {
+      return ElMessage.warning('截止时间必须晚于当前时间')
+    }
+  }
   actionLoading.value = true
   try {
     const editable = action === 'RESUBMIT'

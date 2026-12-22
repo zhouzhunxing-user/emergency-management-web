@@ -22,47 +22,25 @@ const visible = computed({
 })
 
 type SourceKind = 'employee' | 'personal' | 'group'
-
-/** 快捷联动组：通用应急联动席位（内部分机，不含任何特定热线号） */
-const quickGroups: { name: string; note: string; members: VoiceParticipant[] }[] = [
-  {
-    name: '值班席位组',
-    note: '值班长 · 信息员 · 带班员',
-    members: [
-      { name: '值班长席', phone: '8101', dept: '分中心值守室' },
-      { name: '信息记录席', phone: '8102', dept: '分中心值守室' },
-      { name: '带班调度席', phone: '8103', dept: '分中心值守室' },
-    ],
-  },
-  {
-    name: '高速交警联动组',
-    note: '秩序 · 事故 · 指挥席',
-    members: [
-      { name: '高速交警秩序席', phone: '8201', dept: '高速交警联动' },
-      { name: '高速交警事故席', phone: '8202', dept: '高速交警联动' },
-      { name: '高速交警指挥席', phone: '8203', dept: '高速交警联动' },
-    ],
-  },
-  {
-    name: '路产养护联动组',
-    note: '养护 · 路产 · 清障',
-    members: [
-      { name: '养护工区席', phone: '8301', dept: '路产养护' },
-      { name: '路产巡查席', phone: '8302', dept: '路产养护' },
-      { name: '清障救援席', phone: '8303', dept: '路产养护' },
-    ],
-  },
-]
+type QuickGroup = { name: string; note: string; members: VoiceParticipant[] }
 
 const source = ref<SourceKind>('employee')
 const keyword = ref('')
 const loading = ref(false)
+const quickLoading = ref(false)
 const options = ref<VoiceParticipant[]>([])
+const quickGroups = ref<QuickGroup[]>([])
+const total = ref(0)
 const selected = ref<VoiceParticipant[]>([])
 const topic = ref('')
 const announcement = ref('')
 const manual = reactive({ name: '', phone: '' })
 const submitting = ref(false)
+
+/** 复合键：避免不同联系人共用座机号时勾选/渲染碰撞 */
+function personKey(item: { name: string; phone: string }) {
+  return `${item.phone}|${item.name}`
+}
 
 const isMock = computed(() => props.mode?.fusionCommMode !== 'LIVE')
 const title = computed(() => (props.kind === 'conference' ? '发起多人会议' : '电话群呼'))
@@ -95,6 +73,8 @@ watch(
       source.value = 'employee'
       keyword.value = ''
       options.value = []
+      quickGroups.value = []
+      total.value = 0
       selected.value = []
       topic.value = ''
       announcement.value = ''
@@ -105,32 +85,80 @@ watch(
   },
 )
 
+async function loadQuickGroups() {
+  quickLoading.value = true
+  try {
+    const [empResult, personalResult] = await Promise.all([
+      directory.employees({ page: 1, size: 100 }).catch(() => ({ records: [], total: 0 })),
+      directory.personal({ page: 1, size: 100 }).catch(() => ({ records: [], total: 0 })),
+    ])
+    const groups: QuickGroup[] = []
+    // 个人通讯录按 category 分组
+    const personalMap = new Map<string, VoiceParticipant[]>()
+    for (const item of personalResult.records as PersonalContact[]) {
+      if (!item.phone) continue
+      const groupName = (item.category || '').trim() || '个人通讯录'
+      const list = personalMap.get(groupName) || []
+      list.push({ name: item.displayName, phone: item.phone, dept: groupName })
+      personalMap.set(groupName, list)
+    }
+    for (const [name, members] of personalMap) {
+      groups.push({ name, note: `个人通讯录 · ${members.length} 人`, members })
+    }
+    // 企业通讯录按部门分组，仅保留有手机号人员
+    const deptMap = new Map<string, VoiceParticipant[]>()
+    for (const item of empResult.records as EmployeeContact[]) {
+      if (!item.phone) continue
+      const dept = (item.department || item.orgName || '未分组').trim()
+      const list = deptMap.get(dept) || []
+      list.push({ name: item.displayName, phone: item.phone, dept })
+      deptMap.set(dept, list)
+    }
+    for (const [name, members] of deptMap) {
+      groups.push({ name, note: `企业通讯录 · ${members.length} 人`, members })
+    }
+    quickGroups.value = groups
+    options.value = groups.flatMap((group) => group.members)
+  } catch {
+    quickGroups.value = []
+    options.value = []
+  } finally {
+    quickLoading.value = false
+  }
+}
+
 async function loadSource() {
   if (source.value === 'group') {
-    options.value = quickGroups.flatMap((group) => group.members)
+    await loadQuickGroups()
     return
   }
   loading.value = true
   try {
     const text = keyword.value.trim()
-    options.value =
-      source.value === 'employee'
-        ? (await directory.employees({ keyword: text, page: 1, size: 30 })).records
-            .filter((item: EmployeeContact) => !!item.phone)
-            .map((item: EmployeeContact) => ({
-              name: item.displayName,
-              phone: item.phone as string,
-              dept: item.department || item.orgName,
-            }))
-        : (await directory.personal({ keyword: text, page: 1, size: 30 })).records
-            .filter((item: PersonalContact) => !!item.phone)
-            .map((item: PersonalContact) => ({
-              name: item.displayName,
-              phone: item.phone,
-              dept: item.category || '个人通讯录',
-            }))
+    if (source.value === 'employee') {
+      const result = await directory.employees({ keyword: text, page: 1, size: 30 })
+      total.value = result.total || 0
+      options.value = result.records
+        .filter((item: EmployeeContact) => !!item.phone)
+        .map((item: EmployeeContact) => ({
+          name: item.displayName,
+          phone: item.phone as string,
+          dept: item.department || item.orgName,
+        }))
+    } else {
+      const result = await directory.personal({ keyword: text, page: 1, size: 30 })
+      total.value = result.total || 0
+      options.value = result.records
+        .filter((item: PersonalContact) => !!item.phone)
+        .map((item: PersonalContact) => ({
+          name: item.displayName,
+          phone: item.phone,
+          dept: item.category || '个人通讯录',
+        }))
+    }
   } catch {
     options.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
@@ -141,12 +169,14 @@ function switchSource() {
   void loadSource()
 }
 
-function isPicked(phone: string) {
-  return selected.value.some((item) => item.phone === phone)
+function isPicked(option: VoiceParticipant) {
+  const key = personKey(option)
+  return selected.value.some((item) => personKey(item) === key)
 }
 
 function toggle(option: VoiceParticipant) {
-  const index = selected.value.findIndex((item) => item.phone === option.phone)
+  const key = personKey(option)
+  const index = selected.value.findIndex((item) => personKey(item) === key)
   if (index >= 0) {
     selected.value.splice(index, 1)
   } else {
@@ -155,16 +185,17 @@ function toggle(option: VoiceParticipant) {
 }
 
 function joinGroup(index: number) {
-  const group = quickGroups[index]
+  const group = quickGroups.value[index]
   if (!group) return
   group.members.forEach((member) => {
-    if (!isPicked(member.phone)) selected.value.push({ ...member })
+    if (!isPicked(member)) selected.value.push({ ...member })
   })
   ElMessage.success(`已加入「${group.name}」共 ${group.members.length} 人`)
 }
 
-function removeParticipant(phone: string) {
-  selected.value = selected.value.filter((item) => item.phone !== phone)
+function removeParticipant(option: VoiceParticipant) {
+  const key = personKey(option)
+  selected.value = selected.value.filter((item) => personKey(item) !== key)
 }
 
 /** 手工补录临时外部号码：姓名可空，号码必填 */
@@ -174,15 +205,12 @@ function addManual() {
     ElMessage.warning('请填写外部号码')
     return
   }
-  if (isPicked(phone)) {
+  const candidate = { name: manual.name.trim() || phone, phone, dept: '临时外部号码' }
+  if (isPicked(candidate)) {
     ElMessage.warning('该号码已在参会队列中')
     return
   }
-  selected.value.push({
-    name: manual.name.trim() || phone,
-    phone,
-    dept: '临时外部号码',
-  })
+  selected.value.push(candidate)
   manual.name = ''
   manual.phone = ''
 }
@@ -243,7 +271,11 @@ function submit() {
           placeholder="姓名 / 号码即时检索"
           @input="loadSource"
         />
-        <div v-loading="loading" class="pick-list">
+        <div v-if="source !== 'group'" class="pick-meta">
+          <span>共 {{ total }} 条</span>
+          <span>当前展示前 30 条，更多请按姓名/号码检索</span>
+        </div>
+        <div v-loading="loading || quickLoading" class="pick-list">
           <template v-if="source === 'group'">
             <div v-for="(group, index) in quickGroups" :key="group.name" class="group-card">
               <div class="group-info">
@@ -254,17 +286,23 @@ function submit() {
                 >加入整组</el-button
               >
             </div>
+            <div
+              v-if="!quickGroups.length && !quickLoading"
+              class="pick-empty"
+            >
+              暂无快捷联动组：请先在个人通讯录或企业通讯录维护联系人及手机号
+            </div>
           </template>
           <template v-else>
             <div
               v-for="item in options"
-              :key="item.phone"
+              :key="personKey(item)"
               class="pick-row"
-              :class="{ picked: isPicked(item.phone) }"
+              :class="{ picked: isPicked(item) }"
               @click="toggle(item)"
             >
               <el-checkbox
-                :model-value="isPicked(item.phone)"
+                :model-value="isPicked(item)"
                 @click.stop
               />
               <span class="pick-name">{{ item.name }}</span>
@@ -284,10 +322,10 @@ function submit() {
         <div class="tag-wall">
           <el-tag
             v-for="item in selected"
-            :key="item.phone"
+            :key="personKey(item)"
             closable
             effect="light"
-            @close="removeParticipant(item.phone)"
+            @close="removeParticipant(item)"
           >
             {{ item.name }} · {{ item.phone }}
           </el-tag>
@@ -386,6 +424,14 @@ function submit() {
 
 .pick-search {
   max-width: 100%;
+}
+
+.pick-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-4);
+  font-size: 11.5px;
 }
 
 .pick-list {

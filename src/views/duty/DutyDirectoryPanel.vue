@@ -11,6 +11,8 @@ import {
   type PersonalContact,
 } from '@/api/dutyDirectory'
 import { useAuthStore } from '@/stores/auth'
+import { getDeptOptions } from '@/api/system'
+import type { DeptOption } from '@/types/system'
 import { DIRECTORY_IMPORT_HEADER, parseDutyContacts } from '@/utils/dutyContactCsv'
 import type { VoiceParticipant } from '@/api/dutyVoice'
 import { bulkCallReady, clampPersonName } from './components/voiceUi'
@@ -43,6 +45,7 @@ const bulkReady = computed(() =>
 const employees = ref<EmployeeContact[]>([])
 const contacts = ref<PersonalContact[]>([])
 const categories = ref<string[]>([])
+const deptOptions = ref<DeptOption[]>([])
 const filter = reactive({ keyword: '', department: '', category: '' })
 let applied = { ...filter }
 const page = ref(1)
@@ -106,10 +109,12 @@ function resetDirectory() {
   employees.value = []
   contacts.value = []
   categories.value = []
+  deptOptions.value = []
   selected.value = []
   total.value = 0
   Object.assign(filter, { keyword: '', department: '', category: '' })
   search()
+  void loadDeptOptions()
   if (personal.value && !auth.readOnly) {
     void loadCategories()
     void loadBirthdays()
@@ -143,11 +148,25 @@ function selectableRow(row: EmployeeContact) {
 function search() {
   applied = {
     keyword: filter.keyword.trim(),
-    department: filter.department.trim(),
-    category: filter.category,
+    department: (filter.department || '').trim(),
+    category: (filter.category || '').trim(),
   }
   page.value = 1
   void load()
+}
+
+async function loadDeptOptions() {
+  const orgId = auth.userInfo?.currentOrgId ?? auth.userInfo?.user?.orgId
+  if (!orgId) {
+    deptOptions.value = []
+    return
+  }
+  try {
+    const rows = await getDeptOptions(orgId)
+    deptOptions.value = Array.isArray(rows) ? rows : []
+  } catch {
+    deptOptions.value = []
+  }
 }
 
 async function load() {
@@ -406,16 +425,23 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
         @clear="search"
         @keyup.enter="search"
       />
-      <el-input
+      <el-select
         v-if="!personal"
         v-model="filter.department"
+        filterable
         clearable
-        maxlength="100"
-        placeholder="按部门名称筛选"
+        placeholder="按部门筛选"
         aria-label="部门名称"
-        @clear="search"
-        @keyup.enter="search"
-      />
+        style="width: 200px"
+        @change="search"
+      >
+        <el-option
+          v-for="dept in deptOptions"
+          :key="dept.deptId"
+          :label="dept.deptName"
+          :value="dept.deptName"
+        />
+      </el-select>
       <el-select
         v-else
         v-model="filter.category"

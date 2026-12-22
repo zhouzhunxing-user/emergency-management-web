@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Search, Upload } from '@element-plus/icons-vue'
 import {
   acknowledgeDocument,
+  acknowledgeOrgDocument,
   archiveDocument,
   cancelDocument,
   createDocument,
@@ -13,6 +14,7 @@ import {
   downloadDocumentAttachment,
   getDocument,
   getDocumentCandidates,
+  getDocumentOrgOptions,
   pageDocuments,
   submitDocument,
   updateDocument,
@@ -21,6 +23,7 @@ import {
 } from '@/api/dutyDocument'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import { useDictOptions } from '@/composables/useDictOptions'
 import { useAuthStore } from '@/stores/auth'
 import { downloadBlob, exportCsvFile } from '@/utils/download'
 import { formatDateTime } from '@/utils/format'
@@ -60,6 +63,8 @@ const uploading = ref(false)
 const rows = ref<DutyDocument[]>([])
 const total = ref(0)
 const candidates = ref<{ userId: number; nickName: string }[]>([])
+const orgOptions = ref<{ orgId: number; orgName: string }[]>([])
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_duty_doc_category'])
 
 const query = reactive({
   keyword: '',
@@ -85,6 +90,8 @@ const form = reactive({
   documentType: 'INCOMING' as 'INCOMING' | 'OUTGOING',
   category: '通知公告',
   title: '',
+  counterpartyMode: 'external' as 'org' | 'external',
+  counterpartyOrgId: undefined as number | undefined,
   counterpartyUnit: '',
   docDate: '',
   confidentiality: 'INTERNAL' as 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL',
@@ -95,12 +102,18 @@ const form = reactive({
 // 分发弹窗
 const distributeOpen = ref(false)
 const distributeDoc = ref<DutyDocument | null>(null)
+const distributeMode = ref<'internal' | 'org'>('internal')
 const selectedRecipients = ref<number[]>([])
+const selectedTargetOrgs = ref<number[]>([])
 
 // 签收弹窗
 const ackOpen = ref(false)
 const ackDoc = ref<DutyDocument | null>(null)
 const ackRemark = ref('')
+
+// 跨机构收文签收弹窗
+const orgAckOpen = ref(false)
+const orgAckRemark = ref('')
 
 const statusLabels: Record<string, string> = {
   DRAFT: '草稿',
@@ -127,6 +140,7 @@ const actionLabels: Record<string, string> = {
   WITHDRAW: '撤回提交',
   DISTRIBUTE: '分发传阅',
   ACKNOWLEDGE: '确认签收',
+  ACKNOWLEDGE_ORG: '确认跨机构签收',
   ARCHIVE: '归档',
   CANCEL: '撤销',
 }
@@ -213,6 +227,15 @@ function resetFilters() {
   void load(true)
 }
 
+async function loadOrgOptions() {
+  if (orgOptions.value.length) return
+  try {
+    orgOptions.value = await getDocumentOrgOptions()
+  } catch {
+    orgOptions.value = []
+  }
+}
+
 function openCreate() {
   editingId.value = null
   editingVersion.value = 0
@@ -221,12 +244,16 @@ function openCreate() {
     documentType: 'INCOMING',
     category: '通知公告',
     title: '',
+    counterpartyMode: 'external',
+    counterpartyOrgId: undefined,
     counterpartyUnit: '',
     docDate: '',
     confidentiality: 'INTERNAL',
     retentionUntil: '',
     content: '',
   })
+  void loadDictOptions()
+  void loadOrgOptions()
   formOpen.value = true
 }
 
@@ -239,13 +266,27 @@ async function openEdit(doc: DutyDocument) {
     documentType: full.documentType,
     category: full.category,
     title: full.title,
+    counterpartyMode: full.counterpartyOrgId != null ? 'org' : 'external',
+    counterpartyOrgId: full.counterpartyOrgId ?? undefined,
     counterpartyUnit: full.counterpartyUnit || '',
     docDate: full.docDate || '',
     confidentiality: full.confidentiality,
     retentionUntil: full.retentionUntil || '',
     content: full.content || '',
   })
+  void loadDictOptions()
+  void loadOrgOptions()
   formOpen.value = true
+}
+
+function onCounterpartyModeChange() {
+  form.counterpartyOrgId = undefined
+  form.counterpartyUnit = ''
+}
+
+function onCounterpartyOrgChange(orgId?: number) {
+  const matched = orgOptions.value.find((item) => item.orgId === orgId)
+  form.counterpartyUnit = matched?.orgName || ''
 }
 
 async function saveForm(submitImmediately: boolean) {
@@ -253,14 +294,23 @@ async function saveForm(submitImmediately: boolean) {
     ElMessage.warning('请填写文号、分类、主题和正文')
     return
   }
+  if (form.counterpartyMode === 'org' && !form.counterpartyOrgId) {
+    ElMessage.warning('请选择系统内机构')
+    return
+  }
   saving.value = true
   try {
+    const selectedOrg = orgOptions.value.find((item) => item.orgId === form.counterpartyOrgId)
     const payload = {
       documentNo: form.documentNo.trim(),
       documentType: form.documentType,
       category: form.category.trim(),
       title: form.title.trim(),
-      counterpartyUnit: form.counterpartyUnit.trim() || null,
+      counterpartyOrgId: form.counterpartyMode === 'org' ? (form.counterpartyOrgId ?? null) : null,
+      counterpartyUnit:
+        form.counterpartyMode === 'org'
+          ? selectedOrg?.orgName || form.counterpartyUnit.trim() || null
+          : form.counterpartyUnit.trim() || null,
       docDate: form.docDate || null,
       confidentiality: form.confidentiality,
       retentionUntil: form.retentionUntil || null,
@@ -345,14 +395,27 @@ async function handleDelete(doc: DutyDocument) {
 async function openDistribute(doc: DutyDocument) {
   distributeDoc.value = doc
   selectedRecipients.value = []
+  selectedTargetOrgs.value = []
+  distributeMode.value = 'internal'
   if (!candidates.value.length) {
     candidates.value = await getDocumentCandidates()
+  }
+  await loadOrgOptions()
+  if (doc.documentType === 'OUTGOING' && doc.counterpartyOrgId != null) {
+    selectedTargetOrgs.value = [doc.counterpartyOrgId]
   }
   distributeOpen.value = true
 }
 
 async function confirmDistribute() {
-  if (!distributeDoc.value || !selectedRecipients.value.length) {
+  if (!distributeDoc.value) return
+  const crossOrg = distributeDoc.value.documentType === 'OUTGOING' && distributeMode.value === 'org'
+  if (crossOrg) {
+    if (!selectedTargetOrgs.value.length) {
+      ElMessage.warning('请至少选择 1 个下发机构')
+      return
+    }
+  } else if (!selectedRecipients.value.length) {
     ElMessage.warning('请至少选择 1 位接收人')
     return
   }
@@ -361,14 +424,35 @@ async function confirmDistribute() {
     const updated = await distributeDocument(
       distributeDoc.value.documentId,
       distributeDoc.value.version,
-      selectedRecipients.value,
+      crossOrg ? [] : selectedRecipients.value,
+      crossOrg ? selectedTargetOrgs.value : [],
     )
-    ElMessage.success('已完成分发传阅')
+    ElMessage.success(crossOrg ? '已完成跨机构下发' : '已完成分发传阅')
     distributeOpen.value = false
     await load(false)
     if (active.value?.documentId === updated.documentId) {
       active.value = updated
     }
+  } finally {
+    acting.value = false
+  }
+}
+
+function openOrgAck(doc: DutyDocument) {
+  if (!doc) return
+  orgAckRemark.value = ''
+  orgAckOpen.value = true
+}
+
+async function confirmOrgAck() {
+  if (!active.value) return
+  acting.value = true
+  try {
+    const updated = await acknowledgeOrgDocument(active.value.documentId, orgAckRemark.value.trim())
+    ElMessage.success('已完成跨机构签收')
+    orgAckOpen.value = false
+    await load(false)
+    active.value = updated
   } finally {
     acting.value = false
   }
@@ -464,6 +548,11 @@ watch(
   () => {
     drawerOpen.value = false
     active.value = null
+    candidates.value = []
+    orgOptions.value = []
+    distributeOpen.value = false
+    selectedRecipients.value = []
+    selectedTargetOrgs.value = []
     void load(true)
   },
 )
@@ -487,6 +576,8 @@ function open(opts?: { status?: string; ack?: boolean }) {
 defineExpose({ open, openCreate, refresh: () => load(false) })
 
 onMounted(async () => {
+  void loadDictOptions()
+  void loadOrgOptions()
   await load(true)
   const docIdParam = Number(route.query.docId)
   if (docIdParam > 0) {
@@ -559,6 +650,11 @@ onMounted(async () => {
           {{ row.receivedCount || 0 }}/{{ row.recipientCount || 0 }}
         </template>
       </el-table-column>
+      <el-table-column label="跨机构签收" width="96" align="center">
+        <template #default="{ row }">
+          {{ row.orgDispatchCount ? `${row.orgAckCount || 0}/${row.orgDispatchCount}` : '—' }}
+        </template>
+      </el-table-column>
       <el-table-column prop="createByName" label="登记人" width="96" show-overflow-tooltip>
         <template #default="{ row }">{{ row.createByName || '—' }}</template>
       </el-table-column>
@@ -622,7 +718,19 @@ onMounted(async () => {
             <el-tag :type="statusTagType(active.status)" effect="light">
               {{ statusLabels[active.status] || active.status }}
             </el-tag>
+            <el-tag v-if="active.sourceDocumentId" type="warning" effect="plain">
+              来源机构：{{ active.crossOrgReceipt?.fromOrgName || active.counterpartyUnit || '—' }}
+            </el-tag>
             <div class="drawer-actions__btns">
+              <el-button
+                v-if="!readOnly && active.crossOrgReceipt?.status === 'SENT'"
+                type="warning"
+                size="small"
+                :loading="acting"
+                @click="openOrgAck(active)"
+              >
+                确认跨机构签收
+              </el-button>
               <el-button
                 v-if="canEditDoc(active)"
                 type="primary"
@@ -709,6 +817,44 @@ onMounted(async () => {
           <div class="content-box">
             <div class="content-box__label">正文内容</div>
             <div class="content-box__text">{{ active.content || '暂无正文' }}</div>
+          </div>
+
+          <!-- 发文跨机构下发签收进度 -->
+          <div v-if="active.documentType === 'OUTGOING'" class="sub-block">
+            <div class="sub-block__title">
+              跨机构下发签收进度（{{ active.orgAckCount || 0 }}/{{ active.orgDispatchCount || 0 }}）
+            </div>
+            <el-table
+              v-if="active.orgDispatches?.length"
+              :data="active.orgDispatches"
+              border
+              size="small"
+            >
+              <el-table-column prop="toOrgName" label="接收机构" min-width="150" />
+              <el-table-column label="签收状态" width="96" align="center">
+                <template #default="{ row }">
+                  <el-tag
+                    size="small"
+                    :type="row.status === 'ACKNOWLEDGED' ? 'success' : 'warning'"
+                    effect="light"
+                  >
+                    {{ row.status === 'ACKNOWLEDGED' ? '已签收' : '待签收' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="签收人" width="100">
+                <template #default="{ row }">{{ row.ackByName || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="签收时间" width="156">
+                <template #default="{ row }">
+                  {{ row.ackAt ? formatDateTime(row.ackAt) : '—' }}
+                </template>
+              </el-table-column>
+              <el-table-column label="意见" min-width="160" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.ackRemark || '—' }}</template>
+              </el-table-column>
+            </el-table>
+            <div v-else class="app-inline-empty">尚未跨机构下发</div>
           </div>
 
           <!-- 分栏详情 Tab -->
@@ -867,14 +1013,57 @@ onMounted(async () => {
           </el-col>
           <el-col :span="12">
             <el-form-item label="文件分类" required>
-              <el-input v-model="form.category" placeholder="如：通知公告、会议纪要" maxlength="40" />
+              <el-select
+                v-model="form.category"
+                filterable
+                allow-create
+                default-first-option
+                placeholder="请选择或录入文件分类"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in dictOptions.emg_duty_doc_category"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="14">
           <el-col :span="12">
             <el-form-item :label="form.documentType === 'INCOMING' ? '来文单位' : '主送/发文单位'">
-              <el-input v-model="form.counterpartyUnit" placeholder="如：省交通厅应急办" maxlength="120" />
+              <el-radio-group
+                v-model="form.counterpartyMode"
+                class="counterparty-mode"
+                @change="onCounterpartyModeChange"
+              >
+                <el-radio value="org">系统内机构</el-radio>
+                <el-radio value="external">外部单位</el-radio>
+              </el-radio-group>
+              <el-select
+                v-if="form.counterpartyMode === 'org'"
+                v-model="form.counterpartyOrgId"
+                filterable
+                clearable
+                placeholder="请选择系统内机构"
+                style="width: 100%"
+                @change="onCounterpartyOrgChange"
+              >
+                <el-option
+                  v-for="item in orgOptions"
+                  :key="item.orgId"
+                  :label="item.orgName"
+                  :value="item.orgId"
+                />
+              </el-select>
+              <el-input
+                v-else
+                v-model="form.counterpartyUnit"
+                placeholder="如：省交通厅应急办"
+                maxlength="120"
+              />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -920,9 +1109,36 @@ onMounted(async () => {
     </el-dialog>
 
     <!-- 分发传阅弹窗 -->
-    <el-dialog v-model="distributeOpen" title="分发传阅" width="460px" destroy-on-close>
+    <el-dialog v-model="distributeOpen" title="分发传阅" width="500px" destroy-on-close>
       <el-form label-position="top">
-        <el-form-item label="选择本机构签收人员（可多选）">
+        <el-form-item v-if="distributeDoc?.documentType === 'OUTGOING'" label="分发方式">
+          <el-radio-group v-model="distributeMode">
+            <el-radio-button value="internal">本机构内传阅</el-radio-button>
+            <el-radio-button value="org">跨机构下发</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item
+          v-if="distributeDoc?.documentType === 'OUTGOING' && distributeMode === 'org'"
+          label="选择下发机构（可多选）"
+        >
+          <el-select
+            v-model="selectedTargetOrgs"
+            multiple
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            placeholder="请选择系统内机构"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="org in orgOptions"
+              :key="org.orgId"
+              :label="org.orgName"
+              :value="org.orgId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-else label="选择本机构签收人员（可多选）">
           <el-select
             v-model="selectedRecipients"
             multiple
@@ -964,6 +1180,26 @@ onMounted(async () => {
       <template #footer>
         <el-button @click="ackOpen = false">取消</el-button>
         <el-button type="primary" :loading="acting" @click="confirmAcknowledge">确认签收</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 跨机构收文签收弹窗 -->
+    <el-dialog v-model="orgAckOpen" title="确认跨机构签收" width="440px" destroy-on-close>
+      <el-form label-position="top">
+        <el-form-item label="签收说明（选填）">
+          <el-input
+            v-model="orgAckRemark"
+            type="textarea"
+            :rows="3"
+            maxlength="300"
+            show-word-limit
+            placeholder="例如：已收悉，将按要求办理"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="orgAckOpen = false">取消</el-button>
+        <el-button type="primary" :loading="acting" @click="confirmOrgAck">确认签收</el-button>
       </template>
     </el-dialog>
   </section>
@@ -1069,5 +1305,9 @@ onMounted(async () => {
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--ink-3);
+}
+
+.counterparty-mode {
+  margin-bottom: 8px;
 }
 </style>

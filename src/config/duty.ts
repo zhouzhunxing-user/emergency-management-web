@@ -102,10 +102,15 @@ export const EXTRA_FIELD_LABELS: Record<string, string> = {
   taskAcceptanceCriteria: '验收标准',
 }
 
-export const RECORD_TYPE_FIELDS: Record<
-  string,
-  { key: string; label: string; placeholder: string }[]
-> = {
+export interface RecordTypeField {
+  key: string
+  label: string
+  placeholder: string
+  widget?: 'text' | 'datetime' | 'dict' | 'org'
+  dictType?: string
+}
+
+export const RECORD_TYPE_FIELDS: Record<string, RecordTypeField[]> = {
   PHONE: [
     { key: 'callerName', label: '来电方', placeholder: '来电单位或人员' },
     { key: 'callerPhone', label: '联系电话', placeholder: '来电号码' },
@@ -118,31 +123,43 @@ export const RECORD_TYPE_FIELDS: Record<
     { key: 'reception', label: '接待情况', placeholder: '接待和答复情况' },
   ],
   POWER: [
-    { key: 'outageStart', label: '停电时间', placeholder: '如 2026-11-30 10:00' },
-    { key: 'restoredAt', label: '恢复时间', placeholder: '如 2026-11-30 11:20' },
+    { key: 'outageStart', label: '停电时间', placeholder: '如 2026-11-30 10:00', widget: 'datetime' },
+    { key: 'restoredAt', label: '恢复时间', placeholder: '如 2026-11-30 11:20', widget: 'datetime' },
     { key: 'outageReason', label: '停电原因', placeholder: '故障或检修原因' },
     { key: 'affectedArea', label: '影响范围', placeholder: '影响路段或区域' },
   ],
   ROAD: [
     { key: 'roadSection', label: '施工路段', placeholder: '具体路段和方向' },
-    { key: 'workStart', label: '施工时间', placeholder: '开始时间' },
-    { key: 'expectedFinish', label: '预计完工', placeholder: '预计完成时间' },
+    { key: 'workStart', label: '施工时间', placeholder: '开始时间', widget: 'datetime' },
+    { key: 'expectedFinish', label: '预计完工', placeholder: '预计完成时间', widget: 'datetime' },
     { key: 'constructionUnit', label: '施工单位', placeholder: '施工责任单位' },
   ],
   EQUIPMENT: [
     { key: 'equipmentName', label: '设备名称', placeholder: '故障或维护设备' },
-    { key: 'maintainAt', label: '维护时间', placeholder: '维护发生时间' },
+    { key: 'maintainAt', label: '维护时间', placeholder: '维护发生时间', widget: 'datetime' },
     { key: 'maintenanceContent', label: '维护内容', placeholder: '处理和维护内容' },
     { key: 'maintainer', label: '维护人员', placeholder: '现场维护人员' },
   ],
   ZERO: [
-    { key: 'reportUnit', label: '报告单位', placeholder: '基层单位名称' },
-    { key: 'reportTime', label: '报告时间', placeholder: '零报告时间' },
+    { key: 'reportUnit', label: '报告单位', placeholder: '基层单位名称', widget: 'org' },
+    { key: 'reportTime', label: '报告时间', placeholder: '零报告时间', widget: 'datetime' },
     { key: 'reportStatus', label: '报告状况', placeholder: '是否正常、有无异常' },
   ],
   WEATHER: [
-    { key: 'warningType', label: '预警类型', placeholder: '如暴雨、大雾、道路结冰' },
-    { key: 'warningLevel', label: '预警等级', placeholder: '蓝/黄/橙/红' },
+    {
+      key: 'warningType',
+      label: '预警类型',
+      placeholder: '如暴雨、大雾、道路结冰',
+      widget: 'dict',
+      dictType: 'emg_weather_warning_type',
+    },
+    {
+      key: 'warningLevel',
+      label: '预警等级',
+      placeholder: '蓝/黄/橙/红',
+      widget: 'dict',
+      dictType: 'emg_weather_warning_level',
+    },
     { key: 'warningContent', label: '预警内容', placeholder: '预警主要信息' },
     { key: 'affectedArea', label: '影响区域', placeholder: '影响路段和范围' },
   ],

@@ -34,6 +34,9 @@ const DEFAULT_DICT_VALUES: Record<string, string[]> = {
   emg_material_unit: ['袋', '箱', '台', '套', '个', '部', '根', '副', '卷', '吨', '件'],
   emg_warehouse_type: ['综合仓库', '物资储备库', '设备库', '危化品库', '前置保障点'],
   emg_transfer_logistics: ['自有车辆', '应急运力调度', '外部物流', '快递专车'],
+  emg_duty_doc_category: ['通知公告', '会议纪要', '应急指令', '工作简报', '请示报告', '函件'],
+  emg_weather_warning_type: ['暴雨', '暴雪', '大雾', '道路结冰', '大风', '雷电', '高温', '沙尘暴'],
+  emg_weather_warning_level: ['蓝色预警', '黄色预警', '橙色预警', '红色预警'],
 }
 
 /** 轻量内存缓存：同一次会话内同一字典只请求一次 */

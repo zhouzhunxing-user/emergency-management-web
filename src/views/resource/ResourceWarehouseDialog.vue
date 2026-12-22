@@ -101,6 +101,14 @@ watch(
   { immediate: true },
 )
 
+// 切换机构后清空负责人缓存，重新打开时按新机构作用域拉取
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    userOptions.value = []
+  },
+)
+
 function onManagerChange(name: string) {
   const matched = localUserOptions.value.find((item) => item.nickName === name)
   if (matched?.phone) form.phone = matched.phone
