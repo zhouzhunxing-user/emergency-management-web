@@ -436,7 +436,7 @@ defineExpose({ load })
     </el-dialog>
 
     <el-dialog v-model="ruleDialog" :title="ruleForm.ruleId ? '编辑共享规则' : '新增共享规则'" width="520px">
-      <el-form label-position="top" class="resource-rule-form">
+      <el-form label-position="top">
         <el-form-item label="规则名称" required><el-input v-model="ruleForm.ruleName" /></el-form-item>
         <el-form-item label="共享对象"><el-input v-model="ruleForm.target" /></el-form-item>
         <el-form-item label="共享分类"><el-input v-model="ruleForm.categories" /></el-form-item>

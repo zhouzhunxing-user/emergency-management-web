@@ -302,8 +302,7 @@ defineExpose({ load })
   font-size: 12.5px;
 }
 
-.deadline-form :deep(.el-row),
-.deadline-form :deep(.el-row .el-form-item) {
+.deadline-form :deep(.el-row + .el-form-item) {
   margin-top: 12px;
 }
 </style>
