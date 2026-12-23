@@ -39,6 +39,7 @@ import {
   withdrawPlanTemplateApply,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useDictOptions } from '@/composables/useDictOptions'
 import {
   type PlanLinkOptions,
@@ -110,12 +111,13 @@ const APPLY_STATUS_MAP: Record<string, string> = {
 }
 const RULE_TYPE_OPTIONS = [
   { value: 'MIN_NODES', label: '最少处置流程节点' },
-  { value: 'MIN_TASKS', label: '最少任务规则' },
-  { value: 'MIN_RESOURCES', label: '最少联动物资' },
-  { value: 'MIN_STAFF', label: '最少人员规则' },
-  { value: 'REQUIRE_VARIABLES', label: '必填模板变量' },
-  { value: 'REQUIRE_LEVELS', label: '必填适用级别' },
+  { value: 'REQUIRE_TASKS', label: '处置任务规则要求' },
+  { value: 'REQUIRE_RESOURCES', label: '联动物资规则要求' },
+  { value: 'REQUIRE_STAFF', label: '联动人员规则要求' },
+  { value: 'REQUIRE_SCOPE', label: '适用级别与影响范围必填' },
+  { value: 'REQUIRE_KEYWORDS', label: '检索关键字必填' },
 ]
+const FIXED_THRESHOLD_RULE_TYPES = new Set(['REQUIRE_SCOPE', 'REQUIRE_KEYWORDS'])
 
 const can = (permission: string) => authStore.hasPermission(permission)
 const writable = computed(() => !authStore.readOnly)
@@ -126,13 +128,19 @@ const canPublish = computed(() => writable.value && can('plan:template:publish')
 const canFeedback = computed(() => writable.value && can('plan:template:feedback'))
 const canExport = computed(() => can('plan:template:export'))
 const canApply = computed(() => writable.value && can('plan:template:apply'))
-const canApprove = computed(() => writable.value && can('plan:template:approve'))
 const canGovern = computed(() => writable.value && can('plan:template:govern'))
+const canManageRules = computed(
+  () => writable.value && (can('plan:template:govern') || can('plan:template:publish')),
+)
+const canAdjustValidity = computed(
+  () => writable.value && (can('plan:template:approve') || can('plan:template:publish')),
+)
 /** 用模板编制预案：需预案创建权限，且当前为可写本级视图 */
 const canCompose = computed(() => writable.value && can('plan:doc:create'))
 
 const activeViewTab = ref<'templates' | 'apply' | 'rules' | 'backups'>('templates')
-/** 独立全量本级模板下拉（严禁复用受筛选影响的 templates 列表） */
+/** 独立全量可读模板下拉（用于备份筛选）与本级模板下拉（用于手动备份） */
+const allReadableTemplates = ref<PlanTemplate[]>([])
 const allLocalTemplates = ref<PlanTemplate[]>([])
 
 /** 行内直通编制：跳到预案编辑器并自动进入模板模式、回填该模板 */
@@ -336,8 +344,10 @@ async function loadTemplates() {
 async function loadAllLocalTemplates() {
   try {
     const list = await listPlanTemplates({})
+    allReadableTemplates.value = list
     allLocalTemplates.value = list.filter((item) => isLocalRow(item))
   } catch {
+    allReadableTemplates.value = []
     allLocalTemplates.value = []
   }
 }
@@ -562,7 +572,7 @@ async function submitTemplate(publishNow = false) {
       ElMessage.success(publishNow ? '模板已创建并发布生效' : '模板已创建，状态为草稿')
     }
     dialogVisible.value = false
-    await loadTemplates()
+    await Promise.all([loadTemplates(), loadAllLocalTemplates()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -603,7 +613,7 @@ async function submitPublish() {
     await publishPlanTemplate(publishRow.value.templateId, publishDate.value || undefined)
     ElMessage.success('模板已发布，可用于预案编制与事件匹配')
     publishVisible.value = false
-    await loadTemplates()
+    await Promise.all([loadTemplates(), loadAllLocalTemplates()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -621,7 +631,7 @@ async function doDisable(row: PlanTemplate) {
   try {
     await disablePlanTemplate(row.templateId!)
     ElMessage.success('模板已停用')
-    await loadTemplates()
+    await Promise.all([loadTemplates(), loadAllLocalTemplates()])
   } catch {
     /* request 层提示 */
   }
@@ -637,7 +647,7 @@ async function doDelete(row: PlanTemplate) {
   try {
     await deletePlanTemplate(row.templateId!)
     ElMessage.success('模板已删除')
-    await loadTemplates()
+    await Promise.all([loadTemplates(), loadAllLocalTemplates()])
   } catch {
     /* request 层提示 */
   }
@@ -868,6 +878,7 @@ async function submitApply() {
     ElMessage.success('模板使用申请已提交，已进入本机构审批流')
     applyDialogVisible.value = false
     activeViewTab.value = 'apply'
+    void refreshApprovalTodoCount()
     await Promise.all([loadApplies(), loadApplyStats()])
   } catch {
     /* request 层提示 */
@@ -875,6 +886,8 @@ async function submitApply() {
     applySubmitting.value = false
   }
 }
+
+const applyHistoryRef = ref<{ refresh: () => Promise<void> | void } | null>(null)
 
 async function openApplyDetail(row: PlanTemplateApply) {
   if (!row.applyId) return
@@ -897,6 +910,8 @@ async function onApplyApprovalChanged() {
   if (applyDetail.value?.applyId) {
     await openApplyDetailById(applyDetail.value.applyId)
   }
+  await applyHistoryRef.value?.refresh()
+  void refreshApprovalTodoCount()
   await Promise.all([loadApplies(), loadApplyStats()])
 }
 
@@ -912,6 +927,7 @@ async function doWithdrawApply(row: PlanTemplateApply) {
   try {
     await withdrawPlanTemplateApply(row.applyId)
     ElMessage.success('申请已撤回')
+    void refreshApprovalTodoCount()
     await Promise.all([loadApplies(), loadApplyStats()])
   } catch {
     /* request 层提示 */
@@ -966,6 +982,16 @@ const ruleForm = reactive<PlanTemplateRule>({
   enabled: 1,
   description: '',
 })
+
+const isFixedThresholdRule = computed(() => FIXED_THRESHOLD_RULE_TYPES.has(ruleForm.ruleType))
+watch(
+  () => ruleForm.ruleType,
+  (val) => {
+    if (FIXED_THRESHOLD_RULE_TYPES.has(val)) {
+      ruleForm.thresholdVal = 1
+    }
+  },
+)
 
 function ruleTypeLabel(type?: string) {
   return RULE_TYPE_OPTIONS.find((item) => item.value === type)?.label || type || '—'
@@ -1023,7 +1049,7 @@ async function submitRule() {
       ruleCode: ruleForm.ruleCode.trim(),
       ruleName: ruleForm.ruleName.trim(),
       ruleType: ruleForm.ruleType,
-      thresholdVal: Number(ruleForm.thresholdVal ?? 1),
+      thresholdVal: isFixedThresholdRule.value ? 1 : Math.max(1, Number(ruleForm.thresholdVal ?? 1)),
       severity: ruleForm.severity,
       enabled: ruleForm.enabled,
       description: ruleForm.description?.trim() || '',
@@ -1166,6 +1192,8 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
     /* request 层提示 */
   }
 }
+
+defineExpose({ RULE_TYPE_OPTIONS })
 </script>
 
 <template>
@@ -1181,7 +1209,7 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
           >新建模板</el-button
         >
         <el-button
-          v-if="activeViewTab === 'rules' && canGovern"
+          v-if="activeViewTab === 'rules' && canManageRules"
           type="primary"
           :icon="Plus"
           @click="openRuleDialog()"
@@ -1467,7 +1495,7 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
               >
               <el-button
                 v-if="
-                  canApprove &&
+                  canAdjustValidity &&
                   row.status === 'APPROVED' &&
                   row.orgId === authStore.userInfo?.currentOrgId
                 "
@@ -1525,7 +1553,7 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
             <template #default="{ row }">
               <el-switch
                 :model-value="row.enabled === 1"
-                :disabled="!canGovern"
+                :disabled="!canManageRules"
                 @change="(val: string | number | boolean) => toggleRuleEnabled(row, val ? 1 : 0)"
               />
             </template>
@@ -1533,11 +1561,11 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
           <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
           <el-table-column label="操作" width="160" fixed="right">
             <template #default="{ row }">
-              <el-button v-if="canGovern" link type="primary" @click="openRuleDialog(row)"
+              <el-button v-if="canManageRules" link type="primary" @click="openRuleDialog(row)"
                 >编辑</el-button
               >
               <el-button
-                v-if="canGovern && !row.platformDefault"
+                v-if="canManageRules && !row.platformDefault"
                 link
                 type="danger"
                 @click="doDeleteRule(row)"
@@ -1578,7 +1606,7 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
               @change="loadBackups"
             >
               <el-option
-                v-for="item in allLocalTemplates"
+                v-for="item in allReadableTemplates"
                 :key="item.templateId"
                 :label="`${item.templateName}（${item.templateCode || item.templateId}）`"
                 :value="item.templateId"
@@ -2309,7 +2337,7 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
             v-model="applyForm.usageScene"
             type="textarea"
             :rows="3"
-            maxlength="500"
+            maxlength="300"
             show-word-limit
             placeholder="请说明本次引用模板编制或修订预案的业务场景"
           />
@@ -2374,6 +2402,7 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
               @changed="onApplyApprovalChanged"
             />
             <AppApprovalHistory
+              ref="applyHistoryRef"
               biz-type="PLAN_TEMPLATE_APPLY"
               :biz-id="applyDetail.applyId"
             />
@@ -2442,7 +2471,13 @@ async function doRestoreBackup(row: PlanTemplateBackup) {
           </el-col>
           <el-col :span="12">
             <el-form-item label="阈值">
-              <el-input-number v-model="ruleForm.thresholdVal" :min="0" :max="99" style="width: 100%" />
+              <el-input-number
+                v-model="ruleForm.thresholdVal"
+                :min="1"
+                :max="99"
+                :disabled="isFixedThresholdRule"
+                style="width: 100%"
+              />
             </el-form-item>
           </el-col>
         </el-row>
