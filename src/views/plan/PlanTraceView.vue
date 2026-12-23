@@ -25,6 +25,7 @@ import {
   planEventToTemplate,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import { useDictOptions } from '@/composables/useDictOptions'
 import { getEventOutcome } from '@/api/event'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
@@ -33,7 +34,6 @@ import { formatDateTime } from '@/utils/format'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import {
-  PLAN_EVENT_TYPES,
   type DirectCompareResult,
   type PlanCase,
   type PlanCaseStep,
@@ -79,7 +79,8 @@ const emptyDescription = computed(() => {
   return scopeSummary.value?.includeChildren ? '含下级范围内暂无事件' : '本级暂无事件'
 })
 
-const EVENT_TYPES = PLAN_EVENT_TYPES
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_event_type'])
+const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const TRACE_STATUSES = ['PUSHED', 'HANDLING', 'CLOSED']
 const EVENT_STATUS: Record<string, string> = {
@@ -271,6 +272,7 @@ const taskExecStats = computed(() => calcExecStats(disposalTasks.value))
 const nodeExecStats = computed(() => calcExecStats(disposalNodes.value))
 
 onMounted(() => {
+  void loadDictOptions()
   void reload()
 })
 

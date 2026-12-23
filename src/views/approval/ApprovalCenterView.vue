@@ -32,6 +32,7 @@ const BIZ_TYPE_OPTIONS = [
   { value: 'ATTENDANCE_APP', label: '考勤请假加班审批' },
   { value: 'DUTY_TRANSFER', label: '值班转办交办审批' },
   { value: 'PLAN_DOC', label: '应急预案审批' },
+  { value: 'PLAN_TEMPLATE_APPLY', label: '预案模板使用申请' },
   { value: 'KNOWLEDGE_DOC', label: '知识文献审核' },
   { value: 'STOCK_MOVE', label: '物资出入库审批' },
   { value: 'STOCK_CHECK', label: '物资盘点审批' },

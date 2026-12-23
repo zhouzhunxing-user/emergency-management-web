@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppApprovalHistory from '@/components/common/AppApprovalHistory.vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -10,44 +12,65 @@ import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-
 import {
   addPlanTemplate,
   addPlanTemplateFeedback,
+  addPlanTemplateRule,
+  backupPlanTemplate,
+  createPlanTemplateApply,
   deletePlanTemplate,
+  deletePlanTemplateRule,
   disablePlanTemplate,
+  downloadPlanTemplateBackup,
   editPlanTemplate,
+  editPlanTemplateRule,
   exportPlanTemplateLogs,
   getPlanLinkOptions,
   getPlanTemplate,
+  getPlanTemplateApply,
+  getPlanTemplateApplyStats,
+  listPlanTemplateApplies,
+  listPlanTemplateBackups,
   listPlanTemplateFeedbacks,
   listPlanTemplateLogs,
+  listPlanTemplateRules,
   listPlanTemplates,
   publishPlanTemplate,
+  restorePlanTemplateBackup,
+  updatePlanTemplateApplyValidity,
+  validatePlanTemplate,
+  withdrawPlanTemplateApply,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
 import { useDictOptions } from '@/composables/useDictOptions'
 import {
-  PLAN_EVENT_TYPES,
   type PlanLinkOptions,
   type PlanNode,
   type PlanResourceRef,
   type PlanStaffRule,
   type PlanTask,
   type PlanTemplate,
+  type PlanTemplateApply,
+  type PlanTemplateApplyStats,
+  type PlanTemplateBackup,
   type PlanTemplateFeedback,
   type PlanTemplateLog,
+  type PlanTemplateRule,
+  type PlanTemplateValidationResult,
   type PlanVariable,
 } from '@/types/plan'
 import { downloadBlob } from '@/utils/download'
+import { mergeScenarioParams } from '@/utils/planScenarioParams'
 import { materialOptionLabel } from '@/utils/share'
 import { useVisualRegions } from '@/composables/useVisualRegions'
 
 const authStore = useAuthStore()
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post', 'emg_event_type'])
 /** 标准区域与路线候选：适用条件统一从一张图区域坐标选择 */
 const { regionOptions, roadOptions } = useVisualRegions()
+const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 
-const EVENT_TYPES = PLAN_EVENT_TYPES
+const EVENT_TYPES = computed(() => dictOptions.emg_event_type.map((item) => item.value))
 const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACTS = ['严重', '较严重', '一般']
@@ -74,7 +97,25 @@ const LOG_ACTIONS: Record<string, string> = {
   PUBLISH: '发布',
   DISABLE: '停用',
   FEEDBACK: '反馈',
+  BACKUP: '备份',
+  RESTORE: '恢复',
+  APPLY_VALIDITY: '调整有效期',
 }
+const APPLY_STATUS_MAP: Record<string, string> = {
+  PENDING: '待审批',
+  APPROVED: '已通过',
+  REJECTED: '已驳回',
+  WITHDRAWN: '已撤回',
+  EXPIRED: '已过期',
+}
+const RULE_TYPE_OPTIONS = [
+  { value: 'MIN_NODES', label: '最少处置流程节点' },
+  { value: 'MIN_TASKS', label: '最少任务规则' },
+  { value: 'MIN_RESOURCES', label: '最少联动物资' },
+  { value: 'MIN_STAFF', label: '最少人员规则' },
+  { value: 'REQUIRE_VARIABLES', label: '必填模板变量' },
+  { value: 'REQUIRE_LEVELS', label: '必填适用级别' },
+]
 
 const can = (permission: string) => authStore.hasPermission(permission)
 const writable = computed(() => !authStore.readOnly)
@@ -84,8 +125,15 @@ const canDelete = computed(() => writable.value && can('plan:template:delete'))
 const canPublish = computed(() => writable.value && can('plan:template:publish'))
 const canFeedback = computed(() => writable.value && can('plan:template:feedback'))
 const canExport = computed(() => can('plan:template:export'))
+const canApply = computed(() => writable.value && can('plan:template:apply'))
+const canApprove = computed(() => writable.value && can('plan:template:approve'))
+const canGovern = computed(() => writable.value && can('plan:template:govern'))
 /** 用模板编制预案：需预案创建权限，且当前为可写本级视图 */
 const canCompose = computed(() => writable.value && can('plan:doc:create'))
+
+const activeViewTab = ref<'templates' | 'apply' | 'rules' | 'backups'>('templates')
+/** 独立全量本级模板下拉（严禁复用受筛选影响的 templates 列表） */
+const allLocalTemplates = ref<PlanTemplate[]>([])
 
 /** 行内直通编制：跳到预案编辑器并自动进入模板模式、回填该模板 */
 function composeFromTemplate(row: { templateId?: number }) {
@@ -186,8 +234,29 @@ const feedbackForm = reactive<PlanTemplateFeedback>({
 onMounted(() => {
   void loadDictOptions()
   void loadTemplates()
+  void loadAllLocalTemplates()
   if (canCreate.value || canEdit.value) {
     void loadLinkOptions()
+  }
+  void syncRouteQuery()
+})
+
+watch(
+  () => [route.query.tab, route.query.applyId],
+  () => {
+    void syncRouteQuery()
+  },
+)
+
+watch(activeViewTab, (tab) => {
+  if (tab === 'apply') {
+    void loadApplies()
+    void loadApplyStats()
+  } else if (tab === 'rules') {
+    void loadRules()
+  } else if (tab === 'backups') {
+    void loadBackups()
+    void loadAllLocalTemplates()
   }
 })
 
@@ -200,7 +269,23 @@ watch(
     logsVisible.value = false
     feedbackVisible.value = false
     publishVisible.value = false
+    validateVisible.value = false
+    applyDialogVisible.value = false
+    applyDetailVisible.value = false
+    validityDialogVisible.value = false
+    ruleDialogVisible.value = false
+    backupFilterTemplateId.value = undefined
+    backupTargetTemplateId.value = undefined
     void loadTemplates()
+    void loadAllLocalTemplates()
+    if (activeViewTab.value === 'apply') {
+      void loadApplies()
+      void loadApplyStats()
+    } else if (activeViewTab.value === 'rules') {
+      void loadRules()
+    } else if (activeViewTab.value === 'backups') {
+      void loadBackups()
+    }
     if (canCreate.value || canEdit.value) {
       void loadLinkOptions()
     }
@@ -248,8 +333,27 @@ async function loadTemplates() {
   }
 }
 
+async function loadAllLocalTemplates() {
+  try {
+    const list = await listPlanTemplates({})
+    allLocalTemplates.value = list.filter((item) => isLocalRow(item))
+  } catch {
+    allLocalTemplates.value = []
+  }
+}
+
 function reload() {
-  void loadTemplates()
+  if (activeViewTab.value === 'apply') {
+    void loadApplies()
+    void loadApplyStats()
+  } else if (activeViewTab.value === 'rules') {
+    void loadRules()
+  } else if (activeViewTab.value === 'backups') {
+    void loadBackups()
+    void loadAllLocalTemplates()
+  } else {
+    void loadTemplates()
+  }
 }
 
 function statusLabel(value: string | undefined) {
@@ -265,7 +369,7 @@ function isLocalRow(row: PlanTemplate) {
 }
 
 function dataSourceLabel(source?: string) {
-  return { DEMO: '演示', IMPORT: '导入', MANUAL: '正式' }[source || ''] || '正式'
+  return { DEMO: '演示', IMPORT: '导入', MANUAL: '正式', SYSTEM: '标准' }[source || ''] || '正式'
 }
 
 function statusTag(value: string | undefined) {
@@ -610,6 +714,458 @@ async function submitFeedback() {
     submitting.value = false
   }
 }
+
+// ------------------------------------------------------------------ 场景推荐参数
+
+function loadScenarioRecommendedParams() {
+  const { merged, addedCount } = mergeScenarioParams(form.value.variables, form.value.eventType)
+  if (addedCount === 0) {
+    ElMessage.info(
+      form.value.eventType
+        ? `当前「${form.value.eventType}」场景推荐参数已全部载入或暂无预置参数`
+        : '请先在基本信息中选择事件类别',
+    )
+    return
+  }
+  form.value.variables = merged
+  ElMessage.success(`已追加 ${addedCount} 项「${form.value.eventType}」场景推荐参数`)
+}
+
+// ------------------------------------------------------------------ 合规校验
+
+const validateVisible = ref(false)
+const validateLoading = ref(false)
+const validateTarget = ref<PlanTemplate>()
+const validateResult = ref<PlanTemplateValidationResult | null>(null)
+
+async function openValidate(row: PlanTemplate) {
+  if (!row.templateId) return
+  validateTarget.value = row
+  validateResult.value = null
+  validateVisible.value = true
+  validateLoading.value = true
+  try {
+    validateResult.value = await validatePlanTemplate(row.templateId)
+  } catch {
+    validateResult.value = null
+  } finally {
+    validateLoading.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 使用申请与审批
+
+const applyLoading = ref(false)
+const applyKeyword = ref('')
+const applyStatusFilter = ref('')
+const applies = ref<PlanTemplateApply[]>([])
+const applyStats = ref<PlanTemplateApplyStats>({
+  total: 0,
+  pending: 0,
+  activeApproved: 0,
+  expired: 0,
+  rejected: 0,
+  withdrawn: 0,
+  topTemplates: [],
+})
+
+const applyDialogVisible = ref(false)
+const applySubmitting = ref(false)
+const applyTargetTemplate = ref<PlanTemplate>()
+const applyForm = reactive({
+  applicantUnit: '',
+  usageScene: '',
+  validUntil: '',
+})
+
+const applyDetailVisible = ref(false)
+const applyDetailLoading = ref(false)
+const applyDetail = ref<PlanTemplateApply | null>(null)
+
+const validityDialogVisible = ref(false)
+const validitySubmitting = ref(false)
+const validityTarget = ref<PlanTemplateApply | null>(null)
+const validityForm = reactive({
+  validUntil: '',
+  remark: '',
+})
+
+function defaultValidUntil() {
+  const d = new Date()
+  d.setDate(d.getDate() + 30)
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(d)
+}
+
+function applyStatusLabel(value?: string) {
+  return APPLY_STATUS_MAP[value || ''] || value || '—'
+}
+
+function applyStatusTag(value?: string) {
+  if (value === 'APPROVED') return 'success'
+  if (value === 'PENDING') return 'warning'
+  if (value === 'REJECTED') return 'danger'
+  return 'info'
+}
+
+async function syncRouteQuery() {
+  const rawTab = typeof route.query.tab === 'string' ? route.query.tab : ''
+  if (rawTab === 'apply' || rawTab === 'rules' || rawTab === 'backups' || rawTab === 'templates') {
+    activeViewTab.value = rawTab
+  }
+  const rawApplyId = typeof route.query.applyId === 'string' ? Number(route.query.applyId) : 0
+  if (Number.isFinite(rawApplyId) && rawApplyId > 0) {
+    activeViewTab.value = 'apply'
+    await loadApplies()
+    await loadApplyStats()
+    await openApplyDetailById(rawApplyId)
+  }
+}
+
+async function loadApplies() {
+  applyLoading.value = true
+  try {
+    applies.value = await listPlanTemplateApplies({
+      status: applyStatusFilter.value || undefined,
+      keyword: applyKeyword.value.trim() || undefined,
+    })
+  } catch {
+    applies.value = []
+  } finally {
+    applyLoading.value = false
+  }
+}
+
+async function loadApplyStats() {
+  try {
+    applyStats.value = await getPlanTemplateApplyStats()
+  } catch {
+    /* ignore */
+  }
+}
+
+function openApplyDialog(row: PlanTemplate) {
+  applyTargetTemplate.value = row
+  applyForm.applicantUnit = ''
+  applyForm.usageScene = ''
+  applyForm.validUntil = defaultValidUntil()
+  applyDialogVisible.value = true
+}
+
+async function submitApply() {
+  if (!applyTargetTemplate.value?.templateId) return
+  if (!applyForm.applicantUnit.trim() || !applyForm.usageScene.trim() || !applyForm.validUntil) {
+    ElMessage.warning('请完整填写申请单位、使用场景及使用有效期')
+    return
+  }
+  applySubmitting.value = true
+  try {
+    await createPlanTemplateApply({
+      templateId: applyTargetTemplate.value.templateId,
+      applicantUnit: applyForm.applicantUnit.trim(),
+      usageScene: applyForm.usageScene.trim(),
+      validUntil: applyForm.validUntil,
+    })
+    ElMessage.success('模板使用申请已提交，已进入本机构审批流')
+    applyDialogVisible.value = false
+    activeViewTab.value = 'apply'
+    await Promise.all([loadApplies(), loadApplyStats()])
+  } catch {
+    /* request 层提示 */
+  } finally {
+    applySubmitting.value = false
+  }
+}
+
+async function openApplyDetail(row: PlanTemplateApply) {
+  if (!row.applyId) return
+  await openApplyDetailById(row.applyId)
+}
+
+async function openApplyDetailById(applyId: number) {
+  applyDetailVisible.value = true
+  applyDetailLoading.value = true
+  try {
+    applyDetail.value = await getPlanTemplateApply(applyId)
+  } catch {
+    applyDetail.value = null
+  } finally {
+    applyDetailLoading.value = false
+  }
+}
+
+async function onApplyApprovalChanged() {
+  if (applyDetail.value?.applyId) {
+    await openApplyDetailById(applyDetail.value.applyId)
+  }
+  await Promise.all([loadApplies(), loadApplyStats()])
+}
+
+async function doWithdrawApply(row: PlanTemplateApply) {
+  if (!row.applyId) return
+  try {
+    await ElMessageBox.confirm(`确认撤回申请单「${row.applyNo || row.applyId}」吗？`, '撤回申请', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await withdrawPlanTemplateApply(row.applyId)
+    ElMessage.success('申请已撤回')
+    await Promise.all([loadApplies(), loadApplyStats()])
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function openValidityDialog(row: PlanTemplateApply) {
+  validityTarget.value = row
+  validityForm.validUntil = row.validUntil || defaultValidUntil()
+  validityForm.remark = ''
+  validityDialogVisible.value = true
+}
+
+async function submitValidityUpdate() {
+  if (!validityTarget.value?.applyId || !validityForm.validUntil) {
+    ElMessage.warning('请选择新的使用有效期')
+    return
+  }
+  validitySubmitting.value = true
+  try {
+    await updatePlanTemplateApplyValidity(validityTarget.value.applyId, {
+      validUntil: validityForm.validUntil,
+      remark: validityForm.remark.trim() || undefined,
+    })
+    ElMessage.success('有效期已更新')
+    validityDialogVisible.value = false
+    await Promise.all([loadApplies(), loadApplyStats()])
+    if (applyDetailVisible.value && applyDetail.value?.applyId === validityTarget.value.applyId) {
+      await openApplyDetailById(validityTarget.value.applyId)
+    }
+  } catch {
+    /* request 层提示 */
+  } finally {
+    validitySubmitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 校验规则管理
+
+const rulesLoading = ref(false)
+const rules = ref<PlanTemplateRule[]>([])
+const ruleDialogVisible = ref(false)
+const ruleSubmitting = ref(false)
+const editingRuleCodeLocked = ref(false)
+const ruleForm = reactive<PlanTemplateRule>({
+  ruleId: undefined,
+  ruleCode: '',
+  ruleName: '',
+  ruleType: 'MIN_NODES',
+  thresholdVal: 1,
+  severity: 'BLOCK',
+  enabled: 1,
+  description: '',
+})
+
+function ruleTypeLabel(type?: string) {
+  return RULE_TYPE_OPTIONS.find((item) => item.value === type)?.label || type || '—'
+}
+
+async function loadRules() {
+  rulesLoading.value = true
+  try {
+    rules.value = await listPlanTemplateRules()
+  } catch {
+    rules.value = []
+  } finally {
+    rulesLoading.value = false
+  }
+}
+
+function openRuleDialog(row?: PlanTemplateRule) {
+  if (row) {
+    editingRuleCodeLocked.value = true
+    Object.assign(ruleForm, {
+      ruleId: row.ruleId,
+      ruleCode: row.ruleCode,
+      ruleName: row.ruleName,
+      ruleType: row.ruleType,
+      thresholdVal: row.thresholdVal,
+      severity: row.severity,
+      enabled: row.enabled,
+      description: row.description || '',
+    })
+  } else {
+    editingRuleCodeLocked.value = false
+    Object.assign(ruleForm, {
+      ruleId: undefined,
+      ruleCode: '',
+      ruleName: '',
+      ruleType: 'MIN_NODES',
+      thresholdVal: 1,
+      severity: 'BLOCK',
+      enabled: 1,
+      description: '',
+    })
+  }
+  ruleDialogVisible.value = true
+}
+
+async function submitRule() {
+  if (!ruleForm.ruleCode.trim() || !ruleForm.ruleName.trim()) {
+    ElMessage.warning('请填写规则编码和规则名称')
+    return
+  }
+  ruleSubmitting.value = true
+  try {
+    const payload: PlanTemplateRule = {
+      ruleId: ruleForm.ruleId,
+      ruleCode: ruleForm.ruleCode.trim(),
+      ruleName: ruleForm.ruleName.trim(),
+      ruleType: ruleForm.ruleType,
+      thresholdVal: Number(ruleForm.thresholdVal ?? 1),
+      severity: ruleForm.severity,
+      enabled: ruleForm.enabled,
+      description: ruleForm.description?.trim() || '',
+    }
+    if (editingRuleCodeLocked.value) {
+      await editPlanTemplateRule(payload)
+      ElMessage.success('校验规则已保存')
+    } else {
+      await addPlanTemplateRule(payload)
+      ElMessage.success('校验规则已新增')
+    }
+    ruleDialogVisible.value = false
+    await loadRules()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    ruleSubmitting.value = false
+  }
+}
+
+async function toggleRuleEnabled(row: PlanTemplateRule, enabled: number) {
+  try {
+    await editPlanTemplateRule({ ...row, enabled })
+    ElMessage.success(enabled === 1 ? '已启用该规则' : '已停用该规则')
+    await loadRules()
+  } catch {
+    await loadRules()
+  }
+}
+
+async function doDeleteRule(row: PlanTemplateRule) {
+  if (!row.ruleId) return
+  const actionTitle = row.overridden ? '恢复平台默认' : '删除规则'
+  try {
+    await ElMessageBox.confirm(`确认${actionTitle}「${row.ruleName}」吗？`, actionTitle, {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await deletePlanTemplateRule(row.ruleId)
+    ElMessage.success(`${actionTitle}成功`)
+    await loadRules()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+// ------------------------------------------------------------------ 备份管理
+
+const backupsLoading = ref(false)
+const backups = ref<PlanTemplateBackup[]>([])
+const backupSummary = ref({
+  totalBackups: 0,
+  backedTemplateCount: 0,
+  latestBackupTime: null as string | null,
+})
+const backupFilterTemplateId = ref<number | undefined>(undefined)
+const backupTargetTemplateId = ref<number | undefined>(undefined)
+const backupSubmitting = ref(false)
+
+function formatBytes(size?: number) {
+  if (!size) return '0 B'
+  if (size < 1024) return `${size} B`
+  return `${(size / 1024).toFixed(1)} KB`
+}
+
+async function loadBackups() {
+  backupsLoading.value = true
+  try {
+    const res = await listPlanTemplateBackups(backupFilterTemplateId.value)
+    backups.value = res.records || []
+    backupSummary.value = {
+      totalBackups: res.summary?.totalBackups ?? 0,
+      backedTemplateCount: res.summary?.backedTemplateCount ?? 0,
+      latestBackupTime: res.summary?.latestBackupTime ?? null,
+    }
+  } catch {
+    backups.value = []
+  } finally {
+    backupsLoading.value = false
+  }
+}
+
+async function doBackupTemplate(row: PlanTemplate) {
+  if (!row.templateId) return
+  backupSubmitting.value = true
+  try {
+    await backupPlanTemplate(row.templateId)
+    ElMessage.success(`已为「${row.templateName}」生成备份快照`)
+    if (activeViewTab.value === 'backups') {
+      await loadBackups()
+    }
+  } catch {
+    /* request 层提示 */
+  } finally {
+    backupSubmitting.value = false
+  }
+}
+
+async function doManualBackupSelected() {
+  if (!backupTargetTemplateId.value) {
+    ElMessage.warning('请先选择需要备份的本机构模板')
+    return
+  }
+  const target = allLocalTemplates.value.find((item) => item.templateId === backupTargetTemplateId.value)
+  if (!target) {
+    ElMessage.warning('所选模板不在当前机构范围内')
+    return
+  }
+  await doBackupTemplate(target)
+  await loadBackups()
+}
+
+async function doDownloadBackup(row: PlanTemplateBackup) {
+  try {
+    const blob = await downloadPlanTemplateBackup(row.backupId)
+    saveBlob(blob, `template-backup-${row.templateCode || row.templateId}-${row.backupId}.json`)
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function doRestoreBackup(row: PlanTemplateBackup) {
+  try {
+    await ElMessageBox.confirm(
+      `确认将模板「${row.templateName}」恢复到快照版本 ${row.version || ''} 吗？恢复后模板状态将回退为草稿，需重新发布生效。`,
+      '恢复模板快照',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await restorePlanTemplateBackup(row.backupId)
+    ElMessage.success('模板快照已恢复（当前状态为草稿）')
+    await Promise.all([loadTemplates(), loadBackups(), loadAllLocalTemplates()])
+  } catch {
+    /* request 层提示 */
+  }
+}
 </script>
 
 <template>
@@ -617,8 +1173,19 @@ async function submitFeedback() {
     <AppPageHeader title="预案模板">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openTemplate()"
+        <el-button
+          v-if="activeViewTab === 'templates' && canCreate"
+          type="primary"
+          :icon="Plus"
+          @click="openTemplate()"
           >新建模板</el-button
+        >
+        <el-button
+          v-if="activeViewTab === 'rules' && canGovern"
+          type="primary"
+          :icon="Plus"
+          @click="openRuleDialog()"
+          >新增机构规则</el-button
         >
       </template>
     </AppPageHeader>
@@ -631,7 +1198,14 @@ async function submitFeedback() {
       title="当前为含下级监管视图，模板维护为只读，如需新增或修改请切换到本级。"
     />
 
-    <div class="app-page__body">
+    <el-tabs v-model="activeViewTab" class="view-tabs">
+      <el-tab-pane label="模板库" name="templates" />
+      <el-tab-pane label="使用申请" name="apply" />
+      <el-tab-pane label="校验规则" name="rules" />
+      <el-tab-pane label="备份管理" name="backups" />
+    </el-tabs>
+
+    <div v-if="activeViewTab === 'templates'" class="app-page__body">
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
       <div class="filter-bar">
@@ -732,6 +1306,17 @@ async function submitFeedback() {
               <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item @click="openValidate(row)">合规校验</el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="canApply && row.status === 'PUBLISHED'"
+                    @click="openApplyDialog(row)"
+                    >申请使用</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="(canGovern || canEdit || canPublish) && isLocalRow(row)"
+                    @click="doBackupTemplate(row)"
+                    >立即备份</el-dropdown-item
+                  >
                   <el-dropdown-item
                     v-if="canPublish && isLocalRow(row) && row.status !== 'PUBLISHED'"
                     @click="openPublish(row)"
@@ -765,6 +1350,305 @@ async function submitFeedback() {
         />
       </template>
     </AppWorkspaceCard>
+    </div>
+
+    <!-- 使用申请页签 -->
+    <div v-else-if="activeViewTab === 'apply'" class="app-page__body gov-stack">
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <span class="kpi-label">总申请数</span>
+          <strong class="kpi-val">{{ applyStats.total }}</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">待审批</span>
+          <strong class="kpi-val kpi-val--warn">{{ applyStats.pending }}</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">有效授权</span>
+          <strong class="kpi-val kpi-val--ok">{{ applyStats.activeApproved }}</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">已过期</span>
+          <strong class="kpi-val">{{ applyStats.expired }}</strong>
+        </div>
+      </div>
+
+      <div v-if="applyStats.topTemplates.length > 0" class="top-templates-bar">
+        <span class="muted">高频申请模板：</span>
+        <el-tag
+          v-for="item in applyStats.topTemplates"
+          :key="item.templateId"
+          size="small"
+          type="info"
+        >
+          {{ item.templateName }}（申请 {{ item.applyCount }} / 使用 {{ item.usageCount }}）
+        </el-tag>
+      </div>
+
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <div class="filter-bar">
+            <el-input
+              v-model="applyKeyword"
+              placeholder="申请单号 / 模板名称 / 申请人"
+              clearable
+              style="width: 240px"
+              @keyup.enter="loadApplies"
+            />
+            <el-select v-model="applyStatusFilter" placeholder="审批状态" clearable style="width: 140px">
+              <el-option
+                v-for="(label, value) in APPLY_STATUS_MAP"
+                :key="value"
+                :label="label"
+                :value="value"
+              />
+            </el-select>
+            <el-button type="primary" plain :icon="Search" @click="loadApplies">查询</el-button>
+            <el-button
+              @click="
+                () => {
+                  applyKeyword = ''
+                  applyStatusFilter = ''
+                  loadApplies()
+                }
+              "
+              >重置</el-button
+            >
+          </div>
+        </template>
+
+        <el-table
+          v-loading="applyLoading"
+          :data="applies"
+          height="100%"
+          size="small"
+          row-key="applyId"
+          empty-text="暂无模板使用申请"
+        >
+          <el-table-column prop="applyNo" label="申请单号" width="170" />
+          <el-table-column label="申请模板" min-width="220">
+            <template #default="{ row }">
+              <div>{{ row.templateName }}</div>
+              <span class="muted">{{ row.templateCode || '—' }}｜{{ row.orgName || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="applicantName" label="申请人" width="100" />
+          <el-table-column prop="applicantUnitMask" label="申请单位（脱敏）" min-width="140" />
+          <el-table-column
+            prop="usageSceneMask"
+            label="使用场景（脱敏）"
+            min-width="170"
+            show-overflow-tooltip
+          />
+          <el-table-column prop="validUntil" label="有效期至" width="115" />
+          <el-table-column label="状态" width="95" align="center">
+            <template #default="{ row }">
+              <el-tag :type="applyStatusTag(row.dynamicStatus || row.status)" size="small">
+                {{ applyStatusLabel(row.dynamicStatus || row.status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="提交时间" width="160">
+            <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="200" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openApplyDetail(row)">详情 / 审批</el-button>
+              <el-button
+                v-if="
+                  writable &&
+                  row.status === 'PENDING' &&
+                  row.applicantId === authStore.userInfo?.user?.userId
+                "
+                link
+                type="warning"
+                @click="doWithdrawApply(row)"
+                >撤回</el-button
+              >
+              <el-button
+                v-if="
+                  canApprove &&
+                  row.status === 'APPROVED' &&
+                  row.orgId === authStore.userInfo?.currentOrgId
+                "
+                link
+                type="primary"
+                @click="openValidityDialog(row)"
+                >调整有效期</el-button
+              >
+            </template>
+          </el-table-column>
+        </el-table>
+      </AppWorkspaceCard>
+    </div>
+
+    <!-- 校验规则页签 -->
+    <div v-else-if="activeViewTab === 'rules'" class="app-page__body">
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <div class="filter-bar">
+            <span class="muted"
+              >模板发布时将按以下生效规则执行校验；编辑平台默认规则会自动生成本机构覆盖规则。</span
+            >
+          </div>
+        </template>
+
+        <el-table
+          v-loading="rulesLoading"
+          :data="rules"
+          height="100%"
+          size="small"
+          row-key="ruleCode"
+          empty-text="暂无校验规则"
+        >
+          <el-table-column prop="ruleCode" label="规则编码" width="170" />
+          <el-table-column prop="ruleName" label="规则名称" min-width="180" />
+          <el-table-column label="规则类型" width="150">
+            <template #default="{ row }">{{ ruleTypeLabel(row.ruleType) }}</template>
+          </el-table-column>
+          <el-table-column prop="thresholdVal" label="阈值" width="80" align="right" />
+          <el-table-column label="级别" width="105" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.severity === 'BLOCK' ? 'danger' : 'warning'" size="small">
+                {{ row.severity === 'BLOCK' ? '阻断发布' : '仅提示' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="来源" width="110" align="center">
+            <template #default="{ row }">
+              <el-tag v-if="row.platformDefault" type="info" size="small">平台默认</el-tag>
+              <el-tag v-else-if="row.overridden" type="primary" size="small">本机构覆盖</el-tag>
+              <el-tag v-else type="success" size="small">本机构自建</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="启用" width="85" align="center">
+            <template #default="{ row }">
+              <el-switch
+                :model-value="row.enabled === 1"
+                :disabled="!canGovern"
+                @change="(val: string | number | boolean) => toggleRuleEnabled(row, val ? 1 : 0)"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
+          <el-table-column label="操作" width="160" fixed="right">
+            <template #default="{ row }">
+              <el-button v-if="canGovern" link type="primary" @click="openRuleDialog(row)"
+                >编辑</el-button
+              >
+              <el-button
+                v-if="canGovern && !row.platformDefault"
+                link
+                type="danger"
+                @click="doDeleteRule(row)"
+                >{{ row.overridden ? '恢复默认' : '删除' }}</el-button
+              >
+            </template>
+          </el-table-column>
+        </el-table>
+      </AppWorkspaceCard>
+    </div>
+
+    <!-- 备份管理页签 -->
+    <div v-else class="app-page__body gov-stack">
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <span class="kpi-label">总快照数</span>
+          <strong class="kpi-val">{{ backupSummary.totalBackups }}</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">已备份模板数</span>
+          <strong class="kpi-val">{{ backupSummary.backedTemplateCount }}</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">最近备份时间</span>
+          <strong class="kpi-val kpi-val--sm">{{ formatDateTime(backupSummary.latestBackupTime) }}</strong>
+        </div>
+      </div>
+
+      <AppWorkspaceCard :padded="false">
+        <template #toolbar>
+          <div class="filter-bar">
+            <el-select
+              v-model="backupFilterTemplateId"
+              placeholder="按模板筛选快照"
+              clearable
+              filterable
+              style="width: 240px"
+              @change="loadBackups"
+            >
+              <el-option
+                v-for="item in allLocalTemplates"
+                :key="item.templateId"
+                :label="`${item.templateName}（${item.templateCode || item.templateId}）`"
+                :value="item.templateId"
+              />
+            </el-select>
+            <template v-if="canGovern || canEdit || canPublish">
+              <el-select
+                v-model="backupTargetTemplateId"
+                placeholder="选择要备份的本机构模板"
+                clearable
+                filterable
+                style="width: 240px"
+              >
+                <el-option
+                  v-for="item in allLocalTemplates"
+                  :key="item.templateId"
+                  :label="`${item.templateName}（${item.version || 'V1.0'}）`"
+                  :value="item.templateId"
+                />
+              </el-select>
+              <el-button type="primary" :loading="backupSubmitting" @click="doManualBackupSelected"
+                >立即手动备份</el-button
+              >
+            </template>
+          </div>
+        </template>
+
+        <el-table
+          v-loading="backupsLoading"
+          :data="backups"
+          height="100%"
+          size="small"
+          row-key="backupId"
+          empty-text="暂无模板备份快照"
+        >
+          <el-table-column label="模板名称 / 编号" min-width="220">
+            <template #default="{ row }">
+              <div>{{ row.templateName }}</div>
+              <span class="muted">{{ row.templateCode || '—' }}｜{{ row.orgName || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="version" label="快照版本" width="100" />
+          <el-table-column label="备份类型" width="125" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.backupType === 'AUTO_PUBLISH' ? 'success' : 'primary'" size="small">
+                {{ row.backupType === 'AUTO_PUBLISH' ? '发布自动备份' : '手动备份' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="快照大小" width="100" align="right">
+            <template #default="{ row }">{{ formatBytes(row.fileSize) }}</template>
+          </el-table-column>
+          <el-table-column prop="operatorName" label="操作人" width="100" />
+          <el-table-column label="备份时间" width="165">
+            <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="160" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="doDownloadBackup(row)">下载 JSON</el-button>
+              <el-button
+                v-if="(canGovern || canEdit) && row.orgId === authStore.userInfo?.currentOrgId"
+                link
+                type="warning"
+                @click="doRestoreBackup(row)"
+                >恢复快照</el-button
+              >
+            </template>
+          </el-table-column>
+        </el-table>
+      </AppWorkspaceCard>
     </div>
 
     <!-- 新建 / 编辑 -->
@@ -1164,7 +2048,12 @@ async function submitFeedback() {
           <el-tab-pane label="模板变量" name="variables">
             <div class="table-head">
               <span>模板变量</span>
-              <el-button size="small" :icon="Plus" @click="addVariable">新增变量</el-button>
+              <div class="inline-actions">
+                <el-button size="small" plain @click="loadScenarioRecommendedParams"
+                  >载入场景推荐参数</el-button
+                >
+                <el-button size="small" :icon="Plus" @click="addVariable">新增变量</el-button>
+              </div>
             </div>
             <el-table :data="form.variables" size="small" empty-text="暂无模板变量">
               <el-table-column label="名称" min-width="220">
@@ -1368,6 +2257,222 @@ async function submitFeedback() {
         <el-table-column prop="feedbackDate" label="日期" width="110" />
       </el-table>
     </el-drawer>
+
+    <!-- 合规校验结果弹窗 -->
+    <el-dialog v-model="validateVisible" title="模板合规校验结果" width="540px">
+      <div v-loading="validateLoading">
+        <template v-if="validateResult">
+          <el-alert
+            :type="validateResult.passed ? 'success' : 'error'"
+            :closable="false"
+            show-icon
+            :title="
+              validateResult.passed
+                ? `模板「${validateTarget?.templateName || ''}」已通过全部阻断级校验`
+                : `模板「${validateTarget?.templateName || ''}」存在阻断项，暂不允许发布`
+            "
+          />
+          <div v-if="validateResult.errors.length > 0" class="val-group">
+            <div class="val-title val-title--err">阻断项（必须修正）</div>
+            <ul class="val-list">
+              <li v-for="(msg, idx) in validateResult.errors" :key="`e-${idx}`">{{ msg }}</li>
+            </ul>
+          </div>
+          <div v-if="validateResult.warnings.length > 0" class="val-group">
+            <div class="val-title val-title--warn">提示项（建议完善）</div>
+            <ul class="val-list">
+              <li v-for="(msg, idx) in validateResult.warnings" :key="`w-${idx}`">{{ msg }}</li>
+            </ul>
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="validateVisible = false">我知道了</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 提交模板使用申请弹窗 -->
+    <el-dialog v-model="applyDialogVisible" title="申请使用预案模板" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="申请模板">
+          <el-input :model-value="applyTargetTemplate?.templateName" readonly />
+        </el-form-item>
+        <el-form-item label="申请单位" required>
+          <el-input
+            v-model="applyForm.applicantUnit"
+            maxlength="120"
+            placeholder="如：保定分公司应急管理部（保存后加密存储，列表脱敏展示）"
+          />
+        </el-form-item>
+        <el-form-item label="使用场景" required>
+          <el-input
+            v-model="applyForm.usageScene"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+            placeholder="请说明本次引用模板编制或修订预案的业务场景"
+          />
+        </el-form-item>
+        <el-form-item label="使用有效期至" required>
+          <el-date-picker
+            v-model="applyForm.validUntil"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="applyDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="applySubmitting" @click="submitApply">提交申请</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 使用申请详情与审批抽屉 -->
+    <el-drawer v-model="applyDetailVisible" title="模板使用申请详情" size="var(--drawer-md)">
+      <div v-loading="applyDetailLoading">
+        <template v-if="applyDetail">
+          <el-alert
+            v-if="applyDetail.applicantUnitPlain || applyDetail.usageScenePlain"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 12px"
+            title="以下申请单位与使用场景已按您的审批或申请权限临时解密展示，请妥善保管敏感信息。"
+          />
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="申请单号">{{ applyDetail.applyNo || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="当前状态">
+              <el-tag :type="applyStatusTag(applyDetail.dynamicStatus || applyDetail.status)" size="small">
+                {{ applyStatusLabel(applyDetail.dynamicStatus || applyDetail.status) }}
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="申请模板" :span="2">
+              {{ applyDetail.templateName }}（{{ applyDetail.templateCode || '—' }}）
+            </el-descriptions-item>
+            <el-descriptions-item label="申请人">{{ applyDetail.applicantName || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="有效期至">{{ applyDetail.validUntil || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="申请单位" :span="2">
+              {{ applyDetail.applicantUnitPlain || applyDetail.applicantUnitMask || '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="使用场景" :span="2">
+              {{ applyDetail.usageScenePlain || applyDetail.usageSceneMask || '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="审批人">{{ applyDetail.approver || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="审批时间">{{ formatDateTime(applyDetail.approveTime) }}</el-descriptions-item>
+            <el-descriptions-item v-if="applyDetail.approveRemark" label="审批意见" :span="2">
+              {{ applyDetail.approveRemark }}
+            </el-descriptions-item>
+          </el-descriptions>
+
+          <div v-if="applyDetail.applyId" class="approval-section">
+            <AppApprovalPanel
+              biz-type="PLAN_TEMPLATE_APPLY"
+              :biz-id="applyDetail.applyId"
+              :show-actions="writable"
+              @changed="onApplyApprovalChanged"
+            />
+            <AppApprovalHistory
+              biz-type="PLAN_TEMPLATE_APPLY"
+              :biz-id="applyDetail.applyId"
+            />
+          </div>
+        </template>
+        <el-empty v-else description="未找到申请单详情" />
+      </div>
+    </el-drawer>
+
+    <!-- 调整有效期弹窗 -->
+    <el-dialog v-model="validityDialogVisible" title="调整模板使用有效期" width="440px">
+      <el-form label-position="top">
+        <el-form-item label="申请单号">
+          <el-input :model-value="validityTarget?.applyNo" readonly />
+        </el-form-item>
+        <el-form-item label="新有效期至" required>
+          <el-date-picker
+            v-model="validityForm.validUntil"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="调整说明">
+          <el-input v-model="validityForm.remark" maxlength="200" placeholder="选填，将写入模板操作日志" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="validityDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="validitySubmitting" @click="submitValidityUpdate"
+          >确认调整</el-button
+        >
+      </template>
+    </el-dialog>
+
+    <!-- 新增 / 编辑校验规则弹窗 -->
+    <el-dialog
+      v-model="ruleDialogVisible"
+      :title="editingRuleCodeLocked ? '编辑校验规则' : '新增机构校验规则'"
+      width="520px"
+    >
+      <el-form label-position="top">
+        <el-form-item label="规则编码" required>
+          <el-input
+            v-model="ruleForm.ruleCode"
+            :disabled="editingRuleCodeLocked"
+            maxlength="64"
+            placeholder="如：ORG_MIN_RESOURCES"
+          />
+        </el-form-item>
+        <el-form-item label="规则名称" required>
+          <el-input v-model="ruleForm.ruleName" maxlength="120" placeholder="请输入规则名称" />
+        </el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="规则类型">
+              <el-select v-model="ruleForm.ruleType" style="width: 100%">
+                <el-option
+                  v-for="item in RULE_TYPE_OPTIONS"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="阈值">
+              <el-input-number v-model="ruleForm.thresholdVal" :min="0" :max="99" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="告警级别">
+              <el-select v-model="ruleForm.severity" style="width: 100%">
+                <el-option label="阻断发布（BLOCK）" value="BLOCK" />
+                <el-option label="仅提示（WARN）" value="WARN" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="启用状态">
+              <el-switch
+                :model-value="ruleForm.enabled === 1"
+                @change="(val: string | number | boolean) => (ruleForm.enabled = val ? 1 : 0)"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="规则说明">
+          <el-input v-model="ruleForm.description" type="textarea" :rows="2" maxlength="300" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="ruleDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="ruleSubmitting" @click="submitRule">保存</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -1421,5 +2526,84 @@ async function submitFeedback() {
 .form-actions {
   justify-content: flex-end;
   margin-bottom: 0;
+}
+.view-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+.gov-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2);
+}
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.kpi-label {
+  font-size: 12px;
+  color: var(--ink-4);
+}
+.kpi-val {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.kpi-val--warn {
+  color: var(--el-color-warning);
+}
+.kpi-val--ok {
+  color: var(--el-color-success);
+}
+.kpi-val--sm {
+  font-size: 14px;
+  font-weight: 600;
+}
+.top-templates-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.val-group {
+  margin-top: 12px;
+}
+.val-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.val-title--err {
+  color: var(--el-color-danger);
+}
+.val-title--warn {
+  color: var(--el-color-warning);
+}
+.val-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+.approval-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
 }
 </style>

@@ -43,7 +43,6 @@ import { useVisualRegions } from '@/composables/useVisualRegions'
 import { confirmEventOutcome, getEventOutcome, saveEventOutcome } from '@/api/event'
 import type { EventOutcome } from '@/types/event'
 import {
-  PLAN_EVENT_TYPES,
   type PlanEvent,
   type PlanEventDetail,
   type PlanEventMatches,
@@ -58,8 +57,8 @@ import {
 const authStore = useAuthStore()
 const route = useRoute()
 const router = useRouter()
-/** 流程节点责任岗位候选：统一取系统字典，支持手输自定义 */
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
+/** 流程节点责任岗位与事件类别候选：统一取系统字典 */
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post', 'emg_event_type'])
 /** 标准区域与路线候选：一张图区域坐标跨模块复用 */
 const { regions: visualRegions, regionOptions, roadOptions } = useVisualRegions()
 const eventCoordPickerVisible = ref(false)
@@ -68,7 +67,7 @@ const detailLoading = ref(false)
 const matchesLoading = ref(false)
 const submitting = ref(false)
 
-const EVENT_TYPES = PLAN_EVENT_TYPES
+const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACTS = ['严重', '较严重', '一般']
 const SCOPES = ['全公司', '路段级', '区域级', '点位级']

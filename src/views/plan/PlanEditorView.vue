@@ -18,7 +18,6 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useDictOptions } from '@/composables/useDictOptions'
 import {
-  PLAN_EVENT_TYPES,
   type PlanBasisDoc,
   type PlanDoc,
   type PlanLinkOptions,
@@ -34,7 +33,7 @@ import { useVisualRegions } from '@/composables/useVisualRegions'
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post'])
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post', 'emg_event_type'])
 /** 标准区域与路线候选：适用条件统一从一张图区域坐标选择 */
 const { regionOptions, roadOptions } = useVisualRegions()
 
@@ -43,7 +42,7 @@ const submitting = ref(false)
 const mode = ref<'wizard' | 'template' | 'batch'>('wizard')
 const step = ref(0)
 
-const EVENT_TYPES = PLAN_EVENT_TYPES
+const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
 const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACTS = ['严重', '较严重', '一般']

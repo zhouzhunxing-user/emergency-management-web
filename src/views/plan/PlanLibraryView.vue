@@ -44,10 +44,10 @@ import {
 import { getApprovalByBiz } from '@/api/approval'
 import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
+import { useDictOptions } from '@/composables/useDictOptions'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import {
-  PLAN_EVENT_TYPES,
   type DrillSimStep,
   type DrillStaffOption,
   type PlanBasisDoc,
@@ -85,7 +85,8 @@ const canDrillRevise = computed(() => canDocEdit.value)
 const canMatch = computed(() => can('plan:doc:list') || can('plan:event:match'))
 
 const PLAN_CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
-const EVENT_TYPES = PLAN_EVENT_TYPES
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_event_type'])
+const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
 const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
 const IMPACT_SCOPES = ['点位级', '路段级', '区域级', '全网级']
 const REF_CATEGORIES = ['总体预案参考', '指导意见', '管理办法', '工作指引']
@@ -237,6 +238,7 @@ function applyPlanIdFromRoute(raw: unknown) {
 onMounted(() => {
   applyTabFromRoute(route.query.tab)
   applyPlanIdFromRoute(route.query.planId)
+  void loadDictOptions()
   void reload()
 })
 
@@ -632,12 +634,19 @@ async function abolishDoc(row: PlanDoc) {
 async function removeDoc(row: PlanDoc) {
   const planId = row.planId
   if (!planId) return
-  const confirmed = await ElMessageBox.confirm(`确认删除「${row.planName}」？`, '删除预案', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
+  const promptRes = await ElMessageBox.prompt(
+    `确认删除草稿预案「${row.planName}」？系统将核查无事件、处置方案、演练及案例关联后删除。`,
+    '删除预案',
+    {
+      type: 'warning',
+      inputPlaceholder: '请输入删除原因（可选，将记录到操作审计日志）',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消',
+    },
+  ).catch(() => null)
+  if (!promptRes) return
   try {
-    await deletePlanDoc(planId)
+    await deletePlanDoc(planId, promptRes.value)
     ElMessage.success('已删除')
     await loadDocs()
     await loadSummary()

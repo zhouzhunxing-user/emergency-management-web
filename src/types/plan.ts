@@ -605,3 +605,87 @@ export interface PlanSummary {
   templatePublished: number
   drillPlanned: number
 }
+
+export interface PlanTemplateApply {
+  applyId?: number
+  orgId?: number
+  orgName?: string
+  applyNo?: string
+  templateId: number
+  templateCode?: string
+  templateName?: string
+  applicantId?: number
+  applicantName?: string
+  applicantUnitMask?: string
+  usageSceneMask?: string
+  applicantUnitPlain?: string | null
+  usageScenePlain?: string | null
+  validUntil: string
+  status?: string
+  dynamicStatus?: string
+  expired?: boolean
+  approver?: string | null
+  approveTime?: string | null
+  approveRemark?: string | null
+  createTime?: string
+}
+
+export interface PlanTemplateApplyStats {
+  total: number
+  pending: number
+  activeApproved: number
+  expired: number
+  rejected: number
+  withdrawn: number
+  topTemplates: Array<{
+    templateId: number
+    templateCode: string
+    templateName: string
+    applyCount: number
+    usageCount: number
+  }>
+}
+
+export interface PlanTemplateRule {
+  ruleId?: number
+  orgId?: number
+  ruleCode: string
+  ruleName: string
+  ruleType: string
+  thresholdVal: number
+  severity: 'BLOCK' | 'WARN' | string
+  enabled: number
+  description?: string | null
+  platformDefault?: boolean
+  overridden?: boolean
+}
+
+export interface PlanTemplateValidationResult {
+  passed: boolean
+  errors: string[]
+  warnings: string[]
+}
+
+export interface PlanTemplateBackup {
+  backupId: number
+  orgId: number
+  orgName?: string
+  templateId: number
+  templateCode?: string
+  templateName: string
+  version?: string
+  backupType: 'MANUAL' | 'AUTO_PUBLISH' | string
+  fileSize: number
+  operatorName?: string
+  backupStatus?: string
+  createTime?: string
+}
+
+export interface PlanTemplateBackupListResult {
+  records: PlanTemplateBackup[]
+  summary: {
+    totalBackups: number
+    backedTemplateCount: number
+    latestBackupTime?: string | null
+  }
+}

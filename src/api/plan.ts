@@ -24,8 +24,13 @@ import type {
   PlanSummary,
   PlanSynergyLink,
   PlanTemplate,
+  PlanTemplateApply,
+  PlanTemplateApplyStats,
+  PlanTemplateBackupListResult,
   PlanTemplateFeedback,
   PlanTemplateLog,
+  PlanTemplateRule,
+  PlanTemplateValidationResult,
   PlanVersion,
 } from '@/types/plan'
 
@@ -131,6 +136,77 @@ export function addPlanTemplateFeedback(id: number, data: PlanTemplateFeedback) 
   return request.post<void>(`/emgPlanTemplate/${id}/feedback`, data)
 }
 
+export function listPlanTemplateApplies(params: { status?: string; templateId?: number; keyword?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.templateId) query.set('templateId', String(params.templateId))
+  if (params.keyword) query.set('keyword', params.keyword)
+  return request.get<PlanTemplateApply[]>(`/emgPlanTemplate/apply/list${qs(query)}`)
+}
+
+export function getPlanTemplateApplyStats() {
+  return request.get<PlanTemplateApplyStats>('/emgPlanTemplate/apply/stats')
+}
+
+export function getPlanTemplateApply(id: number) {
+  return request.get<PlanTemplateApply>(`/emgPlanTemplate/apply/${id}`)
+}
+
+export function createPlanTemplateApply(data: {
+  templateId: number
+  applicantUnit: string
+  usageScene: string
+  validUntil: string
+}) {
+  return request.post<number>('/emgPlanTemplate/apply', data)
+}
+
+export function updatePlanTemplateApplyValidity(id: number, data: { validUntil: string; remark?: string }) {
+  return request.put<void>(`/emgPlanTemplate/apply/${id}/validity`, data)
+}
+
+export function withdrawPlanTemplateApply(id: number) {
+  return request.post<void>(`/emgPlanTemplate/apply/${id}/withdraw`)
+}
+
+export function listPlanTemplateRules() {
+  return request.get<PlanTemplateRule[]>('/emgPlanTemplate/rules')
+}
+
+export function addPlanTemplateRule(data: PlanTemplateRule) {
+  return request.post<number>('/emgPlanTemplate/rules', data)
+}
+
+export function editPlanTemplateRule(data: PlanTemplateRule) {
+  return request.put<number>('/emgPlanTemplate/rules', data)
+}
+
+export function deletePlanTemplateRule(ruleId: number) {
+  return request.delete<void>(`/emgPlanTemplate/rules/${ruleId}`)
+}
+
+export function validatePlanTemplate(id: number) {
+  return request.post<PlanTemplateValidationResult>(`/emgPlanTemplate/${id}/validate`)
+}
+
+export function listPlanTemplateBackups(templateId?: number) {
+  const query = new URLSearchParams()
+  if (templateId) query.set('templateId', String(templateId))
+  return request.get<PlanTemplateBackupListResult>(`/emgPlanTemplate/backups${qs(query)}`)
+}
+
+export function backupPlanTemplate(id: number) {
+  return request.post<number>(`/emgPlanTemplate/${id}/backup`)
+}
+
+export function restorePlanTemplateBackup(backupId: number) {
+  return request.post<void>(`/emgPlanTemplate/backups/${backupId}/restore`)
+}
+
+export function downloadPlanTemplateBackup(backupId: number) {
+  return request.download(`/emgPlanTemplate/backups/${backupId}/download`)
+}
+
 // ------------------------------------------------------------------ 预案
 
 export function listPlanDocs(params: {
@@ -161,8 +237,10 @@ export function editPlanDoc(data: PlanDoc) {
   return request.put<number>('/emgPlanDoc', data)
 }
 
-export function deletePlanDoc(id: number) {
-  return request.delete<void>(`/emgPlanDoc/${id}`)
+export function deletePlanDoc(id: number, reason?: string) {
+  const query = new URLSearchParams()
+  if (reason?.trim()) query.set('reason', reason.trim())
+  return request.delete<void>(`/emgPlanDoc/${id}${qs(query)}`)
 }
 
 export function submitPlanDoc(id: number) {
