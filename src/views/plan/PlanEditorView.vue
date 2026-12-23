@@ -233,9 +233,15 @@ onMounted(async () => {
       await loadTemplates()
       const matched = templates.value.find((item) => item.templateId === templateQuery)
       if (matched) {
-        templateForm.roads = matched.roads || ''
-        templateForm.direction = matched.direction || ''
-        templateForm.region = matched.region || ''
+        if (!matched.canUse) {
+          // 未取得有效使用授权的模板不可用于编制，清空深链带入的模板选择并提示
+          templateForm.templateId = undefined
+          ElMessage.warning('该模板尚未取得有效使用授权，请先前往预案模板提交申请')
+        } else {
+          templateForm.roads = matched.roads || ''
+          templateForm.direction = matched.direction || ''
+          templateForm.region = matched.region || ''
+        }
       }
     }
     await loadBasisDocs()
