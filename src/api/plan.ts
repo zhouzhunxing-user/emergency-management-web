@@ -21,6 +21,8 @@ import type {
   PlanReview,
   PlanScopeSummary,
   PlanSetting,
+  PlanSimulatePushRequest,
+  PlanSimulatePushResult,
   PlanSummary,
   PlanSynergyLink,
   PlanTemplate,
@@ -388,6 +390,11 @@ export function getPlanEventStats() {
 
 export function addPlanEvent(data: PlanEvent) {
   return request.post<number>('/emgPlanEvent', data)
+}
+
+/** 开发/演示环境模拟外部推送：复用外部事件入站与自动生成初稿逻辑 */
+export function simulateExternalPush(data?: PlanSimulatePushRequest) {
+  return request.post<PlanSimulatePushResult>('/emgPlanEvent/simulate-external-push', data ?? {})
 }
 
 export function editPlanEvent(id: number, data: PlanEvent) {

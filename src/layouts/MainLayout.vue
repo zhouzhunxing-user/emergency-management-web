@@ -233,6 +233,8 @@ async function handleLogout() {
 
 onMounted(() => {
   window.addEventListener('resize', handleResize)
+  // 业务操作投递站内信后主动触发铃铛角标即时刷新，不必等待轮询
+  window.addEventListener('emg-notice-refresh', refreshUnread)
   void refreshUnread()
   if (canAccessApproval.value) {
     void refreshApprovalTodoCount()
@@ -242,6 +244,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('emg-notice-refresh', refreshUnread)
   stopNoticePolling()
 })
 
