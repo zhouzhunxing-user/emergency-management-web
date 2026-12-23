@@ -5,9 +5,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanCase,
+  compareDirect,
   comparePlanEvent,
   deletePlanCase,
   editPlanCase,
+  exportCompareDirect,
   exportPlanCases,
   exportPlanEventTrace,
   getPlanCase,
@@ -32,6 +34,7 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import {
   PLAN_EVENT_TYPES,
+  type DirectCompareResult,
   type PlanCase,
   type PlanCaseStep,
   type PlanCompareResult,
@@ -42,6 +45,7 @@ import {
   type PlanTemplate,
   type PlanVersion,
 } from '@/types/plan'
+import { calcExecStats, execStatusLabel, execStatusTag } from '@/utils/planExecution'
 import { downloadBlob } from '@/utils/download'
 import type { EventOutcome } from '@/types/event'
 
@@ -99,7 +103,7 @@ const VERSION_ACTIONS: Record<string, string> = {
   REVIEW: '复审',
 }
 
-const pageTab = ref<'trace' | 'case'>('trace')
+const pageTab = ref<'trace' | 'compare' | 'case'>('trace')
 const loading = ref(false)
 const submitting = ref(false)
 
@@ -138,9 +142,11 @@ const TRACE_ACTION_LABELS: Record<string, string> = {
   TO_TEMPLATE: '沉淀预案模板',
   UPGRADE: '调整事件级别',
   ADJUST: '调整处置方案',
+  EXEC_FEEDBACK: '执行反馈',
   OUTCOME_CONFIRM: '确认处置结果',
   REVIEW: '专家评价',
 }
+
 
 function traceActionLabel(action?: string) {
   if (!action) return '—'
@@ -159,12 +165,47 @@ function outcomeMinutes(end?: string | null) {
   return `${Math.round((endMs - startMs) / 60000)} 分钟`
 }
 
-// ------------------------------------------------------------------ 比对
+// ------------------------------------------------------------------ 比对（事件关联 & 独立比对）
 const compare = ref<PlanCompareResult>()
 const compareCaseId = ref<number>()
 const compareLoading = ref(false)
 
+const directEventType = ref('')
+const directLevel = ref('')
+const directKeyword = ref('')
+const directPlanId = ref<number>()
+const directCaseId = ref<number>()
+const directCompare = ref<DirectCompareResult>()
+const directCompareLoading = ref(false)
+
+
+async function runDirectCompare() {
+  if (!directPlanId.value || !directCaseId.value) {
+    ElMessage.warning('请同时选择应急预案与历史案例')
+    return
+  }
+  directCompareLoading.value = true
+  try {
+    directCompare.value = await compareDirect(directPlanId.value, directCaseId.value)
+  } catch {
+    directCompare.value = undefined
+  } finally {
+    directCompareLoading.value = false
+  }
+}
+
+async function exportDirect() {
+  if (!directPlanId.value || !directCaseId.value) return
+  try {
+    const blob = await exportCompareDirect(directPlanId.value, directCaseId.value)
+    saveBlob(blob, '预案与案例比对.csv')
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 // ------------------------------------------------------------------ 案例库
+const allCases = ref<PlanCase[]>([])
 const cases = ref<PlanCase[]>([])
 const casePage = ref(1)
 const casePageSize = ref(20)
@@ -186,6 +227,38 @@ const attachmentCanUpload = ref(false)
 const publishedPlans = computed(() =>
   planDocs.value.filter((item) => item.status === 'PUBLISHED'),
 )
+const filteredDirectPlans = computed(() => {
+  const kw = directKeyword.value.trim().toLowerCase()
+  return publishedPlans.value.filter((p) => {
+    if (directEventType.value && p.eventType !== directEventType.value) return false
+    if (directLevel.value && !(p.levels || '').includes(directLevel.value)) return false
+    if (kw && !`${p.planName || ''} ${p.planCode || ''} ${p.keywords || ''}`.toLowerCase().includes(kw)) {
+      return false
+    }
+    return true
+  })
+})
+const filteredDirectCases = computed(() => {
+  const kw = directKeyword.value.trim().toLowerCase()
+  return allCases.value.filter((c) => {
+    if (directEventType.value && c.eventType !== directEventType.value) return false
+    if (directLevel.value && c.level !== directLevel.value) return false
+    if (kw && !`${c.title || ''} ${c.summary || ''} ${c.keywords || ''}`.toLowerCase().includes(kw)) {
+      return false
+    }
+    return true
+  })
+})
+watch(filteredDirectPlans, (list) => {
+  if (directPlanId.value !== undefined && !list.some((p) => p.planId === directPlanId.value)) {
+    directPlanId.value = undefined
+  }
+})
+watch(filteredDirectCases, (list) => {
+  if (directCaseId.value !== undefined && !list.some((c) => c.caseId === directCaseId.value)) {
+    directCaseId.value = undefined
+  }
+})
 const visibleEvents = computed(() =>
   statusFilter.value
     ? events.value
@@ -194,6 +267,8 @@ const visibleEvents = computed(() =>
 const currentEvent = computed(() => eventDetail.value?.event)
 const disposalTasks = computed(() => eventDetail.value?.disposal?.tasks || [])
 const disposalNodes = computed(() => eventDetail.value?.disposal?.nodes || [])
+const taskExecStats = computed(() => calcExecStats(disposalTasks.value))
+const nodeExecStats = computed(() => calcExecStats(disposalNodes.value))
 
 onMounted(() => {
   void reload()
@@ -203,6 +278,7 @@ watch(
   () => authStore.scopeVersion,
   () => {
     events.value = []
+    allCases.value = []
     cases.value = []
     planDocs.value = []
     templates.value = []
@@ -211,6 +287,9 @@ watch(
     eventOutcome.value = null
     compare.value = undefined
     compareCaseId.value = undefined
+    directPlanId.value = undefined
+    directCaseId.value = undefined
+    directCompare.value = undefined
     timelineRows.value = []
     versions.value = []
     caseDialog.value = false
@@ -234,13 +313,23 @@ async function reload() {
 }
 
 async function loadBaseData() {
-  // 两个基础列表互相独立：一方 403/失败不冲空另一方
-  const [planResult, templateResult] = await Promise.allSettled([
+  // 基础列表互相独立：一方 403/失败不冲空另一方
+  const [planResult, templateResult, caseResult] = await Promise.allSettled([
     listPlanDocs({}),
     listPlanTemplates({}),
+    listPlanCases({}),
   ])
   planDocs.value = planResult.status === 'fulfilled' ? planResult.value : []
   templates.value = templateResult.status === 'fulfilled' ? templateResult.value : []
+  allCases.value = caseResult.status === 'fulfilled' ? caseResult.value : []
+}
+
+async function loadAllCases() {
+  try {
+    allCases.value = await listPlanCases({})
+  } catch {
+    /* 保持现有全量缓存 */
+  }
 }
 
 async function loadEvents() {
@@ -518,7 +607,7 @@ async function submitCase() {
     else await addPlanCase(payload)
     ElMessage.success(caseForm.caseId ? '案例已更新' : '案例已新增')
     caseDialog.value = false
-    await loadCases()
+    await Promise.all([loadCases(), loadAllCases()])
     if (selectedEventId.value) await loadCompare()
   } catch {
     /* request 层提示 */
@@ -537,7 +626,7 @@ async function removeCase(row: PlanCase) {
   try {
     await deletePlanCase(caseId)
     ElMessage.success('已删除')
-    await loadCases()
+    await Promise.all([loadCases(), loadAllCases()])
   } catch {
     /* request 层提示 */
   }
@@ -585,7 +674,8 @@ function templateName(id?: number) {
     <AppPageHeader title="回溯与比对">
       <template #tabs>
         <el-radio-group v-model="pageTab" aria-label="回溯视图">
-          <el-radio-button value="trace">回溯与比对</el-radio-button>
+          <el-radio-button value="trace">事件回溯</el-radio-button>
+          <el-radio-button value="compare">预案与案例比对</el-radio-button>
           <el-radio-button value="case">案例库</el-radio-button>
         </el-radio-group>
       </template>
@@ -777,7 +867,12 @@ function templateName(id?: number) {
                   </el-timeline>
                   <el-empty v-else description="暂无过程记录" :image-size="60" />
 
-                  <div class="section-head"><span>处置方案任务</span></div>
+                  <div class="section-head">
+                    <span>处置方案任务</span>
+                    <span v-if="disposalTasks.length" class="muted">
+                      完成率：{{ taskExecStats.done }}/{{ taskExecStats.total }}（{{ taskExecStats.percent }}%）
+                    </span>
+                  </div>
                   <el-table
                     :data="disposalTasks"
                     size="small"
@@ -786,21 +881,41 @@ function templateName(id?: number) {
                     <el-table-column label="#" width="50" align="center">
                       <template #default="{ row }">{{ text(row.no) }}</template>
                     </el-table-column>
-                    <el-table-column label="任务" min-width="180">
+                    <el-table-column label="任务" min-width="160">
                       <template #default="{ row }">{{ text(row.task) }}</template>
                     </el-table-column>
-                    <el-table-column label="责任岗位" width="150">
+                    <el-table-column label="责任岗位" width="130">
                       <template #default="{ row }">{{ text(row.owner) }}</template>
                     </el-table-column>
-                    <el-table-column label="时限" width="120">
+                    <el-table-column label="时限" width="100">
                       <template #default="{ row }">{{ text(row.due) }}</template>
                     </el-table-column>
-                    <el-table-column label="标准" min-width="220" show-overflow-tooltip>
+                    <el-table-column label="执行状态" width="90" align="center">
+                      <template #default="{ row }">
+                        <el-tag :type="execStatusTag(String(row.execStatus || 'PENDING'))" size="small">{{
+                          execStatusLabel(String(row.execStatus || 'PENDING'))
+                        }}</el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="执行反馈" min-width="180" show-overflow-tooltip>
+                      <template #default="{ row }">
+                        <div>{{ text(row.feedback) }}</div>
+                        <span v-if="row.updatedBy || row.updatedAt" class="muted">
+                          {{ text(row.updatedBy) }} · {{ text(row.updatedAt) }}
+                        </span>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="标准" min-width="180" show-overflow-tooltip>
                       <template #default="{ row }">{{ text(row.standard) }}</template>
                     </el-table-column>
                   </el-table>
 
-                  <div class="section-head"><span>处置流程节点</span></div>
+                  <div class="section-head">
+                    <span>处置流程节点</span>
+                    <span v-if="disposalNodes.length" class="muted">
+                      完成率：{{ nodeExecStats.done }}/{{ nodeExecStats.total }}（{{ nodeExecStats.percent }}%）
+                    </span>
+                  </div>
                   <el-table
                     :data="disposalNodes"
                     size="small"
@@ -809,19 +924,34 @@ function templateName(id?: number) {
                     <el-table-column label="#" width="50" align="center">
                       <template #default="{ row }">{{ text(row.no) }}</template>
                     </el-table-column>
-                    <el-table-column label="节点" min-width="170">
+                    <el-table-column label="节点" min-width="160">
                       <template #default="{ row }">{{ text(row.name) }}</template>
                     </el-table-column>
-                    <el-table-column label="时限" width="120">
+                    <el-table-column label="时限" width="100">
                       <template #default="{ row }">{{ text(row.duration) }}</template>
                     </el-table-column>
-                    <el-table-column label="责任岗位" width="150">
+                    <el-table-column label="责任岗位" width="130">
                       <template #default="{ row }">{{ text(row.owner) }}</template>
                     </el-table-column>
-                    <el-table-column label="输出" width="140">
+                    <el-table-column label="执行状态" width="90" align="center">
+                      <template #default="{ row }">
+                        <el-tag :type="execStatusTag(String(row.execStatus || 'PENDING'))" size="small">{{
+                          execStatusLabel(String(row.execStatus || 'PENDING'))
+                        }}</el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="执行反馈" min-width="180" show-overflow-tooltip>
+                      <template #default="{ row }">
+                        <div>{{ text(row.feedback) }}</div>
+                        <span v-if="row.updatedBy || row.updatedAt" class="muted">
+                          {{ text(row.updatedBy) }} · {{ text(row.updatedAt) }}
+                        </span>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="输出" width="120">
                       <template #default="{ row }">{{ text(row.output) }}</template>
                     </el-table-column>
-                    <el-table-column label="标准" min-width="220" show-overflow-tooltip>
+                    <el-table-column label="标准" min-width="180" show-overflow-tooltip>
                       <template #default="{ row }">{{ text(row.standard) }}</template>
                     </el-table-column>
                   </el-table>
@@ -967,10 +1097,49 @@ function templateName(id?: number) {
                     </el-table-column>
                   </el-table>
 
-                  <div class="section-head"><span>案例复盘结论</span></div>
-                  <p class="paragraph">{{ text(compare?.case?.evaluation) }}</p>
-                  <div class="section-head"><span>案例使用资源</span></div>
-                  <p class="paragraph">{{ text(compare?.case?.resources) }}</p>
+                  <el-row v-if="compare?.resourceCompare || compare?.effectivenessCompare" :gutter="12" style="margin-top: 12px">
+                    <el-col :span="12">
+                      <div class="compare-card">
+                        <div class="section-head" style="margin-top: 0"><span>资源调配对比</span></div>
+                        <el-descriptions :column="1" border size="small">
+                          <el-descriptions-item label="预案联动物资">{{
+                            text(compare?.resourceCompare?.planResources)
+                          }}</el-descriptions-item>
+                          <el-descriptions-item label="预案联动人员">{{
+                            text(compare?.resourceCompare?.planStaff)
+                          }}</el-descriptions-item>
+                          <el-descriptions-item label="案例实际资源">{{
+                            text(compare?.resourceCompare?.caseResources)
+                          }}</el-descriptions-item>
+                        </el-descriptions>
+                      </div>
+                    </el-col>
+                    <el-col :span="12">
+                      <div class="compare-card">
+                        <div class="section-head" style="margin-top: 0"><span>措施有效性对比</span></div>
+                        <el-descriptions :column="1" border size="small">
+                          <el-descriptions-item label="预案执行标准">{{
+                            text(compare?.effectivenessCompare?.planStandards)
+                          }}</el-descriptions-item>
+                          <el-descriptions-item label="案例处置时长">{{
+                            text(compare?.effectivenessCompare?.caseDuration)
+                          }}</el-descriptions-item>
+                          <el-descriptions-item label="案例摘要">{{
+                            text(compare?.effectivenessCompare?.caseSummary)
+                          }}</el-descriptions-item>
+                          <el-descriptions-item label="复盘评价">{{
+                            text(compare?.effectivenessCompare?.caseEvaluation)
+                          }}</el-descriptions-item>
+                        </el-descriptions>
+                      </div>
+                    </el-col>
+                  </el-row>
+                  <template v-else>
+                    <div class="section-head"><span>案例复盘结论</span></div>
+                    <p class="paragraph">{{ text(compare?.case?.evaluation) }}</p>
+                    <div class="section-head"><span>案例使用资源</span></div>
+                    <p class="paragraph">{{ text(compare?.case?.resources) }}</p>
+                  </template>
                 </el-tab-pane>
 
                 <!-- 专家评价 -->
@@ -1025,6 +1194,162 @@ function templateName(id?: number) {
             <el-empty v-else description="请选择左侧事件查看回溯详情" :image-size="80" />
           </section>
         </div>
+
+      <!-- 预案与案例独立比对 -->
+      <AppWorkspaceCard v-else-if="pageTab === 'compare'">
+        <template #toolbar>
+          <div class="toolbar case-toolbar">
+            <el-select
+              v-model="directEventType"
+              placeholder="事件类别"
+              clearable
+              style="width: 130px"
+            >
+              <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-select
+              v-model="directLevel"
+              placeholder="事件级别"
+              clearable
+              style="width: 105px"
+            >
+              <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-input
+              v-model="directKeyword"
+              placeholder="筛选预案 / 案例关键字"
+              clearable
+              style="width: 190px"
+            />
+            <el-select
+              v-model="directPlanId"
+              placeholder="选择已发布应急预案"
+              filterable
+              clearable
+              style="width: 240px"
+            >
+              <el-option
+                v-for="item in filteredDirectPlans"
+                :key="item.planId"
+                :label="`${item.planName}（${item.version || 'V1.0'}）`"
+                :value="item.planId"
+              />
+            </el-select>
+            <el-select
+              v-model="directCaseId"
+              placeholder="选择历史案例"
+              filterable
+              clearable
+              style="width: 240px"
+            >
+              <el-option
+                v-for="item in filteredDirectCases"
+                :key="item.caseId"
+                :label="`${item.title}（${text(item.caseDate)}）`"
+                :value="item.caseId"
+              />
+            </el-select>
+            <el-button
+              type="primary"
+              :icon="Search"
+              :loading="directCompareLoading"
+              @click="runDirectCompare"
+              >开始比对</el-button
+            >
+            <div class="toolbar-right">
+              <el-button
+                v-if="canTraceExport && directCompare"
+                :icon="Download"
+                @click="exportDirect"
+                >导出比对 CSV</el-button
+              >
+            </div>
+          </div>
+        </template>
+
+        <div v-loading="directCompareLoading" class="direct-compare-body">
+          <template v-if="directCompare">
+            <el-descriptions :column="4" border size="small" style="margin-bottom: 12px">
+              <el-descriptions-item label="比对预案" :span="2">
+                <b>{{ directCompare.plan.planName }}</b>
+                <span class="muted">（{{ text(directCompare.plan.version) }} · {{ directCompare.plan.eventType }}）</span>
+              </el-descriptions-item>
+              <el-descriptions-item label="比对案例" :span="2">
+                <b>{{ directCompare.planCase.title }}</b>
+                <span class="muted">（{{ text(directCompare.planCase.caseDate) }} · {{ directCompare.planCase.eventType }}）</span>
+              </el-descriptions-item>
+            </el-descriptions>
+
+            <div class="section-head"><span>流程节点与案例步骤差异</span></div>
+            <el-table
+              :data="directCompare.rows"
+              size="small"
+              empty-text="所选预案与案例均无节点步骤数据"
+            >
+              <el-table-column prop="no" label="#" width="50" align="center" />
+              <el-table-column prop="planName" label="预案流程节点" min-width="170" />
+              <el-table-column prop="planOwner" label="责任岗位" width="140" />
+              <el-table-column prop="caseName" label="案例处置步骤" min-width="170" />
+              <el-table-column label="实际时间" width="130">
+                <template #default="{ row }">{{ formatDateTime(row.caseTime) }}</template>
+              </el-table-column>
+              <el-table-column label="实际措施" min-width="220" show-overflow-tooltip>
+                <template #default="{ row }">{{ text(row.caseAction) }}</template>
+              </el-table-column>
+              <el-table-column label="差异结论" width="100" align="center">
+                <template #default="{ row }">
+                  <el-tag :type="row.diff === '一致' ? 'success' : 'warning'" size="small">{{
+                    text(row.diff)
+                  }}</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <el-row :gutter="12" style="margin-top: 14px">
+              <el-col :span="12">
+                <div class="compare-card">
+                  <div class="section-head" style="margin-top: 0"><span>资源调配对比</span></div>
+                  <el-descriptions :column="1" border size="small">
+                    <el-descriptions-item label="预案联动物资">{{
+                      text(directCompare.resourceCompare.planResources)
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="预案联动人员">{{
+                      text(directCompare.resourceCompare.planStaff)
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="案例实际资源">{{
+                      text(directCompare.resourceCompare.caseResources)
+                    }}</el-descriptions-item>
+                  </el-descriptions>
+                </div>
+              </el-col>
+              <el-col :span="12">
+                <div class="compare-card">
+                  <div class="section-head" style="margin-top: 0"><span>措施有效性对比</span></div>
+                  <el-descriptions :column="1" border size="small">
+                    <el-descriptions-item label="预案执行标准">{{
+                      text(directCompare.effectivenessCompare.planStandards)
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="案例处置时长">{{
+                      text(directCompare.effectivenessCompare.caseDuration)
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="案例摘要">{{
+                      text(directCompare.effectivenessCompare.caseSummary)
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="复盘评价">{{
+                      text(directCompare.effectivenessCompare.caseEvaluation)
+                    }}</el-descriptions-item>
+                  </el-descriptions>
+                </div>
+              </el-col>
+            </el-row>
+          </template>
+          <el-empty
+            v-else
+            description="请先选择一份已发布应急预案和一份历史案例，点击「开始比对」查看流程节点、资源调配与措施有效性差异"
+            :image-size="80"
+          />
+        </div>
+      </AppWorkspaceCard>
 
       <!-- 案例库 -->
       <AppWorkspaceCard v-else :padded="false">
@@ -1388,6 +1713,15 @@ function templateName(id?: number) {
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.direct-compare-body {
+  min-height: 220px;
+}
+.compare-card {
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--r-card, 8px);
+  background: var(--el-fill-color-blank);
 }
 @media (max-width: 1100px) {
   .trace-layout {

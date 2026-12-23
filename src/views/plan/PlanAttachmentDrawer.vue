@@ -21,10 +21,14 @@ const props = defineProps<{
   bizId?: number
   canUpload: boolean
   title?: string
+  categories?: string[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
-const CATEGORIES = ['视频', '指令', '轨迹', '其他']
+const DEFAULT_CATEGORIES = ['视频', '指令', '轨迹', '其他']
+const categoryOptions = computed(() =>
+  props.categories && props.categories.length ? props.categories : DEFAULT_CATEGORIES,
+)
 
 const visible = computed({
   get: () => props.modelValue,
@@ -32,7 +36,7 @@ const visible = computed({
 })
 const loading = ref(false)
 const uploading = ref(false)
-const category = ref('其他')
+const category = ref(categoryOptions.value[0] || '其他')
 const rows = ref<PlanAttachment[]>([])
 
 // 切换机构后旧机构的附件列表与弹窗一律失效，避免串数据
@@ -47,7 +51,17 @@ watch(
 watch(
   () => [props.modelValue, props.bizType, props.bizId],
   () => {
-    if (props.modelValue) void load()
+    if (props.modelValue) {
+      category.value = categoryOptions.value[0] || '其他'
+      void load()
+    }
+  },
+)
+
+watch(
+  categoryOptions,
+  (list) => {
+    category.value = list[0] || '其他'
   },
 )
 
@@ -114,8 +128,8 @@ function sizeText(size: number) {
     <div class="attachment-toolbar">
       <span class="muted">参考文件、现场视频、调度指令与轨迹等过程材料</span>
       <div v-if="canUpload" class="upload-box">
-        <el-select v-model="category" size="small" style="width: 96px">
-          <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
+        <el-select v-model="category" size="small" style="width: 112px">
+          <el-option v-for="item in categoryOptions" :key="item" :label="item" :value="item" />
         </el-select>
         <el-upload :show-file-list="false" :http-request="upload" :disabled="uploading">
           <el-button :icon="Upload" :loading="uploading" size="small">上传附件</el-button>

@@ -1,5 +1,10 @@
 import request from '@/utils/request'
 import type {
+  DirectCompareResult,
+  DrillFinishPayload,
+  DrillRectifyPayload,
+  DrillStaffOption,
+  ExecutionFeedbackPayload,
   PlanAttachment,
   PlanBasisDoc,
   PlanCase,
@@ -257,6 +262,7 @@ export function matchPlanDocs(params: {
   category?: string
   level?: string
   impact?: string
+  impactScope?: string
   road?: string
   region?: string
   keyword?: string
@@ -368,10 +374,28 @@ export function planEventToTemplate(id: number) {
   return request.post<number>(`/emgPlanEvent/${id}/to-template`)
 }
 
+export function recordExecutionFeedback(id: number, data: ExecutionFeedbackPayload) {
+  return request.post<void>(`/emgPlanEvent/${id}/execution-feedback`, data)
+}
+
 export function comparePlanEvent(id: number, caseId?: number) {
   const query = new URLSearchParams()
   if (caseId) query.set('caseId', String(caseId))
   return request.get<PlanCompareResult>(`/emgPlanEvent/${id}/compare${qs(query)}`)
+}
+
+export function compareDirect(planId: number, caseId: number) {
+  const query = new URLSearchParams()
+  query.set('planId', String(planId))
+  query.set('caseId', String(caseId))
+  return request.get<DirectCompareResult>(`/emgPlanEvent/compare-direct${qs(query)}`)
+}
+
+export function exportCompareDirect(planId: number, caseId: number) {
+  const query = new URLSearchParams()
+  query.set('planId', String(planId))
+  query.set('caseId', String(caseId))
+  return request.download(`/emgPlanEvent/compare-direct/export${qs(query)}`)
 }
 
 export function exportPlanEventTrace(id: number) {
@@ -412,11 +436,38 @@ export function exportPlanCases(params: { keyword?: string; eventType?: string }
 
 // ------------------------------------------------------------------ 演练与培训
 
-export function listPlanDrills(params: { status?: string; planId?: number } = {}) {
+export interface PlanDrillQuery {
+  status?: string
+  planId?: number
+  drillType?: string
+  rectifyStatus?: string
+  startDate?: string
+  endDate?: string
+  keyword?: string
+}
+
+function drillQuery(params: PlanDrillQuery = {}) {
   const query = new URLSearchParams()
   if (params.status) query.set('status', params.status)
   if (params.planId) query.set('planId', String(params.planId))
-  return request.get<PlanDrill[]>(`/emgPlanDrill/list${qs(query)}`)
+  if (params.drillType) query.set('drillType', params.drillType)
+  if (params.rectifyStatus) query.set('rectifyStatus', params.rectifyStatus)
+  if (params.startDate) query.set('startDate', params.startDate)
+  if (params.endDate) query.set('endDate', params.endDate)
+  if (params.keyword) query.set('keyword', params.keyword)
+  return qs(query)
+}
+
+export function listPlanDrills(params: PlanDrillQuery = {}) {
+  return request.get<PlanDrill[]>(`/emgPlanDrill/list${drillQuery(params)}`)
+}
+
+export function exportPlanDrills(params: PlanDrillQuery = {}) {
+  return request.download(`/emgPlanDrill/export${drillQuery(params)}`)
+}
+
+export function getDrillStaffOptions() {
+  return request.get<DrillStaffOption[]>('/emgPlanDrill/staff-options')
 }
 
 export function addPlanDrill(data: PlanDrill) {
@@ -427,11 +478,16 @@ export function editPlanDrill(data: PlanDrill) {
   return request.put<number>('/emgPlanDrill', data)
 }
 
-export function finishPlanDrill(
-  id: number,
-  data: { actualDate?: string; result?: string; issues?: string },
-) {
+export function finishPlanDrill(id: number, data: DrillFinishPayload) {
   return request.post<void>(`/emgPlanDrill/${id}/finish`, data)
+}
+
+export function rectifyPlanDrill(id: number, data: DrillRectifyPayload) {
+  return request.post<void>(`/emgPlanDrill/${id}/rectify`, data)
+}
+
+export function revisePlanFromDrill(id: number) {
+  return request.post<number>(`/emgPlanDrill/${id}/revise-plan`)
 }
 
 export function cancelPlanDrill(id: number) {

@@ -448,12 +448,42 @@ export interface PlanCompareRow {
   diff: string
 }
 
+export interface PlanCompareResource {
+  planResources: string
+  planStaff: string
+  caseResources: string
+}
+
+export interface PlanCompareEffectiveness {
+  planStandards: string
+  caseDuration: string
+  caseSummary: string
+  caseEvaluation: string
+}
+
 export interface PlanCompareResult {
   event: PlanEvent
   plan?: PlanDoc | null
   cases: PlanCase[]
   case?: PlanCase | null
   rows: PlanCompareRow[]
+  resourceCompare?: PlanCompareResource
+  effectivenessCompare?: PlanCompareEffectiveness
+}
+
+export interface DirectCompareResult {
+  plan: PlanDoc
+  planCase: PlanCase
+  rows: PlanCompareRow[]
+  resourceCompare: PlanCompareResource
+  effectivenessCompare: PlanCompareEffectiveness
+}
+
+export interface ExecutionFeedbackPayload {
+  targetType: 'NODE' | 'TASK'
+  no: number
+  execStatus: 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
+  feedback?: string
 }
 
 export interface PlanCase {
@@ -475,6 +505,37 @@ export interface PlanCase {
   createTime?: string
 }
 
+export interface DrillStaffOption {
+  staffId: number
+  staffName: string
+  post?: string | null
+  teamName?: string | null
+}
+
+export interface DrillSimStep {
+  no?: number
+  name: string
+  owner?: string
+  duration?: string
+  status: 'PASS' | 'ISSUE' | 'SKIP'
+  actualMinutes?: number | null
+  note?: string
+}
+
+export interface DrillFinishPayload {
+  actualDate?: string
+  result?: string
+  issues?: string
+  simSteps?: DrillSimStep[]
+  needRectify?: boolean
+  rectifyOwner?: string
+  rectifyDueDate?: string
+}
+
+export interface DrillRectifyPayload {
+  rectifyNote: string
+}
+
 export interface PlanDrill {
   drillId?: number
   orgId?: number
@@ -483,13 +544,23 @@ export interface PlanDrill {
   planName?: string
   drillName: string
   drillType?: string
+  drillMode?: string
   plannedDate?: string
   actualDate?: string
   organizer?: string
   participants?: string
+  participantIds?: string | null
   status?: string
   result?: string
   issues?: string
+  rectifyStatus?: string
+  rectifyOwner?: string | null
+  rectifyDueDate?: string | null
+  rectifyNote?: string | null
+  revisedPlanId?: number | null
+  revisedPlanVersion?: string | null
+  revisedPlanName?: string | null
+  simSteps?: DrillSimStep[]
 }
 
 export interface PlanAttachment {

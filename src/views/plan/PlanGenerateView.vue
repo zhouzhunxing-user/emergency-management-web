@@ -25,11 +25,13 @@ import {
   planEventToCase,
   planEventToTemplate,
   pushPlanEvent,
+  recordExecutionFeedback,
 } from '@/api/plan'
 import { createMovesFromEvent } from '@/api/resource'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import { formatDateTime } from '@/utils/format'
+import { calcExecStats, execStatusLabel, execStatusTag } from '@/utils/planExecution'
 import { useAuthStore } from '@/stores/auth'
 import { useDictOptions } from '@/composables/useDictOptions'
 import { listExperts } from '@/api/resource'
@@ -252,6 +254,67 @@ const canRegenerate = computed(
     currentEvent.value?.status !== 'CANCELED',
 )
 
+const showExecProgress = computed(() =>
+  ['PUSHED', 'HANDLING', 'CLOSED'].includes(currentEvent.value?.status || ''),
+)
+const canFeedbackCurrent = computed(
+  () =>
+    canStartEvent.value &&
+    !!disposal.value &&
+    ['PUSHED', 'HANDLING'].includes(currentEvent.value?.status || ''),
+)
+const nodeExecStats = computed(() => calcExecStats(disposalNodes.value))
+const taskExecStats = computed(() => calcExecStats(disposalTasks.value))
+
+const feedbackDialogVisible = ref(false)
+const feedbackSaving = ref(false)
+const feedbackForm = reactive<{
+  targetType: 'NODE' | 'TASK'
+  no: number
+  targetName: string
+  execStatus: 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
+  feedback: string
+}>({
+  targetType: 'NODE',
+  no: 1,
+  targetName: '',
+  execStatus: 'DONE',
+  feedback: '',
+})
+
+function openFeedbackDialog(targetType: 'NODE' | 'TASK', row: PlanSnapshotRow) {
+  feedbackForm.targetType = targetType
+  feedbackForm.no = Number(row.no) || 1
+  feedbackForm.targetName = String(targetType === 'NODE' ? row.name || '' : row.task || '')
+  const cur = String(row.execStatus || 'PENDING')
+  feedbackForm.execStatus = (['PENDING', 'IN_PROGRESS', 'DONE', 'ABNORMAL'].includes(cur)
+    ? cur
+    : 'PENDING') as 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
+  feedbackForm.feedback = String(row.feedback || '')
+  feedbackDialogVisible.value = true
+}
+
+async function submitExecutionFeedback() {
+  const event = currentEvent.value
+  if (!event?.eventId || feedbackSaving.value) return
+  feedbackSaving.value = true
+  try {
+    await recordExecutionFeedback(event.eventId, {
+      targetType: feedbackForm.targetType,
+      no: feedbackForm.no,
+      execStatus: feedbackForm.execStatus,
+      feedback: feedbackForm.feedback.trim(),
+    })
+    ElMessage.success('执行反馈已记录')
+    feedbackDialogVisible.value = false
+    await selectEvent(event)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    feedbackSaving.value = false
+  }
+}
+
 onMounted(async () => {
   void loadDictOptions()
   await reloadAll()
@@ -285,6 +348,7 @@ watch(
     selectedCandidateKey.value = ''
     adjustNote.value = ''
     adjustDialogVisible.value = false
+    feedbackDialogVisible.value = false
     outcomeDialog.value = false
     levelDialogVisible.value = false
     registerVisible.value = false
@@ -1608,23 +1672,74 @@ async function sinkTemplate() {
               <el-descriptions-item label="编制人">{{ disposal.createdByName || '—' }}</el-descriptions-item>
             </el-descriptions>
 
+            <div v-if="showExecProgress && (disposalNodes.length || disposalTasks.length)" class="exec-progress-bar">
+              <div class="exec-progress-item">
+                <span class="muted">流程节点进度（{{ nodeExecStats.done }}/{{ nodeExecStats.total }}）</span>
+                <el-progress :percentage="nodeExecStats.percent" :stroke-width="8" style="width: 180px" />
+              </div>
+              <div class="exec-progress-item">
+                <span class="muted">处置任务进度（{{ taskExecStats.done }}/{{ taskExecStats.total }}）</span>
+                <el-progress :percentage="taskExecStats.percent" :stroke-width="8" style="width: 180px" />
+              </div>
+            </div>
+
             <div class="sub-head">流程节点</div>
             <el-table :data="disposalNodes" size="small" empty-text="暂无节点">
               <el-table-column prop="no" label="#" width="50" align="center" />
-              <el-table-column prop="name" label="节点" min-width="180" />
-              <el-table-column prop="duration" label="时限" width="120" />
-              <el-table-column prop="owner" label="责任岗位" width="150" />
-              <el-table-column prop="output" label="输出物" width="130" />
-              <el-table-column prop="standard" label="标准" min-width="200" show-overflow-tooltip />
+              <el-table-column prop="name" label="节点" min-width="160" />
+              <el-table-column prop="duration" label="时限" width="100" />
+              <el-table-column prop="owner" label="责任岗位" width="130" />
+              <el-table-column prop="output" label="输出物" width="120" />
+              <el-table-column prop="standard" label="标准" min-width="170" show-overflow-tooltip />
+              <el-table-column v-if="showExecProgress" label="执行状态" width="90" align="center">
+                <template #default="{ row }">
+                  <el-tag :type="execStatusTag(String(row.execStatus || 'PENDING'))" size="small">{{
+                    execStatusLabel(String(row.execStatus || 'PENDING'))
+                  }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="showExecProgress" label="执行反馈" min-width="190" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div>{{ row.feedback || '—' }}</div>
+                  <span v-if="row.updatedBy || row.updatedAt" class="muted">
+                    {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="canFeedbackCurrent" label="操作" width="90" align="center" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" @click="openFeedbackDialog('NODE', row)">反馈进度</el-button>
+                </template>
+              </el-table-column>
             </el-table>
 
             <div class="sub-head">任务</div>
             <el-table :data="disposalTasks" size="small" empty-text="暂无任务">
               <el-table-column prop="no" label="#" width="50" align="center" />
-              <el-table-column prop="task" label="任务" min-width="180" />
-              <el-table-column prop="owner" label="责任单位" width="150" />
-              <el-table-column prop="due" label="时限" width="120" />
-              <el-table-column prop="standard" label="标准" min-width="200" show-overflow-tooltip />
+              <el-table-column prop="task" label="任务" min-width="160" />
+              <el-table-column prop="owner" label="责任单位" width="130" />
+              <el-table-column prop="due" label="时限" width="100" />
+              <el-table-column prop="standard" label="标准" min-width="170" show-overflow-tooltip />
+              <el-table-column v-if="showExecProgress" label="执行状态" width="90" align="center">
+                <template #default="{ row }">
+                  <el-tag :type="execStatusTag(String(row.execStatus || 'PENDING'))" size="small">{{
+                    execStatusLabel(String(row.execStatus || 'PENDING'))
+                  }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="showExecProgress" label="执行反馈" min-width="190" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div>{{ row.feedback || '—' }}</div>
+                  <span v-if="row.updatedBy || row.updatedAt" class="muted">
+                    {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="canFeedbackCurrent" label="操作" width="90" align="center" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" @click="openFeedbackDialog('TASK', row)">反馈进度</el-button>
+                </template>
+              </el-table-column>
             </el-table>
 
             <div class="sub-head">人员</div>
@@ -2444,6 +2559,47 @@ async function sinkTemplate() {
       </template>
     </el-dialog>
 
+    <!-- 节点 / 任务执行反馈 -->
+    <el-dialog
+      v-model="feedbackDialogVisible"
+      :title="feedbackForm.targetType === 'NODE' ? '流程节点执行反馈' : '处置任务执行反馈'"
+      width="520px"
+    >
+      <el-descriptions :column="2" border size="small" style="margin-bottom: 12px">
+        <el-descriptions-item label="序号">#{{ feedbackForm.no }}</el-descriptions-item>
+        <el-descriptions-item label="类型">{{
+          feedbackForm.targetType === 'NODE' ? '流程节点' : '处置任务'
+        }}</el-descriptions-item>
+        <el-descriptions-item label="名称" :span="2">{{ feedbackForm.targetName }}</el-descriptions-item>
+      </el-descriptions>
+      <el-form label-position="top">
+        <el-form-item label="执行状态" required>
+          <el-select v-model="feedbackForm.execStatus" style="width: 100%">
+            <el-option label="待执行" value="PENDING" />
+            <el-option label="执行中" value="IN_PROGRESS" />
+            <el-option label="已完成" value="DONE" />
+            <el-option label="异常" value="ABNORMAL" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="执行反馈说明">
+          <el-input
+            v-model="feedbackForm.feedback"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+            placeholder="填写现场落实情况、耗时说明或异常原因"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="feedbackDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="feedbackSaving" @click="submitExecutionFeedback"
+          >提交反馈</el-button
+        >
+      </template>
+    </el-dialog>
+
     <el-dialog
       v-model="outcomeDialog"
       title="处置结果登记"
@@ -2672,6 +2828,29 @@ async function sinkTemplate() {
 </template>
 
 <style scoped>
+.exec-progress-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--r-card, 8px);
+  background: var(--el-fill-color-lighter);
+}
+
+.exec-progress-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exec-progress-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
 .shortfall-panel {
   margin: 10px 0;
   padding: 10px 12px;
