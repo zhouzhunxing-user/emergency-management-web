@@ -195,7 +195,7 @@ async function save() {
               v-for="camera in cameras"
               :key="camera.id"
               :value="camera.id"
-              :label="`${camera.name} · ${camera.pointName}${camera.videoSource === 'DEMO' ? '（演练）' : ''}`"
+              :label="`${camera.name} · ${camera.pointName}${camera.videoSource === 'DEMO' ? '（站内视频）' : ''}`"
             />
           </el-select>
         </el-form-item>

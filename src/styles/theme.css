@@ -148,15 +148,32 @@ body {
   background: #f6f8fb;
   font-weight: 600;
   font-size: 12.5px;
+  text-align: center;
+  vertical-align: middle;
 }
 
+/* 全站表头统一水平、垂直居中 */
 .el-table th.el-table__cell > .cell {
-  line-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .el-table td.el-table__cell {
   padding: 7px 0;
   font-size: 13px;
+  text-align: center;
+}
+
+/* 数据区对齐：默认居中；显式 align="right" 的数值列保持右对齐 */
+.el-table td.el-table__cell.is-center {
+  text-align: center;
+}
+
+.el-table td.el-table__cell.is-right {
+  text-align: right;
 }
 
 .el-table .cell {
@@ -1121,6 +1138,8 @@ body {
   color: var(--ink-3);
   font-size: 12.5px;
   font-weight: 600;
+  text-align: center;
+  vertical-align: middle;
 }
 
 .el-table td.el-table__cell {

@@ -408,7 +408,7 @@ function openPreview(camera: DutyPatrolCamera) {
 }
 
 function cameraState(camera: DutyPatrolCamera) {
-  if (camera.videoSource === 'DEMO') return camera.playbackPath ? '样片可预览' : '样片离线'
+  if (camera.videoSource === 'DEMO') return camera.playbackPath ? '可预览' : '离线'
   return { ONLINE: '已连接', OFFLINE: '离线', UNKNOWN: '状态未同步' }[camera.connectionStatus]
 }
 
@@ -952,9 +952,9 @@ async function removeTask(task: DutyPatrolTask) {
     <AppWorkspaceCard v-if="sourceView === 'cameras'" :padded="false">
       <template #toolbar>
         <span class="card-title">视频点位目录</span>
-        <small class="muted">演示视频源，外部视频监控服务尚未接入</small>
         <el-button
           v-if="canManagePoints && !authStore.includeChildren"
+          class="toolbar-right"
           type="primary"
           size="small"
           :icon="Plus"
@@ -978,14 +978,19 @@ async function removeTask(task: DutyPatrolTask) {
         <el-table-column label="来源 / 状态" min-width="170">
           <template #default="{ row }"
             ><el-tag :type="row.videoSource === 'DEMO' ? 'info' : 'success'" effect="light">{{
-              row.videoSource === 'DEMO' ? '演练' : '外部接入'
+              row.videoSource === 'DEMO' ? '站内视频' : '外部接入'
             }}</el-tag
             >&nbsp;{{ cameraState(row) }}</template
           >
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.playbackPath" link type="primary" @click="openPreview(row)"
+            <el-button
+              link
+              type="primary"
+              :disabled="!row.playbackPath"
+              :title="row.playbackPath ? undefined : '该点位暂无播放地址'"
+              @click="openPreview(row)"
               >预览</el-button
             >
             <el-button v-if="canCreate" link type="primary" @click="openCreate(row)"
@@ -1213,7 +1218,7 @@ async function removeTask(task: DutyPatrolTask) {
       width="min(720px, 94vw)"
       destroy-on-close
     >
-      <p v-if="previewCamera?.videoSource === 'DEMO'" class="muted">本地演练样片 · 非实时画面</p>
+      <p v-if="previewCamera?.videoSource === 'DEMO'" class="muted">站内视频 · 非实时画面</p>
       <video
         v-if="previewCamera?.playbackPath"
         class="patrol-video"
@@ -1222,6 +1227,7 @@ async function removeTask(task: DutyPatrolTask) {
         playsinline
         preload="metadata"
       />
+      <el-alert v-else title="该点位暂无播放地址" type="warning" :closable="false" />
     </el-dialog>
 
     <el-dialog
@@ -1262,7 +1268,7 @@ async function removeTask(task: DutyPatrolTask) {
                     v-if="detailTask.cameraCode && detailTask.videoSource === 'DEMO'"
                     type="info"
                     size="small"
-                    >演练 · 非实时画面</el-tag
+                    >站内视频 · 非实时画面</el-tag
                   >
                 </div>
                 <div v-if="detailTask.cameraCode" class="quality-control">
@@ -1663,7 +1669,7 @@ async function removeTask(task: DutyPatrolTask) {
         <div class="form-grid">
           <el-form-item label="视频来源">
             <el-select v-model="cameraForm.videoSource" class="full-width">
-              <el-option label="演练样片" value="DEMO" />
+              <el-option label="站内视频" value="DEMO" />
               <el-option label="外部接入" value="EXTERNAL" />
             </el-select>
           </el-form-item>
@@ -2108,6 +2114,10 @@ async function removeTask(task: DutyPatrolTask) {
   color: var(--ink);
   font-size: 15px;
   font-weight: 600;
+}
+
+.toolbar-right {
+  margin-left: auto;
 }
 
 .table-body {
