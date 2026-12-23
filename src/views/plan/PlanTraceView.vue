@@ -79,9 +79,9 @@ const emptyDescription = computed(() => {
   return scopeSummary.value?.includeChildren ? '含下级范围内暂无事件' : '本级暂无事件'
 })
 
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_event_type'])
+const { dictOptions, loadDictOptions } = useDictOptions(['emg_event_type', 'emg_event_level'])
 const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
-const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
+const LEVELS = computed(() => (dictOptions.emg_event_level || []).map((item) => item.value))
 const TRACE_STATUSES = ['PUSHED', 'HANDLING', 'CLOSED']
 const EVENT_STATUS: Record<string, string> = {
   PENDING: '待生成',

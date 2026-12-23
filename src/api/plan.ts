@@ -83,11 +83,13 @@ export function deletePlanRefDoc(id: number) {
 export function listPlanTemplates(params: {
   keyword?: string
   eventType?: string
+  category?: string
   status?: string
 } = {}) {
   const query = new URLSearchParams()
   if (params.keyword) query.set('keyword', params.keyword)
   if (params.eventType) query.set('eventType', params.eventType)
+  if (params.category) query.set('category', params.category)
   if (params.status) query.set('status', params.status)
   return request.get<PlanTemplate[]>(`/emgPlanTemplate/list${qs(query)}`)
 }

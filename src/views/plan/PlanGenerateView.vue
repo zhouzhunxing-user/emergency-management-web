@@ -57,8 +57,15 @@ import {
 const authStore = useAuthStore()
 const route = useRoute()
 const router = useRouter()
-/** 流程节点责任岗位与事件类别候选：统一取系统字典 */
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post', 'emg_event_type'])
+/** 流程节点责任岗位、事件类别与预案业务字典候选：统一取系统字典 */
+const { dictOptions, loadDictOptions } = useDictOptions([
+  'emg_rescue_post',
+  'emg_event_type',
+  'emg_event_level',
+  'emg_impact_degree',
+  'emg_impact_scope',
+  'emg_road_direction',
+])
 /** 标准区域与路线候选：一张图区域坐标跨模块复用 */
 const { regions: visualRegions, regionOptions, roadOptions } = useVisualRegions()
 const eventCoordPickerVisible = ref(false)
@@ -68,10 +75,10 @@ const matchesLoading = ref(false)
 const submitting = ref(false)
 
 const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
-const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
-const IMPACTS = ['严重', '较严重', '一般']
-const SCOPES = ['全公司', '路段级', '区域级', '点位级']
-const DIRECTIONS = ['双向', '北京方向', '石家庄方向', '上行', '下行', '出入口', '单幅']
+const LEVELS = computed(() => (dictOptions.emg_event_level || []).map((item) => item.value))
+const IMPACTS = computed(() => (dictOptions.emg_impact_degree || []).map((item) => item.value))
+const SCOPES = computed(() => (dictOptions.emg_impact_scope || []).map((item) => item.value))
+const DIRECTIONS = computed(() => (dictOptions.emg_road_direction || []).map((item) => item.value))
 const EVENT_STATUS: Record<string, string> = {
   PENDING: '待生成方案',
   GENERATED: '已生成初稿',
@@ -1524,8 +1531,7 @@ async function sinkTemplate() {
               <el-table-column label="来源" width="115" align="center">
                 <template #default="{ row }">
                   <el-tag v-if="row.sourceType === 'PLAN'" type="success" size="small">已发布预案</el-tag>
-                  <el-tag v-else-if="row.shared" type="primary" size="small">上级共享模板</el-tag>
-                  <el-tag v-else type="info" size="small">本级模板</el-tag>
+                  <el-tag v-else type="info" size="small">本机构模板</el-tag>
                 </template>
               </el-table-column>
               <el-table-column label="预案 / 模板名称" min-width="230">

@@ -33,7 +33,15 @@ import { useVisualRegions } from '@/composables/useVisualRegions'
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post', 'emg_event_type'])
+const { dictOptions, loadDictOptions } = useDictOptions([
+  'emg_rescue_post',
+  'emg_event_type',
+  'emg_plan_category',
+  'emg_event_level',
+  'emg_impact_degree',
+  'emg_impact_scope',
+  'emg_road_direction',
+])
 /** 标准区域与路线候选：适用条件统一从一张图区域坐标选择 */
 const { regionOptions, roadOptions } = useVisualRegions()
 
@@ -43,11 +51,11 @@ const mode = ref<'wizard' | 'template' | 'batch'>('wizard')
 const step = ref(0)
 
 const EVENT_TYPES = computed(() => (dictOptions.emg_event_type || []).map((item) => item.value))
-const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
-const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
-const IMPACTS = ['严重', '较严重', '一般']
-const SCOPES = ['全公司', '路段级', '区域级', '点位级']
-const DIRECTIONS = ['双向', '北京方向', '石家庄方向', '上行', '下行', '出入口', '单幅']
+const CATEGORIES = computed(() => (dictOptions.emg_plan_category || []).map((item) => item.value))
+const LEVELS = computed(() => (dictOptions.emg_event_level || []).map((item) => item.value))
+const IMPACTS = computed(() => (dictOptions.emg_impact_degree || []).map((item) => item.value))
+const SCOPES = computed(() => (dictOptions.emg_impact_scope || []).map((item) => item.value))
+const DIRECTIONS = computed(() => (dictOptions.emg_road_direction || []).map((item) => item.value))
 const STATUS_MAP: Record<string, string> = {
   DRAFT: '草稿',
   PENDING: '待审核',
@@ -340,6 +348,26 @@ async function loadTemplates() {
 
 function reloadTemplates() {
   void loadTemplates()
+}
+
+/** 仅本机构已取得有效使用授权的模板可用于编制与批量生成 */
+const authorizedTemplates = computed(() => templates.value.filter((item) => item.canUse === true))
+const canViewTemplateList = computed(() => can('plan:template:list'))
+const TEMPLATE_UNAVAILABLE_LABEL: Record<string, string> = {
+  NONE: '未申请授权',
+  PENDING: '审批中',
+  EXPIRED: '授权已过期',
+  REJECTED: '已退回',
+}
+
+function templateStatusText(item: PlanTemplate) {
+  if (item.canUse) return ''
+  return TEMPLATE_UNAVAILABLE_LABEL[item.applyStatus || 'NONE'] || '未申请授权'
+}
+
+function templateOptionLabel(item: PlanTemplate) {
+  const status = templateStatusText(item)
+  return `${item.templateName}（${item.eventType}${status ? ` · ${status}` : ''}）`
 }
 
 // ------------------------------------------------------------------ 编辑表格
@@ -1197,6 +1225,23 @@ const summaryRows = computed(() => [
             show-icon
             title="选择已发布模板并填写适用路段、方向与区域，系统将带入模板流程、任务、物资与人员规则生成初稿。"
           />
+          <el-alert
+            v-if="!templateLoading && authorizedTemplates.length === 0"
+            type="warning"
+            :closable="false"
+            show-icon
+            class="no-auth-alert"
+            title="当前暂无有效授权的预案模板，请先前往「预案模板」提交使用申请并等待审批通过"
+          >
+            <el-button
+              v-if="canViewTemplateList"
+              size="small"
+              type="primary"
+              plain
+              @click="router.push('/plan/templates')"
+              >前往预案模板</el-button
+            >
+          </el-alert>
           <el-form label-position="top" class="panel-form">
             <el-row :gutter="12">
               <el-col :span="12">
@@ -1205,14 +1250,15 @@ const summaryRows = computed(() => [
                     v-model="templateForm.templateId"
                     filterable
                     :loading="templateLoading"
-                    placeholder="选择已发布模板"
+                    placeholder="选择已发布且已授权的模板"
                     style="width: 100%"
                   >
                     <el-option
                       v-for="item in templates"
                       :key="item.templateId"
-                      :label="`${item.templateName}（${item.eventType}${item.shared ? ' · 上级共享' : ''}）`"
+                      :label="templateOptionLabel(item)"
                       :value="item.templateId"
+                      :disabled="!item.canUse"
                     />
                   </el-select>
                 </el-form-item>
@@ -1267,6 +1313,23 @@ const summaryRows = computed(() => [
             show-icon
             title="按路段与方向组合批量生成草稿，已存在的同名同路段同方向预案会自动跳过。"
           />
+          <el-alert
+            v-if="!templateLoading && authorizedTemplates.length === 0"
+            type="warning"
+            :closable="false"
+            show-icon
+            class="no-auth-alert"
+            title="当前暂无有效授权的预案模板，请先前往「预案模板」提交使用申请并等待审批通过"
+          >
+            <el-button
+              v-if="canViewTemplateList"
+              size="small"
+              type="primary"
+              plain
+              @click="router.push('/plan/templates')"
+              >前往预案模板</el-button
+            >
+          </el-alert>
           <el-form label-position="top" class="panel-form">
             <el-row :gutter="12">
               <el-col :span="12">
@@ -1275,14 +1338,15 @@ const summaryRows = computed(() => [
                     v-model="batchForm.templateId"
                     filterable
                     :loading="templateLoading"
-                    placeholder="选择已发布模板"
+                    placeholder="选择已发布且已授权的模板"
                     style="width: 100%"
                   >
                     <el-option
                       v-for="item in templates"
                       :key="item.templateId"
-                      :label="`${item.templateName}（${item.eventType}${item.shared ? ' · 上级共享' : ''}）`"
+                      :label="templateOptionLabel(item)"
                       :value="item.templateId"
+                      :disabled="!item.canUse"
                     />
                   </el-select>
                 </el-form-item>
@@ -1383,6 +1447,9 @@ const summaryRows = computed(() => [
 }
 .mode-switch {
   margin-bottom: 16px;
+}
+.no-auth-alert {
+  margin-bottom: 12px;
 }
 .wizard-steps {
   margin-bottom: 20px;

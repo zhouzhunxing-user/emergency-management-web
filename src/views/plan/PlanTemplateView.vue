@@ -63,7 +63,15 @@ import { materialOptionLabel } from '@/utils/share'
 import { useVisualRegions } from '@/composables/useVisualRegions'
 
 const authStore = useAuthStore()
-const { dictOptions, loadDictOptions } = useDictOptions(['emg_rescue_post', 'emg_event_type'])
+const { dictOptions, loadDictOptions } = useDictOptions([
+  'emg_rescue_post',
+  'emg_event_type',
+  'emg_plan_category',
+  'emg_event_level',
+  'emg_impact_degree',
+  'emg_impact_scope',
+  'emg_road_direction',
+])
 /** 标准区域与路线候选：适用条件统一从一张图区域坐标选择 */
 const { regionOptions, roadOptions } = useVisualRegions()
 const route = useRoute()
@@ -72,26 +80,24 @@ const loading = ref(false)
 const submitting = ref(false)
 
 const EVENT_TYPES = computed(() => dictOptions.emg_event_type.map((item) => item.value))
-const CATEGORIES = ['总体预案', '专项预案', '现场处置方案']
-const LEVELS = ['Ⅰ级', 'Ⅱ级', 'Ⅲ级', 'Ⅳ级']
-const IMPACTS = ['严重', '较严重', '一般']
-const SCOPES = ['全公司', '路段级', '区域级', '点位级']
-const DIRECTIONS = ['双向', '北京方向', '石家庄方向', '上行', '下行', '出入口', '单幅']
+const CATEGORIES = computed(() => (dictOptions.emg_plan_category || []).map((item) => item.value))
+const LEVELS = computed(() => (dictOptions.emg_event_level || []).map((item) => item.value))
+const IMPACTS = computed(() => (dictOptions.emg_impact_degree || []).map((item) => item.value))
+const SCOPES = computed(() => (dictOptions.emg_impact_scope || []).map((item) => item.value))
+const DIRECTIONS = computed(() => (dictOptions.emg_road_direction || []).map((item) => item.value))
 const STATUS_MAP: Record<string, string> = {
   DRAFT: '草稿',
   PUBLISHED: '已发布',
   DISABLED: '已停用',
 }
-const SHARE_SCOPE_MAP: Record<string, string> = {
-  LOCAL: '仅本级',
-  DESCENDANTS: '向下级共享',
-  ALL: '全平台共享',
+/** 模板使用授权状态：与后端 applyStatus 枚举保持一致 */
+const AUTH_STATUS_MAP: Record<string, string> = {
+  APPROVED: '已授权',
+  PENDING: '审批中',
+  EXPIRED: '授权已过期',
+  REJECTED: '已退回',
+  NONE: '未申请',
 }
-const SHARE_SCOPE_OPTIONS = [
-  { label: '仅本机构使用', value: 'LOCAL' },
-  { label: '向下级单位共享', value: 'DESCENDANTS' },
-  { label: '全平台共享', value: 'ALL' },
-]
 const LOG_ACTIONS: Record<string, string> = {
   CREATE: '新增',
   UPDATE: '修改',
@@ -153,6 +159,7 @@ function composeFromTemplate(row: { templateId?: number }) {
 }
 
 const keyword = ref('')
+const category = ref('')
 const eventType = ref('')
 const status = ref('')
 const templates = ref<PlanTemplate[]>([])
@@ -179,7 +186,6 @@ interface TemplateForm {
   region: string
   envFactors: string
   keywords: string
-  shareScope: string
   version: string
   description: string
   nodes: PlanNode[]
@@ -203,7 +209,6 @@ function createForm(): TemplateForm {
     region: '',
     envFactors: '',
     keywords: '',
-    shareScope: 'LOCAL',
     version: 'V1.0',
     description: '',
     nodes: [{ name: '' }],
@@ -218,6 +223,18 @@ const form = ref<TemplateForm>(createForm())
 const dialogVisible = ref(false)
 const editingPublished = ref(false)
 const activeTab = ref('base')
+/** 默认地域与环境参数折叠区：编辑已有模板且任一项非空时默认展开，否则收起 */
+const envCollapse = ref<string[]>([])
+
+function hasDefaultEnvParams(detail: PlanTemplate) {
+  return Boolean(
+    detail.roads?.trim() ||
+      detail.region?.trim() ||
+      detail.direction?.trim() ||
+      detail.envFactors?.trim() ||
+      detail.description?.trim(),
+  )
+}
 
 const viewVisible = ref(false)
 const viewRow = ref<PlanTemplate>()
@@ -314,6 +331,7 @@ function today() {
 
 function resetFilters() {
   keyword.value = ''
+  category.value = ''
   eventType.value = ''
   status.value = ''
   templatePage.value = 1
@@ -331,6 +349,7 @@ async function loadTemplates() {
   try {
     templates.value = await listPlanTemplates({
       keyword: keyword.value.trim(),
+      category: category.value,
       eventType: eventType.value,
       status: status.value,
     })
@@ -370,12 +389,25 @@ function statusLabel(value: string | undefined) {
   return STATUS_MAP[value || ''] || value || '—'
 }
 
-function shareScopeLabel(value: string | undefined) {
-  return SHARE_SCOPE_MAP[value || 'LOCAL'] || '仅本级'
+/** 模板使用授权状态文案：已发布模板展示授权标签，草稿/停用展示 — */
+function authStatusLabel(row: PlanTemplate) {
+  const value = row.applyStatus || 'NONE'
+  if (value === 'APPROVED') {
+    return row.applyValidUntil ? `已授权（至 ${row.applyValidUntil}）` : '已授权'
+  }
+  return AUTH_STATUS_MAP[value] || value
+}
+
+function authStatusTag(row: PlanTemplate) {
+  const value = row.applyStatus || 'NONE'
+  if (value === 'APPROVED') return 'success'
+  if (value === 'PENDING') return 'warning'
+  if (value === 'EXPIRED' || value === 'REJECTED') return 'danger'
+  return 'info'
 }
 
 function isLocalRow(row: PlanTemplate) {
-  return !row.shared && row.orgId === authStore.userInfo?.currentOrgId
+  return row.orgId === authStore.userInfo?.currentOrgId
 }
 
 function dataSourceLabel(source?: string) {
@@ -426,6 +458,7 @@ async function openTemplate(row?: PlanTemplate) {
     }
     form.value = createForm()
     editingPublished.value = false
+    envCollapse.value = []
   }
   activeTab.value = 'base'
   dialogVisible.value = true
@@ -446,7 +479,6 @@ function fillForm(detail: PlanTemplate) {
     region: detail.region || '',
     envFactors: detail.envFactors || '',
     keywords: detail.keywords || '',
-    shareScope: detail.shareScope || 'LOCAL',
     version: detail.version || 'V1.0',
     description: detail.description || '',
     nodes: detail.nodes?.length ? detail.nodes.map((item) => ({ ...item })) : [{ name: '' }],
@@ -455,6 +487,7 @@ function fillForm(detail: PlanTemplate) {
     staff: detail.staff?.length ? detail.staff.map((item) => ({ ...item })) : [],
     variables: detail.variables?.length ? detail.variables.map((item) => ({ ...item })) : [],
   }
+  envCollapse.value = hasDefaultEnvParams(detail) ? ['env'] : []
 }
 
 function addNode() {
@@ -544,7 +577,6 @@ async function submitTemplate(publishNow = false) {
     region: form.value.region.trim() || undefined,
     envFactors: form.value.envFactors.trim() || undefined,
     keywords: form.value.keywords.trim() || undefined,
-    shareScope: form.value.shareScope || 'LOCAL',
     version: form.value.version || undefined,
     description: form.value.description.trim() || undefined,
     nodes,
@@ -879,7 +911,7 @@ async function submitApply() {
     applyDialogVisible.value = false
     activeViewTab.value = 'apply'
     void refreshApprovalTodoCount()
-    await Promise.all([loadApplies(), loadApplyStats()])
+    await Promise.all([loadApplies(), loadApplyStats(), loadTemplates()])
   } catch {
     /* request 层提示 */
   } finally {
@@ -912,7 +944,7 @@ async function onApplyApprovalChanged() {
   }
   await applyHistoryRef.value?.refresh()
   void refreshApprovalTodoCount()
-  await Promise.all([loadApplies(), loadApplyStats()])
+  await Promise.all([loadApplies(), loadApplyStats(), loadTemplates()])
 }
 
 async function doWithdrawApply(row: PlanTemplateApply) {
@@ -928,7 +960,7 @@ async function doWithdrawApply(row: PlanTemplateApply) {
     await withdrawPlanTemplateApply(row.applyId)
     ElMessage.success('申请已撤回')
     void refreshApprovalTodoCount()
-    await Promise.all([loadApplies(), loadApplyStats()])
+    await Promise.all([loadApplies(), loadApplyStats(), loadTemplates()])
   } catch {
     /* request 层提示 */
   }
@@ -954,7 +986,7 @@ async function submitValidityUpdate() {
     })
     ElMessage.success('有效期已更新')
     validityDialogVisible.value = false
-    await Promise.all([loadApplies(), loadApplyStats()])
+    await Promise.all([loadApplies(), loadApplyStats(), loadTemplates()])
     if (applyDetailVisible.value && applyDetail.value?.applyId === validityTarget.value.applyId) {
       await openApplyDetailById(validityTarget.value.applyId)
     }
@@ -1244,6 +1276,9 @@ defineExpose({ RULE_TYPE_OPTIONS })
           style="width: 240px"
           @keyup.enter="searchTemplates"
         />
+        <el-select v-model="category" placeholder="模板类型" clearable style="width: 140px">
+          <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
+        </el-select>
         <el-select v-model="eventType" placeholder="事件类别" clearable style="width: 150px">
           <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
         </el-select>
@@ -1289,15 +1324,12 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </template>
         </el-table-column>
         <el-table-column prop="version" label="版本" width="80" />
-        <el-table-column label="共享范围" width="110" align="center">
+        <el-table-column label="使用授权" width="160" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.shared" type="primary" size="small">上级共享</el-tag>
-            <el-tag
-              v-else
-              :type="row.shareScope && row.shareScope !== 'LOCAL' ? 'success' : 'info'"
-              size="small"
-              >{{ shareScopeLabel(row.shareScope) }}</el-tag
-            >
+            <el-tag v-if="row.status === 'PUBLISHED'" :type="authStatusTag(row)" size="small">{{
+              authStatusLabel(row)
+            }}</el-tag>
+            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column label="数据来源" width="90" align="center">
@@ -1317,15 +1349,38 @@ defineExpose({ RULE_TYPE_OPTIONS })
         <el-table-column label="更新时间" width="165">
           <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openView(row)">查看</el-button>
             <el-button
-              v-if="canCompose && row.status === 'PUBLISHED'"
+              v-if="
+                canCompose && isLocalRow(row) && row.status === 'PUBLISHED' && row.canUse === true
+              "
               link
               type="primary"
               @click="composeFromTemplate(row)"
               >用此模板编制</el-button
+            >
+            <el-button
+              v-else-if="
+                isLocalRow(row) &&
+                row.status === 'PUBLISHED' &&
+                !row.canUse &&
+                row.applyStatus === 'PENDING'
+              "
+              link
+              type="warning"
+              @click="row.applyId && openApplyDetailById(row.applyId)"
+              >查看审批</el-button
+            >
+            <el-button
+              v-else-if="
+                isLocalRow(row) && row.status === 'PUBLISHED' && !row.canUse && canApply
+              "
+              link
+              type="primary"
+              @click="openApplyDialog(row)"
+              >{{ row.applyStatus === 'EXPIRED' ? '重新申请' : '申请使用' }}</el-button
             >
             <el-button v-if="canEdit && isLocalRow(row)" link type="primary" @click="openTemplate(row)"
               >编辑</el-button
@@ -1335,11 +1390,6 @@ defineExpose({ RULE_TYPE_OPTIONS })
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="openValidate(row)">合规校验</el-dropdown-item>
-                  <el-dropdown-item
-                    v-if="canApply && row.status === 'PUBLISHED'"
-                    @click="openApplyDialog(row)"
-                    >申请使用</el-dropdown-item
-                  >
                   <el-dropdown-item
                     v-if="(canGovern || canEdit || canPublish) && isLocalRow(row)"
                     @click="doBackupTemplate(row)"
@@ -1735,75 +1785,11 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   </el-select>
                 </el-form-item>
               </el-col>
-              <el-col :span="8">
+              <el-col :span="12">
                 <el-form-item label="影响范围">
                   <el-select v-model="form.impactScope" clearable style="width: 100%">
                     <el-option v-for="item in SCOPES" :key="item" :label="item" :value="item" />
                   </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="6">
-                <el-form-item label="方向">
-                  <el-select v-model="form.direction" clearable filterable allow-create style="width: 100%">
-                    <el-option v-for="item in DIRECTIONS" :key="item" :label="item" :value="item" />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="6">
-                <el-form-item label="共享范围">
-                  <el-select v-model="form.shareScope" style="width: 100%">
-                    <el-option
-                      v-for="item in SHARE_SCOPE_OPTIONS"
-                      :key="item.value"
-                      :label="item.label"
-                      :value="item.value"
-                    />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="4">
-                <el-form-item label="版本">
-                  <el-input :model-value="form.version" readonly />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="适用路段">
-                  <el-select
-                    v-model="form.roads"
-                    filterable
-                    clearable
-                    allow-create
-                    default-first-option
-                    placeholder="选择或录入适用路段"
-                    style="width: 100%"
-                  >
-                    <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="管辖区域">
-                  <el-select
-                    v-model="form.region"
-                    filterable
-                    clearable
-                    allow-create
-                    default-first-option
-                    placeholder="选择或录入区域"
-                    style="width: 100%"
-                  >
-                    <el-option
-                      v-for="item in regionOptions"
-                      :key="item.regionId"
-                      :label="item.regionName"
-                      :value="item.regionName"
-                    />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="环境因素（逗号分隔）">
-                  <el-input v-model="form.envFactors" placeholder="如 大雾,冰雪,暴雨,大风" />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
@@ -1811,12 +1797,65 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="form.keywords" placeholder="如 雾,能见度,保畅,管制" />
                 </el-form-item>
               </el-col>
-              <el-col :span="24">
-                <el-form-item label="说明">
-                  <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" />
-                </el-form-item>
-              </el-col>
             </el-row>
+            <el-collapse v-model="envCollapse" class="env-collapse">
+              <el-collapse-item name="env" title="默认地域与环境参数（选填，通用模板可留空）">
+                <el-row :gutter="12">
+                  <el-col :span="12">
+                    <el-form-item label="适用路段">
+                      <el-select
+                        v-model="form.roads"
+                        filterable
+                        clearable
+                        allow-create
+                        default-first-option
+                        placeholder="选择或录入适用路段"
+                        style="width: 100%"
+                      >
+                        <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :span="12">
+                    <el-form-item label="管辖区域">
+                      <el-select
+                        v-model="form.region"
+                        filterable
+                        clearable
+                        allow-create
+                        default-first-option
+                        placeholder="选择或录入区域"
+                        style="width: 100%"
+                      >
+                        <el-option
+                          v-for="item in regionOptions"
+                          :key="item.regionId"
+                          :label="item.regionName"
+                          :value="item.regionName"
+                        />
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :span="12">
+                    <el-form-item label="行车方向">
+                      <el-select v-model="form.direction" clearable filterable style="width: 100%">
+                        <el-option v-for="item in DIRECTIONS" :key="item" :label="item" :value="item" />
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :span="12">
+                    <el-form-item label="环境因素（逗号分隔）">
+                      <el-input v-model="form.envFactors" placeholder="如 大雾,冰雪,暴雨,大风" />
+                    </el-form-item>
+                  </el-col>
+                  <el-col :span="24">
+                    <el-form-item label="说明">
+                      <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" />
+                    </el-form-item>
+                  </el-col>
+                </el-row>
+              </el-collapse-item>
+            </el-collapse>
           </el-tab-pane>
 
           <el-tab-pane label="处置流程" name="nodes">
@@ -2163,9 +2202,12 @@ defineExpose({ RULE_TYPE_OPTIONS })
             <el-descriptions-item label="关键字">{{ viewRow.keywords || '—' }}</el-descriptions-item>
             <el-descriptions-item label="版本">{{ viewRow.version || '—' }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ statusLabel(viewRow.status) }}</el-descriptions-item>
-            <el-descriptions-item label="共享范围">{{
-              viewRow.shared ? `上级共享（${viewRow.orgName || '上级单位'}）` : shareScopeLabel(viewRow.shareScope)
-            }}</el-descriptions-item>
+            <el-descriptions-item label="使用授权状态">
+              <el-tag v-if="viewRow.status === 'PUBLISHED'" :type="authStatusTag(viewRow)" size="small">{{
+                authStatusLabel(viewRow)
+              }}</el-tag>
+              <span v-else>—</span>
+            </el-descriptions-item>
             <el-descriptions-item label="使用次数">{{ viewRow.usageCount ?? 0 }}</el-descriptions-item>
             <el-descriptions-item label="维护人">{{ viewRow.ownerName || '—' }}</el-descriptions-item>
           </el-descriptions>
@@ -2640,5 +2682,8 @@ defineExpose({ RULE_TYPE_OPTIONS })
   flex-direction: column;
   gap: 12px;
   margin-top: 16px;
+}
+.env-collapse {
+  margin-top: 4px;
 }
 </style>

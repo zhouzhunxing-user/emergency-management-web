@@ -1,15 +1,19 @@
-/** 全站统一的应急事件类别字典 */
+/** 全站统一的应急事件类别字典（与 emg_event_type 字典 15 项一致，4 类预置模板对应类别排最前 4 位） */
 export const PLAN_EVENT_TYPES = [
-  '交通事故',
   '恶劣天气',
-  '交通拥堵',
+  '交通事故',
   '施工养护',
-  '隧道事故',
-  '桥梁事故',
+  '大型活动',
   '水毁灾害',
   '危险货物运输',
+  '隧道事故',
+  '桥梁事故',
+  '重点物资运输',
+  '枢纽人员疏散',
+  '公共卫生事件',
+  '社会安全事件',
+  '交通拥堵',
   '设施故障',
-  '综合',
   '其他',
 ] as const
 
@@ -160,8 +164,14 @@ export interface PlanTemplate {
   keywords?: string
   version?: string
   status?: string
-  shareScope?: string
-  shared?: boolean
+  /** 使用授权状态：NONE / PENDING / APPROVED / EXPIRED / REJECTED */
+  applyStatus?: string
+  /** 使用授权有效期（仅 APPROVED / EXPIRED 时有值） */
+  applyValidUntil?: string | null
+  /** 关联的模板使用申请ID */
+  applyId?: number | null
+  /** 当前机构是否可直接使用该模板编制预案 */
+  canUse?: boolean
   dataSource?: string
   effectiveDate?: string
   usageCount?: number
