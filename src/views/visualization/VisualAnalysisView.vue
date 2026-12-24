@@ -11,7 +11,6 @@ import { ElMessage } from 'element-plus'
 import { analyzeVisual } from '@/api/visualization'
 import {
   changeText,
-  changeTone,
   endOfDay,
   formatDate,
   formatMoney,
@@ -197,6 +196,13 @@ const trendNote = computed(() =>
 
 onMounted(() => void load())
 
+function shiftOneYearAgo(dateText: string) {
+  const [y, m, d] = dateText.split('-').map(Number)
+  const targetYear = y - 1
+  const maxDay = new Date(targetYear, m, 0).getDate()
+  return new Date(targetYear, m - 1, Math.min(d, maxDay))
+}
+
 function request(): AnalysisRequest | null {
   if (!period.value || period.value.length !== 2) {
     // 清空日期时直接阻断，避免 undefined 拼接出 Invalid Date 导致请求 400
@@ -209,10 +215,8 @@ function request(): AnalysisRequest | null {
   let baselineFrom: string
   let baselineTo: string
   if (baselineMode.value === 'YEAR_AGO') {
-    const from = new Date(`${fromText}T00:00:00`)
-    const to = new Date(`${toText}T00:00:00`)
-    from.setFullYear(from.getFullYear() - 1)
-    to.setFullYear(to.getFullYear() - 1)
+    const from = shiftOneYearAgo(fromText)
+    const to = shiftOneYearAgo(toText)
     baselineFrom = startOfDay(from)
     baselineTo = endOfDay(to)
   } else {
@@ -262,7 +266,6 @@ function exportAnalysis() {
     return
   }
   const rows: unknown[][] = []
-  rows.push(['对比指标', '本期', '基准期', '差值', '变化率', '新增'])
   result.value.metrics.forEach((item) =>
     rows.push([
       item.label,
@@ -274,16 +277,22 @@ function exportAnalysis() {
     ]),
   )
   rows.push([])
-  rows.push(['趋势期间', '实际值', '预测值', '回归趋势值'])
+  rows.push(['趋势期间', '实际值', '预测值', '回归趋势值', '', ''])
   result.value.trend.forEach((point) =>
     rows.push([
       point.period,
       point.actual ?? '',
       point.forecast ?? '',
       point.regression ?? '',
+      '',
+      '',
     ]),
   )
-  exportCsvFile(['分析导出'], rows, `数据分析-${formatDate(new Date())}.csv`)
+  exportCsvFile(
+    ['对比指标', '本期', '基准期', '差值', '变化率', '新增'],
+    rows,
+    `数据分析-${formatDate(new Date())}.csv`,
+  )
 }
 </script>
 
@@ -418,30 +427,6 @@ function exportAnalysis() {
         <li v-for="(item, index) in result.conclusions" :key="index">{{ item }}</li>
       </ol>
       <el-empty v-else description="当前数据不足以生成结论" :image-size="60" />
-    </div>
-
-    <div v-if="result" class="page-card">
-      <div class="section-head">
-        <span>指标对比明细</span>
-        <span class="muted">本期与基准期的数值、差值与变化率</span>
-      </div>
-      <el-table :data="result.metrics" size="small">
-        <el-table-column prop="label" label="指标" min-width="140" />
-        <el-table-column label="本期" width="130" align="right">
-          <template #default="{ row }">{{ metricValue(row.currentValue, row.unit) }}</template>
-        </el-table-column>
-        <el-table-column label="基准期" width="130" align="right">
-          <template #default="{ row }">{{ metricValue(row.baselineValue, row.unit) }}</template>
-        </el-table-column>
-        <el-table-column label="差值" width="110" align="right">
-          <template #default="{ row }">{{ diffValue(row.diff) }}</template>
-        </el-table-column>
-        <el-table-column label="变化率" width="110" align="right">
-          <template #default="{ row }">
-            <el-tag size="small" :type="changeTone(row.changeRate)">{{ changeText(row) }}</el-tag>
-          </template>
-        </el-table-column>
-      </el-table>
     </div>
   </section>
 </template>

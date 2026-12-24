@@ -155,6 +155,10 @@ function previousDimensionScore(dimension: EvalIndicatorNode) {
   )
 }
 
+const hasRadarData = computed(() =>
+  dimensions.value.some((item) => scoreText(dimensionScore(item)) !== '—'),
+)
+
 const radarOption = computed<EChartsOption>(() => {
   const series: Array<{ value: number[]; name: string; areaStyle?: object }> = [
     {
@@ -382,7 +386,7 @@ async function cancel() {
 
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -643,7 +647,8 @@ function handleMore(command: string) {
               </div>
             </div>
 
-            <ChartPanel :option="radarOption" height="300px" />
+            <ChartPanel v-if="hasRadarData" :option="radarOption" height="300px" />
+            <div v-else class="app-inline-empty">暂未评分，完成任意维度评分后将自动生成能力画像雷达图</div>
 
             <el-tabs
               :model-value="String(activeDimensionId ?? '')"
@@ -661,7 +666,7 @@ function handleMore(command: string) {
 
             <div class="conclusion">
               <el-form label-position="top">
-                <el-form-item label="评估结论">
+                <el-form-item label="评估结论" required>
                   <el-input
                     v-model="conclusion"
                     type="textarea"
@@ -700,9 +705,6 @@ function handleMore(command: string) {
                   @click="improvementVisible = true"
                 >
                   转办改进建议
-                </el-button>
-                <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-                  保存草稿
                 </el-button>
               </div>
             </div>

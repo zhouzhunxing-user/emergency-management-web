@@ -331,7 +331,14 @@ function reset() {
 }
 
 function openMajorDrawer(row: EventStatRow) {
-  drillQuery.value = { ...toStatQuery(filter.value), level: row.level || undefined }
+  if (row.eventId && authStore.hasPermission('plan:trace:view')) {
+    void router.push({ path: '/plan/trace', query: { eventId: String(row.eventId) } })
+    return
+  }
+  drillQuery.value = {
+    ...toStatQuery(filter.value),
+    level: row.level || undefined,
+  }
   drawerVisible.value = true
 }
 
@@ -372,7 +379,7 @@ function goImport() {
     </div>
 
     <div class="panorama-strip">
-      <div class="panorama-strip__title">应急资源与体系全景</div>
+      <div class="panorama-strip__title">当前资源与体系全景（实时）</div>
       <div class="panorama-item">
         <span>物资预警</span>
         <b class="is-warning">{{ panorama.materialWarningCount ?? 0 }}<small> 项</small></b>

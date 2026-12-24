@@ -296,7 +296,7 @@ async function cancel() {
 
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -597,7 +597,7 @@ async function submitCreateEventTask() {
               <el-icon class="replay-gate__icon"><WarningFilled /></el-icon>
               <div class="replay-gate__text">
                 <strong>尚未完成事件过程再现</strong>
-                <span>可先填写下方指标打分并保存草稿；确认评估结果前需完成过程再现。</span>
+                <span>可直接填写指标评分并确认结果，也可先补充事件过程再现作为复盘依据。</span>
               </div>
               <el-button type="primary" plain @click="openReplay">去完成再现</el-button>
             </div>
@@ -606,7 +606,7 @@ async function submitCreateEventTask() {
 
             <div class="conclusion">
               <el-form label-position="top">
-                <el-form-item label="评估结论">
+                <el-form-item label="评估结论" required>
                   <el-input
                     v-model="conclusion"
                     type="textarea"
@@ -625,15 +625,12 @@ async function submitCreateEventTask() {
                   <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
                 </el-form-item>
               </el-form>
-              <div class="conclusion-actions">
-                <el-button
-                  v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
-                  @click="improvementVisible = true"
-                >
+              <div
+                v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                class="conclusion-actions"
+              >
+                <el-button @click="improvementVisible = true">
                   转办改进建议
-                </el-button>
-                <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-                  保存草稿
                 </el-button>
               </div>
             </div>

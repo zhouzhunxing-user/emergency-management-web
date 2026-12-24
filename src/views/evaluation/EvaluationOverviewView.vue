@@ -85,7 +85,6 @@ const kpiItems = computed(() => {
         ? `已完成 ${improvement.completed} / ${improvement.total}，逾期 ${improvement.overdue}`
         : '暂无转办整改任务',
     },
-    { label: '评估任务总数', value: overview.value?.total ?? 0 },
     { label: '逾期任务', value: overview.value?.overdue ?? 0, tone: 'danger' as const },
   ]
 })
@@ -202,7 +201,7 @@ async function loadCoverage() {
   const result = await pageEvalTasks({
     page: coveragePage.page,
     pageSize: coveragePage.pageSize,
-    evalType: 'EFFECT',
+    evalType: filter.evalType || 'EFFECT',
     period: filter.period || undefined,
   })
   coverageTasks.value = result.records
@@ -269,7 +268,7 @@ function reset() {
 
     <div class="type-cards">
       <div
-        v-for="type in typeOrder"
+        v-for="type in filter.evalType ? [filter.evalType] : typeOrder"
         :key="type"
         class="type-card"
         :class="{ 'is-disabled': !canOpenType(type) }"
@@ -292,7 +291,7 @@ function reset() {
       </div>
     </div>
 
-    <div class="page-card">
+    <div v-if="(overview?.orgRankings?.length || 0) > 1" class="page-card">
       <div class="section-head">
         <span>分机构评估对比排行</span>
         <span class="muted">按评估均分倒序（无分机构排后），含下级视角自然展开</span>

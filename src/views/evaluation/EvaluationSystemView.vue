@@ -344,7 +344,7 @@ async function cancel() {
 
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -570,9 +570,6 @@ function switchTab(name: string | number | boolean | undefined) {
           >
             确认结果
           </el-button>
-          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-            保存草稿
-          </el-button>
         </template>
       </template>
     </AppPageHeader>
@@ -699,7 +696,7 @@ function switchTab(name: string | number | boolean | undefined) {
 
             <div class="conclusion">
               <el-form label-position="top">
-                <el-form-item label="评估结论">
+                <el-form-item label="评估结论" required>
                   <el-input
                     v-model="conclusion"
                     type="textarea"
@@ -738,9 +735,6 @@ function switchTab(name: string | number | boolean | undefined) {
                   @click="improvementVisible = true"
                 >
                   转办改进建议
-                </el-button>
-                <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-                  保存草稿
                 </el-button>
               </div>
             </div>

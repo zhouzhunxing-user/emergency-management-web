@@ -329,7 +329,7 @@ async function handleExport() {
           @row-click="openRow"
         >
           <el-table-column prop="group" :label="selected.label.includes('时间') ? '期间' : '分组'" min-width="140" />
-          <el-table-column label="子维度" width="120">
+          <el-table-column v-if="rows.some((r) => r.subGroup)" label="子维度" width="120">
             <template #default="{ row }">{{ row.subGroup || '—' }}</template>
           </el-table-column>
           <el-table-column prop="eventCount" label="事件数" width="90" align="right" />

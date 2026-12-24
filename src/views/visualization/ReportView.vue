@@ -631,15 +631,11 @@ function openConfirm() {
 
 async function submitConfirm() {
   if (!selected.value || confirming.value) return
-  if (!confirmNote.value.trim()) {
-    ElMessage.warning('请填写确认意见')
-    return
-  }
   const archiveNow = confirmArchiveNow.value && canArchive.value
   const target = selected.value
   confirming.value = true
   try {
-    await confirmReport(target.reportId, confirmNote.value, archiveNow)
+    await confirmReport(target.reportId, confirmNote.value.trim() || '同意', archiveNow)
     confirmVisible.value = false
     await selectReport(target)
     await approvalPanelRef.value?.refresh()
@@ -940,6 +936,7 @@ function changePageSize(value: number) {
                 class="app-filter-keyword"
                 placeholder="报告标题或编号"
                 clearable
+                @keyup.enter="searchReports"
               />
               <el-select v-model="reportFilter.reportType" placeholder="报告类型" clearable style="width: 190px">
                 <el-option
@@ -1042,6 +1039,9 @@ function changePageSize(value: number) {
                         </el-dropdown-menu>
                       </template>
                     </el-dropdown>
+                  </template>
+                  <template v-else-if="selectedStatus === 'PENDING'">
+                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" @click="revoke">撤回审批</el-button>
                   </template>
                   <template v-else-if="selectedStatus === 'CONFIRMED'">
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>
@@ -1297,8 +1297,8 @@ function changePageSize(value: number) {
 
     <el-dialog v-model="confirmVisible" title="审核确认" width="480px">
       <el-form label-position="top">
-        <el-form-item label="确认意见" required>
-          <el-input v-model="confirmNote" type="textarea" :rows="4" maxlength="500" />
+        <el-form-item label="确认意见（选填，留空默认“同意”）">
+          <el-input v-model="confirmNote" type="textarea" :rows="4" maxlength="500" placeholder="可留空，默认填“同意”" />
         </el-form-item>
         <el-form-item v-if="canArchive">
           <el-checkbox v-model="confirmArchiveNow">审核确认后直接归档</el-checkbox>

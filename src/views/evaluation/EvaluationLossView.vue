@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Delete, Download, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import {
   addEvalReward,
@@ -39,6 +39,7 @@ import { useAuthStore } from '@/stores/auth'
 import { getDeptOptions, getOrgOptions, getUserOptions } from '@/api/system'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
+import { exportCsvFile } from '@/utils/download'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
@@ -727,6 +728,75 @@ async function removeTask() {
   }
 }
 
+function exportCostCsv() {
+  if (!costRows.value.length) {
+    ElMessage.info('暂无处置成本明细可导出')
+    return
+  }
+  const title = detail.value?.task.objectName || detail.value?.task.taskNo || '处置成本'
+  exportCsvFile(
+    ['类别', '名称', '规格/说明', '数量', '单位', '单价（元）', '金额（元）', '来源', '说明'],
+    costRows.value.map((row) => [
+      COST_CATEGORY_LABELS[row.category] || row.category,
+      row.itemName || '',
+      row.spec || '',
+      row.quantity ?? 0,
+      row.unit || '',
+      row.unitPrice ?? 0,
+      amountText(rowAmount(row)),
+      row.sourceType === 'AUTO' ? (row.editedFlag ? '自动·已修改' : '自动') : '人工',
+      row.note || '',
+    ]),
+    `${title}-处置成本清单.csv`,
+  )
+}
+
+function exportLossCsv() {
+  if (!lossRows.value.length) {
+    ElMessage.info('暂无灾害损失明细可导出')
+    return
+  }
+  const title = detail.value?.task.objectName || detail.value?.task.taskNo || '灾害损失'
+  exportCsvFile(
+    ['类别', '损失项目', '损失程度', '数量', '单位', '金额（万元）', '核定依据', '说明'],
+    lossRows.value.map((row) => [
+      LOSS_CATEGORY_LABELS[row.category] || row.category,
+      row.itemName || '',
+      DEGREE_LABELS[row.degree || ''] || '',
+      row.quantity ?? 0,
+      row.unit || '',
+      row.amount ?? 0,
+      row.basis || '',
+      row.note || '',
+    ]),
+    `${title}-灾害损失清单.csv`,
+  )
+}
+
+function exportRewardCsv() {
+  const allRewards = rewardGroupsList.value.flatMap((group) =>
+    group.items.map((item) => ({ ...item, groupLabel: group.label })),
+  )
+  if (!allRewards.length) {
+    ElMessage.info('暂无奖励与责任记录可导出')
+    return
+  }
+  const title = detail.value?.task.objectName || detail.value?.task.taskNo || '奖励与责任'
+  exportCsvFile(
+    ['类型', '对象名称', '对象类别', '状态', '事迹/情形', '建议措施', '认定依据'],
+    allRewards.map((item) => [
+      item.groupLabel,
+      item.targetName || '',
+      REWARD_TARGET_LABELS[item.targetType] || item.targetType || '',
+      REWARD_STATUS_LABELS[item.status] || item.status || '',
+      item.deed || '',
+      item.measure || '',
+      item.basis || '',
+    ]),
+    `${title}-奖励与责任清单.csv`,
+  )
+}
+
 async function replayChanged() {
   if (!selectedId.value) return
   await loadDetail()
@@ -1187,7 +1257,7 @@ function handleLossMore(command: string) {
                 已核定，如需修改请先撤销核定
               </span>
               <el-button
-                v-if="canCostConfirm && editable && detail.costStatus === 'PENDING'"
+                v-if="canCostConfirm && editable && detail.costStatus !== 'CONFIRMED'"
                 @click="confirmCost"
               >
                 确认核定
@@ -1198,6 +1268,7 @@ function handleLossMore(command: string) {
               >
                 撤销核定
               </el-button>
+              <el-button :icon="Download" @click="exportCostCsv">导出成本</el-button>
               <el-button @click="showLossLogs('COST')">核定日志</el-button>
             </div>
             <el-table :data="costRows" size="small" border>
@@ -1262,7 +1333,7 @@ function handleLossMore(command: string) {
                 </template>
               </el-table-column>
             </el-table>
-            <div class="chart-block">
+            <div v-if="costRows.length" class="chart-block">
               <div class="chart-title">各类别成本占比</div>
               <ChartPanel :option="costChartOption" height="240px" />
             </div>
@@ -1287,7 +1358,7 @@ function handleLossMore(command: string) {
                 已核定，如需修改请先撤销核定
               </span>
               <el-button
-                v-if="canLossConfirm && editable && detail.lossStatus === 'PENDING'"
+                v-if="canLossConfirm && editable && detail.lossStatus !== 'CONFIRMED'"
                 @click="confirmLoss"
               >
                 确认核定
@@ -1298,6 +1369,7 @@ function handleLossMore(command: string) {
               >
                 撤销核定
               </el-button>
+              <el-button :icon="Download" @click="exportLossCsv">导出损失</el-button>
               <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
             </div>
             <el-table :data="lossRows" size="small" border>
@@ -1390,7 +1462,7 @@ function handleLossMore(command: string) {
                 {{ detail.outcome.tollLoss }} 万元不一致，请核对。
               </span>
             </div>
-            <div class="chart-block">
+            <div v-if="lossRows.length" class="chart-block">
               <div class="chart-title">各类别损失占比</div>
               <ChartPanel :option="lossChartOption" height="240px" />
             </div>
@@ -1438,6 +1510,7 @@ function handleLossMore(command: string) {
               <el-button v-if="canRewardEdit && rewardEditable" :icon="Plus" @click="openRewardDialog('DUTY')">
                 新增责任认定建议
               </el-button>
+              <el-button :icon="Download" @click="exportRewardCsv">导出奖惩</el-button>
             </div>
             <div class="reward-columns">
               <div v-for="group in rewardGroupsList" :key="group.kind" class="reward-column">
@@ -1522,7 +1595,7 @@ function handleLossMore(command: string) {
             </div>
           </template>
           <el-form label-position="top">
-            <el-form-item label="评估结论（必填）">
+            <el-form-item label="评估结论（选填）">
               <el-input
                 v-model="conclusion"
                 type="textarea"

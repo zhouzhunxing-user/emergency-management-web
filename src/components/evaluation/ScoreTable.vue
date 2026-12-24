@@ -187,17 +187,15 @@ function openEvidence(indicator: EvalIndicatorNode) {
         <el-table-column label="权重" width="64" align="center">
           <template #default="{ row }">{{ row.weight }}</template>
         </el-table-column>
-        <template v-if="showTarget">
-          <el-table-column label="预判或目标" min-width="140">
-            <template #default="{ row }">{{ row.score?.targetText || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="实际" min-width="140">
-            <template #default="{ row }">{{ row.score?.actualText || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="差异" min-width="110">
-            <template #default="{ row }">{{ row.score?.diffText || '—' }}</template>
-          </el-table-column>
-        </template>
+        <el-table-column v-if="showTarget" label="目标 / 实际 / 差异" min-width="210">
+          <template #default="{ row }">
+            <div class="compare-lines">
+              <div><span class="compare-label">目标：</span>{{ row.score?.targetText || '—' }}</div>
+              <div><span class="compare-label">实际：</span>{{ row.score?.actualText || '—' }}</div>
+              <div><span class="compare-label">差异：</span>{{ row.score?.diffText || '—' }}</div>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="评分" min-width="220">
           <template #default="{ row }">
             <div v-if="row.score?.notApplicable === 1" class="muted">不适用</div>
@@ -406,5 +404,18 @@ function openEvidence(indicator: EvalIndicatorNode) {
 .muted {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.compare-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.compare-label {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 </style>

@@ -315,23 +315,6 @@ async function save(silent = false) {
   }
 }
 
-async function createTask() {
-  if (!selectedPlanId.value) return
-  try {
-    const id = await addEvalTask({
-      evalType: 'PLAN',
-      objectId: selectedPlanId.value,
-      period: periodText(String(new Date().getFullYear())),
-    })
-    ElMessage.success('评估任务已创建')
-    const page = await pageEvalTasks({ page: 1, pageSize: 200, evalType: 'PLAN' })
-    tasks.value = page.records
-    await loadDetail(id)
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 async function confirm() {
   if (!detail.value?.task.taskId) return
   // 纯审批角色没有评分权，不能触发 PUT /scores，否则 403
@@ -383,7 +366,7 @@ async function cancel() {
 
 async function removeTask() {
   if (!detail.value?.task.taskId) return
-  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -508,9 +491,6 @@ async function recalculate() {
           >
             确认结果
           </el-button>
-          <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-            保存草稿
-          </el-button>
         </template>
       </template>
     </AppPageHeader>
@@ -624,7 +604,7 @@ async function recalculate() {
 
               <div class="conclusion">
                 <el-form label-position="top">
-                  <el-form-item label="评估结论">
+                  <el-form-item label="评估结论" required>
                     <el-input
                       v-model="conclusion"
                       type="textarea"
@@ -650,15 +630,12 @@ async function recalculate() {
                   >
                     转办改进建议
                   </el-button>
-                  <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-                    保存草稿
-                  </el-button>
                 </div>
               </div>
             </template>
             <div v-else class="no-task">
               <el-empty description="该预案尚未发起评估">
-                <el-button v-if="canScore && !readOnly" type="primary" @click="createTask">
+                <el-button v-if="canScore && !readOnly" type="primary" @click="openPeriodDialog">
                   发起评估
                 </el-button>
               </el-empty>

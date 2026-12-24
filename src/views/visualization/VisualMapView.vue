@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
-/* global Blob */
+import { exportCsvFile } from '@/utils/download'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   ArrowDown,
@@ -38,7 +38,6 @@ import {
   levelColor,
   levelTone,
   riskTone,
-  saveBlob,
   toStatQuery,
 } from '@/utils/visualization'
 import type {
@@ -444,13 +443,7 @@ function exportPoints() {
       region.riskLevel,
     ]
   })
-  const csv = [header, ...rows]
-    .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
-    .join('\n')
-  saveBlob(
-    new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }),
-    `事件点位数据-${formatDate(new Date())}.csv`,
-  )
+  exportCsvFile(header, rows, `事件点位数据-${formatDate(new Date())}.csv`)
 }
 
 async function openRegionDialog() {
@@ -575,8 +568,9 @@ function escapeHtml(value: string) {
               <span
                 :title="eventTotal > eventRows.length ? `仅展示最近 200 起，共 ${eventTotal} 起` : ''"
               >
-                {{ mappedRegions.length }} 个区域 · {{ visibleEvents.length }} 起事件
-                <template v-if="eventTotal > eventRows.length">（共 {{ eventTotal }} 起）</template>
+                {{ mappedRegions.length }} 个区域 · 已定位 {{ visibleEventsOnMap.length }} 起 / 共
+                {{ visibleEvents.length }} 起事件
+                <template v-if="eventTotal > eventRows.length">（总计 {{ eventTotal }} 起）</template>
               </span>
             </div>
             <div class="atlas-filters">
@@ -1061,7 +1055,7 @@ function escapeHtml(value: string) {
 }
 
 .atlas-filters :deep(.app-filter-bar) {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
 }
 

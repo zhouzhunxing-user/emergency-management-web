@@ -865,7 +865,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
     </div>
     <slot name="overlay" />
     <el-alert v-if="error" :title="error" type="warning" :closable="false" />
-    <div v-if="!ready && !error" class="map-canvas__loading">正在加载离线底图…</div>
+    <div v-if="!ready && !error" class="map-canvas__loading">正在加载地图…</div>
   </div>
 </template>
 
