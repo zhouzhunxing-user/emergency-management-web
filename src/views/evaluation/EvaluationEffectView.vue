@@ -496,7 +496,6 @@ async function submitCreateEventTask() {
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
         <AppFilterBar>
-          <el-date-picker v-model="filter.period" type="year" value-format="YYYY" placeholder="评估期间" />
           <el-select v-model="filter.status" placeholder="状态" clearable>
             <el-option label="草稿" value="DRAFT" />
             <el-option label="已确认" value="CONFIRMED" />

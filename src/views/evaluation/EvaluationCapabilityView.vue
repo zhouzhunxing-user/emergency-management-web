@@ -31,7 +31,7 @@ import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
-import { buildEvalPeriodOptions } from '@/utils/evalPeriod'
+import { buildEvalPeriodOptions, defaultEvalPeriod } from '@/utils/evalPeriod'
 import type {
   EvalIndicatorNode,
   EvalScore,
@@ -83,8 +83,8 @@ const activeDimensions = computed(() =>
 )
 
 const createVisible = ref(false)
-const createPeriod = ref(periodText(String(new Date().getFullYear())) as string)
-/** 年度/半年/季度统一期间候选 */
+const createPeriod = ref(defaultEvalPeriod())
+/** 半年评估期间候选 */
 const periodOptions = buildEvalPeriodOptions()
 
 onMounted(async () => {
@@ -717,7 +717,7 @@ function handleMore(command: string) {
     <el-dialog v-model="createVisible" title="发起能力评估" width="460px">
       <el-form label-position="top">
         <el-form-item label="评估期间" required>
-          <el-select v-model="createPeriod" filterable placeholder="选择年度/半年/季度" style="width: 100%">
+          <el-select v-model="createPeriod" filterable placeholder="选择半年评估期间" style="width: 100%">
             <el-option
               v-for="item in periodOptions"
               :key="item.value"

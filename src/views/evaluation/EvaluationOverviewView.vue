@@ -19,10 +19,10 @@ import {
   EVAL_STATUS_LABELS,
   EVAL_TYPE_LABELS,
   VERIFY_STATUS_LABELS,
-  periodText,
   scoreText,
   statusTone,
 } from '@/utils/evaluation'
+import { buildEvalPeriodOptions } from '@/utils/evalPeriod'
 import type { EvalOverview, EvalTask } from '@/types/evaluation'
 
 const route = useRoute()
@@ -30,9 +30,8 @@ const router = useRouter()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
 
-const currentYear = new Date().getFullYear()
-const yearOptions = [currentYear, currentYear - 1, currentYear - 2, currentYear - 3]
-const filter = reactive({ period: periodText(String(currentYear)) as string, evalType: '' })
+const periodOptions = buildEvalPeriodOptions()
+const filter = reactive({ period: '', evalType: '' })
 const loading = ref(false)
 const overview = ref<EvalOverview | null>(null)
 const todoTasks = ref<EvalTask[]>([])
@@ -219,7 +218,7 @@ function onQuery() {
 }
 
 function reset() {
-  filter.period = periodText(String(currentYear)) as string
+  filter.period = ''
   filter.evalType = ''
   onlyOverdue.value = false
   coveragePage.page = 1
@@ -242,10 +241,10 @@ function reset() {
         <el-select v-model="filter.period" placeholder="评估期间" style="width: 160px">
           <el-option label="全部期间" value="" />
           <el-option
-            v-for="year in yearOptions"
-            :key="year"
-            :label="`${year} 年度`"
-            :value="periodText(String(year)) as string"
+            v-for="item in periodOptions"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
           />
         </el-select>
         <el-checkbox v-model="onlyOverdue">仅看逾期任务</el-checkbox>

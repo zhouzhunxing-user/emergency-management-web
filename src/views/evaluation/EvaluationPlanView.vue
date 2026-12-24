@@ -30,7 +30,7 @@ import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
-import { buildEvalPeriodOptions } from '@/utils/evalPeriod'
+import { buildEvalPeriodOptions, defaultEvalPeriod } from '@/utils/evalPeriod'
 import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 import type { PlanDoc } from '@/types/plan'
 import { downloadBlob } from '@/utils/download'
@@ -155,13 +155,21 @@ const canStartNewPeriod = computed(
   () => Boolean(selectedPlanId.value) && !planTasks.value.some((item) => item.status === 'DRAFT'),
 )
 
+const PLAN_EVAL_STATUS_LABELS: Record<string, string> = {
+  DRAFT: '评估草稿',
+  CONFIRMED: '已评估',
+  REPORTED: '已出报告',
+  ARCHIVED: '已归档',
+  CANCELLED: '已取消',
+}
+
 const periodDialogVisible = ref(false)
 const newPeriod = ref('')
-/** 年度/半年/季度统一期间候选 */
+/** 半年评估期间候选 */
 const periodOptions = buildEvalPeriodOptions()
 
 function openPeriodDialog() {
-  newPeriod.value = periodText(String(new Date().getFullYear())) as string
+  newPeriod.value = defaultEvalPeriod()
   periodDialogVisible.value = true
 }
 
@@ -498,7 +506,7 @@ async function recalculate() {
     <el-dialog v-model="periodDialogVisible" title="选择评估期间" width="420px">
       <el-form label-position="top">
         <el-form-item label="评估期间" required>
-          <el-select v-model="newPeriod" style="width: 100%" placeholder="选择年度/半年/季度">
+          <el-select v-model="newPeriod" style="width: 100%" placeholder="选择半年评估期间">
             <el-option
               v-for="item in periodOptions"
               :key="item.value"
@@ -541,7 +549,7 @@ async function recalculate() {
                 <span>{{ plan.name }}</span>
                 <AppStatusTag
                   v-if="latestTask(plan.objectId)"
-                  :status="EVAL_STATUS_LABELS[latestTask(plan.objectId)?.status || ''] || '评估中'"
+                  :status="PLAN_EVAL_STATUS_LABELS[latestTask(plan.objectId)?.status || ''] || '评估中'"
                   :type="statusTone(latestTask(plan.objectId)?.status || '')"
                 />
               </div>
