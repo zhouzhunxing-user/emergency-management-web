@@ -452,6 +452,7 @@ export interface PlanMatchCandidate {
   planId?: number | null
   templateId?: number | null
   name: string
+  category?: string
   code?: string
   version?: string
   eventType?: string

@@ -411,7 +411,14 @@ function isLocalRow(row: PlanTemplate) {
 }
 
 function dataSourceLabel(source?: string) {
-  return { DEMO: '演示', IMPORT: '导入', MANUAL: '正式', SYSTEM: '标准' }[source || ''] || '正式'
+  return { SYSTEM: '标准预置', DEMO: '系统预置', IMPORT: '导入', MANUAL: '自建' }[source || ''] || '自建'
+}
+
+function dataSourceTag(source?: string): 'primary' | 'info' | 'warning' | 'success' {
+  if (source === 'SYSTEM') return 'primary'
+  if (source === 'DEMO') return 'info'
+  if (source === 'IMPORT') return 'warning'
+  return 'success'
 }
 
 function statusTag(value: string | undefined) {
@@ -887,7 +894,7 @@ async function loadApplyStats() {
 
 function openApplyDialog(row: PlanTemplate) {
   applyTargetTemplate.value = row
-  applyForm.applicantUnit = ''
+  applyForm.applicantUnit = authStore.currentOrg?.orgName || ''
   applyForm.usageScene = ''
   applyForm.validUntil = defaultValidUntil()
   applyDialogVisible.value = true
@@ -895,8 +902,8 @@ function openApplyDialog(row: PlanTemplate) {
 
 async function submitApply() {
   if (!applyTargetTemplate.value?.templateId) return
-  if (!applyForm.applicantUnit.trim() || !applyForm.usageScene.trim() || !applyForm.validUntil) {
-    ElMessage.warning('请完整填写申请单位、使用场景及使用有效期')
+  if (!applyForm.validUntil) {
+    ElMessage.warning('请选择使用有效期')
     return
   }
   applySubmitting.value = true
@@ -1070,8 +1077,8 @@ function openRuleDialog(row?: PlanTemplateRule) {
 }
 
 async function submitRule() {
-  if (!ruleForm.ruleCode.trim() || !ruleForm.ruleName.trim()) {
-    ElMessage.warning('请填写规则编码和规则名称')
+  if (!ruleForm.ruleName.trim()) {
+    ElMessage.warning('请填写规则名称')
     return
   }
   ruleSubmitting.value = true
@@ -1332,9 +1339,9 @@ defineExpose({ RULE_TYPE_OPTIONS })
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="数据来源" width="90" align="center">
+        <el-table-column label="数据来源" width="96" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.dataSource === 'DEMO' ? 'info' : 'success'" size="small">{{
+            <el-tag :type="dataSourceTag(row.dataSource)" size="small">{{
               dataSourceLabel(row.dataSource)
             }}</el-tag>
           </template>
@@ -2367,21 +2374,21 @@ defineExpose({ RULE_TYPE_OPTIONS })
         <el-form-item label="申请模板">
           <el-input :model-value="applyTargetTemplate?.templateName" readonly />
         </el-form-item>
-        <el-form-item label="申请单位" required>
+        <el-form-item label="申请单位">
           <el-input
             v-model="applyForm.applicantUnit"
-            maxlength="120"
-            placeholder="如：保定分公司应急管理部（保存后加密存储，列表脱敏展示）"
+            disabled
+            placeholder="自动取当前登录单位（保存后加密存储，列表脱敏展示）"
           />
         </el-form-item>
-        <el-form-item label="使用场景" required>
+        <el-form-item label="使用场景">
           <el-input
             v-model="applyForm.usageScene"
             type="textarea"
             :rows="3"
             maxlength="300"
             show-word-limit
-            placeholder="请说明本次引用模板编制或修订预案的业务场景"
+            placeholder="选填，可说明本次引用模板编制或修订预案的业务场景（填写后加密存储，列表脱敏展示）"
           />
         </el-form-item>
         <el-form-item label="使用有效期至" required>
@@ -2487,12 +2494,12 @@ defineExpose({ RULE_TYPE_OPTIONS })
       width="520px"
     >
       <el-form label-position="top">
-        <el-form-item label="规则编码" required>
+        <el-form-item label="规则编码">
           <el-input
             v-model="ruleForm.ruleCode"
             :disabled="editingRuleCodeLocked"
-            maxlength="64"
-            placeholder="如：ORG_MIN_RESOURCES"
+            maxlength="50"
+            placeholder="留空自动生成，如：ORG_MIN_RESOURCES"
           />
         </el-form-item>
         <el-form-item label="规则名称" required>

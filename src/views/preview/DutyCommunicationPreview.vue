@@ -211,7 +211,7 @@ function simulateCall() {
 }
 
 function replay(call: PreviewCall) {
-  ElMessage.info(`${call.time} 的通话录音（演示环境不播放）`)
+  ElMessage.info(`${call.time} 的通话录音（模拟环境不播放）`)
 }
 </script>
 

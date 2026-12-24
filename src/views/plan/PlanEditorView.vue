@@ -434,18 +434,12 @@ function missingFields(current: number): string[] {
   }
   if (current === 1) {
     if (!form.value.levels.length) missing.push('适用事件级别')
-    if (!form.value.impacts.length) missing.push('影响程度')
-    if (!form.value.roads.trim()) missing.push('适用路段')
-    if (!form.value.region.trim()) missing.push('管辖区域')
   }
   if (current === 2) {
     if (!form.value.nodes.some((node) => node.name?.trim())) missing.push('至少一个处置流程节点')
   }
   if (current === 3) {
     const filled = form.value.resources.filter((item) => item.name?.trim())
-    if (form.value.category !== '总体预案' && !filled.length) {
-      missing.push('至少一项联动物资（专项预案与现场处置方案必填）')
-    }
     if (filled.some((item) => !item.qty || item.qty <= 0)) missing.push('联动物资数量需大于 0')
   }
   return missing
@@ -821,7 +815,7 @@ const summaryRows = computed(() => [
                 </el-form-item>
               </el-col>
               <el-col :span="8">
-                <el-form-item label="影响程度（多选）" required>
+                <el-form-item label="影响程度（多选）">
                   <el-select v-model="form.impacts" multiple collapse-tags style="width: 100%">
                     <el-option v-for="item in IMPACTS" :key="item" :label="item" :value="item" />
                   </el-select>
@@ -835,14 +829,14 @@ const summaryRows = computed(() => [
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="适用路段" required>
+                <el-form-item label="适用路段">
                   <el-select
                     v-model="form.roads"
                     filterable
                     clearable
                     allow-create
                     default-first-option
-                    placeholder="选择或录入适用路段"
+                    placeholder="选填，留空表示本机构全路段适用"
                     style="width: 100%"
                   >
                     <el-option v-for="item in roadOptions" :key="item" :label="item" :value="item" />
@@ -863,14 +857,14 @@ const summaryRows = computed(() => [
                 </el-form-item>
               </el-col>
               <el-col :span="6">
-                <el-form-item label="管辖区域" required>
+                <el-form-item label="管辖区域">
                   <el-select
                     v-model="form.region"
                     filterable
                     clearable
                     allow-create
                     default-first-option
-                    placeholder="选择或录入区域"
+                    placeholder="选填，留空表示本机构全区域适用"
                     style="width: 100%"
                   >
                     <el-option

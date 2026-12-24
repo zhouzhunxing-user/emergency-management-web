@@ -178,8 +178,8 @@ async function downloadTemplate() {
 async function generateDemo() {
   if (readOnly.value || generatingDemo.value) return
   const confirmed = await ElMessageBox.confirm(
-    '为今天生成演示考勤数据？演示数据只用于演练，正式环境请关闭演示开关。',
-    '生成演示考勤',
+    '为今天生成模拟考勤数据？模拟数据仅用于联调演练，正式环境请关闭演练开关。',
+    '生成模拟考勤',
     { type: 'warning', confirmButtonText: '生成' },
   ).catch(() => false)
   if (!confirmed) return
@@ -187,7 +187,7 @@ async function generateDemo() {
   try {
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
     const count = await generateAttendanceSamples(today)
-    ElMessage.success(count ? `已生成 ${count} 条演示考勤` : '没有符合条件的未同步班次')
+    ElMessage.success(count ? `已生成 ${count} 条模拟考勤` : '没有符合条件的未同步班次')
     await load()
   } finally {
     generatingDemo.value = false
@@ -337,7 +337,7 @@ defineExpose({ load })
                 :loading="generatingDemo"
                 :disabled="readOnly"
                 @click="generateDemo()"
-                >生成演示考勤</el-button
+                >生成模拟考勤</el-button
               >
             </div>
           </template>

@@ -208,7 +208,7 @@ onMounted(async () => {
 
 const sourceLabel = (row: DutyAttendance) => {
   if (row.attendanceId == null) return '排班底表'
-  if (row.dataSource === 'DEMO') return '演示数据'
+  if (row.dataSource === 'DEMO') return '初始化'
   if (row.dataSource === 'IMPORT') return '手工导入'
   if (row.dataSource === 'MAKEUP') return '手工补签'
   if (row.dataSource === 'EXTERNAL') return '数据中台'

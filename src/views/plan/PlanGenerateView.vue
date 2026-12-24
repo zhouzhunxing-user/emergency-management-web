@@ -33,7 +33,6 @@ import {
   recordExecutionFeedback,
   simulateExternalPush,
 } from '@/api/plan'
-import { createMovesFromEvent } from '@/api/resource'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import { formatDateTime } from '@/utils/format'
@@ -122,7 +121,7 @@ const pushChannel = computed(() => detail.value?.pushChannel)
 const can = (permission: string) => authStore.hasPermission(permission)
 const writable = computed(() => !authStore.readOnly)
 const canCreateEvent = computed(() => writable.value && can('plan:event:create'))
-/** 模拟外部推送入口：仅开发/演示环境开启且具备登记事件权限时显示 */
+/** 模拟外部推送入口：仅联调环境开启且具备登记事件权限时显示 */
 const canSimulatePush = computed(() => canCreateEvent.value && !!scopeSummary.value?.demoEnabled)
 const canEditEvent = computed(
   () =>
@@ -141,16 +140,6 @@ const canCancelEvent = computed(
   () =>
     writable.value &&
     (can('plan:event:close') || can('plan:event:confirm') || can('plan:event:create')),
-)
-const canStockRequest = computed(
-  () =>
-    writable.value &&
-    (can('resource:stock:out') || can('plan:event:push') || can('plan:event:generate')),
-)
-const canStockRequestForCurrent = computed(
-  () =>
-    canStockRequest.value &&
-    ['GENERATED', 'PUSHED', 'HANDLING'].includes(currentEvent.value?.status || ''),
 )
 /** 缺口调拨入口权限：预案岗位无物资权限时直接隐藏，避免点进去撞 /403 */
 const canTransferCreate = computed(
@@ -324,17 +313,6 @@ const showTraceEntry = computed(
 )
 /** 协同联动参考命中条数 */
 const synergyMatchedCount = computed(() => synergyLinks.value.filter((item) => item.matched).length)
-
-const canRegenerate = computed(
-  () =>
-    canGenerate.value &&
-    !!disposal.value &&
-    disposal.value.status === 'DRAFT' &&
-    currentEvent.value?.status !== 'PUSHED' &&
-    currentEvent.value?.status !== 'HANDLING' &&
-    currentEvent.value?.status !== 'CLOSED' &&
-    currentEvent.value?.status !== 'CANCELED',
-)
 
 const showExecProgress = computed(() =>
   ['PUSHED', 'HANDLING', 'CLOSED'].includes(currentEvent.value?.status || ''),
@@ -557,7 +535,9 @@ async function selectEvent(row: PlanEvent) {
   synergyCollapse.value = []
   matchCollapse.value = row.status === 'PENDING' ? ['match'] : []
   await loadDetail(row.eventId!)
-  await loadMatches()
+  if (['PENDING', 'GENERATED'].includes(row.status || '')) {
+    await loadMatches()
+  }
 }
 
 // ------------------------------------------------------------------ 协同联动参考
@@ -606,7 +586,7 @@ function openOutcome() {
     reportedAt: base ? base.reportedAt || undefined : event.reportedAt || event.occurredAt,
     arrivedAt: base?.arrivedAt,
     recoveredAt: base?.recoveredAt,
-    closedAt: base?.closedAt,
+    closedAt: base ? base.closedAt : nowText(),
     targetArriveMinutes: base?.targetArriveMinutes,
     deathCount: base?.deathCount ?? 0,
     injuryCount: base?.injuryCount ?? 0,
@@ -986,7 +966,7 @@ async function submitConfirm() {
 
 // ------------------------------------------------------------------ 生成 / 调整
 
-async function doGenerate(regenerate: boolean) {
+async function doGenerate() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
   const candidate = selectedCandidate.value
@@ -994,12 +974,13 @@ async function doGenerate(regenerate: boolean) {
     ElMessage.warning('请先选择匹配的已发布预案或模板')
     return
   }
+  const isReplace = !!disposal.value
   const sourceText = candidate.sourceType === 'PLAN' ? '已发布预案' : '已发布模板'
   const confirmed = await ElMessageBox.confirm(
-    regenerate
-      ? `重新生成将按所选${sourceText}「${candidate.name}」覆盖当前草稿方案，是否继续？`
+    isReplace
+      ? `将按所选${sourceText}「${candidate.name}」覆盖当前草稿方案，是否继续？`
       : `将基于所选${sourceText}「${candidate.name}」生成处置方案并自动关联人员与物资，是否继续？`,
-    regenerate ? '重新生成方案' : '生成处置方案',
+    isReplace ? '切换并重新生成方案' : '生成处置方案',
     { type: 'warning' },
   ).catch(() => false)
   if (!confirmed) return
@@ -1169,42 +1150,21 @@ function transferShortfallOf(row: PlanSnapshotRow) {
   }
 }
 
-async function requestStockMoves() {
-  const eventId = currentEvent.value?.eventId
-  if (!eventId) {
-    ElMessage.warning('请先选择事件')
-    return
-  }
-  submitting.value = true
-  try {
-    const result = await createMovesFromEvent(eventId)
-    const skipped = result.skipped?.length ? `；说明：${result.skipped.join('，')}` : ''
-    const gapCount = (result.shortfalls || []).filter((item) => Number(item.gap) > 0).length
-    const gapText = gapCount > 0 ? `，仍有 ${gapCount} 项缺口可在下方发起调拨` : ''
-    ElMessage.success(`已生成 ${result.count} 条待审批出库申请${gapText}${skipped}`)
-    await loadDetail(eventId)
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
 // ------------------------------------------------------------------ 推送与闭环
 
 async function doPush() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
   const confirmed = await ElMessageBox.confirm(
-    '确认推送至协同指挥调度？推送后方案不可再调整，并生成推送回执。',
-    '推送协同调度',
+    '确认推送处置方案？推送后方案不可再修改，并生成推送回执。',
+    '确认并推送',
     { type: 'warning' },
   ).catch(() => false)
   if (!confirmed) return
   submitting.value = true
   try {
     const receipt = await pushPlanEvent(eventId)
-    await ElMessageBox.alert(receipt || '已推送至协同指挥调度', '推送回执', {
+    await ElMessageBox.alert(receipt || '处置方案已推送', '推送回执', {
       type: 'success',
     }).catch(() => undefined)
     await loadDetail(eventId)
@@ -1217,36 +1177,20 @@ async function doPush() {
   }
 }
 
-async function doStart(mode: 'direct' | 'offline' | 'normal' = 'normal') {
+async function doStart() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
-  let note: string | undefined
-  if (mode === 'direct') {
-    const res = await ElMessageBox.prompt(
-      '适用于小微或暂无模板的事件，跳过方案生成直接转入现场处置跟踪（选填处置说明）：',
-      '快速直处',
-      { inputPlaceholder: '如：路巡人员现场已放锥桶警戒并清障' },
-    ).catch(() => null)
-    if (!res) return
-    note = res.value?.trim() || undefined
-  } else if (mode === 'offline') {
-    const res = await ElMessageBox.prompt(
-      '外部调度通道未接入或推送失败时，可经电话/对讲机线下确认后转入处置中（选填确认说明）：',
-      '线下确认处置',
-      { inputPlaceholder: '如：已通过调度电话下达任务至养护工区与救援队伍' },
-    ).catch(() => null)
-    if (!res) return
-    note = res.value?.trim() || undefined
-  } else {
-    const confirmed = await ElMessageBox.confirm('确认现场处置已启动？', '开始处置', {
-      type: 'warning',
-    }).catch(() => false)
-    if (!confirmed) return
-  }
+  const res = await ElMessageBox.prompt(
+    '适用于小微或暂无适用预案的事件，跳过方案生成直接进入处置与结果登记（选填处置说明）：',
+    '无方案直处',
+    { inputPlaceholder: '如：路巡人员现场已放锥桶警戒并清障' },
+  ).catch(() => null)
+  if (!res) return
+  const note = res.value?.trim() || undefined
   submitting.value = true
   try {
     await startPlanEvent(eventId, note)
-    ElMessage.success('已进入处置中')
+    ElMessage.success('已转入现场处置')
     await loadDetail(eventId)
     await loadEvents()
     await loadKpi()
@@ -1313,7 +1257,7 @@ async function doDeleteEvent() {
   }
 }
 
-async function doClose(confirmOutcomeFirst = false) {
+async function doClose() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
   if (!outcome.value) {
@@ -1321,22 +1265,23 @@ async function doClose(confirmOutcomeFirst = false) {
     openOutcome()
     return
   }
-  if (outcome.value.confirmed !== 1 && !confirmOutcomeFirst) {
-    ElMessage.warning('处置结果尚未确认，请先确认处置结果或点击「确认结果并闭环」')
+  const needAutoConfirm = outcome.value.confirmed !== 1
+  if (needAutoConfirm && !canEditOutcome.value) {
+    ElMessage.warning('处置结果尚未确认，请先由有权限人员确认处置结果')
     return
   }
   const confirmed = await ElMessageBox.confirm(
-    confirmOutcomeFirst
+    needAutoConfirm
       ? '将同步确认当前处置结果并完成事件闭环（闭环后自动触发评估并计入统计），是否继续？'
       : '确认事件处置完成并闭环？闭环后将触发评估任务并可沉淀历史案例或预案模板。',
-    confirmOutcomeFirst ? '确认结果并闭环' : '事件闭环',
+    '事件闭环',
     { type: 'warning' },
   ).catch(() => false)
   if (!confirmed) return
   submitting.value = true
   try {
-    await closePlanEvent(eventId, confirmOutcomeFirst)
-    ElMessage.success(confirmOutcomeFirst ? '已确认处置结果并完成事件闭环' : '事件已闭环')
+    await closePlanEvent(eventId, needAutoConfirm)
+    ElMessage.success(needAutoConfirm ? '已确认处置结果并完成事件闭环' : '事件已闭环')
     await loadDetail(eventId)
     await loadEvents()
     await loadKpi()
@@ -1656,6 +1601,13 @@ function goTrace() {
                     >重新匹配</el-button
                   >
                   <el-button
+                    v-if="canStartEvent && currentEvent.status === 'PENDING'"
+                    size="small"
+                    :loading="submitting"
+                    @click="doStart"
+                    >无方案直处</el-button
+                  >
+                  <el-button
                     v-if="canGenerate"
                     size="small"
                     type="primary"
@@ -1666,7 +1618,7 @@ function goTrace() {
                       currentEvent.status === 'HANDLING' ||
                       currentEvent.status === 'CLOSED'
                     "
-                    @click="doGenerate(false)"
+                    @click="doGenerate"
                     >生成处置方案</el-button
                   >
                 </div>
@@ -1685,7 +1637,7 @@ function goTrace() {
                 :data="matches.candidates"
                 size="small"
                 row-key="candidateKey"
-                empty-text="暂无匹配的已发布预案或模板，可使用「快速直处」或先发布预案/模板"
+                empty-text="暂无匹配的已发布预案或模板，可使用「无方案直处」或先发布预案/模板"
               >
                 <el-table-column width="56" align="center" label="选择">
                   <template #default="{ row }">
@@ -1704,6 +1656,25 @@ function goTrace() {
                       >已发布预案</el-tag
                     >
                     <el-tag v-else type="info" size="small">本机构模板</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="预案类型" width="115" align="center">
+                  <template #default="{ row }">
+                    <el-tag
+                      v-if="row.category || row.plan?.category || row.template?.category"
+                      size="small"
+                      effect="light"
+                      :type="
+                        (row.category || row.plan?.category || row.template?.category) === '总体预案'
+                          ? 'info'
+                          : (row.category || row.plan?.category || row.template?.category) ===
+                              '现场处置方案'
+                            ? 'warning'
+                            : 'primary'
+                      "
+                      >{{ row.category || row.plan?.category || row.template?.category }}</el-tag
+                    >
+                    <span v-else class="muted">—</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="预案 / 模板名称" min-width="230">
@@ -1865,20 +1836,12 @@ function goTrace() {
                   >编辑方案内容</el-button
                 >
                 <el-button
-                  v-if="canStockRequestForCurrent && disposalResources.length"
+                  v-if="canPush && disposal.status === 'DRAFT' && currentEvent.status !== 'CANCELED'"
                   size="small"
                   type="primary"
-                  plain
                   :loading="submitting"
-                  @click="requestStockMoves"
-                  >生成出库申请</el-button
-                >
-                <el-button
-                  v-if="canRegenerate"
-                  size="small"
-                  :loading="submitting"
-                  @click="doGenerate(true)"
-                  >重新生成</el-button
+                  @click="doPush"
+                  >确认并推送</el-button
                 >
               </div>
             </div>
@@ -1888,7 +1851,7 @@ function goTrace() {
               :closable="false"
               show-icon
               class="auto-draft-tip"
-              title="该事件由外部接口推送，系统已自动生成处置方案初稿，请值班人员核对或编辑内容后点击下方「推送协同调度」发送给对方。"
+              title="该事件由外部接口推送，系统已自动生成处置方案初稿，请值班人员核对或编辑内容后点击右上角「确认并推送」发送给对方。"
             />
             <el-descriptions :column="4" border size="small">
               <el-descriptions-item label="处置单号">{{
@@ -2246,82 +2209,6 @@ function goTrace() {
             </el-tabs>
           </div>
 
-          <!-- 调度执行与闭环 -->
-          <div v-if="currentEvent.status !== 'CANCELED'" class="section">
-            <div class="section-head">
-              <span>调度执行与闭环</span>
-              <div class="section-actions">
-                <el-button
-                  v-if="canStartEvent && currentEvent.status === 'PENDING'"
-                  size="small"
-                  type="primary"
-                  plain
-                  :loading="submitting"
-                  @click="doStart('direct')"
-                  >快速直处（无模板）</el-button
-                >
-                <el-button
-                  v-if="canPush && disposal && disposal.status === 'DRAFT'"
-                  size="small"
-                  type="primary"
-                  :loading="submitting"
-                  @click="doPush"
-                  >推送协同调度</el-button
-                >
-                <el-button
-                  v-if="canStartEvent && currentEvent.status === 'GENERATED'"
-                  size="small"
-                  type="success"
-                  plain
-                  :loading="submitting"
-                  @click="doStart('offline')"
-                  >线下确认处置</el-button
-                >
-                <el-button
-                  v-if="canStartEvent && currentEvent.status === 'PUSHED'"
-                  size="small"
-                  type="primary"
-                  :loading="submitting"
-                  @click="doStart('normal')"
-                  >开始处置</el-button
-                >
-                <el-button
-                  v-if="
-                    canClose &&
-                    canEditOutcome &&
-                    outcome &&
-                    outcome.confirmed !== 1 &&
-                    (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')
-                  "
-                  size="small"
-                  type="success"
-                  :loading="submitting"
-                  @click="doClose(true)"
-                  >确认结果并闭环</el-button
-                >
-                <el-button
-                  v-if="
-                    canClose &&
-                    (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')
-                  "
-                  size="small"
-                  type="warning"
-                  :loading="submitting"
-                  @click="doClose(false)"
-                  >事件闭环</el-button
-                >
-              </div>
-            </div>
-            <p v-if="currentEvent.status === 'HANDLING'" class="muted">
-              当前处于现场处置中（{{
-                disposal ? '已确认执行' : '无模板快速直处'
-              }}），完成现场处置并登记结果后即可闭环。
-            </p>
-            <p v-else-if="!disposal?.receipt" class="muted">
-              方案尚未推送，可推送协同指挥调度；若外部调度未接入或推送失败，可点击「线下确认处置」直接进入处置。
-            </p>
-          </div>
-
           <!-- 处置结果：仅进入推送、处置或闭环阶段（或已登记结果）时展示 -->
           <div v-if="showOutcomeSection" class="section">
             <div class="section-head">
@@ -2341,6 +2228,7 @@ function goTrace() {
                 <el-button
                   v-if="
                     canEditOutcome &&
+                    (!canClose || currentEvent.status === 'CLOSED') &&
                     outcome &&
                     outcome.confirmed !== 1 &&
                     currentEvent.status !== 'CANCELED'
@@ -2350,6 +2238,17 @@ function goTrace() {
                   :loading="outcomeSaving"
                   @click="confirmOutcome"
                   >确认处置结果</el-button
+                >
+                <el-button
+                  v-if="
+                    canClose &&
+                    (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')
+                  "
+                  size="small"
+                  type="primary"
+                  :loading="submitting"
+                  @click="doClose"
+                  >事件闭环</el-button
                 >
               </div>
             </div>
@@ -2598,7 +2497,7 @@ function goTrace() {
         type="info"
         :closable="false"
         show-icon
-        title="仅开发/演示环境可用：将按外部接口入站逻辑推送一条事件，命中本机构已发布预案或模板时自动生成处置方案初稿并发送站内提醒。"
+        title="仅联调环境可用：将按外部接口入站逻辑推送一条事件，命中本机构已发布预案或模板时自动生成处置方案初稿并发送站内提醒。"
       />
       <el-form label-position="top" class="simulate-form">
         <el-row :gutter="12">

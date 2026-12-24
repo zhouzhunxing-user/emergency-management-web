@@ -296,7 +296,8 @@ async function openFinish(row: PlanDrill) {
   finishForm.issues = ''
   finishForm.simSteps = []
   finishForm.needRectify = false
-  finishForm.rectifyOwner = ''
+  finishForm.rectifyOwner =
+    row.organizer || authStore.user?.nickName || authStore.user?.username || ''
   finishForm.rectifyDueDate = ''
   finishVisible.value = true
   if (row.drillMode === 'DESKTOP' && row.planId) {
@@ -324,8 +325,8 @@ async function submitFinish() {
   const row = finishRow.value
   if (!row?.drillId) return
   if (finishForm.needRectify) {
-    if (!finishForm.rectifyOwner.trim() || !finishForm.rectifyDueDate) {
-      ElMessage.warning('需要整改时请填写整改责任人与整改期限')
+    if (!finishForm.rectifyOwner.trim()) {
+      ElMessage.warning('需要整改时请填写整改责任人')
       return
     }
   }
@@ -342,7 +343,8 @@ async function submitFinish() {
       simSteps: finishForm.simSteps.length ? finishForm.simSteps : undefined,
       needRectify: finishForm.needRectify,
       rectifyOwner: finishForm.needRectify ? finishForm.rectifyOwner.trim() : undefined,
-      rectifyDueDate: finishForm.needRectify ? finishForm.rectifyDueDate : undefined,
+      rectifyDueDate:
+        finishForm.needRectify && finishForm.rectifyDueDate ? finishForm.rectifyDueDate : undefined,
     })
     ElMessage.success('已完成登记')
     finishVisible.value = false
@@ -363,10 +365,6 @@ function openRectify(row: PlanDrill) {
 async function submitRectify() {
   const row = rectifyRow.value
   if (!row?.drillId) return
-  if (!rectifyNote.value.trim()) {
-    ElMessage.warning('请填写整改完成说明')
-    return
-  }
   submitting.value = true
   try {
     await rectifyPlanDrill(row.drillId, { rectifyNote: rectifyNote.value.trim() })
@@ -925,11 +923,12 @@ function text(value?: string | number | null) {
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="整改期限" required>
+            <el-form-item label="整改期限">
               <el-date-picker
                 v-model="finishForm.rectifyDueDate"
                 type="date"
                 value-format="YYYY-MM-DD"
+                placeholder="选填"
                 style="width: 100%"
               />
             </el-form-item>
@@ -959,14 +958,14 @@ function text(value?: string | number | null) {
         }}</el-descriptions-item>
       </el-descriptions>
       <el-form label-position="top">
-        <el-form-item label="整改完成说明" required>
+        <el-form-item label="整改完成说明">
           <el-input
             v-model="rectifyNote"
             type="textarea"
             :rows="3"
             maxlength="500"
             show-word-limit
-            placeholder="填写整改落实情况与验证结果"
+            placeholder="选填，留空默认记录“已完成整改”"
           />
         </el-form-item>
       </el-form>

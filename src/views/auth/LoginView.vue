@@ -135,7 +135,7 @@ async function handleLogin() {
         </el-form>
 
         <div v-if="isDev" class="demo-accounts">
-          <span class="demo-title">演示账号</span>
+          <span class="demo-title">快捷登录</span>
           <div class="demo-grid">
             <code>admin / 123456</code>
             <code>prov_admin / 123456</code>
