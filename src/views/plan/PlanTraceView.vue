@@ -1340,7 +1340,7 @@ function templateName(id?: number) {
       </div>
 
       <!-- 预案与案例独立比对 -->
-      <AppWorkspaceCard v-else-if="pageTab === 'compare'">
+      <AppWorkspaceCard v-else-if="pageTab === 'compare'" scrollable>
         <template #toolbar>
           <div class="toolbar case-toolbar">
             <el-select
