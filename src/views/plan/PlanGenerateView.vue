@@ -30,13 +30,11 @@ import {
   listPlanEvents,
   listPlanSynergyLinks,
   pushPlanEvent,
-  recordExecutionFeedback,
   simulateExternalPush,
 } from '@/api/plan'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import { formatDateTime } from '@/utils/format'
-import { calcExecStats, execStatusLabel, execStatusTag } from '@/utils/planExecution'
 import { useAuthStore } from '@/stores/auth'
 import { useDictOptions } from '@/composables/useDictOptions'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
@@ -314,67 +312,6 @@ const showTraceEntry = computed(
 /** 协同联动参考命中条数 */
 const synergyMatchedCount = computed(() => synergyLinks.value.filter((item) => item.matched).length)
 
-const showExecProgress = computed(() =>
-  ['PUSHED', 'HANDLING', 'CLOSED'].includes(currentEvent.value?.status || ''),
-)
-const canFeedbackCurrent = computed(
-  () =>
-    canStartEvent.value &&
-    !!disposal.value &&
-    ['PUSHED', 'HANDLING'].includes(currentEvent.value?.status || ''),
-)
-const nodeExecStats = computed(() => calcExecStats(disposalNodes.value))
-const taskExecStats = computed(() => calcExecStats(disposalTasks.value))
-
-const feedbackDialogVisible = ref(false)
-const feedbackSaving = ref(false)
-const feedbackForm = reactive<{
-  targetType: 'NODE' | 'TASK'
-  no: number
-  targetName: string
-  execStatus: 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
-  feedback: string
-}>({
-  targetType: 'NODE',
-  no: 1,
-  targetName: '',
-  execStatus: 'DONE',
-  feedback: '',
-})
-
-function openFeedbackDialog(targetType: 'NODE' | 'TASK', row: PlanSnapshotRow) {
-  feedbackForm.targetType = targetType
-  feedbackForm.no = Number(row.no) || 1
-  feedbackForm.targetName = String(targetType === 'NODE' ? row.name || '' : row.task || '')
-  const cur = String(row.execStatus || 'PENDING')
-  feedbackForm.execStatus = (
-    ['PENDING', 'IN_PROGRESS', 'DONE', 'ABNORMAL'].includes(cur) ? cur : 'PENDING'
-  ) as 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
-  feedbackForm.feedback = String(row.feedback || '')
-  feedbackDialogVisible.value = true
-}
-
-async function submitExecutionFeedback() {
-  const event = currentEvent.value
-  if (!event?.eventId || feedbackSaving.value) return
-  feedbackSaving.value = true
-  try {
-    await recordExecutionFeedback(event.eventId, {
-      targetType: feedbackForm.targetType,
-      no: feedbackForm.no,
-      execStatus: feedbackForm.execStatus,
-      feedback: feedbackForm.feedback.trim(),
-    })
-    ElMessage.success('执行反馈已记录')
-    feedbackDialogVisible.value = false
-    await selectEvent(event)
-  } catch {
-    /* request 层提示 */
-  } finally {
-    feedbackSaving.value = false
-  }
-}
-
 onMounted(async () => {
   void loadDictOptions()
   await reloadAll()
@@ -407,7 +344,6 @@ watch(
     selectedCandidateKey.value = ''
     adjustNote.value = ''
     adjustDialogVisible.value = false
-    feedbackDialogVisible.value = false
     outcomeDialog.value = false
     levelDialogVisible.value = false
     registerVisible.value = false
@@ -1260,23 +1196,15 @@ async function doDeleteEvent() {
 async function doClose() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
-  if (!outcome.value) {
-    ElMessage.warning('请先登记处置结果（到场、恢复、结束时间与伤亡损失）再闭环')
-    openOutcome()
-    return
-  }
-  const needAutoConfirm = outcome.value.confirmed !== 1
-  if (needAutoConfirm && !canEditOutcome.value) {
-    ElMessage.warning('处置结果尚未确认，请先由有权限人员确认处置结果')
-    return
-  }
-  const confirmed = await ElMessageBox.confirm(
-    needAutoConfirm
+  const needAutoConfirm = !!outcome.value && outcome.value.confirmed !== 1 && canEditOutcome.value
+  const message = !outcome.value
+    ? '当前尚未登记处置结果，闭环后仍可随时补填。确认立即闭环该事件？'
+    : needAutoConfirm
       ? '将同步确认当前处置结果并完成事件闭环（闭环后自动触发评估并计入统计），是否继续？'
-      : '确认事件处置完成并闭环？闭环后将触发评估任务并可沉淀历史案例或预案模板。',
-    '事件闭环',
-    { type: 'warning' },
-  ).catch(() => false)
+      : '确认事件处置完成并闭环？闭环后将触发评估任务并可沉淀历史案例或预案模板。'
+  const confirmed = await ElMessageBox.confirm(message, '事件闭环', { type: 'warning' }).catch(
+    () => false,
+  )
   if (!confirmed) return
   submitting.value = true
   try {
@@ -1868,32 +1796,6 @@ function goTrace() {
               }}</el-descriptions-item>
             </el-descriptions>
 
-            <div
-              v-if="showExecProgress && (disposalNodes.length || disposalTasks.length)"
-              class="exec-progress-bar"
-            >
-              <div class="exec-progress-item">
-                <span class="muted"
-                  >流程节点进度（{{ nodeExecStats.done }}/{{ nodeExecStats.total }}）</span
-                >
-                <el-progress
-                  :percentage="nodeExecStats.percent"
-                  :stroke-width="8"
-                  style="width: 180px"
-                />
-              </div>
-              <div class="exec-progress-item">
-                <span class="muted"
-                  >处置任务进度（{{ taskExecStats.done }}/{{ taskExecStats.total }}）</span
-                >
-                <el-progress
-                  :percentage="taskExecStats.percent"
-                  :stroke-width="8"
-                  style="width: 180px"
-                />
-              </div>
-            </div>
-
             <el-tabs v-model="disposalTab" class="disposal-tabs">
               <el-tab-pane label="流程节点" name="nodes">
                 <el-table :data="disposalNodes" size="small" empty-text="暂无节点">
@@ -1908,46 +1810,6 @@ function goTrace() {
                     min-width="170"
                     show-overflow-tooltip
                   />
-                  <el-table-column
-                    v-if="showExecProgress"
-                    label="执行状态"
-                    width="90"
-                    align="center"
-                  >
-                    <template #default="{ row }">
-                      <el-tag
-                        :type="execStatusTag(String(row.execStatus || 'PENDING'))"
-                        size="small"
-                        >{{ execStatusLabel(String(row.execStatus || 'PENDING')) }}</el-tag
-                      >
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="showExecProgress"
-                    label="执行反馈"
-                    min-width="190"
-                    show-overflow-tooltip
-                  >
-                    <template #default="{ row }">
-                      <div>{{ row.feedback || '—' }}</div>
-                      <span v-if="row.updatedBy || row.updatedAt" class="muted">
-                        {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
-                      </span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="canFeedbackCurrent"
-                    label="操作"
-                    width="90"
-                    align="center"
-                    fixed="right"
-                  >
-                    <template #default="{ row }">
-                      <el-button link type="primary" @click="openFeedbackDialog('NODE', row)"
-                        >反馈进度</el-button
-                      >
-                    </template>
-                  </el-table-column>
                 </el-table>
               </el-tab-pane>
 
@@ -1963,46 +1825,6 @@ function goTrace() {
                     min-width="170"
                     show-overflow-tooltip
                   />
-                  <el-table-column
-                    v-if="showExecProgress"
-                    label="执行状态"
-                    width="90"
-                    align="center"
-                  >
-                    <template #default="{ row }">
-                      <el-tag
-                        :type="execStatusTag(String(row.execStatus || 'PENDING'))"
-                        size="small"
-                        >{{ execStatusLabel(String(row.execStatus || 'PENDING')) }}</el-tag
-                      >
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="showExecProgress"
-                    label="执行反馈"
-                    min-width="190"
-                    show-overflow-tooltip
-                  >
-                    <template #default="{ row }">
-                      <div>{{ row.feedback || '—' }}</div>
-                      <span v-if="row.updatedBy || row.updatedAt" class="muted">
-                        {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
-                      </span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="canFeedbackCurrent"
-                    label="操作"
-                    width="90"
-                    align="center"
-                    fixed="right"
-                  >
-                    <template #default="{ row }">
-                      <el-button link type="primary" @click="openFeedbackDialog('TASK', row)"
-                        >反馈进度</el-button
-                      >
-                    </template>
-                  </el-table-column>
                 </el-table>
               </el-tab-pane>
 
@@ -2282,7 +2104,7 @@ function goTrace() {
               </el-descriptions-item>
             </el-descriptions>
             <p v-else class="muted">
-              事件闭环前必须登记处置结果（到场、恢复、结束时间与伤亡损失），登记后才能闭环并进入评估。
+              可随时登记或闭环后补填到场、恢复、结束时间与伤亡损失，用于应急评估与统计分析，不影响事件闭环。
             </p>
           </div>
 
@@ -2874,49 +2696,6 @@ function goTrace() {
         <el-button @click="adjustDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitAdjustDialog"
           >保存调整</el-button
-        >
-      </template>
-    </el-dialog>
-
-    <!-- 节点 / 任务执行反馈 -->
-    <el-dialog
-      v-model="feedbackDialogVisible"
-      :title="feedbackForm.targetType === 'NODE' ? '流程节点执行反馈' : '处置任务执行反馈'"
-      width="520px"
-    >
-      <el-descriptions :column="2" border size="small" style="margin-bottom: 12px">
-        <el-descriptions-item label="序号">#{{ feedbackForm.no }}</el-descriptions-item>
-        <el-descriptions-item label="类型">{{
-          feedbackForm.targetType === 'NODE' ? '流程节点' : '处置任务'
-        }}</el-descriptions-item>
-        <el-descriptions-item label="名称" :span="2">{{
-          feedbackForm.targetName
-        }}</el-descriptions-item>
-      </el-descriptions>
-      <el-form label-position="top">
-        <el-form-item label="执行状态" required>
-          <el-select v-model="feedbackForm.execStatus" style="width: 100%">
-            <el-option label="待执行" value="PENDING" />
-            <el-option label="执行中" value="IN_PROGRESS" />
-            <el-option label="已完成" value="DONE" />
-            <el-option label="异常" value="ABNORMAL" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="执行反馈说明">
-          <el-input
-            v-model="feedbackForm.feedback"
-            type="textarea"
-            :rows="3"
-            maxlength="500"
-            show-word-limit
-            placeholder="填写现场落实情况、耗时说明或异常原因"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="feedbackDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="feedbackSaving" @click="submitExecutionFeedback"
-          >提交反馈</el-button
         >
       </template>
     </el-dialog>
