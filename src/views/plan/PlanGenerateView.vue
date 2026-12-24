@@ -28,7 +28,6 @@ import {
   getPlanLinkOptions,
   getPlanScopeSummary,
   listPlanEvents,
-  listPlanSynergyLinks,
   pushPlanEvent,
   simulateExternalPush,
 } from '@/api/plan'
@@ -55,7 +54,6 @@ import {
   type PlanScopeSummary,
   type PlanSimulatePushRequest,
   type PlanSnapshotRow,
-  type PlanSynergyLink,
 } from '@/types/plan'
 
 const authStore = useAuthStore()
@@ -164,7 +162,6 @@ const eventStats = ref<PlanEventStats>()
 const currentEvent = ref<PlanEvent>()
 const detail = ref<PlanEventDetail>()
 const matches = ref<PlanEventMatches>()
-const synergyLinks = ref<PlanSynergyLink[]>([])
 const selectedCandidateKey = ref<string>()
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
 /** 候选预案预览页签：流程节点 / 执行任务 / 联动人员 / 保障物资 */
@@ -173,8 +170,6 @@ const candidateTab = ref('nodes')
 const disposalTab = ref('nodes')
 /** 匹配区折叠面板：PENDING 直接展开，GENERATED 默认收起 */
 const matchCollapse = ref<string[]>(['match'])
-/** 协同联动参考折叠面板：默认收起为单行条 */
-const synergyCollapse = ref<string[]>([])
 // 生成方案后状态由 PENDING 变为 GENERATED，自动把匹配区收进折叠面板
 watch(
   () => currentEvent.value?.status,
@@ -309,8 +304,6 @@ const showTraceEntry = computed(
     canTraceView.value &&
     ['PUSHED', 'HANDLING', 'CLOSED'].includes(currentEvent.value?.status || ''),
 )
-/** 协同联动参考命中条数 */
-const synergyMatchedCount = computed(() => synergyLinks.value.filter((item) => item.matched).length)
 
 onMounted(async () => {
   void loadDictOptions()
@@ -351,11 +344,9 @@ watch(
     payloadDialogVisible.value = false
     attachmentVisible.value = false
     editingEventId.value = null
-    synergyLinks.value = []
     candidateTab.value = 'nodes'
     disposalTab.value = 'nodes'
     matchCollapse.value = ['match']
-    synergyCollapse.value = []
     linkOptions.value = { materials: [], staff: [], teams: [] }
     void reloadAll()
   },
@@ -468,20 +459,10 @@ async function selectEvent(row: PlanEvent) {
   adjustNote.value = ''
   candidateTab.value = 'nodes'
   disposalTab.value = 'nodes'
-  synergyCollapse.value = []
   matchCollapse.value = row.status === 'PENDING' ? ['match'] : []
   await loadDetail(row.eventId!)
   if (['PENDING', 'GENERATED'].includes(row.status || '')) {
     await loadMatches()
-  }
-}
-
-// ------------------------------------------------------------------ 协同联动参考
-async function loadSynergyLinks(eventId: number) {
-  try {
-    synergyLinks.value = await listPlanSynergyLinks(eventId)
-  } catch {
-    synergyLinks.value = []
   }
 }
 
@@ -494,10 +475,8 @@ async function loadDetail(eventId: number) {
     confirmForm.level = data.event.level || ''
     confirmForm.impactDegree = data.event.impactDegree || ''
     await loadOutcome(eventId)
-    await loadSynergyLinks(eventId)
   } catch {
     detail.value = undefined
-    synergyLinks.value = []
   } finally {
     detailLoading.value = false
   }
@@ -1712,39 +1691,6 @@ function goTrace() {
                     </el-table>
                   </el-tab-pane>
                 </el-tabs>
-              </div>
-            </el-collapse-item>
-          </el-collapse>
-
-          <!-- 协同联动参考 -->
-          <el-collapse
-            v-if="currentEvent && synergyLinks.length"
-            v-model="synergyCollapse"
-            class="section synergy-collapse"
-          >
-            <el-collapse-item
-              name="synergy"
-              :title="`协同联动参考（共 ${synergyLinks.length} 条，命中 ${synergyMatchedCount} 条）`"
-            >
-              <div class="synergy-list">
-                <div
-                  v-for="link in synergyLinks"
-                  :key="link.linkId"
-                  class="synergy-item"
-                  :class="{ 'is-matched': link.matched }"
-                >
-                  <div class="synergy-item__head">
-                    <strong>{{ link.linkName }}</strong>
-                    <el-tag v-if="link.matched" size="small" type="warning" effect="light"
-                      >命中触发条件</el-tag
-                    >
-                  </div>
-                  <div class="synergy-item__orgs">
-                    {{ link.fromOrgName }} → {{ link.toOrgName }}
-                  </div>
-                  <div class="synergy-item__meta">触发条件：{{ link.triggerCondition || '—' }}</div>
-                  <div class="synergy-item__meta">协同动作：{{ link.actionDesc || '—' }}</div>
-                </div>
               </div>
             </el-collapse-item>
           </el-collapse>
@@ -3212,39 +3158,6 @@ function goTrace() {
 .candidate-detail {
   margin-top: 4px;
 }
-.synergy-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
-}
-.synergy-item {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: #f8fafc;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.synergy-item.is-matched {
-  border-color: var(--el-color-warning-light-5);
-  background: var(--el-color-warning-light-9);
-}
-.synergy-item__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--ink);
-  font-size: 13px;
-}
-.synergy-item__orgs {
-  margin-top: 2px;
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.synergy-item__meta {
-  color: var(--ink-4);
-}
 .confirm-form {
   display: flex;
   flex-wrap: wrap;
@@ -3293,24 +3206,6 @@ function goTrace() {
 }
 .candidate-tabs {
   margin-top: 6px;
-}
-/* 协同联动参考折叠为单行条 */
-.synergy-collapse {
-  padding: 0 16px;
-  border: 1px solid var(--line);
-}
-.synergy-collapse :deep(.el-collapse-item__header) {
-  height: 42px;
-  border-bottom: none;
-  color: var(--ink-3);
-  font-size: 13px;
-  font-weight: 600;
-}
-.synergy-collapse :deep(.el-collapse-item__wrap) {
-  border-bottom: none;
-}
-.synergy-collapse :deep(.el-collapse-item__content) {
-  padding-bottom: 12px;
 }
 .disposal-tabs {
   margin-top: 10px;
