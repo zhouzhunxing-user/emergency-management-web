@@ -1491,6 +1491,9 @@ function vehicleStatusLabel(status: string) {
           <el-button v-if="canTeamCreate && staffTab === 'team'" type="primary" :icon="Plus" @click="openTeam()"
             >新增队伍</el-button
           >
+          <el-button v-if="canStaffTask && staffTab === 'task'" type="primary" :icon="Plus" @click="openTask"
+            >派发任务</el-button
+          >
           <template v-if="staffTab === 'person'">
             <el-upload
               v-if="canStaffCreate"
@@ -2546,6 +2549,16 @@ function vehicleStatusLabel(status: string) {
             ><el-form-item label="任务标题" required><el-input v-model="taskForm.title" /></el-form-item
           ></el-col>
         </el-row>
+        <el-form-item label="指定人员（可直接选择或下方按资质匹配）" required>
+          <el-select v-model="taskForm.staffId" filterable clearable placeholder="请选择派发人员" style="width: 100%">
+            <el-option
+              v-for="item in allStaff"
+              :key="item.staffId"
+              :label="`${item.staffName}${item.teamName ? ` · ${item.teamName}` : ''}${item.post ? `（${item.post}）` : ''}`"
+              :value="item.staffId"
+            />
+          </el-select>
+        </el-form-item>
         <el-button :loading="matching" @click="doMatch">按事件类型匹配持证人员</el-button>
         <el-table
           v-if="matchRows.length"

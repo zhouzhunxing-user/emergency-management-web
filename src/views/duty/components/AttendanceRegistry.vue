@@ -76,27 +76,25 @@ const canSave = computed(() => {
   if (editor.value === 'import') return !!file.value
   if (editor.value === 'person') {
     const p = personForm.value
-    return !!(p.personnelNo.trim() && p.personName.trim() && p.deptId && p.jobType)
+    return !!(p.personName.trim() && p.deptId && p.jobType)
   }
   const d = deviceForm.value
   return !!(
-    d.deviceNo.trim() &&
     d.deviceType &&
     d.locationType &&
     d.location.trim() &&
     d.deptId &&
-    d.jobType &&
-    d.enabledOn &&
-    d.ownerId
+    d.jobType
   )
 })
 
-const labelWithId = (option: { id: number; label: string }) => option.label + ' · ID ' + option.id
+const labelWithId = (option: { id: number; label: string }) => option.label
 function emptyPerson(): PersonForm {
   return { personnelNo: '', personName: '', personType: 'TEMPORARY', enabled: true }
 }
 function emptyDevice(): DeviceForm {
-  return { deviceNo: '', location: '', enabledOn: '', enabled: true }
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  return { deviceNo: '', location: '', enabledOn: today, enabled: true }
 }
 let generation = 0
 async function load() {
@@ -298,7 +296,7 @@ async function save() {
       正式人员来自系统组织架构，姓名、工号、部门在系统管理维护；此处仅设置考勤岗位分类。临时和外协人员在此登记，不会创建系统账号。
     </p>
     <p v-else class="hint">
-      管理状态由本台账维护。尚未接入设备心跳，在线状态显示为未知，不代表离线。
+      在此维护本级考勤打卡设备档案与启用状态。
     </p>
     <div class="registry-toolbar">
       <el-input
@@ -394,8 +392,7 @@ async function save() {
       <el-table-column prop="deviceNo" label="设备编号" min-width="125" />
       <el-table-column label="数据来源" width="105">
         <template #default="{ row }">
-          <el-tag v-if="row.dataSource === 'DEMO'" type="info" effect="plain">初始化</el-tag>
-          <span v-else>{{ row.dataSource === 'EXTERNAL' ? '外部同步' : '人工登记' }}</span>
+          <span>{{ row.dataSource === 'EXTERNAL' ? '外部同步' : '人工登记' }}</span>
         </template>
       </el-table-column>
       <el-table-column label="类型" width="105"
@@ -417,12 +414,11 @@ async function save() {
       <el-table-column label="责任人" width="100"
         ><template #default="{ row }">{{ row.ownerName || '—' }}</template></el-table-column
       >
-      <el-table-column label="管理 / 在线状态" min-width="137"
+      <el-table-column label="状态" min-width="96"
         ><template #default="{ row }"
           ><el-tag :type="row.enabled ? 'success' : 'info'">{{
             row.enabled ? '启用' : '停用'
-          }}</el-tag>
-          · 未知</template
+          }}</el-tag></template
         ></el-table-column
       >
       <el-table-column v-if="canEdit" label="操作" width="70"
@@ -471,8 +467,8 @@ async function save() {
                 label="外协"
                 value="CONTRACTOR" /></el-select
           ></el-form-item>
-          <el-form-item label="人员编号" required
-            ><el-input v-model="personForm.personnelNo" maxlength="100"
+          <el-form-item label="人员编号"
+            ><el-input v-model="personForm.personnelNo" maxlength="100" placeholder="留空自动生成"
           /></el-form-item>
         </div>
         <div class="form-grid">
@@ -504,8 +500,8 @@ async function save() {
       </template>
       <template v-else-if="editor === 'device'">
         <div class="form-grid">
-          <el-form-item label="设备编号" required
-            ><el-input v-model="deviceForm.deviceNo" maxlength="64"
+          <el-form-item label="设备编号"
+            ><el-input v-model="deviceForm.deviceNo" maxlength="64" placeholder="留空自动生成"
           /></el-form-item>
           <el-form-item label="设备类型" required
             ><el-select v-model="deviceForm.deviceType"
@@ -548,11 +544,11 @@ async function save() {
           ></el-form-item>
         </div>
         <div class="form-grid">
-          <el-form-item label="启用日期" required
-            ><el-date-picker v-model="deviceForm.enabledOn" type="date" value-format="YYYY-MM-DD"
+          <el-form-item label="启用日期"
+            ><el-date-picker v-model="deviceForm.enabledOn" type="date" value-format="YYYY-MM-DD" placeholder="默认今日"
           /></el-form-item>
-          <el-form-item label="责任人" required
-            ><el-select v-model="deviceForm.ownerId" filterable placeholder="选择本级人员"
+          <el-form-item label="责任人"
+            ><el-select v-model="deviceForm.ownerId" clearable filterable placeholder="默认当前操作人"
               ><el-option
                 v-for="option in options?.owners"
                 :key="option.id"
@@ -566,20 +562,21 @@ async function save() {
       </template>
       <template v-else-if="editor === 'import'">
         <p class="hint">
-          使用 UTF-8 CSV 模板，每批最多 500 台 /
-          512KB。仅新增本级设备，不覆盖已有编号；任一行有错，整批不入账。
+          请先下载导入模板，按表头填写后上传（每批最多 500 台）。仅新增本级设备，不覆盖已有编号。
         </p>
         <el-button :loading="exporting" @click="exportCsv(true)">下载导入模板</el-button>
         <details class="registry-lookup">
-          <summary>查看本级部门和责任人 ID</summary>
+          <summary>查看本级部门和责任人参考编号</summary>
           <div class="registry-lookup-cols">
             <ul>
               <li v-for="option in options?.departments" :key="option.id">
-                {{ labelWithId(option) }}
+                {{ option.label }}（{{ option.id }}）
               </li>
             </ul>
             <ul>
-              <li v-for="option in options?.owners" :key="option.id">{{ labelWithId(option) }}</li>
+              <li v-for="option in options?.owners" :key="option.id">
+                {{ option.label }}（{{ option.id }}）
+              </li>
             </ul>
           </div>
         </details>

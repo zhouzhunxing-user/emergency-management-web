@@ -414,11 +414,16 @@ async function handleDelete(org: Org) {
           <el-input v-model="formData.orgName" maxlength="100" placeholder="请输入机构名称" />
         </el-form-item>
         <el-form-item label="机构层级" prop="orgLevel">
+          <el-input
+            v-if="isEdit"
+            :model-value="`第 ${formData.orgLevel} 级`"
+            disabled
+          />
           <el-input-number
+            v-else
             v-model="formData.orgLevel"
             :min="1"
             :precision="0"
-            :disabled="isEdit"
             controls-position="right"
           />
         </el-form-item>

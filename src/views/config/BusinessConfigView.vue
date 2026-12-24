@@ -1250,18 +1250,18 @@ function dateTypeLabel(type: string) {
         <span v-else-if="activeTab === 'dates'">共 {{ specialDates.length }} 个特殊日期</span>
         <span v-else-if="activeTab === 'groups'">共 {{ groups.length }} 个班组</span>
         <span v-else-if="activeTab === 'rule'">规则修改后点击“保存规则”生效</span>
-        <span v-else-if="activeTab === 'resource'">资质提醒、盘点周期、分类仓库与共享规则</span>
-        <span v-else-if="activeTab === 'template'">模板修改后回到草稿，需重新发布生效</span>
-        <span v-else-if="activeTab === 'plan'">复审与演练提醒由调度每日扫描生成</span>
+        <span v-else-if="activeTab === 'resource'">资质到期提醒与自动盘点周期配置</span>
+        <span v-else-if="activeTab === 'template'">支持本机构覆盖消息与报告模板，保存后立即生效</span>
+        <span v-else-if="activeTab === 'plan'">每日自动检查复审到期与临近演练计划并发送提醒</span>
         <span v-else-if="activeTab === 'evalIndicator'"
           >已发布的指标体系不能修改，需要调整时复制为本单位版本</span
         >
         <span v-else-if="activeTab === 'evalSetting'">成本单价用于处置成本自动测算</span>
         <span v-else-if="activeTab === 'patrol'">巡查计划用于生成日常巡查任务</span>
         <span v-else-if="activeTab === 'notice'">通知规则按场景匹配接收角色</span>
-        <span v-else-if="activeTab === 'integration'">外部能力状态与同步记录按实际接入情况显示</span>
+        <span v-else-if="activeTab === 'integration'">展示各外部能力接入状态与同步记录</span>
         <span v-else-if="activeTab === 'scheduler'"
-          >任务按机构独立调度，配置保存后下一次心跳立即生效，执行时间为北京时间</span
+          >任务按机构独立调度，配置保存后自动按新频率执行（北京时间）</span
         >
         <span v-else-if="activeTab === 'approval'"
           >各业务审批流程支持本机构独立覆盖，配置保存后对新提交与在途待审单据同步生效</span

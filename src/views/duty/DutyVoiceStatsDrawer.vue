@@ -126,7 +126,7 @@ function periodLabel(period: string) {
   <el-drawer v-model="open" title="语音统计" size="var(--drawer-lg)">
     <p class="voice-description">
       {{ auth.includeChildren ? '当前机构及下级' : '当前机构' }} ·
-      北京时间。统计已入库的语音记录（含初始化和手工补录），不代表网关实测话务量。
+      北京时间。统计已入库的语音记录（含历史登记与手工补录）。
     </p>
     <div class="voice-filters">
       <el-date-picker
@@ -184,7 +184,7 @@ function periodLabel(period: string) {
       <el-table-column prop="registeredCount" label="已登记" min-width="66" align="right" />
       <el-table-column prop="ignoredCount" label="已忽略" min-width="66" align="right" />
       <el-table-column prop="manualCount" label="手工补录" min-width="82" align="right" />
-      <el-table-column prop="demoCount" label="初始化" min-width="66" align="right" />
+      <el-table-column prop="demoCount" label="系统登记" min-width="82" align="right" />
       <el-table-column label="操作" width="90" align="right">
         <template #default="{ row }"
           ><el-button link type="primary" @click="showDetails(row)">查看明细</el-button></template

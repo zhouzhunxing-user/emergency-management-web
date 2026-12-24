@@ -193,8 +193,7 @@ const availableActions = computed<ComplaintAction[]>(() => {
   const actions: ComplaintAction[] = []
   if (canDispatch.value && state && ['ACCEPTED', 'ASSIGNED', 'INVESTIGATING'].includes(state))
     actions.push('ASSIGN')
-  if (canWork.value && state === 'ASSIGNED') actions.push('START')
-  if (canWork.value && state === 'INVESTIGATING') actions.push('PROGRESS', 'RESOLVE')
+  if (canWork.value && state && ['ASSIGNED', 'INVESTIGATING'].includes(state)) actions.push('PROGRESS', 'RESOLVE')
   if (canDispatch.value && state === 'RESOLVED') actions.push('FEEDBACK', 'RETURN')
   if (
     canDispatch.value &&
@@ -671,7 +670,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
             formatDateTime(row.complaintTime)
           }}</template></el-table-column
         >
-        <el-table-column label="SLA" width="112">
+        <el-table-column label="办理时限" width="112">
           <template #default="{ row }">
             <el-tag size="small" effect="light" :type="slaOf(row).tone">{{
               slaOf(row).label

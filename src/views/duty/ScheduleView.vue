@@ -1751,7 +1751,7 @@ function groupMemberCount(groupId: number) {
           <span>{{
             published
               ? '今日及后续风险可点击直接临时调班；历史日期已锁定'
-              : '发布时服务端再次检查'
+              : '发布前系统将自动再次核验'
           }}</span>
           <el-button
             v-if="schedule && !published"
@@ -2261,8 +2261,8 @@ function groupMemberCount(groupId: number) {
                     v-model="generateForm.direction"
                     size="small"
                   >
-                    <el-radio-button value="FORWARD">正轮（按物理时间顺推，换班休整 ≥ 24h）</el-radio-button>
-                    <el-radio-button value="BACKWARD">逆轮（逆时间回退）</el-radio-button>
+                    <el-radio-button value="FORWARD">顺班轮转（换班休整 ≥ 24 小时）</el-radio-button>
+                    <el-radio-button value="BACKWARD">倒班轮转</el-radio-button>
                   </el-radio-group>
                 </div>
                 <div class="rotation-selects">
@@ -2386,7 +2386,7 @@ function groupMemberCount(groupId: number) {
             <div class="block-heading">
               <div>
                 <strong>{{ generatePreviewExpanded ? '整月排班预览' : '首周排班预览' }}</strong>
-                <span>按后端统一算法计算，未排到的班组即为轮休</span>
+                <span>按排班规则自动计算，未排到的班组即为轮休</span>
               </div>
               <el-button text size="small" @click="generatePreviewExpanded = !generatePreviewExpanded">
                 {{ generatePreviewExpanded ? '只看前 8 天' : '展开查看整月' }}

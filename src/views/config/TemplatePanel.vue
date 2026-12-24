@@ -23,7 +23,6 @@ const form = reactive<Partial<ResourceTemplate>>({})
 const typeOptions = [
   { value: 'NOTICE', label: '通知模板' },
   { value: 'IMPORT', label: '导入模板' },
-  { value: 'PLAN', label: '预案模板' },
   { value: 'REPORT', label: '报告模板' },
 ]
 
@@ -199,7 +198,9 @@ defineExpose({ load })
             </el-form-item>
           </el-col>
           <el-col :span="8">
-            <el-form-item label="编码" required><el-input v-model="form.templateCode" /></el-form-item>
+            <el-form-item label="编码" required>
+              <el-input v-model="form.templateCode" :disabled="!!form.templateId" placeholder="模板唯一编码" />
+            </el-form-item>
           </el-col>
           <el-col :span="8">
             <el-form-item label="名称" required><el-input v-model="form.templateName" /></el-form-item>

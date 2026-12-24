@@ -236,30 +236,6 @@ defineExpose({ form, submit, fillForm })
             <el-input v-model="form.address" maxlength="200" />
           </el-form-item>
         </el-col>
-        <el-col :span="12">
-          <el-form-item label="总面积（㎡）">
-            <el-input-number
-              v-model="form.area"
-              :min="0"
-              :precision="2"
-              :controls="false"
-              placeholder="选填"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="已用面积（㎡）">
-            <el-input-number
-              v-model="form.usedArea"
-              :min="0"
-              :precision="2"
-              :controls="false"
-              placeholder="选填"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
       </el-row>
       <el-form-item label="坐标（仓库为唯一地图锚点，经纬度须成对填写）">
         <el-row :gutter="12" class="coord-row">

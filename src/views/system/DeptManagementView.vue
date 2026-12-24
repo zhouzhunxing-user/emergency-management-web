@@ -389,19 +389,7 @@ async function handleDelete(dept: Dept) {
         title="部门树"
         empty-text="当前机构暂无部门"
         @select="(id) => (selectedDeptId = id)"
-      >
-        <template #extra>
-          <el-button
-            v-if="!systemReadOnly"
-            v-permission="'sys:dept:create'"
-            link
-            type="primary"
-            :disabled="!selectedOrgId"
-            @click="openCreate()"
-            >新增</el-button
-          >
-        </template>
-      </SystemTreePanel>
+      />
 
       <div v-loading="usersLoading" class="dept-content">
         <section v-if="selectedDept" class="page-panel detail-panel">

@@ -6,6 +6,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Share } from '@element-plus/icons-vue'
 import {
   ackShareRecord,
+  deleteShareRule,
   exportShareResources,
   generateShareText,
   getShareTargets,
@@ -87,7 +88,6 @@ const shareTextContent = ref('')
 const shareDialog = ref(false)
 const shareChannels = ['业务版移动端', 'QQ群', '微信群', '邻省推送']
 const tableRef = ref<{ clearSelection: () => void }>()
-const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
 
 /** 分组下拉数据：平台内单位与外部协作单位分开呈现 */
 const targetGroups = computed(() => groupShareTargets(targetDirectory.value))
@@ -124,16 +124,24 @@ function canAckRecord(row: ResourceShareRecord) {
 }
 
 async function confirmReceive(row: ResourceShareRecord) {
-  const confirmed = await ElMessageBox.confirm(
-    `确认已接收「${row.orgName || '发起机构'}」共享的物资（${row.scope || '—'}）？`,
-    '确认接收',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
   try {
     await ackShareRecord(row.recordId)
     ElMessage.success('已确认接收')
     await loadRecords()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function removeRule(row: ResourceShareRule) {
+  const confirmed = await ElMessageBox.confirm(`确认删除规则「${row.ruleName}」？`, '删除规则', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteShareRule(row.ruleId)
+    ElMessage.success('规则已删除')
+    await loadRules()
   } catch {
     /* request 层提示 */
   }
@@ -168,7 +176,7 @@ async function toggleRule(row: ResourceShareRule) {
 }
 
 const SHARE_STATUS: Record<string, string> = {
-  SIMULATED: '已推送（模拟）',
+  SIMULATED: '已登记外发',
   SENT: '已送达',
   RECEIVED: '已接收',
   PENDING: '待发送',
@@ -314,7 +322,7 @@ async function pushShare() {
       remark: '',
     })
     const parts = [`已送达 ${result.sent} 家`]
-    if (result.simulated) parts.push(`模拟推送 ${result.simulated} 家`)
+    if (result.simulated) parts.push(`已登记外发 ${result.simulated} 家`)
     if (result.failed) parts.push(`失败 ${result.failed} 家`)
     ElMessage.success(`共享已发起：${parts.join('，')}`)
     recordDirection.value = 'OUTBOUND'
@@ -619,9 +627,6 @@ async function submitTarget() {
             <el-button v-if="canManageTarget" type="primary" :icon="Plus" @click="openRuleDialog()"
               >新增规则</el-button
             >
-            <el-button v-if="canConfig" @click="router.push('/config?tab=resource')"
-              >去业务配置维护</el-button
-            >
           </div>
         </div>
         <div class="pane-table">
@@ -646,12 +651,13 @@ async function submitTarget() {
               </template>
             </el-table-column>
             <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
-            <el-table-column v-if="canManageTarget" label="操作" width="150" fixed="right">
+            <el-table-column v-if="canManageTarget" label="操作" width="180" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openRuleDialog(row)">编辑</el-button>
                 <el-button link :type="row.enabled ? 'warning' : 'success'" @click="toggleRule(row)">{{
                   row.enabled ? '停用' : '启用'
                 }}</el-button>
+                <el-button link type="danger" @click="removeRule(row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>

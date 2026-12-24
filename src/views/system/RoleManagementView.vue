@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Edit, Plus, Refresh, Search, SwitchButton, User } from '@element-plus/icons-vue'
+import { ArrowDown, Edit, Plus, Refresh, Search, SwitchButton, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -66,9 +66,8 @@ const query = reactive({
 const rules: FormRules<RoleFormData> = {
   orgId: [{ required: true, type: 'number', min: 1, message: '请选择所属机构', trigger: 'change' }],
   roleCode: [
-    { required: true, message: '请输入角色编码', trigger: 'blur' },
     {
-      pattern: /^[a-zA-Z][a-zA-Z0-9_]*$/,
+      pattern: /^$|^[a-zA-Z][a-zA-Z0-9_]*$/,
       message: '角色编码需以字母开头，仅包含字母、数字或下划线',
       trigger: 'blur',
     },
@@ -384,18 +383,9 @@ function viewUsers(role: Role) {
             formatSystemDateTime(row.createTime)
           }}</template></el-table-column
         >
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :icon="User" @click="viewUsers(row)">查看用户</el-button>
             <template v-if="!systemReadOnly">
-              <el-button
-                v-permission="'sys:role:edit'"
-                link
-                type="primary"
-                :icon="Edit"
-                @click="openEdit(row)"
-                >编辑</el-button
-              >
               <el-button
                 v-permission="'sys:role:assign-menu'"
                 link
@@ -406,21 +396,39 @@ function viewUsers(role: Role) {
               <el-button
                 v-permission="'sys:role:edit'"
                 link
-                :type="row.status === 1 ? 'warning' : 'success'"
-                :icon="SwitchButton"
-                :loading="operatingId === row.roleId"
-                @click="toggleStatus(row)"
-                >{{ row.status === 1 ? '停用' : '启用' }}</el-button
+                type="primary"
+                :icon="Edit"
+                @click="openEdit(row)"
+                >编辑</el-button
               >
-              <el-button
-                v-permission="'sys:role:delete'"
-                link
-                type="danger"
-                :loading="operatingId === row.roleId"
-                @click="handleDelete(row)"
-                >删除</el-button
-              >
+              <el-dropdown trigger="click">
+                <el-button link type="primary"
+                  >更多<el-icon><ArrowDown /></el-icon></el-button
+                >
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item :icon="User" @click="viewUsers(row)">查看用户</el-dropdown-item>
+                    <el-dropdown-item
+                      v-permission="'sys:role:edit'"
+                      :icon="SwitchButton"
+                      :disabled="operatingId === row.roleId"
+                      @click="toggleStatus(row)"
+                      >{{ row.status === 1 ? '停用角色' : '启用角色' }}</el-dropdown-item
+                    >
+                    <el-dropdown-item
+                      v-permission="'sys:role:delete'"
+                      divided
+                      :disabled="operatingId === row.roleId"
+                      @click="handleDelete(row)"
+                      >删除</el-dropdown-item
+                    >
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </template>
+            <el-button v-else link type="primary" :icon="User" @click="viewUsers(row)"
+              >查看用户</el-button
+            >
           </template>
         </el-table-column>
       </el-table>
@@ -468,12 +476,12 @@ function viewUsers(role: Role) {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="角色编码" prop="roleCode"
+        <el-form-item label="角色编码（选填）" prop="roleCode"
           ><el-input
             v-model="formData.roleCode"
             :disabled="isEdit"
             maxlength="50"
-            placeholder="如 system_admin"
+            placeholder="留空自动生成"
         /></el-form-item>
         <el-form-item label="角色名称" prop="roleName"
           ><el-input v-model="formData.roleName" maxlength="50" placeholder="请输入角色名称"

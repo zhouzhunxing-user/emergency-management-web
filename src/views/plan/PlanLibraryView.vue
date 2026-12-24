@@ -406,7 +406,7 @@ function openAudit(row: PlanDoc) {
   auditRow.value = row
   auditMode.value = 'PASS'
   auditRemark.value = ''
-  auditPublishNow.value = false
+  auditPublishNow.value = canDocPublish.value
   auditEffectiveDate.value = today()
   auditIsFinalStep.value = false
   auditStepChecking.value = Boolean(row.planId)
@@ -1383,10 +1383,7 @@ function text(value?: string | number | null) {
         <el-form-item label="摘要">
           <el-input v-model="refForm.summary" type="textarea" :rows="3" maxlength="1000" />
         </el-form-item>
-        <el-form-item label="附件名称">
-          <el-input v-model="refForm.fileName" placeholder="如 应急预案（指导稿）.pdf" />
-        </el-form-item>
-        <p class="muted">保存后可在列表中维护附件（上传、下载与删除）。</p>
+        <p class="muted">保存后可在列表中上传、下载或管理参考文件附件。</p>
       </el-form>
       <template #footer>
         <el-button @click="refDialog = false">取消</el-button>

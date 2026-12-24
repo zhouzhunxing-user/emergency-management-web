@@ -644,51 +644,55 @@ async function submitCrossIn() {
           placeholder="请说明调拨用途与紧急程度"
         />
       </el-form-item>
-      <el-row :gutter="14">
-        <el-col :span="8">
-          <el-form-item label="计划送达时间">
-            <el-date-picker
-              v-model="form.planTime"
-              type="datetime"
-              value-format="YYYY-MM-DD HH:mm:ss"
-              placeholder="请选择计划送达时间"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item label="运输方式">
-            <el-select
-              v-model="form.logistics"
-              clearable
-              filterable
-              allow-create
-              default-first-option
-              placeholder="请选择运输方式"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="item in dictOptions.emg_transfer_logistics"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item label="预计成本（元，可选）">
-            <el-input-number
-              v-model="form.cost"
-              :min="0"
-              :precision="2"
-              :controls="false"
-              placeholder="留空按默认台班价"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-      </el-row>
+      <el-collapse>
+        <el-collapse-item title="更多物流与费用信息（选填）" name="extra">
+          <el-row :gutter="14">
+            <el-col :span="8">
+              <el-form-item label="计划送达时间">
+                <el-date-picker
+                  v-model="form.planTime"
+                  type="datetime"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  placeholder="请选择计划送达时间"
+                  style="width: 100%"
+                />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="运输方式">
+                <el-select
+                  v-model="form.logistics"
+                  clearable
+                  filterable
+                  allow-create
+                  default-first-option
+                  placeholder="请选择运输方式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    v-for="item in dictOptions.emg_transfer_logistics"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
+                  />
+                </el-select>
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="预计费用（元）">
+                <el-input-number
+                  v-model="form.cost"
+                  :min="0"
+                  :precision="2"
+                  :controls="false"
+                  placeholder="选填"
+                  style="width: 100%"
+                />
+              </el-form-item>
+            </el-col>
+          </el-row>
+        </el-collapse-item>
+      </el-collapse>
     </el-form>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>

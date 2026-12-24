@@ -340,7 +340,7 @@ function exportAnalysis() {
     <div class="page-card">
       <div class="section-head">
         <span>趋势与预测</span>
-        <span class="muted">{{ result?.forecastMethod || '一次指数平滑（α=0.3）' }}</span>
+        <span class="muted">基于历史事件走势自动推演</span>
       </div>
       <ChartPanel
         v-if="result?.trend?.some((item) => item.actual !== null)"
@@ -355,9 +355,8 @@ function exportAnalysis() {
         v-if="result?.trend?.some((item) => item.actual !== null) && result?.regression"
         class="chart-note regression-note"
       >
-        线性回归研判：{{ result.regression.direction }}（月均变化
-        {{ result.regression.slope > 0 ? '+' : '' }}{{ result.regression.slope }} 起/月，拟合度 R² =
-        {{ result.regression.r2 }}，样本 {{ result.regression.sampleMonths }} 个月）
+        趋势研判：{{ result.regression.direction }}（近 {{ result.regression.sampleMonths }} 个月月均变化
+        {{ result.regression.slope > 0 ? '+' : '' }}{{ result.regression.slope }} 起）
       </p>
     </div>
 

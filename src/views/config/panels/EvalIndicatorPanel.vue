@@ -659,7 +659,7 @@ defineExpose({ load })
                     </el-form-item>
                   </el-col>
                   <el-col :span="12">
-                    <el-form-item label="自动取数编码">
+                    <el-form-item label="自动取数指标">
                       <el-select
                         v-model="selectedNode.calcCode"
                         clearable
@@ -673,10 +673,7 @@ defineExpose({ load })
                           :key="item.value"
                           :label="calcCodeLabel(item.value)"
                           :value="item.value"
-                        >
-                          <span>{{ item.label }}</span>
-                          <small class="calc-code-hint">{{ item.value }}</small>
-                        </el-option>
+                        />
                       </el-select>
                     </el-form-item>
                   </el-col>

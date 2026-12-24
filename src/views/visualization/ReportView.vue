@@ -508,7 +508,7 @@ async function resyncDraft() {
   resyncing.value = true
   try {
     await resyncReport(selected.value.reportId)
-    ElMessage.success('草稿已按最新数据重同步')
+    ElMessage.success('草稿已按最新数据刷新')
     await selectReport(selected.value)
     await loadReports()
   } catch {
@@ -1026,24 +1026,22 @@ function changePageSize(value: number) {
 
                 <div class="detail-actions">
                   <template v-if="selectedStatus === 'DRAFT'">
-                    <el-button v-if="canEdit && !readOnly" size="small" type="primary" @click="openEdit">编辑</el-button>
-                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" type="primary" plain @click="submitForApproval">提交审批</el-button>
-                    <el-button v-if="canConfirm && !readOnly" size="small" @click="openConfirm">审核确认</el-button>
-                    <el-button
-                      v-if="canResyncDraft && !readOnly"
-                      size="small"
-                      :loading="resyncing"
-                      @click="resyncDraft"
-                      >重同步草稿</el-button
+                    <el-button v-if="canEdit && !readOnly" size="small" @click="openEdit">编辑</el-button>
+                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" type="primary" @click="submitForApproval">提交审批</el-button>
+                    <el-dropdown
+                      v-if="!readOnly && (canConfirm || canResyncDraft || canManageDraft)"
+                      trigger="click"
+                      @command="(cmd: string) => cmd === 'confirm' ? openConfirm() : cmd === 'resync' ? resyncDraft() : removeDraft()"
                     >
-                    <el-button
-                      v-if="canManageDraft && !readOnly"
-                      size="small"
-                      type="danger"
-                      plain
-                      @click="removeDraft"
-                      >删除草稿</el-button
-                    >
+                      <el-button size="small">更多操作</el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item v-if="canConfirm" command="confirm">直接审核确认</el-dropdown-item>
+                          <el-dropdown-item v-if="canResyncDraft" command="resync" :disabled="resyncing">刷新评估数据</el-dropdown-item>
+                          <el-dropdown-item v-if="canManageDraft" command="delete" divided>删除草稿</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </template>
                   <template v-else-if="selectedStatus === 'CONFIRMED'">
                     <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>

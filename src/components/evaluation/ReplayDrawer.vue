@@ -165,36 +165,20 @@ function nodePayload(
   }
 }
 
-// ------------------------------------------------------------------ 自动提取
-const previewVisible = ref(false)
-const previewNodes = ref<EvalReplayNode[]>([])
+// ------------------------------------------------------------------ 自动提取（一步写入再现草稿，免二次预览弹窗）
 
 async function doExtract() {
   if (!props.taskId) return
   extracting.value = true
   try {
     const rows = await extractEvalReplay(props.taskId)
-    previewNodes.value = rows
-    previewVisible.value = true
-  } catch {
-    /* request 层提示 */
-  } finally {
-    extracting.value = false
-  }
-}
-
-async function usePreview() {
-  if (!props.taskId) return
-  confirming.value = true
-  try {
     detail.value = await confirmEvalReplayExtract(props.taskId)
-    previewVisible.value = false
-    ElMessage.success('已使用提取结果，请核对节点后标记关键节点')
+    ElMessage.success(rows.length ? `已自动提取 ${rows.length} 个过程节点` : '已同步事件过程节点')
     emit('changed')
   } catch {
     /* request 层提示 */
   } finally {
-    confirming.value = false
+    extracting.value = false
   }
 }
 
@@ -644,37 +628,6 @@ function sizeText(size: number) {
         </template>
       </div>
     </div>
-
-    <el-dialog
-      v-model="previewVisible"
-      title="自动提取预览"
-      width="760px"
-      append-to-body
-      destroy-on-close
-    >
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="确认后替换已有的自动提取节点，人工新增的节点保留。"
-      />
-      <el-table :data="previewNodes" size="small" max-height="420" empty-text="没有可提取的节点">
-        <el-table-column prop="nodeTime" label="时间" width="160" />
-        <el-table-column label="阶段" width="90">
-          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
-        </el-table-column>
-        <el-table-column prop="title" label="节点" min-width="220" show-overflow-tooltip />
-        <el-table-column label="关键" width="70">
-          <template #default="{ row }">
-            <el-tag v-if="row.isKey" size="small" type="warning">关键</el-tag>
-          </template>
-        </el-table-column>
-      </el-table>
-      <template #footer>
-        <el-button @click="previewVisible = false">取消</el-button>
-        <el-button type="primary" :loading="confirming" @click="usePreview">确认使用</el-button>
-      </template>
-    </el-dialog>
 
     <el-dialog
       v-model="nodeFormVisible"

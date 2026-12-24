@@ -323,7 +323,7 @@ export interface DutyPatrolReportRequest {
   videoQuality?: DutyVideoQuality
   videoIssueType?: DutyVideoIssue
   issueDesc: string
-  assigneeId: number
+  assigneeId?: number
   deadline?: string
   focusFlag?: boolean
 }
@@ -535,7 +535,7 @@ export interface DutyHandoverSubmitRequest {
 }
 
 export interface DutyHandoverConfirmRequest {
-  signPassword: string
+  signPassword?: string
   opinion?: string
   checkedItemIds: number[]
 }

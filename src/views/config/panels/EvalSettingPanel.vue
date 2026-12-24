@@ -157,7 +157,7 @@ defineExpose({ load })
       <div class="setting-block__head"><span class="setting-block__title">时限与标准</span></div>
       <el-form label-position="top" class="deadline-form">
         <el-row :gutter="16">
-          <el-col :span="6">
+          <el-col :span="8">
             <el-form-item label="事件类评估时限（天）">
               <el-input-number
                 v-model="form.evalDeadlineDays"
@@ -166,20 +166,22 @@ defineExpose({ load })
                 style="width: 100%"
                 :disabled="!canEdit"
               />
+              <small class="muted">事件闭环后需在此天数内完成效果与损失评估，超期自动标红提醒</small>
             </el-form-item>
           </el-col>
-          <el-col :span="6">
-            <el-form-item label="人员标准数">
+          <el-col :span="8">
+            <el-form-item label="应急人员配备标准数（人）">
               <el-input-number
                 v-model="form.staffStandardCount"
                 :min="0"
                 style="width: 100%"
                 :disabled="!canEdit"
               />
+              <small class="muted">用于能力评估自动计算“救援人员在岗充足率”的基准人数</small>
             </el-form-item>
           </el-col>
-          <el-col :span="6">
-            <el-form-item label="预案评估低分提醒线">
+          <el-col :span="8">
+            <el-form-item label="预案评估低分提醒线（分）">
               <el-input-number
                 v-model="form.planLowScoreLine"
                 :min="0"
@@ -188,6 +190,7 @@ defineExpose({ load })
                 style="width: 100%"
                 :disabled="!canEdit"
               />
+              <small class="muted">预案评估得分低于该分值时自动推送预案修订提醒</small>
             </el-form-item>
           </el-col>
         </el-row>

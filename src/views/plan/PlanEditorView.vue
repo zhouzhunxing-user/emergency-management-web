@@ -694,7 +694,7 @@ const summaryRows = computed(() => [
       v-if="noPermission"
       icon="warning"
       title="无预案编制权限"
-      sub-title="当前账号没有新增或编辑预案的权限，请联系管理员分配 plan:doc:create / plan:doc:edit。"
+      sub-title="当前账号没有新增或编辑预案的权限，请联系管理员配置对应角色权限。"
     />
 
     <template v-else>
@@ -744,11 +744,11 @@ const summaryRows = computed(() => [
         <!-- 分步录入 -->
         <template v-if="mode === 'wizard'">
           <el-steps :active="step" finish-status="success" align-center class="wizard-steps">
-            <el-step title="基础信息" />
-            <el-step title="适用条件" />
-            <el-step title="处置流程" />
-            <el-step title="资源联动" />
-            <el-step title="审核发布" />
+            <el-step title="基础信息" style="cursor: pointer" @click="step = 0" />
+            <el-step title="适用条件" style="cursor: pointer" @click="step = 1" />
+            <el-step title="处置流程" style="cursor: pointer" @click="step = 2" />
+            <el-step title="资源联动" style="cursor: pointer" @click="step = 3" />
+            <el-step title="审核发布" style="cursor: pointer" @click="step = 4" />
           </el-steps>
 
           <el-form label-position="top" class="wizard-body">
@@ -1396,9 +1396,8 @@ const summaryRows = computed(() => [
               type="success"
               :closable="false"
               show-icon
-              :title="`已生成 ${batchResult.length} 份预案草稿，请到预案库逐条审核。`"
+              :title="`已批量生成 ${batchResult.length} 份预案草稿，请前往预案库查看并提交审核。`"
             >
-              <span class="muted">预案 ID：{{ batchResult.join('、') }}</span>
               <el-button size="small" type="primary" plain @click="router.push('/plan/library')"
                 >去预案库审核</el-button
               >

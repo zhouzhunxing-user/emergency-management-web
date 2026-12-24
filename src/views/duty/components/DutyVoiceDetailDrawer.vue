@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* global AudioContext, OscillatorNode, navigator */
+/* global navigator */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -82,8 +82,6 @@ const speeds = [1, 1.5, 2]
 const totalSeconds = computed(() => detail.value?.call.durationSeconds || 30)
 const BARS = 64
 let ticker: number | undefined
-let audioContext: AudioContext | undefined
-let oscillator: OscillatorNode | undefined
 
 /** 由通话ID派生的确定性波形，同一条录音每次打开形状一致 */
 const bars = computed(() => {
@@ -135,37 +133,6 @@ watch(
   { immediate: true },
 )
 
-function audioCtor() {
-  if (typeof window === 'undefined') return undefined
-  return (
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-  )
-}
-
-function startTone() {
-  const Ctor = audioCtor()
-  if (!Ctor) return
-  audioContext = audioContext ?? new Ctor()
-  oscillator = audioContext.createOscillator()
-  const gain = audioContext.createGain()
-  oscillator.type = 'sine'
-  oscillator.frequency.value = 440
-  gain.gain.value = 0.04
-  oscillator.connect(gain)
-  gain.connect(audioContext.destination)
-  oscillator.start()
-}
-
-function stopTone() {
-  try {
-    oscillator?.stop()
-  } catch {
-    /* 已停止 */
-  }
-  oscillator = undefined
-}
-
 function togglePlay() {
   if (recordingMode.value !== 'SIMULATED') return
   if (playing.value) {
@@ -175,9 +142,8 @@ function togglePlay() {
   // 重播从一开始，避免进度条停在 100% 不动
   if (progress.value >= 100) progress.value = 0
   playing.value = true
-  startTone()
   ticker = window.setInterval(() => {
-    // 200ms 步进，按倍速推进演练音轨
+    // 200ms 步进，按倍速推进波形进度（静音展示，不播放刺耳合成蜂鸣）
     progress.value = Math.min(100, progress.value + (0.2 / totalSeconds.value) * 100 * speed.value)
     if (progress.value >= 100) stopPlay()
   }, 200)
@@ -189,7 +155,6 @@ function stopPlay() {
     window.clearInterval(ticker)
     ticker = undefined
   }
-  stopTone()
 }
 
 /** 点击波形柱直接定位播放进度 */
@@ -201,8 +166,6 @@ function seekTo(index: number) {
 
 onBeforeUnmount(() => {
   stopPlay()
-  void audioContext?.close()
-  audioContext = undefined
 })
 
 /* ------------------------------------------------------------------ 转写 */

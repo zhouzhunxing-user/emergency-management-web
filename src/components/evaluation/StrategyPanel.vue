@@ -50,8 +50,8 @@ const form = reactive({
 })
 
 const selected = computed(() => strategies.value.find((item) => item.strategyId === selectedId.value))
-// 仅草稿可编辑；新建（未选中）始终可编辑
-const formEditable = computed(() => canEdit.value && (!selected.value || selected.value.status === 'DRAFT'))
+// 草稿与停用状态均可编辑；启用中需先停用
+const formEditable = computed(() => canEdit.value && (!selected.value || selected.value.status !== 'ACTIVE'))
 
 onMounted(async () => {
   await Promise.all([load(), loadPlans()])
@@ -273,7 +273,7 @@ async function remove() {
             停用
           </el-button>
           <el-button
-            v-if="canEdit && selected && selected.status === 'DRAFT'"
+            v-if="canEdit && selected && selected.status !== 'ACTIVE'"
             :icon="Delete"
             type="danger"
             plain

@@ -547,7 +547,7 @@ function switchTab(name: string | number | boolean | undefined) {
                   取消评估任务
                 </el-dropdown-item>
                 <el-dropdown-item
-                  v-if="canConfirm && !readOnly && detail?.task.status === 'CANCELLED'"
+                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail?.task.status || '')"
                   command="delete"
                   divided
                 >
@@ -586,8 +586,6 @@ function switchTab(name: string | number | boolean | undefined) {
             v-model="filter.period"
             clearable
             filterable
-            allow-create
-            default-first-option
             placeholder="评估期间"
           >
             <el-option

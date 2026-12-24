@@ -370,7 +370,7 @@ function iotTag(status: string) {
                   <span>应急专家</span><b>{{ distribution.unmounted.expert }} 项</b>
                 </div>
                 <p class="res-unmounted__note">
-                  未绑定仓库、所属仓库停用或无坐标的资源不上图，请在物资装备或资源台账中补齐挂载仓库。
+                  未绑定仓库、所属仓库停用或无坐标的资源不上图，请在物资管理或资源台账中补齐所属仓库。
                 </p>
               </div>
             </el-popover>
@@ -438,7 +438,7 @@ function iotTag(status: string) {
           <div v-else class="res-empty">当前图层与搜索条件下暂无仓库</div>
         </aside>
 
-        <div class="res-foot">离线底图 · 非实时坐标</div>
+        <div class="res-foot">按仓库坐标汇聚展示</div>
       </div>
     </section>
 
@@ -497,7 +497,7 @@ function iotTag(status: string) {
     <section class="page-card">
       <div class="card-title">
         <span>仓库与物联接入状态</span>
-        <small>物联状态只由接入层更新，未接入时显示“未接入”</small>
+        <small>自动同步仓储物联网状态，未接入时库存以手工台账为准</small>
       </div>
       <el-table :data="summary.warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
         <el-table-column prop="warehouseName" label="仓库" min-width="180" />
@@ -518,7 +518,7 @@ function iotTag(status: string) {
       </el-table>
       <p class="map-note">
         <el-icon><Box /></el-icon>
-        物联状态与最近同步时间只由仓储物联接入更新，页面不可手工填写；未接入时状态为“未接入”，库存以手工录入或导入为准。
+        未接入仓储物联网的仓库以手工录入或导入库存为准，接入后自动同步最新状态。
       </p>
     </section>
 
@@ -653,7 +653,7 @@ function iotTag(status: string) {
 
       <template #footer>
         <div class="w-drawer__foot">
-          <el-button v-if="canMaterialList" @click="go('/resource/materials', {})">前往物资装备</el-button>
+          <el-button v-if="canMaterialList" @click="go('/resource/materials', {})">前往物资管理</el-button>
           <el-button v-if="canLedgerView" @click="go('/resource/ledger', {})">前往资源台账</el-button>
           <el-button type="primary" @click="drawerVisible = false">关闭</el-button>
         </div>

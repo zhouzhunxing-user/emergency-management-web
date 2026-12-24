@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox, genFileId, type UploadFile, type UploadInstance, type UploadRawFile } from 'element-plus'
+import { ElMessage, genFileId, type UploadFile, type UploadInstance, type UploadRawFile } from 'element-plus'
 import { Download, Upload } from '@element-plus/icons-vue'
 import {
   downloadIntegrationTemplate,
@@ -9,7 +9,6 @@ import {
   getOutboundLogs,
   importIntegrationData,
 } from '@/api/integration'
-import { generateAttendanceSamples } from '@/api/dutyAttendance'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import type {
@@ -39,7 +38,6 @@ const importing = ref(false)
 const importTarget = ref<IntegrationCapability>()
 const selectedFile = ref<globalThis.File>()
 const uploadRef = ref<UploadInstance>()
-const generatingDemo = ref(false)
 const importFailures = ref<IntegrationImportFailure[]>([])
 
 /** 手工导入是否为 Excel 模板（历史事件为 xlsx，考勤/仓储为 csv） */
@@ -85,7 +83,7 @@ function resultText(result: string | null) {
       SUCCESS: '成功',
       PARTIAL: '部分成功',
       FAILED: '失败',
-      SIMULATED: '模拟',
+      SIMULATED: '已记录',
       NOT_CONNECTED: '未接入',
     }[result] || result
   )
@@ -169,28 +167,9 @@ async function downloadTemplate() {
   try {
     const blob = await downloadIntegrationTemplate(importTarget.value.capability)
     const suffix = importIsExcel.value ? 'xlsx' : 'csv'
-    saveBlob(blob, `${importTarget.value.capability}-导入模板.${suffix}`)
+    saveBlob(blob, `${importTarget.value.name || importTarget.value.capability}-导入模板.${suffix}`)
   } catch {
     /* request 层统一提示 */
-  }
-}
-
-async function generateDemo() {
-  if (readOnly.value || generatingDemo.value) return
-  const confirmed = await ElMessageBox.confirm(
-    '为今天生成模拟考勤数据？模拟数据仅用于联调演练，正式环境请关闭演练开关。',
-    '生成模拟考勤',
-    { type: 'warning', confirmButtonText: '生成' },
-  ).catch(() => false)
-  if (!confirmed) return
-  generatingDemo.value = true
-  try {
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
-    const count = await generateAttendanceSamples(today)
-    ElMessage.success(count ? `已生成 ${count} 条模拟考勤` : '没有符合条件的未同步班次')
-    await load()
-  } finally {
-    generatingDemo.value = false
   }
 }
 
@@ -259,7 +238,7 @@ defineExpose({ load })
       type="info"
       :closable="false"
       show-icon
-      title="状态按实际接入情况显示：已接入、手工导入、模拟、未接入。手工导入表示当前靠导表录入，尚未接入外部自动推送；模拟与未接入的能力不会产生真实的外部调用。"
+      title="展示各外部系统接入状态与最近同步情况；尚未对接自动推送的能力支持通过手工导入补录数据。"
     />
     <div class="panel-table">
       <el-table
@@ -275,7 +254,7 @@ defineExpose({ load })
           <template #default="{ row }">
             <div class="capability-cell">
               <b>{{ row.name }}</b>
-              <em>{{ row.capability }} · {{ row.usage }}</em>
+              <em>{{ row.usage }}</em>
             </div>
           </template>
         </el-table-column>
@@ -328,17 +307,6 @@ defineExpose({ load })
                 @click="openImport(row)"
                 >手工导入</el-button
               >
-              <el-button
-                v-if="row.demoEnabled"
-                v-permission="'emg:duty:attendance:handle'"
-                link
-                type="warning"
-                size="small"
-                :loading="generatingDemo"
-                :disabled="readOnly"
-                @click="generateDemo()"
-                >生成模拟考勤</el-button
-              >
             </div>
           </template>
         </el-table-column>
@@ -355,7 +323,7 @@ defineExpose({ load })
         height="100%"
         empty-text="暂无同步记录"
       >
-        <el-table-column prop="batchNo" label="批次号" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="batchNo" label="同步批次" min-width="180" show-overflow-tooltip />
         <el-table-column label="来源" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="row.source === 'IMPORT' ? 'primary' : 'success'" size="small" effect="plain">

@@ -364,7 +364,7 @@ async function confirmArchive() {
           <el-alert type="error" :closable="false" :title="detail.errorMsg" />
         </section>
 
-        <p class="muted">为保护个人信息和凭据，审计日志不展示请求正文。</p>
+        <p class="muted">为保护隐私与账号安全，审计日志不记录密码及敏感提交内容。</p>
       </div>
     </el-drawer>
 

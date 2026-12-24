@@ -290,8 +290,8 @@ function onCounterpartyOrgChange(orgId?: number) {
 }
 
 async function saveForm(submitImmediately: boolean) {
-  if (!form.documentNo.trim() || !form.category.trim() || !form.title.trim() || !form.content.trim()) {
-    ElMessage.warning('请填写文号、分类、主题和正文')
+  if (!form.category.trim() || !form.title.trim() || !form.content.trim()) {
+    ElMessage.warning('请填写分类、主题和正文')
     return
   }
   if (form.counterpartyMode === 'org' && !form.counterpartyOrgId) {
@@ -481,8 +481,11 @@ async function confirmAcknowledge() {
 }
 
 async function handleArchive(doc: DutyDocument) {
-  await ElMessageBox.confirm(`确认归档「${doc.title}」？归档后不可再修改。`, '确认归档', {
-    type: 'info',
+  const tip = allReceived.value
+    ? `确认归档「${doc.title}」？归档后不可再修改。`
+    : `「${doc.title}」尚有未签收人员，确定仍要归档？归档后不可再修改。`
+  await ElMessageBox.confirm(tip, '确认归档', {
+    type: allReceived.value ? 'info' : 'warning',
     confirmButtonText: '归档',
     cancelButtonText: '取消',
   })
@@ -764,8 +767,6 @@ onMounted(async () => {
                 type="primary"
                 plain
                 size="small"
-                :disabled="!allReceived"
-                :title="allReceived ? '' : '仍有未签收人员，暂不可归档'"
                 @click="handleArchive(active)"
               >
                 归档
@@ -1007,8 +1008,8 @@ onMounted(async () => {
         </el-row>
         <el-row :gutter="14">
           <el-col :span="12">
-            <el-form-item label="红头文号" required>
-              <el-input v-model="form.documentNo" placeholder="如：京石应急〔2026〕12号" maxlength="64" />
+            <el-form-item label="文号（选填）">
+              <el-input v-model="form.documentNo" placeholder="留空自动生成编号，或填如：京石应急〔2026〕12号" maxlength="64" />
             </el-form-item>
           </el-col>
           <el-col :span="12">

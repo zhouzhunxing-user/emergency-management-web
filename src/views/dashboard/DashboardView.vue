@@ -480,7 +480,7 @@ async function readAllNotices() {
       </button>
       <span class="quick-tip">
         <el-icon><Warning /></el-icon>
-        办理结果统一回写信息台账，不重复建账
+        办理结果自动同步至信息记录，无需重复登记
       </span>
     </section>
   </section>

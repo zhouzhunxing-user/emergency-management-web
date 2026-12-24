@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { InfoFilled } from '@element-plus/icons-vue'
 import { getPlanSetting, savePlanSetting } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
@@ -34,10 +34,6 @@ async function load() {
 
 async function save() {
   if (!canSave.value || readOnly.value) return
-  const confirmed = await ElMessageBox.confirm('确认保存预案配置？', '保存预案配置', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
   submitting.value = true
   try {
     await savePlanSetting({
@@ -117,7 +113,7 @@ defineExpose({ load })
       <div class="setting-hint">
         <el-icon :size="14"><InfoFilled /></el-icon>
         <span>
-          配置由调度消费：每日扫描复审到期与临近演练计划并推送站内通知。复审周期用于计算预案下次复审日期，提醒提前天数控制站内通知的触发时间。
+          保存后每日自动检查复审到期与临近演练计划，并按提前天数发送站内提醒。复审周期用于计算预案下次复审日期。
         </span>
       </div>
       <div class="setting-actions">

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Delete, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import {
   addEvalReward,
@@ -551,7 +551,7 @@ function onLossQuantityChange() {
   }
 }
 
-function addLossRow() {
+async function addLossRow() {
   if (!lossForm.itemName.trim()) {
     ElMessage.warning('请填写损失项目')
     return
@@ -568,6 +568,7 @@ function addLossRow() {
     note: lossForm.note,
   })
   lossDialogVisible.value = false
+  await saveLoss()
 }
 
 function removeLossRow(index: number) {
@@ -711,7 +712,7 @@ async function cancelTask() {
 
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该已取消任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm('删除后该评估任务将从列表移除，确定删除吗？', '删除评估任务', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -1055,6 +1056,15 @@ async function submitCreateEventTask() {
     createSubmitting.value = false
   }
 }
+function handleLossMore(command: string) {
+  if (command === 'create') void openCreateEventTask()
+  else if (command === 'replay') replayVisible.value = true
+  else if (command === 'revoke') void revokeTask()
+  else if (command === 'cancel') void cancelTask()
+  else if (command === 'delete') void removeTask()
+  else if (command === 'improve') improvementVisible.value = true
+  else if (command === 'report') void generateReport()
+}
 </script>
 
 <template>
@@ -1062,48 +1072,63 @@ async function submitCreateEventTask() {
     <AppPageHeader title="灾害损失评估">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadDetail" />
-        <el-button v-if="canCreateEventTask" :icon="Plus" @click="openCreateEventTask">
-          补建事件评估
-        </el-button>
+        <el-dropdown trigger="click" @command="handleLossMore">
+          <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canCreateEventTask" command="create" :icon="Plus">
+                补建事件评估
+              </el-dropdown-item>
+              <el-dropdown-item v-if="detail" command="replay">
+                过程再现{{ replayDone ? '（已完成）' : '（未再现）' }}
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="detail && canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                command="improve"
+              >
+                改进建议转办
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="detail && canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+                command="revoke"
+                divided
+              >
+                撤回确认
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="detail && canConfirm && ['DRAFT', 'CONFIRMED'].includes(detail.task.status)"
+                command="cancel"
+                divided
+              >
+                取消任务
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="detail && canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
+                command="delete"
+              >
+                删除任务
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <template v-if="detail">
-          <el-button @click="replayVisible = true">
-            过程再现{{ replayDone ? '（已完成）' : '（未再现）' }}
+          <el-button v-if="canViewReport && detail.task.reportId" @click="viewReport">
+            查看报告
+          </el-button>
+          <el-button
+            v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            type="primary"
+            @click="generateReport"
+          >
+            生成/更新报告
           </el-button>
           <el-button
             v-if="canConfirm && detail.task.status === 'DRAFT'"
+            type="primary"
             :disabled="!editable"
             @click="confirmTask"
           >
             确认评估结果
-          </el-button>
-          <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
-            @click="revokeTask"
-          >
-            撤回确认
-          </el-button>
-          <el-button
-            v-if="canConfirm && ['DRAFT', 'CONFIRMED'].includes(detail.task.status)"
-            @click="cancelTask"
-          >
-            取消任务
-          </el-button>
-          <el-button
-            v-if="canConfirm && !readOnly && detail.task.status === 'CANCELLED'"
-            type="danger"
-            plain
-            @click="removeTask"
-          >
-            删除任务
-          </el-button>
-          <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
-            @click="improvementVisible = true"
-          >
-            改进建议转办
-          </el-button>
-          <el-button v-if="canViewReport && detail.task.reportId" @click="viewReport">
-            查看报告
           </el-button>
         </template>
       </template>
@@ -1141,48 +1166,6 @@ async function submitCreateEventTask() {
           <div class="kpi"><span>奖励与责任</span><strong>{{ rewardCount }} 条</strong></div>
         </div>
 
-        <el-card shadow="never" class="conclusion-card">
-          <template #header>
-            <div class="conclusion-card__head">
-              <span>评估结论</span>
-              <AppStatusTag
-                :status="EVAL_STATUS_LABELS[detail.task.status] || detail.task.status"
-                :type="statusTone(detail.task.status)"
-              />
-            </div>
-          </template>
-          <el-form label-position="top">
-            <el-form-item label="评估结论（必填）">
-              <el-input
-                v-model="conclusion"
-                type="textarea"
-                :rows="3"
-                maxlength="2000"
-                show-word-limit
-                :disabled="!editable || !canScore"
-                placeholder="结合成本与损失核定结果填写评估结论"
-              />
-            </el-form-item>
-            <el-form-item label="存在的问题（一行一条）">
-              <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" />
-            </el-form-item>
-            <el-form-item label="改进建议（一行一条）">
-              <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" />
-            </el-form-item>
-          </el-form>
-          <div class="conclusion-card__actions">
-            <el-button v-if="editable && canScore" type="primary" :loading="saving" @click="saveConclusion">
-              保存结论
-            </el-button>
-            <el-button
-              v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
-              @click="generateReport"
-            >
-              生成/更新报告
-            </el-button>
-          </div>
-        </el-card>
-
         <el-tabs v-model="activeTab">
           <el-tab-pane name="cost">
             <template #label>
@@ -1216,12 +1199,6 @@ async function submitCreateEventTask() {
                 撤销核定
               </el-button>
               <el-button @click="showLossLogs('COST')">核定日志</el-button>
-              <el-button
-                v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
-                @click="generateReport"
-              >
-                生成报告
-              </el-button>
             </div>
             <el-table :data="costRows" size="small" border>
               <el-table-column label="类别" width="110">
@@ -1322,12 +1299,6 @@ async function submitCreateEventTask() {
                 撤销核定
               </el-button>
               <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
-              <el-button
-                v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
-                @click="generateReport"
-              >
-                生成报告
-              </el-button>
             </div>
             <el-table :data="lossRows" size="small" border>
               <el-table-column label="类别" width="130">
@@ -1539,6 +1510,42 @@ async function submitCreateEventTask() {
             </div>
           </el-tab-pane>
         </el-tabs>
+
+        <el-card shadow="never" class="conclusion-card">
+          <template #header>
+            <div class="conclusion-card__head">
+              <span>评估结论</span>
+              <AppStatusTag
+                :status="EVAL_STATUS_LABELS[detail.task.status] || detail.task.status"
+                :type="statusTone(detail.task.status)"
+              />
+            </div>
+          </template>
+          <el-form label-position="top">
+            <el-form-item label="评估结论（必填）">
+              <el-input
+                v-model="conclusion"
+                type="textarea"
+                :rows="3"
+                maxlength="2000"
+                show-word-limit
+                :disabled="!editable || !canScore"
+                placeholder="结合成本与损失核定结果填写评估结论"
+              />
+            </el-form-item>
+            <el-form-item label="存在的问题（一行一条）">
+              <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" />
+            </el-form-item>
+            <el-form-item label="改进建议（一行一条）">
+              <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" />
+            </el-form-item>
+          </el-form>
+          <div class="conclusion-card__actions">
+            <el-button v-if="editable && canScore" type="primary" :loading="saving" @click="saveConclusion">
+              保存结论
+            </el-button>
+          </div>
+        </el-card>
       </div>
       <el-empty v-else description="请选择灾害损失评估任务" />
     </div>
@@ -1611,7 +1618,7 @@ async function submitCreateEventTask() {
       </el-form>
       <template #footer>
         <el-button @click="lossDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="addLossRow">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addLossRow">添加并保存</el-button>
       </template>
     </el-dialog>
 

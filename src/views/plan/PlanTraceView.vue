@@ -945,7 +945,11 @@ function templateName(id?: number) {
                   @click="sinkTemplate"
                   >{{ eventDetail.templateId ? '已沉淀模板' : '沉淀模板' }}</el-button
                 >
-                <el-button v-if="canHandleEvent" size="small" type="primary" @click="goGenerate"
+                <el-button
+                  v-if="canHandleEvent && eventDetail.event.status !== 'CLOSED'"
+                  size="small"
+                  type="primary"
+                  @click="goGenerate"
                   >到方案生成办理</el-button
                 >
               </div>
@@ -1389,7 +1393,7 @@ function templateName(id?: number) {
                 v-if="canTraceExport && directCompare"
                 :icon="Download"
                 @click="exportDirect"
-                >导出比对 CSV</el-button
+                >导出比对结果</el-button
               >
             </div>
           </div>

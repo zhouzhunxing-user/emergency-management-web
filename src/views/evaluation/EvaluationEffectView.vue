@@ -458,7 +458,7 @@ async function submitCreateEventTask() {
                   取消评估任务
                 </el-dropdown-item>
                 <el-dropdown-item
-                  v-if="canConfirm && !readOnly && detail.task.status === 'CANCELLED'"
+                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
                   command="delete"
                   divided
                 >
@@ -596,49 +596,47 @@ async function submitCreateEventTask() {
             <div v-if="!replayDone" class="replay-gate">
               <el-icon class="replay-gate__icon"><WarningFilled /></el-icon>
               <div class="replay-gate__text">
-                <strong>请先完成事件过程再现</strong>
-                <span>完成再现后，评估表单才会显示。</span>
+                <strong>尚未完成事件过程再现</strong>
+                <span>可先填写下方指标打分并保存草稿；确认评估结果前需完成过程再现。</span>
               </div>
-              <el-button type="primary" @click="openReplay">去完成</el-button>
+              <el-button type="primary" plain @click="openReplay">去完成再现</el-button>
             </div>
 
-            <template v-else>
-              <ScoreTable :dimensions="detail.dimensions" :editable="editable && canScore" show-target @change="markDirty" />
+            <ScoreTable :dimensions="detail.dimensions" :editable="editable && canScore" show-target @change="markDirty" />
 
-              <div class="conclusion">
-                <el-form label-position="top">
-                  <el-form-item label="评估结论">
-                    <el-input
-                      v-model="conclusion"
-                      type="textarea"
-                      :rows="2"
-                      maxlength="2000"
-                      show-word-limit
-                      :disabled="!editable || !canScore"
-                      placeholder="填写评估结论"
-                      @input="markDirty"
-                    />
-                  </el-form-item>
-                  <el-form-item label="存在的问题（一行一条）">
-                    <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
-                  </el-form-item>
-                  <el-form-item label="改进建议（一行一条）">
-                    <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
-                  </el-form-item>
-                </el-form>
-                <div class="conclusion-actions">
-                  <el-button
-                    v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
-                    @click="improvementVisible = true"
-                  >
-                    转办改进建议
-                  </el-button>
-                  <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
-                    保存草稿
-                  </el-button>
-                </div>
+            <div class="conclusion">
+              <el-form label-position="top">
+                <el-form-item label="评估结论">
+                  <el-input
+                    v-model="conclusion"
+                    type="textarea"
+                    :rows="2"
+                    maxlength="2000"
+                    show-word-limit
+                    :disabled="!editable || !canScore"
+                    placeholder="填写评估结论"
+                    @input="markDirty"
+                  />
+                </el-form-item>
+                <el-form-item label="存在的问题（一行一条）">
+                  <el-input v-model="problems" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
+                </el-form-item>
+                <el-form-item label="改进建议（一行一条）">
+                  <el-input v-model="suggestions" type="textarea" :rows="2" :disabled="!editable || !canScore" @input="markDirty" />
+                </el-form-item>
+              </el-form>
+              <div class="conclusion-actions">
+                <el-button
+                  v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                  @click="improvementVisible = true"
+                >
+                  转办改进建议
+                </el-button>
+                <el-button v-if="canScore && editable" type="primary" :loading="saving" @click="save()">
+                  保存草稿
+                </el-button>
               </div>
-            </template>
+            </div>
           </div>
           <el-empty v-else description="请选择评估任务" />
         </EvaluationWorkspace>

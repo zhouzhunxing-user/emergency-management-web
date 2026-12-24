@@ -590,7 +590,6 @@ function escapeHtml(value: string) {
             </div>
             <div class="atlas-actions">
               <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-              <el-button @click="resetView">重置视图</el-button>
               <el-button v-if="canExport" @click="exportPoints">导出</el-button>
               <el-button v-if="canEditRegion" type="primary" @click="openRegionDialog">维护坐标</el-button>
             </div>
@@ -672,7 +671,7 @@ function escapeHtml(value: string) {
                     <i class="legend-dot" :style="{ background: item.color }" />{{ item.label }}
                   </span>
                 </div>
-                <div class="legend-foot">离线底图 · 非实时坐标</div>
+                <div class="legend-foot">按事件所属区域汇聚展示</div>
               </div>
             </div>
 

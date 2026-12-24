@@ -195,7 +195,7 @@ async function submitConfig() {
   configSubmitting.value = true
   try {
     await saveScheduledJob(payload)
-    ElMessage.success('已保存，下一次心跳立即按新配置生效')
+    ElMessage.success('配置已保存，将按新频率自动生效')
     configVisible.value = false
     await load()
   } catch {
@@ -341,10 +341,10 @@ defineExpose({ load })
         v-model="keyword"
         clearable
         :prefix-icon="Search"
-        placeholder="搜索任务名称或编码"
+        placeholder="搜索任务名称"
         style="width: 220px"
       />
-      <span class="scheduled-jobs__hint">执行时间均为北京时间，配置保存后下一次心跳立即生效</span>
+      <span class="scheduled-jobs__hint">执行时间均为北京时间，配置保存后自动按新频率生效</span>
     </div>
 
     <div class="scheduled-jobs__body">
@@ -377,7 +377,7 @@ defineExpose({ load })
                   >{{ row.customized ? '已自定义' : '继承默认' }}</el-tag
                 >
               </div>
-              <em>{{ row.description || row.jobCode }}</em>
+              <em>{{ row.description || '系统定时任务' }}</em>
             </div>
           </template>
         </el-table-column>

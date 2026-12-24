@@ -485,7 +485,7 @@ async function recalculate() {
                   取消评估任务
                 </el-dropdown-item>
                 <el-dropdown-item
-                  v-if="canConfirm && !readOnly && detail.task.status === 'CANCELLED'"
+                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
                   command="delete"
                   divided
                 >

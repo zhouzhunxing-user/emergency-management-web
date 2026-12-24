@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import {
@@ -12,15 +12,16 @@ import {
   cancelTransfer,
   createStockCheck,
   createStockMove,
+  deleteCategory,
   deleteMaterial,
   deleteStockCheck,
   deleteStockMove,
+  deleteWarehouse,
   exportCheckDiff,
   exportMaterials,
   exportTransferPlan,
   downloadMaterialTemplate,
   importMaterials,
-  getCheckReport,
   getStockCheckDetail,
   listCategories,
   listMaterials,
@@ -67,7 +68,6 @@ import type { UserOption } from '@/types/system'
 import { useDictOptions } from '@/composables/useDictOptions'
 
 const route = useRoute()
-const router = useRouter()
 const authStore = useAuthStore()
 const tab = ref<'material' | 'move' | 'transfer' | 'check' | 'base'>('material')
 const loading = ref(false)
@@ -93,7 +93,6 @@ const canTransferException = computed(() => canWrite('resource:transfer:exceptio
 const canCheckCreate = computed(() => canWrite('resource:check:create'))
 const canCheckApprove = computed(() => canWrite('resource:check:approve'))
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
-const canConfig = computed(() => authStore.hasPermission('emg:config:view'))
 const canWarehouseManage = computed(() => canWrite('resource:warehouse:edit'))
 const canCategoryManage = computed(() => canWrite('resource:category:edit'))
 
@@ -382,7 +381,6 @@ watch(
     checkDialog.value = false
     checkDetailVisible.value = false
     progressVisible.value = false
-    reportVisible.value = false
     attachmentVisible.value = false
     auditVisible.value = false
     warehouseDialog.value = false
@@ -1202,17 +1200,6 @@ const progressLogs = ref<ResourceTransferLog[]>([])
 const progressLoading = ref(false)
 const exceptionNote = ref('')
 
-const reportVisible = ref(false)
-const reportCheckId = ref<number>()
-const reportData = ref<{
-  check: ResourceStockCheck
-  items: ResourceStockCheckItem[]
-  diffCount: number
-  bookTotal: number
-  realTotal: number
-  diffTotal: number
-}>()
-
 function openAttachments(bizType: string, bizId: number, canUpload: boolean, title: string) {
   attachmentBizType.value = bizType
   attachmentBizId.value = bizId
@@ -1286,20 +1273,39 @@ async function exportPlanCsv() {
   }
 }
 
-async function openReport(row: ResourceStockCheck) {
+async function exportReportCsv() {
+  const checkId = checkDetail.value?.check.checkId
+  if (!checkId) return
   try {
-    reportData.value = await getCheckReport(row.checkId)
-    reportCheckId.value = row.checkId
-    reportVisible.value = true
+    saveBlob(await exportCheckDiff(checkId), '盘点差异.csv')
   } catch {
     /* request 层提示 */
   }
 }
 
-async function exportReportCsv() {
-  if (!reportCheckId.value) return
+async function removeWarehouse(row: ResourceWarehouse) {
+  const confirmed = await ElMessageBox.confirm(`确认删除仓库「${row.warehouseName}」？`, '删除仓库', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
   try {
-    saveBlob(await exportCheckDiff(reportCheckId.value), '盘点差异.csv')
+    await deleteWarehouse(row.warehouseId)
+    ElMessage.success('仓库已删除')
+    await loadBase()
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+async function removeCategory(row: ResourceCategory) {
+  const confirmed = await ElMessageBox.confirm(`确认删除分类「${row.categoryName}」？`, '删除分类', {
+    type: 'warning',
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteCategory(row.categoryId)
+    ElMessage.success('分类已删除')
+    await loadBase()
   } catch {
     /* request 层提示 */
   }
@@ -1601,13 +1607,10 @@ function canCancelTransfer(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="ownerName" label="负责人" width="100" />
-            <el-table-column label="操作" width="240" fixed="right">
+            <el-table-column label="操作" width="260" fixed="right">
               <template #default="{ row }">
-                <el-button
-                  link
-                  type="primary"
-                  @click="openAttachments('MATERIAL', row.materialId, canMaterialCreate || canMaterialEdit, '物资图片与资料')"
-                  >附件</el-button
+                <el-button v-if="canMaterialEdit" link type="primary" @click="openMaterial(row)"
+                  >编辑</el-button
                 >
                 <el-button
                   v-if="canStockIn && row.status !== 0"
@@ -1623,19 +1626,20 @@ function canCancelTransfer(row: ResourceTransfer) {
                   @click="openMove('OUT', row)"
                   >出库</el-button
                 >
-                <el-dropdown v-if="(canTransferCreate && row.status !== 0) || canMaterialEdit || canMaterialDelete" trigger="click">
+                <el-dropdown trigger="click">
                   <el-button link type="primary"
                     >更多<el-icon><ArrowDown /></el-icon></el-button
                   >
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item
+                        @click="openAttachments('MATERIAL', row.materialId, canMaterialCreate || canMaterialEdit, '物资图片与资料')"
+                        >附件</el-dropdown-item
+                      >
+                      <el-dropdown-item
                         v-if="canTransferCreate && row.status !== 0"
                         @click="openTransfer(row)"
                         >调拨</el-dropdown-item
-                      >
-                      <el-dropdown-item v-if="canMaterialEdit" @click="openMaterial(row)"
-                        >编辑</el-dropdown-item
                       >
                       <el-dropdown-item v-if="canMaterialDelete" divided @click="removeMaterial(row)"
                         >删除</el-dropdown-item
@@ -1942,10 +1946,9 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="300" fixed="right">
+            <el-table-column label="操作" width="260" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="openReport(row)">报告</el-button>
-                <el-button link type="primary" @click="openCheckDetail(row)">明细</el-button>
+                <el-button link type="primary" @click="openCheckDetail(row)">详情与差异</el-button>
                 <el-button
                   v-if="canCheckCreate && (row.status === 'DRAFT' || row.status === 'CHECKING')"
                   link
@@ -1975,9 +1978,6 @@ function canCancelTransfer(row: ResourceTransfer) {
 
         <!-- 仓库与分类 -->
         <div v-show="tab === 'base'" class="tab-pane">
-          <p class="muted">
-            仓库与物资分类可就地维护；具备相应权限的管理员也可前往业务配置统一维护。
-          </p>
           <div class="section-head">
             <span>仓库</span>
             <div class="section-actions">
@@ -1989,12 +1989,6 @@ function canCancelTransfer(row: ResourceTransfer) {
                 :icon="Plus"
                 @click="openWarehouse()"
                 >新增仓库</el-button
-              >
-              <el-button
-                v-if="canConfig"
-                size="small"
-                @click="router.push('/config?tab=resource')"
-                >去业务配置维护</el-button
               >
             </div>
           </div>
@@ -2020,9 +2014,10 @@ function canCancelTransfer(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="manager" label="负责人" width="100" />
-            <el-table-column v-if="canWarehouseManage" label="操作" width="80" fixed="right">
+            <el-table-column v-if="canWarehouseManage" label="操作" width="130" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openWarehouse(row)">编辑</el-button>
+                <el-button link type="danger" @click="removeWarehouse(row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -2038,12 +2033,6 @@ function canCancelTransfer(row: ResourceTransfer) {
                 :icon="Plus"
                 @click="openCategory()"
                 >新增分类</el-button
-              >
-              <el-button
-                v-if="canConfig"
-                size="small"
-                @click="router.push('/config?tab=resource')"
-                >去业务配置维护</el-button
               >
             </div>
           </div>
@@ -2065,13 +2054,14 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="canCategoryManage" label="操作" width="120" fixed="right">
+            <el-table-column v-if="canCategoryManage" label="操作" width="170" fixed="right">
               <template #default="{ row }">
                 <template v-if="row.orgId !== 0">
                   <el-button link type="primary" @click="openCategory(row)">编辑</el-button>
                   <el-button v-if="row.status !== 1" link type="success" @click="enableCategory(row)"
                     >启用</el-button
                   >
+                  <el-button link type="danger" @click="removeCategory(row)">删除</el-button>
                 </template>
                 <span v-else class="muted">只读</span>
               </template>
@@ -2422,7 +2412,7 @@ function canCancelTransfer(row: ResourceTransfer) {
           </el-select>
         </el-form-item>
         <el-form-item label="备注"><el-input v-model="moveForm.note" type="textarea" :rows="2" /></el-form-item>
-        <p class="muted">提交后由管理员或值班长审批，审批通过后自动更新库存。</p>
+        <p class="muted">免审流程提交后直接更新库存，需审批时通过后自动更新。</p>
       </el-form>
       <template #footer>
         <el-button @click="moveDialog = false">取消</el-button>
@@ -2612,6 +2602,10 @@ function canCancelTransfer(row: ResourceTransfer) {
           />
         </div>
       </template>
+      <template #footer>
+        <el-button @click="checkDetailVisible = false">关闭</el-button>
+        <el-button v-if="canMaterialExport && checkDetail" type="primary" plain @click="exportReportCsv">导出差异</el-button>
+      </template>
     </el-dialog>
 
     <ResourceAttachmentDrawer
@@ -2662,30 +2656,6 @@ function canCancelTransfer(row: ResourceTransfer) {
         <el-button type="warning" @click="submitException">登记异常</el-button>
       </div>
     </el-drawer>
-
-    <el-dialog v-model="reportVisible" title="盘点报告" width="min(760px, 94vw)">
-      <template v-if="reportData">
-        <el-descriptions :column="3" border size="small">
-          <el-descriptions-item label="盘点单">{{ reportData.check.checkNo }}</el-descriptions-item>
-          <el-descriptions-item label="仓库">{{ reportData.check.warehouseName }}</el-descriptions-item>
-          <el-descriptions-item label="盘点日期">{{ reportData.check.checkDate }}</el-descriptions-item>
-          <el-descriptions-item label="账面合计">{{ reportData.bookTotal }}</el-descriptions-item>
-          <el-descriptions-item label="实盘合计">{{ reportData.realTotal }}</el-descriptions-item>
-          <el-descriptions-item label="差异项">{{ reportData.diffCount }}</el-descriptions-item>
-        </el-descriptions>
-        <el-table :data="reportData.items" size="small" class="check-table">
-          <el-table-column prop="materialName" label="物资" min-width="170" />
-          <el-table-column prop="bookQty" label="账面" width="90" align="right" />
-          <el-table-column prop="realQty" label="实盘" width="90" align="right" />
-          <el-table-column prop="diffQty" label="差异" width="90" align="right" />
-          <el-table-column prop="unit" label="单位" width="70" />
-        </el-table>
-      </template>
-      <template #footer>
-        <el-button @click="reportVisible = false">关闭</el-button>
-        <el-button v-if="canMaterialExport" @click="exportReportCsv">导出差异</el-button>
-      </template>
-    </el-dialog>
 
     <!-- 仓库公共弹窗 -->
     <ResourceWarehouseDialog

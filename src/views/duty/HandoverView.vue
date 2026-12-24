@@ -697,14 +697,10 @@ async function saveConfirm() {
     ElMessage.warning('请逐项核对全部交接事项')
     return
   }
-  if (!confirmForm.signPassword) {
-    ElMessage.warning('请输入签字密码')
-    return
-  }
   submitting.value = true
   try {
     active.value = await confirmDutyHandover(active.value.handoverId, {
-      signPassword: confirmForm.signPassword,
+      signPassword: confirmForm.signPassword || undefined,
       opinion: confirmForm.opinion.trim() || undefined,
       checkedItemIds: checkedIds.value,
     })
@@ -1880,7 +1876,7 @@ function formatFileSize(size: number) {
         type="info"
         :closable="false"
         show-icon
-        title="请逐项核对交接事项，再用当前账号密码确认。"
+        title="请逐项核对交接事项后确认接班并归档。"
         class="dialog-alert"
       />
       <div class="confirm-summary">
@@ -1894,14 +1890,6 @@ function formatFileSize(size: number) {
         已阅读值班记事，确认接班
       </el-checkbox>
       <el-form label-position="top">
-        <el-form-item label="账号密码" required>
-          <el-input
-            v-model="confirmForm.signPassword"
-            type="password"
-            show-password
-            placeholder="请输入当前账号登录密码"
-          />
-        </el-form-item>
         <el-form-item label="接班反馈（选填）">
           <el-input
             v-model="confirmForm.opinion"

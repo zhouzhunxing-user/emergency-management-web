@@ -126,7 +126,7 @@ function sizeText(size: number) {
 <template>
   <el-drawer v-model="visible" :title="title || '附件'" size="var(--drawer-sm)">
     <div class="attachment-toolbar">
-      <span class="muted">参考文件、现场视频、调度指令与轨迹等过程材料</span>
+      <span class="muted">支持上传、下载与管理关联的过程材料及参考附件</span>
       <div v-if="canUpload" class="upload-box">
         <el-select v-model="category" size="small" style="width: 112px">
           <el-option v-for="item in categoryOptions" :key="item" :label="item" :value="item" />

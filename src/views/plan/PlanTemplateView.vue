@@ -678,7 +678,7 @@ async function doDisable(row: PlanTemplate) {
 
 async function doDelete(row: PlanTemplate) {
   const confirmed = await ElMessageBox.confirm(
-    `确认删除「${row.templateName}」？已被预案引用的模板后端会拒绝删除。`,
+    `确认删除「${row.templateName}」？已被预案引用的模板不可删除。`,
     '删除模板',
     { type: 'warning' },
   ).catch(() => false)
@@ -1518,10 +1518,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
             </template>
           </el-table-column>
           <el-table-column prop="applicantName" label="申请人" width="100" />
-          <el-table-column prop="applicantUnitMask" label="申请单位（脱敏）" min-width="140" />
+          <el-table-column prop="applicantUnitMask" label="申请单位" min-width="140" />
           <el-table-column
             prop="usageSceneMask"
-            label="使用场景（脱敏）"
+            label="使用场景"
             min-width="170"
             show-overflow-tooltip
           />
@@ -1595,7 +1595,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-table-column label="级别" width="105" align="center">
             <template #default="{ row }">
               <el-tag :type="row.severity === 'BLOCK' ? 'danger' : 'warning'" size="small">
-                {{ row.severity === 'BLOCK' ? '阻断发布' : '仅提示' }}
+                {{ row.severity === 'BLOCK' ? '强制校验' : '提示建议' }}
               </el-tag>
             </template>
           </el-table-column>
@@ -1722,7 +1722,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </el-table-column>
           <el-table-column label="操作" width="160" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click="doDownloadBackup(row)">下载 JSON</el-button>
+              <el-button link type="primary" @click="doDownloadBackup(row)">导出备份</el-button>
               <el-button
                 v-if="(canGovern || canEdit) && row.orgId === authStore.userInfo?.currentOrgId"
                 link
@@ -2183,7 +2183,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           />
         </el-form-item>
       </el-form>
-      <p class="muted">发布后模板可用于预案编制、批量生成和事件匹配；缺少处置流程节点时后端会拒绝发布。</p>
+      <p class="muted">发布后模板可用于预案编制、批量生成和事件匹配；发布前请至少配置 1 个处置流程节点。</p>
       <template #footer>
         <el-button @click="publishVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitPublish">确认发布</el-button>
@@ -2345,8 +2345,8 @@ defineExpose({ RULE_TYPE_OPTIONS })
             show-icon
             :title="
               validateResult.passed
-                ? `模板「${validateTarget?.templateName || ''}」已通过全部阻断级校验`
-                : `模板「${validateTarget?.templateName || ''}」存在阻断项，暂不允许发布`
+                ? `模板「${validateTarget?.templateName || ''}」已通过全部强制校验`
+                : `模板「${validateTarget?.templateName || ''}」尚有未通过项，请补充后再发布`
             "
           />
           <div v-if="validateResult.errors.length > 0" class="val-group">
@@ -2378,7 +2378,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-input
             v-model="applyForm.applicantUnit"
             disabled
-            placeholder="自动取当前登录单位（保存后加密存储，列表脱敏展示）"
+            placeholder="自动取当前登录单位"
           />
         </el-form-item>
         <el-form-item label="使用场景">
@@ -2388,7 +2388,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             :rows="3"
             maxlength="300"
             show-word-limit
-            placeholder="选填，可说明本次引用模板编制或修订预案的业务场景（填写后加密存储，列表脱敏展示）"
+            placeholder="选填，可说明本次引用模板编制或修订预案的业务场景"
           />
         </el-form-item>
         <el-form-item label="使用有效期至" required>
@@ -2416,7 +2416,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             :closable="false"
             show-icon
             style="margin-bottom: 12px"
-            title="以下申请单位与使用场景已按您的审批或申请权限临时解密展示，请妥善保管敏感信息。"
+            title="当前展示该条申请的完整信息，请按权限规范查阅。"
           />
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item label="申请单号">{{ applyDetail.applyNo || '—' }}</el-descriptions-item>
@@ -2499,7 +2499,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             v-model="ruleForm.ruleCode"
             :disabled="editingRuleCodeLocked"
             maxlength="50"
-            placeholder="留空自动生成，如：ORG_MIN_RESOURCES"
+            placeholder="留空自动生成"
           />
         </el-form-item>
         <el-form-item label="规则名称" required>
@@ -2534,8 +2534,8 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-col :span="12">
             <el-form-item label="告警级别">
               <el-select v-model="ruleForm.severity" style="width: 100%">
-                <el-option label="阻断发布（BLOCK）" value="BLOCK" />
-                <el-option label="仅提示（WARN）" value="WARN" />
+                <el-option label="强制校验" value="BLOCK" />
+                <el-option label="提示建议" value="WARN" />
               </el-select>
             </el-form-item>
           </el-col>

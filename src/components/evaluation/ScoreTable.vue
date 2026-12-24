@@ -281,7 +281,7 @@ function openEvidence(indicator: EvalIndicatorNode) {
                   </template>
                 </template>
                 <span v-else-if="row.score?.manualFlag === 1" class="readonly-score">
-                  人工覆写（原自动 {{ scoreText(row.score?.autoScore) }}）· 理由：{{ row.score?.overrideReason || '—' }}
+                  人工调整（原自动 {{ scoreText(row.score?.autoScore) }}）· 理由：{{ row.score?.overrideReason || '—' }}
                 </span>
                 <span v-else class="readonly-score">
                   自动 {{ scoreText(row.score?.autoScore) }}

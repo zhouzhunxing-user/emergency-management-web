@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
-import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanDrill,
   cancelPlanDrill,
@@ -628,25 +628,30 @@ function text(value?: string | number | null) {
               <el-table-column label="结果 / 问题" min-width="190" show-overflow-tooltip>
                 <template #default="{ row }">{{ text(row.result || row.issues) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="320" fixed="right">
+              <el-table-column label="操作" width="220" fixed="right">
                 <template #default="{ row }">
                   <div class="cell-actions">
                     <el-button
+                      v-if="canDrillEdit && isLocalDrill(row) && row.status === 'PLANNED'"
                       link
-                      type="primary"
-                      @click="
-                        openAttachments(
-                          'DRILL',
-                          row.drillId,
-                          canDrillEdit && isLocalDrill(row),
-                          '演练与培训附件',
-                          DRILL_ATTACHMENT_CATEGORIES,
-                        )
-                      "
-                      >附件</el-button
+                      type="success"
+                      @click="openFinish(row)"
+                      >{{ row.drillMode === 'DESKTOP' ? '模拟推演/完成' : '完成登记' }}</el-button
                     >
                     <el-button
-                      v-if="row.status === 'DONE'"
+                      v-else-if="
+                        canDrillEdit &&
+                        isLocalDrill(row) &&
+                        row.status === 'DONE' &&
+                        row.rectifyStatus === 'PENDING'
+                      "
+                      link
+                      type="warning"
+                      @click="openRectify(row)"
+                      >整改闭环</el-button
+                    >
+                    <el-button
+                      v-else-if="row.status === 'DONE'"
                       link
                       type="primary"
                       @click="openDrillDetail(row)"
@@ -659,46 +664,48 @@ function text(value?: string | number | null) {
                       @click="openDrill(row)"
                       >编辑</el-button
                     >
-                    <el-button
-                      v-if="canDrillEdit && isLocalDrill(row) && row.status === 'PLANNED'"
-                      link
-                      type="success"
-                      @click="openFinish(row)"
-                      >{{ row.drillMode === 'DESKTOP' ? '模拟推演/完成' : '完成登记' }}</el-button
-                    >
-                    <el-button
-                      v-if="
-                        canDrillEdit &&
-                        isLocalDrill(row) &&
-                        row.status === 'DONE' &&
-                        row.rectifyStatus === 'PENDING'
-                      "
-                      link
-                      type="warning"
-                      @click="openRectify(row)"
-                      >整改闭环</el-button
-                    >
-                    <el-button
-                      v-if="canDrillRevise && isLocalDrill(row) && row.status === 'DONE' && row.planId"
-                      link
-                      type="primary"
-                      @click="handleRevisePlanFromDrill(row)"
-                      >{{ row.revisedPlanId ? '查看修订稿' : '一键修订预案' }}</el-button
-                    >
-                    <el-button
-                      v-if="canDrillEdit && isLocalDrill(row) && row.status === 'PLANNED'"
-                      link
-                      type="warning"
-                      @click="cancelDrill(row)"
-                      >取消</el-button
-                    >
-                    <el-button
-                      v-if="canDrillEdit && isLocalDrill(row) && row.status !== 'DONE'"
-                      link
-                      type="danger"
-                      @click="removeDrill(row)"
-                      >删除</el-button
-                    >
+                    <el-dropdown trigger="click">
+                      <el-button link type="primary"
+                        >更多<el-icon><ArrowDown /></el-icon></el-button
+                      >
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item
+                            v-if="row.status === 'DONE' && row.rectifyStatus === 'PENDING'"
+                            @click="openDrillDetail(row)"
+                            >查看详情</el-dropdown-item
+                          >
+                          <el-dropdown-item
+                            @click="
+                              openAttachments(
+                                'DRILL',
+                                row.drillId,
+                                canDrillEdit && isLocalDrill(row),
+                                '演练与培训附件',
+                                DRILL_ATTACHMENT_CATEGORIES,
+                              )
+                            "
+                            >附件</el-dropdown-item
+                          >
+                          <el-dropdown-item
+                            v-if="canDrillRevise && isLocalDrill(row) && row.status === 'DONE' && row.planId"
+                            @click="handleRevisePlanFromDrill(row)"
+                            >{{ row.revisedPlanId ? '查看修订稿' : '一键修订预案' }}</el-dropdown-item
+                          >
+                          <el-dropdown-item
+                            v-if="canDrillEdit && isLocalDrill(row) && row.status === 'PLANNED'"
+                            divided
+                            @click="cancelDrill(row)"
+                            >取消计划</el-dropdown-item
+                          >
+                          <el-dropdown-item
+                            v-if="canDrillEdit && isLocalDrill(row) && row.status !== 'DONE'"
+                            @click="removeDrill(row)"
+                            >删除</el-dropdown-item
+                          >
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </div>
                 </template>
               </el-table-column>
@@ -719,7 +726,7 @@ function text(value?: string | number | null) {
           <el-input v-model="drillForm.drillName" maxlength="200" />
         </el-form-item>
         <el-row :gutter="12">
-          <el-col :span="8">
+          <el-col :span="12">
             <el-form-item label="类型">
               <el-select v-model="drillForm.drillType" style="width: 100%" @change="onDrillTypeChange">
                 <el-option label="演练" value="DRILL" />
@@ -727,7 +734,7 @@ function text(value?: string | number | null) {
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :span="12">
             <el-form-item label="开展方式">
               <el-select
                 v-model="drillForm.drillMode"
@@ -746,11 +753,6 @@ function text(value?: string | number | null) {
                   value="TRAINING"
                 />
               </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="状态">
-              <el-input :model-value="drillStatusLabel(drillForm.status)" readonly />
             </el-form-item>
           </el-col>
           <el-col :span="24">
@@ -845,7 +847,7 @@ function text(value?: string | number | null) {
               />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col v-if="finishRow?.drillType !== 'TRAINING'" :span="12">
             <el-form-item label="需要整改闭环">
               <el-switch
                 v-model="finishForm.needRectify"
@@ -906,13 +908,21 @@ function text(value?: string | number | null) {
             />
           </div>
         </template>
-        <el-form-item label="演练结果（桌面推演留空将按节点检核自动生成摘要）">
+        <el-form-item
+          :label="
+            finishRow?.drillType === 'TRAINING'
+              ? '培训总结'
+              : finishRow?.drillMode === 'DESKTOP'
+                ? '演练结果（留空将按节点检核自动生成摘要）'
+                : '演练结果'
+          "
+        >
           <el-input v-model="finishForm.result" type="textarea" :rows="3" maxlength="1000" />
         </el-form-item>
-        <el-form-item label="发现问题与改进建议">
+        <el-form-item :label="finishRow?.drillType === 'TRAINING' ? '备注与建议' : '发现问题与改进建议'">
           <el-input v-model="finishForm.issues" type="textarea" :rows="3" maxlength="1000" />
         </el-form-item>
-        <el-row v-if="finishForm.needRectify" :gutter="12">
+        <el-row v-if="finishRow?.drillType !== 'TRAINING' && finishForm.needRectify" :gutter="12">
           <el-col :span="12">
             <el-form-item label="整改责任人" required>
               <el-input

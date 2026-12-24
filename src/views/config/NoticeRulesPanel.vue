@@ -295,7 +295,7 @@ defineExpose({ load })
             <el-checkbox value="WECHAT">企业微信</el-checkbox>
           </el-checkbox-group>
           <div class="field-hint">
-            短信、邮件、企业微信由业务中台提供；未接入时按模拟记录出站日志，不实际送达。
+            站内信实时送达；短信、邮件、企业微信需在对接对应消息通道后生效。
           </div>
         </el-form-item>
 

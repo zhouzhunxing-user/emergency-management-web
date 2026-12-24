@@ -457,8 +457,8 @@ function clearCameraCoordinate() {
 }
 
 async function saveCamera() {
-  if (!cameraForm.cameraCode.trim() || !cameraForm.cameraName.trim() || !cameraForm.pointName.trim()) {
-    ElMessage.warning('请填写点位编号、摄像机名称与点位名称')
+  if (!cameraForm.cameraName.trim() || !cameraForm.pointName.trim()) {
+    ElMessage.warning('请填写摄像机名称与点位名称')
     return
   }
   const coordinate = validateWarehouseCoordPair(cameraForm.longitude, cameraForm.latitude)
@@ -738,14 +738,6 @@ async function saveReport() {
     ElMessage.warning('请填写发现的问题')
     return
   }
-  if (!form.assigneeId) {
-    ElMessage.warning('请选择整改责任人')
-    return
-  }
-  if (!form.deadline) {
-    ElMessage.warning('请选择整改时限')
-    return
-  }
   submitting.value = true
   try {
     const record = await reportDutyPatrolException(activeTask.value.taskId, {
@@ -753,8 +745,8 @@ async function saveReport() {
       videoQuality: activeTask.value.cameraCode ? videoQuality.value : undefined,
       videoIssueType: activeTask.value.cameraCode ? form.videoIssueType : undefined,
       issueDesc: form.issueDesc.trim(),
-      assigneeId: form.assigneeId,
-      deadline: form.deadline,
+      assigneeId: form.assigneeId || undefined,
+      deadline: form.deadline || undefined,
       focusFlag: form.focusFlag,
     })
     ElMessage.success(`异常已上报并同步至值守记录（${record.recordNo}）`)
@@ -1509,13 +1501,13 @@ async function removeTask(task: DutyPatrolTask) {
                 <el-option label="路段养护" value="ROAD" />
               </el-select>
             </el-form-item>
-            <el-form-item label="整改时限" required>
+            <el-form-item label="整改时限">
               <el-date-picker
                 v-model="form.deadline"
                 type="datetime"
                 value-format="YYYY-MM-DD HH:mm:ss"
                 class="full-width"
-                placeholder="选择整改时限"
+                placeholder="留空默认 24 小时内"
               />
             </el-form-item>
           </div>
@@ -1530,8 +1522,8 @@ async function removeTask(task: DutyPatrolTask) {
             />
           </el-form-item>
           <div class="form-grid">
-            <el-form-item label="整改责任人" required>
-              <el-select v-model="form.assigneeId" class="full-width" placeholder="选择责任人">
+            <el-form-item label="整改责任人">
+              <el-select v-model="form.assigneeId" clearable class="full-width" placeholder="留空默认当前巡查人跟进">
                 <el-option
                   v-for="user in users"
                   :key="user.userId"
@@ -1590,31 +1582,21 @@ async function removeTask(task: DutyPatrolTask) {
             />
           </el-select>
         </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="巡查点位" required>
-            <el-input
-              v-model="createForm.pointName"
-              disabled
-              maxlength="200"
-              placeholder="选择视频点位后自动带出"
+        <el-form-item label="责任人">
+          <el-select
+            v-model="createForm.ownerId"
+            clearable
+            class="full-width"
+            placeholder="留空则由当班值班员认领执行"
+          >
+            <el-option
+              v-for="user in users"
+              :key="user.userId"
+              :label="user.nickName"
+              :value="user.userId"
             />
-          </el-form-item>
-          <el-form-item label="责任人">
-            <el-select
-              v-model="createForm.ownerId"
-              clearable
-              class="full-width"
-              placeholder="留空则由当班值班员认领执行"
-            >
-              <el-option
-                v-for="user in users"
-                :key="user.userId"
-                :label="user.nickName"
-                :value="user.userId"
-              />
-            </el-select>
-          </el-form-item>
-        </div>
+          </el-select>
+        </el-form-item>
         <el-form-item label="优先级">
           <el-radio-group v-model="createForm.priority">
             <el-radio-button v-for="(item, code) in priorityMeta" :key="code" :value="code">{{
@@ -1629,7 +1611,7 @@ async function removeTask(task: DutyPatrolTask) {
           <el-input
             v-model="createForm.patrolItem"
             maxlength="300"
-            placeholder="如 UPS、空调和消防设备"
+            placeholder="如：重点路段通行状况、隧道照明与异常停车观察"
           />
         </el-form-item>
         <el-form-item label="计划时间" required>
@@ -1656,8 +1638,8 @@ async function removeTask(task: DutyPatrolTask) {
     >
       <el-form label-position="top">
         <div class="form-grid">
-          <el-form-item label="点位编号" required>
-            <el-input v-model="cameraForm.cameraCode" maxlength="64" placeholder="机构内唯一编号" />
+          <el-form-item label="点位编号">
+            <el-input v-model="cameraForm.cameraCode" maxlength="64" placeholder="留空自动生成" />
           </el-form-item>
           <el-form-item label="摄像机名称" required>
             <el-input v-model="cameraForm.cameraName" maxlength="120" />
@@ -1665,24 +1647,6 @@ async function removeTask(task: DutyPatrolTask) {
         </div>
         <el-form-item label="点位名称" required>
           <el-input v-model="cameraForm.pointName" maxlength="200" />
-        </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="视频来源">
-            <el-select v-model="cameraForm.videoSource" class="full-width">
-              <el-option label="站内视频" value="DEMO" />
-              <el-option label="外部接入" value="EXTERNAL" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="连接状态">
-            <el-select v-model="cameraForm.connectionStatus" class="full-width">
-              <el-option label="已连接" value="ONLINE" />
-              <el-option label="离线" value="OFFLINE" />
-              <el-option label="状态未同步" value="UNKNOWN" />
-            </el-select>
-          </el-form-item>
-        </div>
-        <el-form-item label="播放地址">
-          <el-input v-model="cameraForm.playbackPath" maxlength="500" placeholder="浏览器可播放地址或站内资源路径" />
         </el-form-item>
         <el-form-item label="挂载仓库（选填）">
           <el-select v-model="cameraForm.warehouseId" clearable filterable class="full-width" placeholder="选择本级启用仓库">
