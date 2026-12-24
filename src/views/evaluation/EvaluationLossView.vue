@@ -1110,13 +1110,13 @@ async function openCreateEventTask() {
 
 async function submitCreateEventTask() {
   if (!createEventId.value) {
-    ElMessage.warning('请选择需要补建灾害损失评估的已闭环事件')
+    ElMessage.warning('请选择需要发起评估的已闭环事件')
     return
   }
   createSubmitting.value = true
   try {
     const taskId = await addEvalTask({ evalType: 'LOSS', objectId: createEventId.value })
-    ElMessage.success('灾害损失评估任务已补建')
+    ElMessage.success('事件评估任务已创建')
     createVisible.value = false
     selectedId.value = taskId
     await loadTasks()
@@ -1142,41 +1142,31 @@ function handleLossMore(command: string) {
     <AppPageHeader title="灾害损失评估">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadDetail" />
-        <el-dropdown trigger="click" @command="handleLossMore">
+        <el-dropdown v-if="detail" trigger="click" @command="handleLossMore">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canCreateEventTask" command="create" :icon="Plus">
-                补建事件评估
-              </el-dropdown-item>
-              <el-dropdown-item v-if="detail" command="replay">
+              <el-dropdown-item command="replay">
                 过程再现{{ replayDone ? '（已完成）' : '（未再现）' }}
               </el-dropdown-item>
               <el-dropdown-item
-                v-if="detail && canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
+                v-if="canConfirm && ['CONFIRMED', 'REPORTED', 'ARCHIVED'].includes(detail.task.status)"
                 command="improve"
               >
                 改进建议转办
               </el-dropdown-item>
               <el-dropdown-item
-                v-if="detail && canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
-                command="revoke"
-                divided
-              >
-                撤回确认
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="detail && canConfirm && ['DRAFT', 'CONFIRMED'].includes(detail.task.status)"
+                v-if="canConfirm && ['DRAFT', 'CONFIRMED'].includes(detail.task.status)"
                 command="cancel"
                 divided
               >
-                取消任务
+                取消评估任务
               </el-dropdown-item>
               <el-dropdown-item
-                v-if="detail && canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
+                v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
                 command="delete"
               >
-                删除任务
+                删除评估任务
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -1186,21 +1176,29 @@ function handleLossMore(command: string) {
             查看报告
           </el-button>
           <el-button
+            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            @click="revokeTask"
+          >
+            撤回确认
+          </el-button>
+          <el-button
             v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
             type="primary"
             @click="generateReport"
           >
-            生成/更新报告
+            生成报告
           </el-button>
           <el-button
             v-if="canConfirm && detail.task.status === 'DRAFT'"
-            type="primary"
             :disabled="!editable"
             @click="confirmTask"
           >
-            确认评估结果
+            确认结果
           </el-button>
         </template>
+        <el-button v-if="canCreateEventTask" :icon="Plus" type="primary" @click="openCreateEventTask">
+          发起评估
+        </el-button>
       </template>
     </AppPageHeader>
 
@@ -1852,7 +1850,7 @@ function handleLossMore(command: string) {
       </el-table>
     </el-dialog>
 
-    <el-dialog v-model="createVisible" title="补建灾害损失评估任务" width="480px">
+    <el-dialog v-model="createVisible" title="发起事件评估" width="480px">
       <el-form label-position="top">
         <el-form-item label="选择已闭环事件" required>
           <el-select
@@ -1873,7 +1871,7 @@ function handleLossMore(command: string) {
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" :loading="createSubmitting" @click="submitCreateEventTask">
-          确认补建
+          确认发起
         </el-button>
       </template>
     </el-dialog>

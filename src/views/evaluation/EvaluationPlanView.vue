@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Download, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh } from '@element-plus/icons-vue'
 import {
   addEvalTask,
   calculateEvalTask,
@@ -500,6 +500,21 @@ async function recalculate() {
             确认结果
           </el-button>
         </template>
+        <el-button
+          v-if="canScore && !readOnly && selectedPlan && (canStartNewPeriod || !latestTask(selectedPlanId))"
+          :icon="Plus"
+          @click="openPeriodDialog"
+        >
+          发起评估
+        </el-button>
+        <el-button
+          v-if="detail && canScore && editable"
+          type="primary"
+          :loading="saving"
+          @click="save()"
+        >
+          保存草稿
+        </el-button>
       </template>
     </AppPageHeader>
 
@@ -527,16 +542,6 @@ async function recalculate() {
     <AppWorkspaceCard :padded="false">
       <div class="card-body">
         <EvaluationWorkspace aside-title="已发布预案" :loading="loading" flat>
-          <template #aside-actions>
-            <el-button
-              v-if="canScore && !readOnly && selectedPlan && (canStartNewPeriod || !latestTask(selectedPlanId))"
-              size="small"
-              type="primary"
-              @click="openPeriodDialog"
-            >
-              发起评估
-            </el-button>
-          </template>
           <template #list>
             <div
               v-for="plan in plans"

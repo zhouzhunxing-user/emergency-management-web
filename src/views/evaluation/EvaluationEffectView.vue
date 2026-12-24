@@ -482,8 +482,8 @@ async function submitCreateEventTask() {
             确认结果
           </el-button>
         </template>
-        <el-button v-if="canScore" :icon="Plus" @click="openCreateEventTask">
-          补建事件评估
+        <el-button v-if="canScore && !readOnly" :icon="Plus" @click="openCreateEventTask">
+          发起评估
         </el-button>
         <el-button v-if="detail && canScore && editable" type="primary" :loading="saving" @click="save()">
           保存草稿
@@ -649,7 +649,7 @@ async function submitCreateEventTask() {
       @changed="noop"
     />
 
-    <el-dialog v-model="createVisible" title="补建处置效果评估任务" width="480px">
+    <el-dialog v-model="createVisible" title="发起事件评估" width="480px">
       <el-form label-position="top">
         <el-form-item label="选择已闭环事件" required>
           <el-select
@@ -670,7 +670,7 @@ async function submitCreateEventTask() {
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" :loading="createSubmitting" @click="submitCreateEventTask">
-          确认补建
+          确认发起
         </el-button>
       </template>
     </el-dialog>

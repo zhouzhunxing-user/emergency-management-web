@@ -571,6 +571,21 @@ function switchTab(name: string | number | boolean | undefined) {
             确认结果
           </el-button>
         </template>
+        <el-button
+          v-if="activeTab === 'system' && canScore && !readOnly"
+          :icon="Plus"
+          @click="createVisible = true"
+        >
+          发起评估
+        </el-button>
+        <el-button
+          v-if="activeTab === 'system' && detail && canScore && editable"
+          type="primary"
+          :loading="saving"
+          @click="save()"
+        >
+          保存草稿
+        </el-button>
       </template>
     </AppPageHeader>
 
@@ -624,11 +639,6 @@ function switchTab(name: string | number | boolean | undefined) {
 
       <div v-if="activeTab === 'system'" class="card-body">
         <EvaluationWorkspace aside-title="体系评估任务" :loading="loading || detailLoading" flat>
-          <template #aside-actions>
-            <el-button v-if="canScore && !readOnly" :icon="Plus" size="small" @click="createVisible = true">
-              发起评估
-            </el-button>
-          </template>
           <template #list>
             <div
               v-for="task in tasks"
