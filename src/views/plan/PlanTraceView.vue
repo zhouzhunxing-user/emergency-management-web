@@ -20,7 +20,6 @@ import {
   listPlanEventTimeline,
   listPlanEvents,
   listPlanTemplates,
-  listPlanVersions,
   planEventToCase,
   planEventToTemplate,
 } from '@/api/plan'
@@ -45,9 +44,7 @@ import {
   type PlanEventLog,
   type PlanReview,
   type PlanTemplate,
-  type PlanVersion,
 } from '@/types/plan'
-import { calcExecStats, execStatusLabel, execStatusTag } from '@/utils/planExecution'
 import { downloadBlob } from '@/utils/download'
 import type { EventOutcome } from '@/types/event'
 
@@ -96,21 +93,9 @@ const EVENT_STATUS: Record<string, string> = {
   CLOSED: '已闭环',
   CANCELED: '已作废',
 }
-const VERSION_ACTIONS: Record<string, string> = {
-  CREATE: '新建',
-  UPDATE: '修改',
-  SUBMIT: '提交审核',
-  WITHDRAW: '撤回提交',
-  APPROVE: '审核通过',
-  REJECT: '审核退回',
-  PUBLISH: '发布',
-  ABOLISH: '废止',
-  HISTORY: '历史归档',
-  REVIEW: '复审',
-}
 
 const pageTab = ref<'trace' | 'compare' | 'case'>('trace')
-/** 事件回溯内部页签：处置全过程 / 资源与结果 / 专家评价与复盘 */
+/** 事件回溯内部页签：处置全过程 / 资源与结果 / 专家评价 */
 const detailTab = ref('timeline')
 const loading = ref(false)
 const submitting = ref(false)
@@ -130,8 +115,6 @@ const pinnedEventId = ref<number>()
 const eventDetail = ref<PlanEventDetail>()
 const eventOutcome = ref<EventOutcome | null>(null)
 const timelineRows = ref<PlanEventLog[]>([])
-const versions = ref<PlanVersion[]>([])
-const versionCollapse = ref<string[]>([])
 const detailLoading = ref(false)
 
 const STOCK_MOVE_STATUS: Record<string, string> = {
@@ -164,6 +147,7 @@ function traceActionLabel(action?: string) {
   return TRACE_ACTION_LABELS[action] || action
 }
 const disposalStaffList = computed(() => eventDetail.value?.disposal?.staff || [])
+const disposalResources = computed(() => eventDetail.value?.disposal?.resources || [])
 const eventStockMoves = computed(() => eventDetail.value?.stockMoves || [])
 
 /** 处置时长（分钟）：用于到场/恢复耗时展示，无法计算时返回「—」 */
@@ -322,8 +306,6 @@ const visibleEvents = computed(() => {
 const currentEvent = computed(() => eventDetail.value?.event)
 const disposalTasks = computed(() => eventDetail.value?.disposal?.tasks || [])
 const disposalNodes = computed(() => eventDetail.value?.disposal?.nodes || [])
-const taskExecStats = computed(() => calcExecStats(disposalTasks.value))
-const nodeExecStats = computed(() => calcExecStats(disposalNodes.value))
 
 onMounted(async () => {
   void loadDictOptions()
@@ -380,8 +362,6 @@ watch(
     directCaseId.value = undefined
     directCompare.value = undefined
     timelineRows.value = []
-    versions.value = []
-    versionCollapse.value = []
     detailTab.value = 'timeline'
     caseDialog.value = false
     attachmentVisible.value = false
@@ -437,7 +417,6 @@ async function loadEvents() {
       selectedEventId.value = undefined
       eventDetail.value = undefined
       eventOutcome.value = null
-      versions.value = []
       timelineRows.value = []
       if (first?.eventId) await selectEvent(first)
     }
@@ -462,14 +441,6 @@ async function selectEvent(event: PlanEvent) {
     eventDetail.value = detail
     timelineRows.value = timeline
     eventOutcome.value = outcome
-    // 关联预案可能已删除，版本记录单独容错，不影响事件详情渲染
-    try {
-      versions.value = detail.event.linkedPlanId
-        ? await listPlanVersions(detail.event.linkedPlanId)
-        : []
-    } catch {
-      versions.value = []
-    }
   } catch {
     eventDetail.value = undefined
     eventOutcome.value = null
@@ -710,8 +681,6 @@ function addCaseStep() {
     name: '',
     time: '',
     action: '',
-    effect: '',
-    diff: '',
   })
 }
 
@@ -1024,11 +993,6 @@ function templateName(id?: number) {
 
                 <div class="section-head">
                   <span>处置方案任务</span>
-                  <span v-if="disposalTasks.length" class="muted">
-                    完成率：{{ taskExecStats.done }}/{{ taskExecStats.total }}（{{
-                      taskExecStats.percent
-                    }}%）
-                  </span>
                 </div>
                 <el-table
                   :data="disposalTasks"
@@ -1038,44 +1002,22 @@ function templateName(id?: number) {
                   <el-table-column label="#" width="50" align="center">
                     <template #default="{ row }">{{ text(row.no) }}</template>
                   </el-table-column>
-                  <el-table-column label="任务" min-width="160">
+                  <el-table-column label="任务" min-width="180">
                     <template #default="{ row }">{{ text(row.task) }}</template>
                   </el-table-column>
-                  <el-table-column label="责任岗位" width="130">
+                  <el-table-column label="责任岗位" width="140">
                     <template #default="{ row }">{{ text(row.owner) }}</template>
                   </el-table-column>
-                  <el-table-column label="时限" width="100">
+                  <el-table-column label="时限" width="110">
                     <template #default="{ row }">{{ text(row.due) }}</template>
                   </el-table-column>
-                  <el-table-column label="执行状态" width="90" align="center">
-                    <template #default="{ row }">
-                      <el-tag
-                        :type="execStatusTag(String(row.execStatus || 'PENDING'))"
-                        size="small"
-                        >{{ execStatusLabel(String(row.execStatus || 'PENDING')) }}</el-tag
-                      >
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="执行反馈" min-width="180" show-overflow-tooltip>
-                    <template #default="{ row }">
-                      <div>{{ text(row.feedback) }}</div>
-                      <span v-if="row.updatedBy || row.updatedAt" class="muted">
-                        {{ text(row.updatedBy) }} · {{ text(row.updatedAt) }}
-                      </span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="标准" min-width="180" show-overflow-tooltip>
+                  <el-table-column label="标准" min-width="220" show-overflow-tooltip>
                     <template #default="{ row }">{{ text(row.standard) }}</template>
                   </el-table-column>
                 </el-table>
 
                 <div class="section-head">
                   <span>处置流程节点</span>
-                  <span v-if="disposalNodes.length" class="muted">
-                    完成率：{{ nodeExecStats.done }}/{{ nodeExecStats.total }}（{{
-                      nodeExecStats.percent
-                    }}%）
-                  </span>
                 </div>
                 <el-table
                   :data="disposalNodes"
@@ -1085,36 +1027,19 @@ function templateName(id?: number) {
                   <el-table-column label="#" width="50" align="center">
                     <template #default="{ row }">{{ text(row.no) }}</template>
                   </el-table-column>
-                  <el-table-column label="节点" min-width="160">
+                  <el-table-column label="节点" min-width="180">
                     <template #default="{ row }">{{ text(row.name) }}</template>
                   </el-table-column>
-                  <el-table-column label="时限" width="100">
+                  <el-table-column label="时限" width="110">
                     <template #default="{ row }">{{ text(row.duration) }}</template>
                   </el-table-column>
-                  <el-table-column label="责任岗位" width="130">
+                  <el-table-column label="责任岗位" width="140">
                     <template #default="{ row }">{{ text(row.owner) }}</template>
                   </el-table-column>
-                  <el-table-column label="执行状态" width="90" align="center">
-                    <template #default="{ row }">
-                      <el-tag
-                        :type="execStatusTag(String(row.execStatus || 'PENDING'))"
-                        size="small"
-                        >{{ execStatusLabel(String(row.execStatus || 'PENDING')) }}</el-tag
-                      >
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="执行反馈" min-width="180" show-overflow-tooltip>
-                    <template #default="{ row }">
-                      <div>{{ text(row.feedback) }}</div>
-                      <span v-if="row.updatedBy || row.updatedAt" class="muted">
-                        {{ text(row.updatedBy) }} · {{ text(row.updatedAt) }}
-                      </span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="输出" width="120">
+                  <el-table-column label="输出" width="130">
                     <template #default="{ row }">{{ text(row.output) }}</template>
                   </el-table-column>
-                  <el-table-column label="标准" min-width="180" show-overflow-tooltip>
+                  <el-table-column label="标准" min-width="220" show-overflow-tooltip>
                     <template #default="{ row }">{{ text(row.standard) }}</template>
                   </el-table-column>
                 </el-table>
@@ -1122,34 +1047,64 @@ function templateName(id?: number) {
 
               <!-- 资源调度与处置结果 -->
               <el-tab-pane label="资源与结果" name="outcome">
-                <div class="section-head"><span>关联物资出库进度</span></div>
-                <el-table :data="eventStockMoves" size="small" empty-text="暂无关联物资出库单">
-                  <el-table-column prop="moveNo" label="单号" width="150" />
-                  <el-table-column label="物资 / 数量" min-width="200">
-                    <template #default="{ row }"
-                      >{{ row.materialName }} {{ row.quantity }}{{ row.unit || '' }}</template
-                    >
+                <div class="section-head" style="margin-top: 0"><span>保障物资清单</span></div>
+                <el-table :data="disposalResources" size="small" empty-text="方案未配置保障物资">
+                  <el-table-column label="物资" min-width="180">
+                    <template #default="{ row }">{{ text(row.name) }}</template>
                   </el-table-column>
-                  <el-table-column label="仓库" min-width="140">
-                    <template #default="{ row }">{{ text(row.warehouseName) }}</template>
+                  <el-table-column label="需求" width="90" align="right">
+                    <template #default="{ row }">{{ text(row.qty) }}</template>
+                  </el-table-column>
+                  <el-table-column label="单位" width="80">
+                    <template #default="{ row }">{{ text(row.unit) }}</template>
+                  </el-table-column>
+                  <el-table-column label="库存" width="90" align="right">
+                    <template #default="{ row }">{{ text(row.stock) }}</template>
+                  </el-table-column>
+                  <el-table-column label="缺口" width="90" align="right">
+                    <template #default="{ row }">{{ text(row.gap) }}</template>
                   </el-table-column>
                   <el-table-column label="状态" width="100" align="center">
                     <template #default="{ row }">
                       <el-tag
+                        :type="row.status === '可满足' ? 'success' : 'warning'"
                         size="small"
-                        effect="light"
-                        :type="
-                          row.status === 'ACCEPTED'
-                            ? 'success'
-                            : row.status === 'REJECTED'
-                              ? 'danger'
-                              : 'warning'
-                        "
-                        >{{ STOCK_MOVE_STATUS[row.status] || row.status }}</el-tag
+                        >{{ text(row.status) }}</el-tag
                       >
                     </template>
                   </el-table-column>
                 </el-table>
+
+                <template v-if="eventStockMoves.length">
+                  <div class="section-head"><span>关联物资出库进度</span></div>
+                  <el-table :data="eventStockMoves" size="small">
+                    <el-table-column prop="moveNo" label="单号" width="150" />
+                    <el-table-column label="物资 / 数量" min-width="200">
+                      <template #default="{ row }"
+                        >{{ row.materialName }} {{ row.quantity }}{{ row.unit || '' }}</template
+                      >
+                    </el-table-column>
+                    <el-table-column label="仓库" min-width="140">
+                      <template #default="{ row }">{{ text(row.warehouseName) }}</template>
+                    </el-table-column>
+                    <el-table-column label="状态" width="100" align="center">
+                      <template #default="{ row }">
+                        <el-tag
+                          size="small"
+                          effect="light"
+                          :type="
+                            row.status === 'ACCEPTED'
+                              ? 'success'
+                              : row.status === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                          "
+                          >{{ STOCK_MOVE_STATUS[row.status] || row.status }}</el-tag
+                        >
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </template>
 
                 <div class="section-head"><span>调度人员清单</span></div>
                 <el-table :data="disposalStaffList" size="small" empty-text="方案未匹配调度人员">
@@ -1193,8 +1148,8 @@ function templateName(id?: number) {
                 <div v-else class="app-inline-empty">暂无处置结果登记</div>
               </el-tab-pane>
 
-              <!-- 专家评价与复盘：评价列表 + 内嵌提交表单 + 关联预案版本迭代折叠 -->
-              <el-tab-pane label="专家评价与复盘" name="reviews">
+              <!-- 专家评价：评价列表 + 内嵌提交表单 -->
+              <el-tab-pane label="专家评价" name="reviews">
                 <div class="section-head" style="margin-top: 0"><span>专家评价</span></div>
                 <el-table
                   :data="eventDetail.reviews || []"
@@ -1291,32 +1246,6 @@ function templateName(id?: number) {
                     >
                   </div>
                 </el-form>
-
-                <el-collapse v-model="versionCollapse" class="version-collapse">
-                  <el-collapse-item
-                    name="versions"
-                    :title="`关联预案版本迭代（共 ${versions.length} 条）`"
-                  >
-                    <el-table :data="versions" size="small" empty-text="当前事件无关联预案版本记录">
-                      <el-table-column prop="version" label="版本" width="100" align="center" />
-                      <el-table-column label="状态" width="120" align="center">
-                        <template #default="{ row }">{{
-                          VERSION_ACTIONS[row.status] || text(row.status)
-                        }}</template>
-                      </el-table-column>
-                      <el-table-column prop="operator" label="操作人" width="120" />
-                      <el-table-column
-                        prop="changeNote"
-                        label="变更说明"
-                        min-width="260"
-                        show-overflow-tooltip
-                      />
-                      <el-table-column label="时间" width="170">
-                        <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
-                      </el-table-column>
-                    </el-table>
-                  </el-collapse-item>
-                </el-collapse>
               </el-tab-pane>
             </el-tabs>
           </template>
@@ -1547,15 +1476,6 @@ function templateName(id?: number) {
           <el-table-column label="处置时长" width="110" align="center">
             <template #default="{ row }">{{ text(row.duration) }}</template>
           </el-table-column>
-          <el-table-column label="摘要" min-width="220" show-overflow-tooltip>
-            <template #default="{ row }">{{ text(row.summary) }}</template>
-          </el-table-column>
-          <el-table-column label="复盘结论" min-width="220" show-overflow-tooltip>
-            <template #default="{ row }">{{ text(row.evaluation) }}</template>
-          </el-table-column>
-          <el-table-column label="关键字" width="160" show-overflow-tooltip>
-            <template #default="{ row }">{{ text(row.keywords) }}</template>
-          </el-table-column>
           <el-table-column label="操作" width="130" fixed="right">
             <template #default="{ row }">
               <el-button v-if="canCaseEdit" link type="primary" @click="openCase(row)"
@@ -1678,19 +1598,9 @@ function templateName(id?: number) {
               <el-input v-model="row.time" size="small" maxlength="50" />
             </template>
           </el-table-column>
-          <el-table-column label="处置措施" min-width="170">
+          <el-table-column label="处置措施" min-width="220">
             <template #default="{ row }">
               <el-input v-model="row.action" size="small" maxlength="200" />
-            </template>
-          </el-table-column>
-          <el-table-column label="效果" min-width="140">
-            <template #default="{ row }">
-              <el-input v-model="row.effect" size="small" maxlength="200" />
-            </template>
-          </el-table-column>
-          <el-table-column label="差异" width="110">
-            <template #default="{ row }">
-              <el-input v-model="row.diff" size="small" maxlength="50" />
             </template>
           </el-table-column>
           <el-table-column label="操作" width="80" align="center">
@@ -1867,21 +1777,6 @@ function templateName(id?: number) {
   margin-left: 12px;
   color: var(--el-text-color-secondary);
   font-size: 11px;
-}
-.version-collapse {
-  margin-top: 14px;
-  border-top: 1px solid var(--line);
-  border-bottom: none;
-}
-.version-collapse :deep(.el-collapse-item__header) {
-  height: 40px;
-  border-bottom: none;
-  color: var(--el-text-color-regular);
-  font-size: 13px;
-  font-weight: 600;
-}
-.version-collapse :deep(.el-collapse-item__wrap) {
-  border-bottom: none;
 }
 @media (max-width: 1100px) {
   .trace-layout {
