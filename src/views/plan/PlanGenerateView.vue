@@ -164,19 +164,8 @@ const detail = ref<PlanEventDetail>()
 const matches = ref<PlanEventMatches>()
 const selectedCandidateKey = ref<string>()
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
-/** 候选预案预览页签：流程节点 / 执行任务 / 联动人员 / 保障物资 */
-const candidateTab = ref('nodes')
 /** 处置方案页签：流程节点 / 执行任务 / 联动人员 / 保障物资与出库 / 调整与推送记录 */
 const disposalTab = ref('nodes')
-/** 匹配区折叠面板：PENDING 直接展开，GENERATED 默认收起 */
-const matchCollapse = ref<string[]>(['match'])
-// 生成方案后状态由 PENDING 变为 GENERATED，自动把匹配区收进折叠面板
-watch(
-  () => currentEvent.value?.status,
-  (status) => {
-    matchCollapse.value = status === 'PENDING' ? ['match'] : []
-  },
-)
 
 const confirmForm = reactive({ level: '', impactDegree: '' })
 const levelDialogVisible = ref(false)
@@ -344,9 +333,7 @@ watch(
     payloadDialogVisible.value = false
     attachmentVisible.value = false
     editingEventId.value = null
-    candidateTab.value = 'nodes'
     disposalTab.value = 'nodes'
-    matchCollapse.value = ['match']
     linkOptions.value = { materials: [], staff: [], teams: [] }
     void reloadAll()
   },
@@ -457,9 +444,7 @@ async function selectEvent(row: PlanEvent) {
   matches.value = undefined
   selectedCandidateKey.value = undefined
   adjustNote.value = ''
-  candidateTab.value = 'nodes'
   disposalTab.value = 'nodes'
-  matchCollapse.value = row.status === 'PENDING' ? ['match'] : []
   await loadDetail(row.eventId!)
   if (['PENDING', 'GENERATED'].includes(row.status || '')) {
     await loadMatches()
@@ -1490,210 +1475,113 @@ function goTrace() {
             </div>
           </div>
 
-          <!-- 匹配结果：待定级直接展开；已生成初稿收进折叠面板，把处置方案顶到首屏；已推送后不再展示 -->
-          <el-collapse
-            v-if="showMatchArea"
-            v-model="matchCollapse"
-            class="section match-collapse"
-            :class="{ 'match-collapse--plain': currentEvent.status === 'PENDING' }"
-          >
-            <el-collapse-item
-              name="match"
-              :title="currentEvent.status === 'GENERATED' ? '切换预案 / 重新匹配' : ''"
+          <!-- 匹配结果：待生成与已生成初稿默认直接展开，仅展示候选匹配表；已推送后不再展示 -->
+          <div v-if="showMatchArea" class="section">
+            <div class="section-head">
+              <span>预案与模板匹配（本机构已发布预案优先）</span>
+              <div class="section-actions">
+                <el-button size="small" :loading="matchesLoading" @click="loadMatches"
+                  >重新匹配</el-button
+                >
+                <el-button
+                  v-if="canStartEvent && currentEvent.status === 'PENDING'"
+                  size="small"
+                  :loading="submitting"
+                  @click="doStart"
+                  >无方案直处</el-button
+                >
+                <el-button
+                  v-if="canGenerate"
+                  size="small"
+                  type="primary"
+                  :loading="submitting"
+                  :disabled="
+                    !selectedCandidateKey ||
+                    currentEvent.status === 'PUSHED' ||
+                    currentEvent.status === 'HANDLING' ||
+                    currentEvent.status === 'CLOSED'
+                  "
+                  @click="doGenerate"
+                  >生成处置方案</el-button
+                >
+              </div>
+            </div>
+
+            <el-alert
+              v-if="matches && matches.excluded > 0"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="`已排除 ${matches.excluded} 份预案/模板（适用级别不含当前事件级别）`"
+            />
+
+            <el-table
+              v-if="matches"
+              :data="matches.candidates"
+              size="small"
+              row-key="candidateKey"
+              empty-text="暂无匹配的已发布预案或模板，可使用「无方案直处」或先发布预案/模板"
             >
-              <div class="section-head">
-                <span>预案与模板匹配（本机构已发布预案优先）</span>
-                <div class="section-actions">
-                  <el-button size="small" :loading="matchesLoading" @click="loadMatches"
-                    >重新匹配</el-button
+              <el-table-column width="56" align="center" label="选择">
+                <template #default="{ row }">
+                  <el-radio
+                    v-model="selectedCandidateKey"
+                    :value="row.candidateKey"
+                    :aria-label="row.name"
                   >
-                  <el-button
-                    v-if="canStartEvent && currentEvent.status === 'PENDING'"
-                    size="small"
-                    :loading="submitting"
-                    @click="doStart"
-                    >无方案直处</el-button
+                    <span />
+                  </el-radio>
+                </template>
+              </el-table-column>
+              <el-table-column label="来源" width="115" align="center">
+                <template #default="{ row }">
+                  <el-tag v-if="row.sourceType === 'PLAN'" type="success" size="small"
+                    >已发布预案</el-tag
                   >
-                  <el-button
-                    v-if="canGenerate"
+                  <el-tag v-else type="info" size="small">本机构模板</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="预案类型" width="115" align="center">
+                <template #default="{ row }">
+                  <el-tag
+                    v-if="row.category || row.plan?.category || row.template?.category"
                     size="small"
-                    type="primary"
-                    :loading="submitting"
-                    :disabled="
-                      !selectedCandidateKey ||
-                      currentEvent.status === 'PUSHED' ||
-                      currentEvent.status === 'HANDLING' ||
-                      currentEvent.status === 'CLOSED'
+                    effect="light"
+                    :type="
+                      (row.category || row.plan?.category || row.template?.category) === '总体预案'
+                        ? 'info'
+                        : (row.category || row.plan?.category || row.template?.category) ===
+                            '现场处置方案'
+                          ? 'warning'
+                          : 'primary'
                     "
-                    @click="doGenerate"
-                    >生成处置方案</el-button
+                    >{{ row.category || row.plan?.category || row.template?.category }}</el-tag
                   >
-                </div>
-              </div>
-
-              <el-alert
-                v-if="matches && matches.excluded > 0"
-                type="warning"
-                :closable="false"
-                show-icon
-                :title="`已排除 ${matches.excluded} 份预案/模板（适用级别不含当前事件级别）`"
-              />
-
-              <el-table
-                v-if="matches"
-                :data="matches.candidates"
-                size="small"
-                row-key="candidateKey"
-                empty-text="暂无匹配的已发布预案或模板，可使用「无方案直处」或先发布预案/模板"
-              >
-                <el-table-column width="56" align="center" label="选择">
-                  <template #default="{ row }">
-                    <el-radio
-                      v-model="selectedCandidateKey"
-                      :value="row.candidateKey"
-                      :aria-label="row.name"
-                    >
-                      <span />
-                    </el-radio>
-                  </template>
-                </el-table-column>
-                <el-table-column label="来源" width="115" align="center">
-                  <template #default="{ row }">
-                    <el-tag v-if="row.sourceType === 'PLAN'" type="success" size="small"
-                      >已发布预案</el-tag
-                    >
-                    <el-tag v-else type="info" size="small">本机构模板</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="预案类型" width="115" align="center">
-                  <template #default="{ row }">
-                    <el-tag
-                      v-if="row.category || row.plan?.category || row.template?.category"
-                      size="small"
-                      effect="light"
-                      :type="
-                        (row.category || row.plan?.category || row.template?.category) === '总体预案'
-                          ? 'info'
-                          : (row.category || row.plan?.category || row.template?.category) ===
-                              '现场处置方案'
-                            ? 'warning'
-                            : 'primary'
-                      "
-                      >{{ row.category || row.plan?.category || row.template?.category }}</el-tag
-                    >
-                    <span v-else class="muted">—</span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="预案 / 模板名称" min-width="230">
-                  <template #default="{ row }">
-                    <div>{{ row.name }}</div>
-                    <span class="muted">
-                      {{ row.code || '—' }}｜{{ row.version || '—' }}｜{{ row.orgName || '—' }}
-                    </span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="事件类别" width="110">
-                  <template #default="{ row }">{{ row.eventType || '—' }}</template>
-                </el-table-column>
-                <el-table-column label="适用级别" width="130">
-                  <template #default="{ row }">{{ row.levels || '—' }}</template>
-                </el-table-column>
-                <el-table-column label="影响程度" width="120">
-                  <template #default="{ row }">{{ row.impacts || '—' }}</template>
-                </el-table-column>
-                <el-table-column label="匹配分值" width="90" align="right">
-                  <template #default="{ row }">{{ row.score }}</template>
-                </el-table-column>
-              </el-table>
-
-              <div v-if="selectedCandidate" class="candidate-detail">
-                <el-tabs v-model="candidateTab" class="candidate-tabs">
-                  <el-tab-pane label="流程节点" name="nodes">
-                    <el-table
-                      :data="selectedCandidate.nodes"
-                      size="small"
-                      empty-text="模板未配置流程节点"
-                    >
-                      <el-table-column prop="no" label="#" width="50" align="center" />
-                      <el-table-column prop="name" label="节点" min-width="180" />
-                      <el-table-column prop="duration" label="时限" width="120" />
-                      <el-table-column prop="owner" label="责任岗位" width="150" />
-                      <el-table-column prop="output" label="输出物" width="130" />
-                      <el-table-column
-                        prop="standard"
-                        label="标准"
-                        min-width="200"
-                        show-overflow-tooltip
-                      />
-                    </el-table>
-                  </el-tab-pane>
-
-                  <el-tab-pane label="执行任务" name="tasks">
-                    <el-table
-                      :data="selectedCandidate.tasks"
-                      size="small"
-                      empty-text="模板未配置任务"
-                    >
-                      <el-table-column prop="no" label="#" width="50" align="center" />
-                      <el-table-column prop="task" label="任务" min-width="180" />
-                      <el-table-column prop="owner" label="责任单位" width="150" />
-                      <el-table-column prop="due" label="时限" width="120" />
-                      <el-table-column
-                        prop="standard"
-                        label="标准"
-                        min-width="200"
-                        show-overflow-tooltip
-                      />
-                    </el-table>
-                  </el-tab-pane>
-
-                  <el-tab-pane label="联动人员" name="staff">
-                    <div class="sub-head" style="margin-top: 0">
-                      自动关联人员
-                      <el-tag v-if="selectedCandidate.staffGap > 0" type="warning" size="small"
-                        >人员缺口 {{ selectedCandidate.staffGap }} 人</el-tag
-                      >
-                      <el-tag v-else type="success" size="small">人员可满足</el-tag>
-                    </div>
-                    <el-table
-                      :data="selectedCandidate.staff"
-                      size="small"
-                      empty-text="未匹配到在岗人员"
-                    >
-                      <el-table-column prop="name" label="姓名" width="100" />
-                      <el-table-column prop="role" label="角色" width="130" />
-                      <el-table-column prop="post" label="岗位" width="130" />
-                      <el-table-column prop="team" label="队伍" min-width="160" />
-                      <el-table-column prop="phone" label="联系电话" width="150" />
-                    </el-table>
-                  </el-tab-pane>
-
-                  <el-tab-pane label="保障物资" name="resources">
-                    <el-table
-                      :data="selectedCandidate.resources"
-                      size="small"
-                      empty-text="模板未配置联动物资"
-                    >
-                      <el-table-column prop="name" label="物资" min-width="170" />
-                      <el-table-column prop="qty" label="需求" width="90" align="right" />
-                      <el-table-column prop="unit" label="单位" width="80" />
-                      <el-table-column prop="stock" label="库存" width="90" align="right" />
-                      <el-table-column prop="gap" label="缺口" width="90" align="right" />
-                      <el-table-column label="状态" width="100" align="center">
-                        <template #default="{ row }">
-                          <el-tag
-                            :type="row.status === '可满足' ? 'success' : 'warning'"
-                            size="small"
-                            >{{ row.status }}</el-tag
-                          >
-                        </template>
-                      </el-table-column>
-                    </el-table>
-                  </el-tab-pane>
-                </el-tabs>
-              </div>
-            </el-collapse-item>
-          </el-collapse>
+                  <span v-else class="muted">—</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="预案 / 模板名称" min-width="230">
+                <template #default="{ row }">
+                  <div>{{ row.name }}</div>
+                  <span class="muted">
+                    {{ row.code || '—' }}｜{{ row.version || '—' }}｜{{ row.orgName || '—' }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column label="事件类别" width="110">
+                <template #default="{ row }">{{ row.eventType || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="适用级别" width="130">
+                <template #default="{ row }">{{ row.levels || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="影响程度" width="120">
+                <template #default="{ row }">{{ row.impacts || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="匹配分值" width="90" align="right">
+                <template #default="{ row }">{{ row.score }}</template>
+              </el-table-column>
+            </el-table>
+          </div>
 
           <!-- 处置方案 -->
           <div v-if="disposal" class="section">
@@ -3155,9 +3043,6 @@ function goTrace() {
   font-size: 13px;
   font-weight: 600;
 }
-.candidate-detail {
-  margin-top: 4px;
-}
 .confirm-form {
   display: flex;
   flex-wrap: wrap;
@@ -3182,30 +3067,6 @@ function goTrace() {
 }
 .canceled-tip {
   flex: none;
-}
-/* 预案匹配区折叠面板：PENDING 隐藏折叠头直接展开，GENERATED 默认收起 */
-.match-collapse {
-  padding: 0 16px;
-  border: 1px solid var(--line);
-}
-.match-collapse :deep(.el-collapse-item__header) {
-  height: 44px;
-  border-bottom: none;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-.match-collapse :deep(.el-collapse-item__wrap) {
-  border-bottom: none;
-}
-.match-collapse :deep(.el-collapse-item__content) {
-  padding-bottom: 14px;
-}
-.match-collapse--plain :deep(.el-collapse-item__header) {
-  display: none;
-}
-.candidate-tabs {
-  margin-top: 6px;
 }
 .disposal-tabs {
   margin-top: 10px;
