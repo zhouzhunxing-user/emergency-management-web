@@ -535,6 +535,8 @@ export interface PlanCase {
   caseDate?: string
   location?: string
   planId?: number
+  /** 沉淀来源事件ID：事件沉淀生成的历史案例带回，用于回溯页直达比对 */
+  sourceEventId?: number
   duration?: string
   summary?: string
   resources?: string

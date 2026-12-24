@@ -2,10 +2,18 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, MapLocation, Plus, Promotion, Refresh, Search } from '@element-plus/icons-vue'
+import {
+  Edit,
+  MapLocation,
+  Paperclip,
+  Plus,
+  Promotion,
+  Refresh,
+  Search,
+  View,
+} from '@element-plus/icons-vue'
 import {
   addPlanEvent,
-  addPlanReview,
   adjustPlanDisposal,
   cancelPlanEvent,
   closePlanEvent,
@@ -19,11 +27,8 @@ import {
   getPlanEventStats,
   getPlanLinkOptions,
   getPlanScopeSummary,
-  listPlanEventReviews,
   listPlanEvents,
   listPlanSynergyLinks,
-  planEventToCase,
-  planEventToTemplate,
   pushPlanEvent,
   recordExecutionFeedback,
   simulateExternalPush,
@@ -35,8 +40,7 @@ import { formatDateTime } from '@/utils/format'
 import { calcExecStats, execStatusLabel, execStatusTag } from '@/utils/planExecution'
 import { useAuthStore } from '@/stores/auth'
 import { useDictOptions } from '@/composables/useDictOptions'
-import { listExperts } from '@/api/resource'
-import type { EmergencyExpert } from '@/types/resource'
+import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
 import { buildTransferRoute, materialOptionLabel } from '@/utils/share'
 import { validateWarehouseCoordPair } from '@/utils/resource'
 import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
@@ -51,7 +55,6 @@ import {
   type PlanLinkOptions,
   type PlanMatchCandidate,
   type PlanPush,
-  type PlanReview,
   type PlanScopeSummary,
   type PlanSimulatePushRequest,
   type PlanSnapshotRow,
@@ -122,19 +125,27 @@ const canCreateEvent = computed(() => writable.value && can('plan:event:create')
 /** 模拟外部推送入口：仅开发/演示环境开启且具备登记事件权限时显示 */
 const canSimulatePush = computed(() => canCreateEvent.value && !!scopeSummary.value?.demoEnabled)
 const canEditEvent = computed(
-  () => writable.value && (can('plan:event:create') || can('plan:event:confirm') || can('plan:event:generate')),
+  () =>
+    writable.value &&
+    (can('plan:event:create') || can('plan:event:confirm') || can('plan:event:generate')),
 )
 const canConfirm = computed(() => writable.value && can('plan:event:confirm'))
 const canGenerate = computed(() => writable.value && can('plan:event:generate'))
 const canPush = computed(() => writable.value && can('plan:event:push'))
 const canStartEvent = computed(
-  () => writable.value && (can('plan:event:close') || can('plan:event:push') || can('plan:event:generate')),
+  () =>
+    writable.value &&
+    (can('plan:event:close') || can('plan:event:push') || can('plan:event:generate')),
 )
 const canCancelEvent = computed(
-  () => writable.value && (can('plan:event:close') || can('plan:event:confirm') || can('plan:event:create')),
+  () =>
+    writable.value &&
+    (can('plan:event:close') || can('plan:event:confirm') || can('plan:event:create')),
 )
 const canStockRequest = computed(
-  () => writable.value && (can('resource:stock:out') || can('plan:event:push') || can('plan:event:generate')),
+  () =>
+    writable.value &&
+    (can('resource:stock:out') || can('plan:event:push') || can('plan:event:generate')),
 )
 const canStockRequestForCurrent = computed(
   () =>
@@ -143,10 +154,7 @@ const canStockRequestForCurrent = computed(
 )
 /** 缺口调拨入口权限：预案岗位无物资权限时直接隐藏，避免点进去撞 /403 */
 const canTransferCreate = computed(
-  () =>
-    writable.value &&
-    can('resource:material:list') &&
-    can('resource:transfer:create'),
+  () => writable.value && can('resource:material:list') && can('resource:transfer:create'),
 )
 const canClose = computed(() => writable.value && can('plan:event:close'))
 const canEditOutcome = computed(() => writable.value && can('event:outcome:edit'))
@@ -154,9 +162,14 @@ const outcome = ref<EventOutcome>()
 const outcomeDialog = ref(false)
 const outcomeSaving = ref(false)
 const outcomeForm = reactive<EventOutcome>({ eventId: 0 })
-const canReview = computed(() => writable.value && can('plan:event:review'))
-const canCase = computed(() => writable.value && can('plan:case:edit'))
-const canTemplate = computed(() => writable.value && can('plan:template:create'))
+/** 过程附件上传权限：战时处置与调度环节均可上传现场视频、调度指令、轨迹等附件 */
+const canEventUpload = computed(
+  () =>
+    writable.value &&
+    (can('plan:event:generate') || can('plan:event:push') || can('plan:event:close')),
+)
+const canTraceView = computed(() => can('plan:trace:view'))
+const attachmentVisible = ref(false)
 
 const filters = reactive({ status: '', category: '', keyword: '' })
 const events = ref<PlanEvent[]>([])
@@ -164,12 +177,24 @@ const eventStats = ref<PlanEventStats>()
 const currentEvent = ref<PlanEvent>()
 const detail = ref<PlanEventDetail>()
 const matches = ref<PlanEventMatches>()
-const reviews = ref<PlanReview[]>([])
+const synergyLinks = ref<PlanSynergyLink[]>([])
 const selectedCandidateKey = ref<string>()
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
-// 已沉淀的案例/模板来自事件详情，用于置灰按钮避免重复沉淀报错
-const depositedCaseId = computed(() => detail.value?.caseId || null)
-const depositedTemplateId = computed(() => detail.value?.templateId || null)
+/** 候选预案预览页签：流程节点 / 执行任务 / 联动人员 / 保障物资 */
+const candidateTab = ref('nodes')
+/** 处置方案页签：流程节点 / 执行任务 / 联动人员 / 保障物资与出库 / 调整与推送记录 */
+const disposalTab = ref('nodes')
+/** 匹配区折叠面板：PENDING 直接展开，GENERATED 默认收起 */
+const matchCollapse = ref<string[]>(['match'])
+/** 协同联动参考折叠面板：默认收起为单行条 */
+const synergyCollapse = ref<string[]>([])
+// 生成方案后状态由 PENDING 变为 GENERATED，自动把匹配区收进折叠面板
+watch(
+  () => currentEvent.value?.status,
+  (status) => {
+    matchCollapse.value = status === 'PENDING' ? ['match'] : []
+  },
+)
 
 const confirmForm = reactive({ level: '', impactDegree: '' })
 const levelDialogVisible = ref(false)
@@ -188,14 +213,6 @@ const adjustDraft = reactive<{
   tasks: [],
   resources: [],
   staff: [],
-})
-const reviewForm = reactive<PlanReview>({
-  eventId: 0,
-  expertName: '',
-  expertField: '',
-  score: 90,
-  opinion: '',
-  reviewDate: today(),
 })
 
 const registerVisible = ref(false)
@@ -271,6 +288,43 @@ const needConfirm = computed(() => {
   )
 })
 
+/** 四步业务状态条当前进度：接报定级 → 匹配生成方案 → 推送与现场处置 → 结果与闭环 */
+const stepActive = computed(() => {
+  const event = currentEvent.value
+  if (!event) return 0
+  switch (event.status) {
+    case 'PENDING':
+      // 已定级（级别与影响程度齐备）进入第 2 步，否则停留在接报定级
+      return needConfirm.value ? 0 : 1
+    case 'GENERATED':
+    case 'PUSHED':
+    case 'HANDLING':
+      return 2
+    case 'CLOSED':
+      return 4
+    default:
+      return 0
+  }
+})
+
+/** 预案匹配区仅在待定级或已生成初稿（可切换预案）阶段展示 */
+const showMatchArea = computed(() =>
+  ['PENDING', 'GENERATED'].includes(currentEvent.value?.status || ''),
+)
+/** 处置结果区仅进入推送/处置/闭环阶段或已登记结果时展示 */
+const showOutcomeSection = computed(
+  () =>
+    ['PUSHED', 'HANDLING', 'CLOSED'].includes(currentEvent.value?.status || '') || !!outcome.value,
+)
+/** 回溯与复盘入口：具备查看权限且事件已进入推送、处置或闭环阶段 */
+const showTraceEntry = computed(
+  () =>
+    canTraceView.value &&
+    ['PUSHED', 'HANDLING', 'CLOSED'].includes(currentEvent.value?.status || ''),
+)
+/** 协同联动参考命中条数 */
+const synergyMatchedCount = computed(() => synergyLinks.value.filter((item) => item.matched).length)
+
 const canRegenerate = computed(
   () =>
     canGenerate.value &&
@@ -315,9 +369,9 @@ function openFeedbackDialog(targetType: 'NODE' | 'TASK', row: PlanSnapshotRow) {
   feedbackForm.no = Number(row.no) || 1
   feedbackForm.targetName = String(targetType === 'NODE' ? row.name || '' : row.task || '')
   const cur = String(row.execStatus || 'PENDING')
-  feedbackForm.execStatus = (['PENDING', 'IN_PROGRESS', 'DONE', 'ABNORMAL'].includes(cur)
-    ? cur
-    : 'PENDING') as 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
+  feedbackForm.execStatus = (
+    ['PENDING', 'IN_PROGRESS', 'DONE', 'ABNORMAL'].includes(cur) ? cur : 'PENDING'
+  ) as 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'ABNORMAL'
   feedbackForm.feedback = String(row.feedback || '')
   feedbackDialogVisible.value = true
 }
@@ -372,7 +426,6 @@ watch(
     detail.value = undefined
     matches.value = undefined
     outcome.value = undefined
-    reviews.value = []
     selectedCandidateKey.value = ''
     adjustNote.value = ''
     adjustDialogVisible.value = false
@@ -382,18 +435,17 @@ watch(
     registerVisible.value = false
     simulateVisible.value = false
     payloadDialogVisible.value = false
+    attachmentVisible.value = false
     editingEventId.value = null
     synergyLinks.value = []
-    expertOptions.value = []
+    candidateTab.value = 'nodes'
+    disposalTab.value = 'nodes'
+    matchCollapse.value = ['match']
+    synergyCollapse.value = []
     linkOptions.value = { materials: [], staff: [], teams: [] }
     void reloadAll()
   },
 )
-
-// 统一按东八区取业务日期/时间，避免非东八区浏览器跨日偏移
-function today() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
-}
 
 function nowText() {
   // 只取一次当前时刻，避免跨零点时日期与时分秒来自不同瞬间拼出差一天的时间
@@ -478,6 +530,14 @@ async function loadEvents() {
   }
 }
 
+/** 重置左侧事件筛选并重载列表 */
+async function resetFilters() {
+  filters.status = ''
+  filters.category = ''
+  filters.keyword = ''
+  await loadEvents()
+}
+
 async function loadKpi() {
   try {
     eventStats.value = await getPlanEventStats()
@@ -492,13 +552,15 @@ async function selectEvent(row: PlanEvent) {
   matches.value = undefined
   selectedCandidateKey.value = undefined
   adjustNote.value = ''
+  candidateTab.value = 'nodes'
+  disposalTab.value = 'nodes'
+  synergyCollapse.value = []
+  matchCollapse.value = row.status === 'PENDING' ? ['match'] : []
   await loadDetail(row.eventId!)
   await loadMatches()
 }
 
 // ------------------------------------------------------------------ 协同联动参考
-const synergyLinks = ref<PlanSynergyLink[]>([])
-
 async function loadSynergyLinks(eventId: number) {
   try {
     synergyLinks.value = await listPlanSynergyLinks(eventId)
@@ -515,7 +577,6 @@ async function loadDetail(eventId: number) {
     currentEvent.value = data.event
     confirmForm.level = data.event.level || ''
     confirmForm.impactDegree = data.event.impactDegree || ''
-    await loadReviews(eventId)
     await loadOutcome(eventId)
     await loadSynergyLinks(eventId)
   } catch {
@@ -523,14 +584,6 @@ async function loadDetail(eventId: number) {
     synergyLinks.value = []
   } finally {
     detailLoading.value = false
-  }
-}
-
-async function loadReviews(eventId: number) {
-  try {
-    reviews.value = await listPlanEventReviews(eventId)
-  } catch {
-    reviews.value = []
   }
 }
 
@@ -632,7 +685,9 @@ async function loadMatches() {
       ? data.candidates.find((item) => item.sourceType === 'PLAN' && item.planId === linkedPlanId)
       : undefined
     const byTemplate = linkedTemplateId
-      ? data.candidates.find((item) => item.sourceType === 'TEMPLATE' && item.templateId === linkedTemplateId)
+      ? data.candidates.find(
+          (item) => item.sourceType === 'TEMPLATE' && item.templateId === linkedTemplateId,
+        )
       : undefined
     selectedCandidateKey.value =
       byPlan?.candidateKey ?? byTemplate?.candidateKey ?? data.candidates[0]?.candidateKey
@@ -907,7 +962,11 @@ async function submitConfirm() {
   }
   submitting.value = true
   try {
-    await confirmPlanEvent(eventId, confirmForm.level || undefined, confirmForm.impactDegree || undefined)
+    await confirmPlanEvent(
+      eventId,
+      confirmForm.level || undefined,
+      confirmForm.impactDegree || undefined,
+    )
     ElMessage.success(
       currentEvent.value?.status === 'PENDING'
         ? '事件级别已确认，可重新匹配预案'
@@ -1225,7 +1284,7 @@ async function doCancelEvent() {
   }
 }
 
-async function doDeleteEvent() { 
+async function doDeleteEvent() {
   const event = currentEvent.value
   const eventId = event?.eventId
   if (!eventId) return
@@ -1288,112 +1347,13 @@ async function doClose(confirmOutcomeFirst = false) {
   }
 }
 
-/* ------------------------------------------------------- 专家库（下拉可选可手输） */
-const expertOptions = ref<EmergencyExpert[]>([])
-const expertLoading = ref(false)
+// ------------------------------------------------------------------ 回溯与复盘直达
 
-async function loadExpertOptions() {
-  if (expertLoading.value) return
-  expertLoading.value = true
-  try {
-    const data = await listExperts({ auditStatus: 'APPROVED', page: 1, pageSize: 200 })
-    expertOptions.value = data.records || []
-  } catch {
-    expertOptions.value = []
-  } finally {
-    expertLoading.value = false
-  }
-}
-
-/** 选中专家后自动带出专业领域与专家库ID，避免重复手填且能回溯档案 */
-function onExpertPicked(name: string) {
-  const hit = expertOptions.value.find((item) => item.expertName === name)
-  if (!hit) {
-    // 手工录入的外部专家没有专家库档案，不提交 expertId
-    reviewForm.expertId = undefined
-    return
-  }
-  reviewForm.expertId = hit.expertId
-  reviewForm.expertField = hit.field || hit.specialties || ''
-}
-
-// ------------------------------------------------------------------ 专家评价
-
-async function submitReview() {
+/** 跳转至「回溯与比对」并直达当前事件，承接全过程回溯、专家评价、比对与沉淀 */
+function goTrace() {
   const eventId = currentEvent.value?.eventId
   if (!eventId) return
-  if (!reviewForm.expertName.trim() || !reviewForm.opinion.trim()) {
-    ElMessage.warning('请填写专家姓名与评价意见')
-    return
-  }
-  submitting.value = true
-  try {
-    await addPlanReview({
-      eventId,
-      expertId: reviewForm.expertId,
-      expertName: reviewForm.expertName.trim(),
-      expertField: reviewForm.expertField?.trim() || undefined,
-      score: reviewForm.score,
-      opinion: reviewForm.opinion.trim(),
-      reviewDate: reviewForm.reviewDate || today(),
-    })
-    ElMessage.success('专家评价已提交')
-    reviewForm.expertId = undefined
-    reviewForm.expertName = ''
-    reviewForm.expertField = ''
-    reviewForm.opinion = ''
-    reviewForm.score = 90
-    reviewForm.reviewDate = today()
-    await loadReviews(eventId)
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
-// ------------------------------------------------------------------ 沉淀案例 / 模板
-
-async function sinkCase() {
-  const eventId = currentEvent.value?.eventId
-  if (!eventId) return
-  const confirmed = await ElMessageBox.confirm(
-    '确认将该事件沉淀为历史案例？案例将带入处置节点与评价结论。',
-    '沉淀历史案例',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
-  submitting.value = true
-  try {
-    const caseId = await planEventToCase(eventId)
-    ElMessage.success(`已生成案例（编号 ${caseId}）`)
-    await loadDetail(eventId)
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
-}
-
-async function sinkTemplate() {
-  const eventId = currentEvent.value?.eventId
-  if (!eventId) return
-  const confirmed = await ElMessageBox.confirm(
-    '确认将该事件处置过程沉淀为预案模板草稿？生成后可到预案模板继续完善并发布。',
-    '沉淀预案模板',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
-  submitting.value = true
-  try {
-    const templateId = await planEventToTemplate(eventId)
-    ElMessage.success(`已生成模板草稿（ID ${templateId}），请到预案模板完善后发布`)
-    await loadDetail(eventId)
-  } catch {
-    /* request 层提示 */
-  } finally {
-    submitting.value = false
-  }
+  void router.push({ path: '/plan/trace', query: { eventId: String(eventId) } })
 }
 </script>
 
@@ -1402,11 +1362,11 @@ async function sinkTemplate() {
     <AppPageHeader title="方案生成">
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reloadAll" />
-        <el-button v-if="canCreateEvent" type="primary" :icon="Plus" @click="openRegister"
-          >登记事件</el-button
-        >
         <el-button v-if="canSimulatePush" :icon="Promotion" @click="openSimulate"
           >模拟外部推送</el-button
+        >
+        <el-button v-if="canCreateEvent" type="primary" :icon="Plus" @click="openRegister"
+          >登记事件</el-button
         >
       </template>
     </AppPageHeader>
@@ -1428,7 +1388,14 @@ async function sinkTemplate() {
           <span>事件列表（{{ events.length }}）</span>
         </div>
         <div class="event-filters">
-          <el-select v-model="filters.status" placeholder="状态" clearable size="small" style="width: 100%" @change="loadEvents">
+          <el-select
+            v-model="filters.status"
+            placeholder="状态"
+            clearable
+            size="small"
+            style="width: 100%"
+            @change="loadEvents"
+          >
             <el-option
               v-for="(label, value) in EVENT_STATUS"
               :key="value"
@@ -1436,7 +1403,14 @@ async function sinkTemplate() {
               :value="value"
             />
           </el-select>
-          <el-select v-model="filters.category" placeholder="事件类别" clearable size="small" style="width: 100%" @change="loadEvents">
+          <el-select
+            v-model="filters.category"
+            placeholder="事件类别"
+            clearable
+            size="small"
+            style="width: 100%"
+            @change="loadEvents"
+          >
             <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
           </el-select>
           <div class="keyword-row">
@@ -1448,6 +1422,7 @@ async function sinkTemplate() {
               @keyup.enter="loadEvents"
             />
             <el-button size="small" :icon="Search" @click="loadEvents">查询</el-button>
+            <el-button size="small" :icon="Refresh" @click="resetFilters">重置</el-button>
           </div>
         </div>
         <div v-loading="loading" class="event-list">
@@ -1461,18 +1436,26 @@ async function sinkTemplate() {
           >
             <div class="event-title">{{ item.title }}</div>
             <div class="event-meta">
-              <el-tag :type="statusTag(item.status)" size="small">{{ statusLabel(item.status) }}</el-tag>
+              <el-tag :type="statusTag(item.status)" size="small">{{
+                statusLabel(item.status)
+              }}</el-tag>
               <span>{{ item.category }}</span>
               <span>{{ item.level || '级别待确认' }}</span>
             </div>
-            <div class="event-sub">{{ item.eventNo }}｜{{ formatDateTime(item.occurredAt || item.createTime) }}</div>
+            <div class="event-sub">
+              {{ item.eventNo }}｜{{ formatDateTime(item.occurredAt || item.createTime) }}
+            </div>
           </button>
           <el-empty
             v-if="!loading && !events.length"
             :description="emptyDescription"
             :image-size="70"
           >
-            <el-button v-if="showSwitchChildren" size="small" type="primary" @click="switchToChildren"
+            <el-button
+              v-if="showSwitchChildren"
+              size="small"
+              type="primary"
+              @click="switchToChildren"
               >切换为含下级查看</el-button
             >
           </el-empty>
@@ -1484,6 +1467,27 @@ async function sinkTemplate() {
         <el-empty v-if="!currentEvent" description="请选择左侧事件查看匹配与处置方案" />
 
         <template v-else>
+          <!-- 四步业务状态条：接报定级 → 匹配生成方案 → 推送与现场处置 → 结果与闭环 -->
+          <el-steps
+            v-if="currentEvent.status !== 'CANCELED'"
+            :active="stepActive"
+            simple
+            finish-status="success"
+            class="event-steps"
+          >
+            <el-step title="接报定级" />
+            <el-step title="匹配生成方案" />
+            <el-step title="推送与现场处置" />
+            <el-step title="结果与闭环" />
+          </el-steps>
+          <el-alert
+            v-else
+            type="error"
+            :closable="false"
+            show-icon
+            class="canceled-tip"
+            title="该事件已作废，不再参与预案匹配、推送与统计，可在事件头部删除。"
+          />
           <div class="info-card">
             <div class="info-head">
               <div>
@@ -1496,29 +1500,32 @@ async function sinkTemplate() {
               </div>
               <div class="info-head-actions">
                 <el-button
-                  v-if="canEditEvent && currentEvent.status !== 'CLOSED' && currentEvent.status !== 'CANCELED'"
+                  v-if="
+                    canEditEvent &&
+                    currentEvent.status !== 'CLOSED' &&
+                    currentEvent.status !== 'CANCELED'
+                  "
                   size="small"
                   :icon="Edit"
                   @click="openEditEvent"
                   >编辑事件</el-button
                 >
                 <el-button
-                  v-if="canConfirm && currentEvent.status !== 'CLOSED' && currentEvent.status !== 'CANCELED'"
+                  v-if="
+                    canConfirm &&
+                    currentEvent.status !== 'CLOSED' &&
+                    currentEvent.status !== 'CANCELED'
+                  "
                   size="small"
                   @click="openLevelDialog"
                   >调整级别</el-button
                 >
                 <el-button
-                  v-if="canStartEvent && currentEvent.status === 'PENDING'"
-                  size="small"
-                  type="primary"
-                  plain
-                  :loading="submitting"
-                  @click="doStart('direct')"
-                  >快速直处</el-button
-                >
-                <el-button
-                  v-if="canCancelEvent && currentEvent.status !== 'CLOSED' && currentEvent.status !== 'CANCELED'"
+                  v-if="
+                    canCancelEvent &&
+                    currentEvent.status !== 'CLOSED' &&
+                    currentEvent.status !== 'CANCELED'
+                  "
                   size="small"
                   type="danger"
                   plain
@@ -1535,7 +1542,19 @@ async function sinkTemplate() {
                   @click="doDeleteEvent"
                   >删除</el-button
                 >
-                <el-tag :type="statusTag(currentEvent.status)" size="small">{{ 
+                <el-button size="small" :icon="Paperclip" @click="attachmentVisible = true"
+                  >过程附件</el-button
+                >
+                <el-button
+                  v-if="showTraceEntry"
+                  size="small"
+                  :icon="View"
+                  :type="currentEvent.status === 'CLOSED' ? 'primary' : 'default'"
+                  :plain="currentEvent.status === 'CLOSED'"
+                  @click="goTrace"
+                  >查看回溯与复盘</el-button
+                >
+                <el-tag :type="statusTag(currentEvent.status)" size="small">{{
                   statusLabel(currentEvent.status)
                 }}</el-tag>
               </div>
@@ -1547,16 +1566,24 @@ async function sinkTemplate() {
               <el-descriptions-item label="影响程度 / 来源">
                 {{ currentEvent.impactDegree || '待确认' }} / {{ currentEvent.impactSource || '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="影响范围">{{ currentEvent.impactScope || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="影响范围">{{
+                currentEvent.impactScope || '—'
+              }}</el-descriptions-item>
               <el-descriptions-item label="位置">
                 {{ currentEvent.location || '—' }}（{{ currentEvent.road || '—' }}）
               </el-descriptions-item>
               <el-descriptions-item label="方向 / 区域">
                 {{ currentEvent.direction || '—' }} / {{ currentEvent.region || '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="发生时间">{{ formatDateTime(currentEvent.occurredAt) }}</el-descriptions-item>
-              <el-descriptions-item label="来源系统">{{ currentEvent.sourceSystem || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="上报人">{{ currentEvent.reporter || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="发生时间">{{
+                formatDateTime(currentEvent.occurredAt)
+              }}</el-descriptions-item>
+              <el-descriptions-item label="来源系统">{{
+                currentEvent.sourceSystem || '—'
+              }}</el-descriptions-item>
+              <el-descriptions-item label="上报人">{{
+                currentEvent.reporter || '—'
+              }}</el-descriptions-item>
               <el-descriptions-item label="伤亡 / 天气 / 车辆">
                 {{ currentEvent.casualties || '—' }} / {{ currentEvent.weather || '—' }} /
                 {{ currentEvent.vehicles || '—' }}
@@ -1584,7 +1611,12 @@ async function sinkTemplate() {
               title="事件级别或影响程度缺失，需人工确认后才能准确匹配预案模板。"
             />
             <div class="confirm-form">
-              <el-select v-model="confirmForm.level" placeholder="事件级别" clearable style="width: 150px">
+              <el-select
+                v-model="confirmForm.level"
+                placeholder="事件级别"
+                clearable
+                style="width: 150px"
+              >
                 <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
               </el-select>
               <el-select
@@ -1606,161 +1638,217 @@ async function sinkTemplate() {
             </div>
           </div>
 
-          <!-- 匹配结果 -->
-          <div v-if="currentEvent.status !== 'CANCELED'" class="section">
-            <div class="section-head">
-              <span>预案与模板匹配（本机构已发布预案优先）</span>
-              <div class="section-actions">
-                <el-button size="small" :loading="matchesLoading" @click="loadMatches">重新匹配</el-button>
-                <el-button
-                  v-if="canGenerate"
-                  size="small"
-                  type="primary"
-                  :loading="submitting"
-                  :disabled="!selectedCandidateKey || currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING' || currentEvent.status === 'CLOSED'"
-                  @click="doGenerate(false)"
-                  >生成处置方案</el-button
-                >
-              </div>
-            </div>
-
-            <el-alert
-              v-if="matches && matches.excluded > 0"
-              type="warning"
-              :closable="false"
-              show-icon
-              :title="`已排除 ${matches.excluded} 份预案/模板（适用级别不含当前事件级别）`"
-            />
-
-            <el-table
-              v-if="matches"
-              :data="matches.candidates"
-              size="small"
-              row-key="candidateKey"
-              empty-text="暂无匹配的已发布预案或模板，可使用「快速直处」或先发布预案/模板"
+          <!-- 匹配结果：待定级直接展开；已生成初稿收进折叠面板，把处置方案顶到首屏；已推送后不再展示 -->
+          <el-collapse
+            v-if="showMatchArea"
+            v-model="matchCollapse"
+            class="section match-collapse"
+            :class="{ 'match-collapse--plain': currentEvent.status === 'PENDING' }"
+          >
+            <el-collapse-item
+              name="match"
+              :title="currentEvent.status === 'GENERATED' ? '切换预案 / 重新匹配' : ''"
             >
-              <el-table-column width="56" align="center" label="选择">
-                <template #default="{ row }">
-                  <el-radio
-                    v-model="selectedCandidateKey"
-                    :value="row.candidateKey"
-                    :aria-label="row.name"
+              <div class="section-head">
+                <span>预案与模板匹配（本机构已发布预案优先）</span>
+                <div class="section-actions">
+                  <el-button size="small" :loading="matchesLoading" @click="loadMatches"
+                    >重新匹配</el-button
                   >
-                    <span />
-                  </el-radio>
-                </template>
-              </el-table-column>
-              <el-table-column label="来源" width="115" align="center">
-                <template #default="{ row }">
-                  <el-tag v-if="row.sourceType === 'PLAN'" type="success" size="small">已发布预案</el-tag>
-                  <el-tag v-else type="info" size="small">本机构模板</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="预案 / 模板名称" min-width="230">
-                <template #default="{ row }">
-                  <div>{{ row.name }}</div>
-                  <span class="muted">
-                    {{ row.code || '—' }}｜{{ row.version || '—' }}｜{{ row.orgName || '—' }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column label="事件类别" width="110">
-                <template #default="{ row }">{{ row.eventType || '—' }}</template>
-              </el-table-column>
-              <el-table-column label="适用级别" width="130">
-                <template #default="{ row }">{{ row.levels || '—' }}</template>
-              </el-table-column>
-              <el-table-column label="影响程度" width="120">
-                <template #default="{ row }">{{ row.impacts || '—' }}</template>
-              </el-table-column>
-              <el-table-column label="匹配分值" width="90" align="right">
-                <template #default="{ row }">{{ row.score }}</template>
-              </el-table-column>
-            </el-table>
-
-            <div v-if="selectedCandidate" class="candidate-detail">
-              <div class="sub-head">
-                自动关联人员
-                <el-tag
-                  v-if="selectedCandidate.staffGap > 0"
-                  type="warning"
-                  size="small"
-                  >人员缺口 {{ selectedCandidate.staffGap }} 人</el-tag
-                >
-                <el-tag v-else type="success" size="small">人员可满足</el-tag>
+                  <el-button
+                    v-if="canGenerate"
+                    size="small"
+                    type="primary"
+                    :loading="submitting"
+                    :disabled="
+                      !selectedCandidateKey ||
+                      currentEvent.status === 'PUSHED' ||
+                      currentEvent.status === 'HANDLING' ||
+                      currentEvent.status === 'CLOSED'
+                    "
+                    @click="doGenerate(false)"
+                    >生成处置方案</el-button
+                  >
+                </div>
               </div>
-              <el-table :data="selectedCandidate.staff" size="small" empty-text="未匹配到在岗人员">
-                <el-table-column prop="name" label="姓名" width="100" />
-                <el-table-column prop="role" label="角色" width="130" />
-                <el-table-column prop="post" label="岗位" width="130" />
-                <el-table-column prop="team" label="队伍" min-width="160" />
-                <el-table-column prop="phone" label="联系电话" width="150" />
-              </el-table>
 
-              <div class="sub-head">联动物资</div>
-              <el-table :data="selectedCandidate.resources" size="small" empty-text="模板未配置联动物资">
-                <el-table-column prop="name" label="物资" min-width="170" />
-                <el-table-column prop="qty" label="需求" width="90" align="right" />
-                <el-table-column prop="unit" label="单位" width="80" />
-                <el-table-column prop="stock" label="库存" width="90" align="right" />
-                <el-table-column prop="gap" label="缺口" width="90" align="right" />
-                <el-table-column label="状态" width="100" align="center">
+              <el-alert
+                v-if="matches && matches.excluded > 0"
+                type="warning"
+                :closable="false"
+                show-icon
+                :title="`已排除 ${matches.excluded} 份预案/模板（适用级别不含当前事件级别）`"
+              />
+
+              <el-table
+                v-if="matches"
+                :data="matches.candidates"
+                size="small"
+                row-key="candidateKey"
+                empty-text="暂无匹配的已发布预案或模板，可使用「快速直处」或先发布预案/模板"
+              >
+                <el-table-column width="56" align="center" label="选择">
                   <template #default="{ row }">
-                    <el-tag :type="row.status === '可满足' ? 'success' : 'warning'" size="small">{{
-                      row.status
-                    }}</el-tag>
+                    <el-radio
+                      v-model="selectedCandidateKey"
+                      :value="row.candidateKey"
+                      :aria-label="row.name"
+                    >
+                      <span />
+                    </el-radio>
                   </template>
+                </el-table-column>
+                <el-table-column label="来源" width="115" align="center">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.sourceType === 'PLAN'" type="success" size="small"
+                      >已发布预案</el-tag
+                    >
+                    <el-tag v-else type="info" size="small">本机构模板</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="预案 / 模板名称" min-width="230">
+                  <template #default="{ row }">
+                    <div>{{ row.name }}</div>
+                    <span class="muted">
+                      {{ row.code || '—' }}｜{{ row.version || '—' }}｜{{ row.orgName || '—' }}
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="事件类别" width="110">
+                  <template #default="{ row }">{{ row.eventType || '—' }}</template>
+                </el-table-column>
+                <el-table-column label="适用级别" width="130">
+                  <template #default="{ row }">{{ row.levels || '—' }}</template>
+                </el-table-column>
+                <el-table-column label="影响程度" width="120">
+                  <template #default="{ row }">{{ row.impacts || '—' }}</template>
+                </el-table-column>
+                <el-table-column label="匹配分值" width="90" align="right">
+                  <template #default="{ row }">{{ row.score }}</template>
                 </el-table-column>
               </el-table>
 
-              <div class="sub-head">流程节点预览</div>
-              <el-table :data="selectedCandidate.nodes" size="small" empty-text="模板未配置流程节点">
-                <el-table-column prop="no" label="#" width="50" align="center" />
-                <el-table-column prop="name" label="节点" min-width="180" />
-                <el-table-column prop="duration" label="时限" width="120" />
-                <el-table-column prop="owner" label="责任岗位" width="150" />
-                <el-table-column prop="output" label="输出物" width="130" />
-                <el-table-column prop="standard" label="标准" min-width="200" show-overflow-tooltip />
-              </el-table>
+              <div v-if="selectedCandidate" class="candidate-detail">
+                <el-tabs v-model="candidateTab" class="candidate-tabs">
+                  <el-tab-pane label="流程节点" name="nodes">
+                    <el-table
+                      :data="selectedCandidate.nodes"
+                      size="small"
+                      empty-text="模板未配置流程节点"
+                    >
+                      <el-table-column prop="no" label="#" width="50" align="center" />
+                      <el-table-column prop="name" label="节点" min-width="180" />
+                      <el-table-column prop="duration" label="时限" width="120" />
+                      <el-table-column prop="owner" label="责任岗位" width="150" />
+                      <el-table-column prop="output" label="输出物" width="130" />
+                      <el-table-column
+                        prop="standard"
+                        label="标准"
+                        min-width="200"
+                        show-overflow-tooltip
+                      />
+                    </el-table>
+                  </el-tab-pane>
 
-              <div class="sub-head">任务预览</div>
-              <el-table :data="selectedCandidate.tasks" size="small" empty-text="模板未配置任务">
-                <el-table-column prop="no" label="#" width="50" align="center" />
-                <el-table-column prop="task" label="任务" min-width="180" />
-                <el-table-column prop="owner" label="责任单位" width="150" />
-                <el-table-column prop="due" label="时限" width="120" />
-                <el-table-column prop="standard" label="标准" min-width="200" show-overflow-tooltip />
-              </el-table>
-            </div>
-          </div>
+                  <el-tab-pane label="执行任务" name="tasks">
+                    <el-table
+                      :data="selectedCandidate.tasks"
+                      size="small"
+                      empty-text="模板未配置任务"
+                    >
+                      <el-table-column prop="no" label="#" width="50" align="center" />
+                      <el-table-column prop="task" label="任务" min-width="180" />
+                      <el-table-column prop="owner" label="责任单位" width="150" />
+                      <el-table-column prop="due" label="时限" width="120" />
+                      <el-table-column
+                        prop="standard"
+                        label="标准"
+                        min-width="200"
+                        show-overflow-tooltip
+                      />
+                    </el-table>
+                  </el-tab-pane>
+
+                  <el-tab-pane label="联动人员" name="staff">
+                    <div class="sub-head" style="margin-top: 0">
+                      自动关联人员
+                      <el-tag v-if="selectedCandidate.staffGap > 0" type="warning" size="small"
+                        >人员缺口 {{ selectedCandidate.staffGap }} 人</el-tag
+                      >
+                      <el-tag v-else type="success" size="small">人员可满足</el-tag>
+                    </div>
+                    <el-table
+                      :data="selectedCandidate.staff"
+                      size="small"
+                      empty-text="未匹配到在岗人员"
+                    >
+                      <el-table-column prop="name" label="姓名" width="100" />
+                      <el-table-column prop="role" label="角色" width="130" />
+                      <el-table-column prop="post" label="岗位" width="130" />
+                      <el-table-column prop="team" label="队伍" min-width="160" />
+                      <el-table-column prop="phone" label="联系电话" width="150" />
+                    </el-table>
+                  </el-tab-pane>
+
+                  <el-tab-pane label="保障物资" name="resources">
+                    <el-table
+                      :data="selectedCandidate.resources"
+                      size="small"
+                      empty-text="模板未配置联动物资"
+                    >
+                      <el-table-column prop="name" label="物资" min-width="170" />
+                      <el-table-column prop="qty" label="需求" width="90" align="right" />
+                      <el-table-column prop="unit" label="单位" width="80" />
+                      <el-table-column prop="stock" label="库存" width="90" align="right" />
+                      <el-table-column prop="gap" label="缺口" width="90" align="right" />
+                      <el-table-column label="状态" width="100" align="center">
+                        <template #default="{ row }">
+                          <el-tag
+                            :type="row.status === '可满足' ? 'success' : 'warning'"
+                            size="small"
+                            >{{ row.status }}</el-tag
+                          >
+                        </template>
+                      </el-table-column>
+                    </el-table>
+                  </el-tab-pane>
+                </el-tabs>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
 
           <!-- 协同联动参考 -->
-          <div v-if="currentEvent && synergyLinks.length" class="section">
-            <div class="section-head">
-              <span>协同联动参考</span>
-              <span class="muted">来自应急机构协同台账，命中触发条件的协同关系已置顶高亮</span>
-            </div>
-            <div class="synergy-list">
-              <div
-                v-for="link in synergyLinks"
-                :key="link.linkId"
-                class="synergy-item"
-                :class="{ 'is-matched': link.matched }"
-              >
-                <div class="synergy-item__head">
-                  <strong>{{ link.linkName }}</strong>
-                  <el-tag v-if="link.matched" size="small" type="warning" effect="light"
-                    >命中触发条件</el-tag
-                  >
+          <el-collapse
+            v-if="currentEvent && synergyLinks.length"
+            v-model="synergyCollapse"
+            class="section synergy-collapse"
+          >
+            <el-collapse-item
+              name="synergy"
+              :title="`协同联动参考（共 ${synergyLinks.length} 条，命中 ${synergyMatchedCount} 条）`"
+            >
+              <div class="synergy-list">
+                <div
+                  v-for="link in synergyLinks"
+                  :key="link.linkId"
+                  class="synergy-item"
+                  :class="{ 'is-matched': link.matched }"
+                >
+                  <div class="synergy-item__head">
+                    <strong>{{ link.linkName }}</strong>
+                    <el-tag v-if="link.matched" size="small" type="warning" effect="light"
+                      >命中触发条件</el-tag
+                    >
+                  </div>
+                  <div class="synergy-item__orgs">
+                    {{ link.fromOrgName }} → {{ link.toOrgName }}
+                  </div>
+                  <div class="synergy-item__meta">触发条件：{{ link.triggerCondition || '—' }}</div>
+                  <div class="synergy-item__meta">协同动作：{{ link.actionDesc || '—' }}</div>
                 </div>
-                <div class="synergy-item__orgs">
-                  {{ link.fromOrgName }} → {{ link.toOrgName }}
-                </div>
-                <div class="synergy-item__meta">触发条件：{{ link.triggerCondition || '—' }}</div>
-                <div class="synergy-item__meta">协同动作：{{ link.actionDesc || '—' }}</div>
               </div>
-            </div>
-          </div>
+            </el-collapse-item>
+          </el-collapse>
 
           <!-- 处置方案 -->
           <div v-if="disposal" class="section">
@@ -1768,7 +1856,9 @@ async function sinkTemplate() {
               <span>处置方案</span>
               <div class="section-actions">
                 <el-button
-                  v-if="canGenerate && disposal.status === 'DRAFT' && currentEvent.status !== 'CANCELED'"
+                  v-if="
+                    canGenerate && disposal.status === 'DRAFT' && currentEvent.status !== 'CANCELED'
+                  "
                   size="small"
                   :icon="Edit"
                   @click="openAdjustDialog"
@@ -1801,194 +1891,362 @@ async function sinkTemplate() {
               title="该事件由外部接口推送，系统已自动生成处置方案初稿，请值班人员核对或编辑内容后点击下方「推送协同调度」发送给对方。"
             />
             <el-descriptions :column="4" border size="small">
-              <el-descriptions-item label="处置单号">{{ disposal.disposalNo }}</el-descriptions-item>
-              <el-descriptions-item label="状态">{{ disposalStatusLabel(disposal.status) }}</el-descriptions-item>
-              <el-descriptions-item label="预案版本">{{ disposal.planVersion || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="编制人">{{ disposal.createdByName || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="处置单号">{{
+                disposal.disposalNo
+              }}</el-descriptions-item>
+              <el-descriptions-item label="状态">{{
+                disposalStatusLabel(disposal.status)
+              }}</el-descriptions-item>
+              <el-descriptions-item label="预案版本">{{
+                disposal.planVersion || '—'
+              }}</el-descriptions-item>
+              <el-descriptions-item label="编制人">{{
+                disposal.createdByName || '—'
+              }}</el-descriptions-item>
             </el-descriptions>
 
-            <div v-if="showExecProgress && (disposalNodes.length || disposalTasks.length)" class="exec-progress-bar">
+            <div
+              v-if="showExecProgress && (disposalNodes.length || disposalTasks.length)"
+              class="exec-progress-bar"
+            >
               <div class="exec-progress-item">
-                <span class="muted">流程节点进度（{{ nodeExecStats.done }}/{{ nodeExecStats.total }}）</span>
-                <el-progress :percentage="nodeExecStats.percent" :stroke-width="8" style="width: 180px" />
+                <span class="muted"
+                  >流程节点进度（{{ nodeExecStats.done }}/{{ nodeExecStats.total }}）</span
+                >
+                <el-progress
+                  :percentage="nodeExecStats.percent"
+                  :stroke-width="8"
+                  style="width: 180px"
+                />
               </div>
               <div class="exec-progress-item">
-                <span class="muted">处置任务进度（{{ taskExecStats.done }}/{{ taskExecStats.total }}）</span>
-                <el-progress :percentage="taskExecStats.percent" :stroke-width="8" style="width: 180px" />
+                <span class="muted"
+                  >处置任务进度（{{ taskExecStats.done }}/{{ taskExecStats.total }}）</span
+                >
+                <el-progress
+                  :percentage="taskExecStats.percent"
+                  :stroke-width="8"
+                  style="width: 180px"
+                />
               </div>
             </div>
 
-            <div class="sub-head">流程节点</div>
-            <el-table :data="disposalNodes" size="small" empty-text="暂无节点">
-              <el-table-column prop="no" label="#" width="50" align="center" />
-              <el-table-column prop="name" label="节点" min-width="160" />
-              <el-table-column prop="duration" label="时限" width="100" />
-              <el-table-column prop="owner" label="责任岗位" width="130" />
-              <el-table-column prop="output" label="输出物" width="120" />
-              <el-table-column prop="standard" label="标准" min-width="170" show-overflow-tooltip />
-              <el-table-column v-if="showExecProgress" label="执行状态" width="90" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="execStatusTag(String(row.execStatus || 'PENDING'))" size="small">{{
-                    execStatusLabel(String(row.execStatus || 'PENDING'))
-                  }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="showExecProgress" label="执行反馈" min-width="190" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <div>{{ row.feedback || '—' }}</div>
-                  <span v-if="row.updatedBy || row.updatedAt" class="muted">
-                    {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canFeedbackCurrent" label="操作" width="90" align="center" fixed="right">
-                <template #default="{ row }">
-                  <el-button link type="primary" @click="openFeedbackDialog('NODE', row)">反馈进度</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-
-            <div class="sub-head">任务</div>
-            <el-table :data="disposalTasks" size="small" empty-text="暂无任务">
-              <el-table-column prop="no" label="#" width="50" align="center" />
-              <el-table-column prop="task" label="任务" min-width="160" />
-              <el-table-column prop="owner" label="责任单位" width="130" />
-              <el-table-column prop="due" label="时限" width="100" />
-              <el-table-column prop="standard" label="标准" min-width="170" show-overflow-tooltip />
-              <el-table-column v-if="showExecProgress" label="执行状态" width="90" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="execStatusTag(String(row.execStatus || 'PENDING'))" size="small">{{
-                    execStatusLabel(String(row.execStatus || 'PENDING'))
-                  }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="showExecProgress" label="执行反馈" min-width="190" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <div>{{ row.feedback || '—' }}</div>
-                  <span v-if="row.updatedBy || row.updatedAt" class="muted">
-                    {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canFeedbackCurrent" label="操作" width="90" align="center" fixed="right">
-                <template #default="{ row }">
-                  <el-button link type="primary" @click="openFeedbackDialog('TASK', row)">反馈进度</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-
-            <div class="sub-head">人员</div>
-            <el-table :data="disposalStaff" size="small" empty-text="暂无关联人员">
-              <el-table-column prop="name" label="姓名" width="100" />
-              <el-table-column prop="role" label="角色" width="130" />
-              <el-table-column prop="post" label="岗位" width="130" />
-              <el-table-column prop="team" label="队伍" min-width="160" />
-              <el-table-column prop="phone" label="联系电话" width="150" />
-            </el-table>
-
-            <div class="sub-head">物资</div>
-            <el-table :data="disposalResources" size="small" empty-text="暂无联动物资">
-              <el-table-column prop="name" label="物资" min-width="170" />
-              <el-table-column prop="qty" label="需求" width="90" align="right" />
-              <el-table-column prop="unit" label="单位" width="80" />
-              <el-table-column prop="stock" label="库存" width="90" align="right" />
-              <el-table-column prop="gap" label="缺口" width="90" align="right" />
-              <el-table-column label="状态" width="100" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="row.status === '可满足' ? 'success' : 'warning'" size="small">{{
-                    row.status
-                  }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canTransferCreate" label="操作" width="100" align="center">
-                <template #default="{ row }">
-                  <el-button
-                    v-if="Number(row.gap) > 0"
-                    link
-                    type="primary"
-                    @click="goTransfer(transferShortfallOf(row))"
-                    >发起调拨</el-button
+            <el-tabs v-model="disposalTab" class="disposal-tabs">
+              <el-tab-pane label="流程节点" name="nodes">
+                <el-table :data="disposalNodes" size="small" empty-text="暂无节点">
+                  <el-table-column prop="no" label="#" width="50" align="center" />
+                  <el-table-column prop="name" label="节点" min-width="160" />
+                  <el-table-column prop="duration" label="时限" width="100" />
+                  <el-table-column prop="owner" label="责任岗位" width="130" />
+                  <el-table-column prop="output" label="输出物" width="120" />
+                  <el-table-column
+                    prop="standard"
+                    label="标准"
+                    min-width="170"
+                    show-overflow-tooltip
+                  />
+                  <el-table-column
+                    v-if="showExecProgress"
+                    label="执行状态"
+                    width="90"
+                    align="center"
                   >
-                </template>
-              </el-table-column>
-            </el-table>
+                    <template #default="{ row }">
+                      <el-tag
+                        :type="execStatusTag(String(row.execStatus || 'PENDING'))"
+                        size="small"
+                        >{{ execStatusLabel(String(row.execStatus || 'PENDING')) }}</el-tag
+                      >
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="showExecProgress"
+                    label="执行反馈"
+                    min-width="190"
+                    show-overflow-tooltip
+                  >
+                    <template #default="{ row }">
+                      <div>{{ row.feedback || '—' }}</div>
+                      <span v-if="row.updatedBy || row.updatedAt" class="muted">
+                        {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
+                      </span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="canFeedbackCurrent"
+                    label="操作"
+                    width="90"
+                    align="center"
+                    fixed="right"
+                  >
+                    <template #default="{ row }">
+                      <el-button link type="primary" @click="openFeedbackDialog('NODE', row)"
+                        >反馈进度</el-button
+                      >
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </el-tab-pane>
 
-            <div v-if="persistentShortfalls.length" class="shortfall-panel">
-              <div class="shortfall-head">
-                <span>物资缺口提醒（{{ persistentShortfalls.length }} 项）</span>
-                <small>缺口不会自动补齐，可直接发起调拨或申请补充采购</small>
-              </div>
-              <div v-for="(item, index) in persistentShortfalls" :key="`${item.materialId}-${index}`" class="shortfall-row">
-                <span class="shortfall-name">{{ item.materialName }}</span>
-                <span class="shortfall-meta"
-                  >需求 {{ item.need }}{{ item.unit || '' }} · 缺口
-                  <b>{{ item.gap }}{{ item.unit || '' }}</b></span
+              <el-tab-pane label="执行任务" name="tasks">
+                <el-table :data="disposalTasks" size="small" empty-text="暂无任务">
+                  <el-table-column prop="no" label="#" width="50" align="center" />
+                  <el-table-column prop="task" label="任务" min-width="160" />
+                  <el-table-column prop="owner" label="责任单位" width="130" />
+                  <el-table-column prop="due" label="时限" width="100" />
+                  <el-table-column
+                    prop="standard"
+                    label="标准"
+                    min-width="170"
+                    show-overflow-tooltip
+                  />
+                  <el-table-column
+                    v-if="showExecProgress"
+                    label="执行状态"
+                    width="90"
+                    align="center"
+                  >
+                    <template #default="{ row }">
+                      <el-tag
+                        :type="execStatusTag(String(row.execStatus || 'PENDING'))"
+                        size="small"
+                        >{{ execStatusLabel(String(row.execStatus || 'PENDING')) }}</el-tag
+                      >
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="showExecProgress"
+                    label="执行反馈"
+                    min-width="190"
+                    show-overflow-tooltip
+                  >
+                    <template #default="{ row }">
+                      <div>{{ row.feedback || '—' }}</div>
+                      <span v-if="row.updatedBy || row.updatedAt" class="muted">
+                        {{ row.updatedBy || '—' }} · {{ row.updatedAt || '' }}
+                      </span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="canFeedbackCurrent"
+                    label="操作"
+                    width="90"
+                    align="center"
+                    fixed="right"
+                  >
+                    <template #default="{ row }">
+                      <el-button link type="primary" @click="openFeedbackDialog('TASK', row)"
+                        >反馈进度</el-button
+                      >
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </el-tab-pane>
+
+              <el-tab-pane label="联动人员" name="staff">
+                <el-table :data="disposalStaff" size="small" empty-text="暂无关联人员">
+                  <el-table-column prop="name" label="姓名" width="100" />
+                  <el-table-column prop="role" label="角色" width="130" />
+                  <el-table-column prop="post" label="岗位" width="130" />
+                  <el-table-column prop="team" label="队伍" min-width="160" />
+                  <el-table-column prop="phone" label="联系电话" width="150" />
+                </el-table>
+              </el-tab-pane>
+
+              <el-tab-pane label="保障物资与出库" name="resources">
+                <el-table :data="disposalResources" size="small" empty-text="暂无联动物资">
+                  <el-table-column prop="name" label="物资" min-width="170" />
+                  <el-table-column prop="qty" label="需求" width="90" align="right" />
+                  <el-table-column prop="unit" label="单位" width="80" />
+                  <el-table-column prop="stock" label="库存" width="90" align="right" />
+                  <el-table-column prop="gap" label="缺口" width="90" align="right" />
+                  <el-table-column label="状态" width="100" align="center">
+                    <template #default="{ row }">
+                      <el-tag
+                        :type="row.status === '可满足' ? 'success' : 'warning'"
+                        size="small"
+                        >{{ row.status }}</el-tag
+                      >
+                    </template>
+                  </el-table-column>
+                  <el-table-column v-if="canTransferCreate" label="操作" width="100" align="center">
+                    <template #default="{ row }">
+                      <el-button
+                        v-if="Number(row.gap) > 0"
+                        link
+                        type="primary"
+                        @click="goTransfer(transferShortfallOf(row))"
+                        >发起调拨</el-button
+                      >
+                    </template>
+                  </el-table-column>
+                </el-table>
+
+                <div v-if="persistentShortfalls.length" class="shortfall-panel">
+                  <div class="shortfall-head">
+                    <span>物资缺口提醒（{{ persistentShortfalls.length }} 项）</span>
+                    <small>缺口不会自动补齐，可直接发起调拨或申请补充采购</small>
+                  </div>
+                  <div
+                    v-for="(item, index) in persistentShortfalls"
+                    :key="`${item.materialId}-${index}`"
+                    class="shortfall-row"
+                  >
+                    <span class="shortfall-name">{{ item.materialName }}</span>
+                    <span class="shortfall-meta"
+                      >需求 {{ item.need }}{{ item.unit || '' }} · 缺口
+                      <b>{{ item.gap }}{{ item.unit || '' }}</b></span
+                    >
+                    <div v-if="canTransferCreate" class="shortfall-actions">
+                      <el-button size="small" type="primary" plain @click="goTransfer(item)"
+                        >发起调拨</el-button
+                      >
+                      <el-button
+                        v-if="item.materialId != null"
+                        size="small"
+                        text
+                        type="primary"
+                        @click="goTransfer(item, 'internal')"
+                        >本机构内调拨</el-button
+                      >
+                    </div>
+                  </div>
+                </div>
+
+                <template v-if="stockMoves.length">
+                  <div class="sub-head">关联出库申请进度（{{ stockMoves.length }} 条）</div>
+                  <el-table :data="stockMoves" size="small">
+                    <el-table-column prop="moveNo" label="单号" width="150" />
+                    <el-table-column prop="materialName" label="物资" min-width="140" />
+                    <el-table-column label="数量" width="100" align="right">
+                      <template #default="{ row }"
+                        >{{ row.quantity }} {{ row.unit || '' }}</template
+                      >
+                    </el-table-column>
+                    <el-table-column prop="warehouseName" label="仓库" width="130" />
+                    <el-table-column label="状态" width="90" align="center">
+                      <template #default="{ row }">
+                        <el-tag :type="moveStatusTag(row.status)" size="small">{{
+                          moveStatusLabel(row.status)
+                        }}</el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column prop="operator" label="申请人" width="90" />
+                    <el-table-column label="申请时间" width="160">
+                      <template #default="{ row }">{{ formatDateTime(row.moveTime) }}</template>
+                    </el-table-column>
+                    <el-table-column
+                      prop="note"
+                      label="备注"
+                      min-width="160"
+                      show-overflow-tooltip
+                    />
+                  </el-table>
+                </template>
+              </el-tab-pane>
+
+              <el-tab-pane label="调整与推送记录" name="records">
+                <div class="sub-head" style="margin-top: 0">人工调整记录</div>
+                <el-table :data="disposalAdjustments" size="small" empty-text="暂无调整记录">
+                  <el-table-column prop="time" label="时间" width="100" />
+                  <el-table-column prop="user" label="操作人" width="110" />
+                  <el-table-column prop="content" label="调整说明" min-width="260" />
+                </el-table>
+
+                <div
+                  v-if="
+                    canGenerate && disposal.status === 'DRAFT' && currentEvent.status !== 'CANCELED'
+                  "
+                  class="adjust-box"
                 >
-                <div v-if="canTransferCreate" class="shortfall-actions">
-                  <el-button size="small" type="primary" plain @click="goTransfer(item)"
-                    >发起调拨</el-button
-                  >
-                  <el-button
-                    v-if="item.materialId != null"
-                    size="small"
-                    text
-                    type="primary"
-                    @click="goTransfer(item, 'internal')"
-                    >本机构内调拨</el-button
+                  <el-input
+                    v-model="adjustNote"
+                    type="textarea"
+                    :rows="2"
+                    maxlength="300"
+                    placeholder="填写人工调整说明，如调整巡查频次、增设值守点等"
+                  />
+                  <el-button type="primary" :loading="submitting" @click="submitAdjust"
+                    >记录调整</el-button
                   >
                 </div>
-              </div>
-            </div>
 
-            <template v-if="stockMoves.length">
-              <div class="sub-head">关联出库申请进度（{{ stockMoves.length }} 条）</div>
-              <el-table :data="stockMoves" size="small">
-                <el-table-column prop="moveNo" label="单号" width="150" />
-                <el-table-column prop="materialName" label="物资" min-width="140" />
-                <el-table-column label="数量" width="100" align="right">
-                  <template #default="{ row }">{{ row.quantity }} {{ row.unit || '' }}</template>
-                </el-table-column>
-                <el-table-column prop="warehouseName" label="仓库" width="130" />
-                <el-table-column label="状态" width="90" align="center">
-                  <template #default="{ row }">
-                    <el-tag :type="moveStatusTag(row.status)" size="small">{{
-                      moveStatusLabel(row.status)
-                    }}</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column prop="operator" label="申请人" width="90" />
-                <el-table-column label="申请时间" width="160">
-                  <template #default="{ row }">{{ formatDateTime(row.moveTime) }}</template>
-                </el-table-column>
-                <el-table-column prop="note" label="备注" min-width="160" show-overflow-tooltip />
-              </el-table>
-            </template>
+                <div class="sub-head">推送通道状态</div>
+                <el-descriptions :column="3" border size="small" class="push-channel">
+                  <el-descriptions-item label="推送通道">
+                    <el-tag
+                      :type="
+                        pushChannel?.status === 'LIVE'
+                          ? 'success'
+                          : pushChannel?.status === 'MOCK'
+                            ? 'warning'
+                            : 'info'
+                      "
+                      size="small"
+                      >{{ pushChannel?.statusText || '未接入' }}</el-tag
+                    >
+                  </el-descriptions-item>
+                  <el-descriptions-item label="接入模式">{{
+                    pushChannel?.mode || '—'
+                  }}</el-descriptions-item>
+                  <el-descriptions-item label="通道说明">{{
+                    pushChannel?.note || pushChannel?.lastMessage || '—'
+                  }}</el-descriptions-item>
+                </el-descriptions>
 
-            <div class="sub-head">人工调整记录</div>
-            <el-table :data="disposalAdjustments" size="small" empty-text="暂无调整记录">
-              <el-table-column prop="time" label="时间" width="100" />
-              <el-table-column prop="user" label="操作人" width="110" />
-              <el-table-column prop="content" label="调整说明" min-width="260" />
-            </el-table>
+                <template v-if="disposal.receipt">
+                  <div class="sub-head">推送回执</div>
+                  <el-descriptions :column="3" border size="small">
+                    <el-descriptions-item label="推送目标">{{
+                      disposal.pushTarget || '—'
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="推送时间">{{
+                      formatDateTime(disposal.pushedAt)
+                    }}</el-descriptions-item>
+                    <el-descriptions-item label="任务 / 节点">
+                      {{ disposal.pushTasks ?? 0 }} / {{ disposal.pushNodes ?? 0 }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="回执" :span="3">{{
+                      disposal.receipt
+                    }}</el-descriptions-item>
+                  </el-descriptions>
+                </template>
 
-            <div
-              v-if="canGenerate && disposal.status === 'DRAFT' && currentEvent.status !== 'CANCELED'"
-              class="adjust-box"
-            >
-              <el-input
-                v-model="adjustNote"
-                type="textarea"
-                :rows="2"
-                maxlength="300"
-                placeholder="填写人工调整说明，如调整巡查频次、增设值守点等"
-              />
-              <el-button type="primary" :loading="submitting" @click="submitAdjust"
-                >记录调整</el-button
-              >
-            </div>
+                <template v-if="pushes.length">
+                  <div class="sub-head">推送历史（{{ pushes.length }} 条）</div>
+                  <el-table :data="pushes" size="small" class="push-table">
+                    <el-table-column prop="target" label="推送目标" min-width="150" />
+                    <el-table-column prop="tasks" label="任务" width="80" align="right" />
+                    <el-table-column prop="nodes" label="节点" width="80" align="right" />
+                    <el-table-column prop="operator" label="操作人" width="100" />
+                    <el-table-column label="推送时间" width="165">
+                      <template #default="{ row }">{{ formatDateTime(row.pushTime) }}</template>
+                    </el-table-column>
+                    <el-table-column
+                      prop="receipt"
+                      label="回执"
+                      min-width="220"
+                      show-overflow-tooltip
+                    />
+                    <el-table-column label="操作" width="100" align="center">
+                      <template #default="{ row }">
+                        <el-button
+                          v-if="row.payloadJson"
+                          link
+                          type="primary"
+                          @click="openPushPayload(row)"
+                          >查看报文</el-button
+                        >
+                        <span v-else class="muted">—</span>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </template>
+              </el-tab-pane>
+            </el-tabs>
           </div>
 
-          <!-- 推送与闭环 -->
+          <!-- 调度执行与闭环 -->
           <div v-if="currentEvent.status !== 'CANCELED'" class="section">
             <div class="section-head">
               <span>调度执行与闭环</span>
@@ -2042,7 +2300,10 @@ async function sinkTemplate() {
                   >确认结果并闭环</el-button
                 >
                 <el-button
-                  v-if="canClose && (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')"
+                  v-if="
+                    canClose &&
+                    (currentEvent.status === 'PUSHED' || currentEvent.status === 'HANDLING')
+                  "
                   size="small"
                   type="warning"
                   :loading="submitting"
@@ -2051,62 +2312,18 @@ async function sinkTemplate() {
                 >
               </div>
             </div>
-            <el-descriptions :column="3" border size="small" class="push-channel">
-              <el-descriptions-item label="推送通道">
-                <el-tag
-                  :type="
-                    pushChannel?.status === 'LIVE'
-                      ? 'success'
-                      : pushChannel?.status === 'MOCK'
-                        ? 'warning'
-                        : 'info'
-                  "
-                  size="small"
-                  >{{ pushChannel?.statusText || '未接入' }}</el-tag
-                >
-              </el-descriptions-item>
-              <el-descriptions-item label="接入模式">{{ pushChannel?.mode || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="通道说明">{{
-                pushChannel?.note || pushChannel?.lastMessage || '—'
-              }}</el-descriptions-item>
-            </el-descriptions>
-            <el-descriptions v-if="disposal?.receipt" :column="3" border size="small">
-              <el-descriptions-item label="推送目标">{{ disposal.pushTarget || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="推送时间">{{ formatDateTime(disposal.pushedAt) }}</el-descriptions-item>
-              <el-descriptions-item label="任务 / 节点">
-                {{ disposal.pushTasks ?? 0 }} / {{ disposal.pushNodes ?? 0 }}
-              </el-descriptions-item>
-              <el-descriptions-item label="回执" :span="3">{{ disposal.receipt }}</el-descriptions-item>
-            </el-descriptions>
-            <p v-else-if="currentEvent.status === 'HANDLING'" class="muted">
-              当前处于现场处置中（{{ disposal ? '已确认执行' : '无模板快速直处' }}），完成现场处置并登记结果后即可闭环。
+            <p v-if="currentEvent.status === 'HANDLING'" class="muted">
+              当前处于现场处置中（{{
+                disposal ? '已确认执行' : '无模板快速直处'
+              }}），完成现场处置并登记结果后即可闭环。
             </p>
-            <p v-else class="muted">
+            <p v-else-if="!disposal?.receipt" class="muted">
               方案尚未推送，可推送协同指挥调度；若外部调度未接入或推送失败，可点击「线下确认处置」直接进入处置。
             </p>
-
-            <el-table v-if="pushes.length" :data="pushes" size="small" class="push-table">
-              <el-table-column prop="target" label="推送目标" min-width="150" />
-              <el-table-column prop="tasks" label="任务" width="80" align="right" />
-              <el-table-column prop="nodes" label="节点" width="80" align="right" />
-              <el-table-column prop="operator" label="操作人" width="100" />
-              <el-table-column label="推送时间" width="165">
-                <template #default="{ row }">{{ formatDateTime(row.pushTime) }}</template>
-              </el-table-column>
-              <el-table-column prop="receipt" label="回执" min-width="220" show-overflow-tooltip />
-              <el-table-column label="操作" width="100" align="center">
-                <template #default="{ row }">
-                  <el-button v-if="row.payloadJson" link type="primary" @click="openPushPayload(row)"
-                    >查看报文</el-button
-                  >
-                  <span v-else class="muted">—</span>
-                </template>
-              </el-table-column>
-            </el-table>
           </div>
 
-          <!-- 处置结果 -->
-          <div v-if="currentEvent" class="section">
+          <!-- 处置结果：仅进入推送、处置或闭环阶段（或已登记结果）时展示 -->
+          <div v-if="showOutcomeSection" class="section">
             <div class="section-head">
               <span>处置结果</span>
               <div class="section-actions">
@@ -2122,7 +2339,12 @@ async function sinkTemplate() {
                   >{{ outcome ? '编辑处置结果' : '登记处置结果' }}</el-button
                 >
                 <el-button
-                  v-if="canEditOutcome && outcome && outcome.confirmed !== 1 && currentEvent.status !== 'CANCELED'"
+                  v-if="
+                    canEditOutcome &&
+                    outcome &&
+                    outcome.confirmed !== 1 &&
+                    currentEvent.status !== 'CANCELED'
+                  "
                   size="small"
                   type="success"
                   :loading="outcomeSaving"
@@ -2132,10 +2354,18 @@ async function sinkTemplate() {
               </div>
             </div>
             <el-descriptions v-if="outcome" :column="3" border size="small">
-              <el-descriptions-item label="上报时间">{{ formatDateTime(outcome.reportedAt) }}</el-descriptions-item>
-              <el-descriptions-item label="到场时间">{{ formatDateTime(outcome.arrivedAt) }}</el-descriptions-item>
-              <el-descriptions-item label="恢复通行">{{ formatDateTime(outcome.recoveredAt) }}</el-descriptions-item>
-              <el-descriptions-item label="处置结束">{{ formatDateTime(outcome.closedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="上报时间">{{
+                formatDateTime(outcome.reportedAt)
+              }}</el-descriptions-item>
+              <el-descriptions-item label="到场时间">{{
+                formatDateTime(outcome.arrivedAt)
+              }}</el-descriptions-item>
+              <el-descriptions-item label="恢复通行">{{
+                formatDateTime(outcome.recoveredAt)
+              }}</el-descriptions-item>
+              <el-descriptions-item label="处置结束">{{
+                formatDateTime(outcome.closedAt)
+              }}</el-descriptions-item>
               <el-descriptions-item label="伤亡">
                 死亡 {{ outcome.deathCount ?? 0 }} / 受伤 {{ outcome.injuryCount ?? 0 }}
               </el-descriptions-item>
@@ -2145,7 +2375,9 @@ async function sinkTemplate() {
               <el-descriptions-item label="初判原因" :span="2">
                 {{ outcome.causeJudged || '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="满意度">{{ outcome.satisfaction ?? '—' }}</el-descriptions-item>
+              <el-descriptions-item label="满意度">{{
+                outcome.satisfaction ?? '—'
+              }}</el-descriptions-item>
               <el-descriptions-item label="处置摘要" :span="3">
                 {{ outcome.disposalSummary || '—' }}
               </el-descriptions-item>
@@ -2155,113 +2387,19 @@ async function sinkTemplate() {
             </p>
           </div>
 
-          <!-- 专家评价 -->
-          <div class="section">
-            <div class="section-head"><span>专家评价</span></div>
-            <el-table :data="reviews" size="small" empty-text="暂无专家评价">
-              <el-table-column prop="expertName" label="专家" width="100" />
-              <el-table-column prop="expertField" label="领域" width="120" />
-              <el-table-column label="评分" width="80" align="right">
-                <template #default="{ row }">{{ row.score ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column prop="reviewDate" label="日期" width="110" />
-              <el-table-column prop="opinion" label="评价意见" min-width="260" show-overflow-tooltip />
-            </el-table>
-            <el-form
-              v-if="canReview && currentEvent.status !== 'CANCELED'"
-              label-position="top"
-              class="review-form"
+          <!-- 闭环引导：评价、比对与沉淀统一到「回溯与比对」 -->
+          <el-alert
+            v-if="currentEvent.status === 'CLOSED'"
+            type="success"
+            :closable="false"
+            show-icon
+            class="closed-trace-tip"
+            title="事件已闭环，可点击顶部「查看回溯与复盘」进行全过程回溯、专家评价、预案比对及沉淀历史案例/模板。"
+          >
+            <el-button v-if="canTraceView" link type="primary" @click="goTrace"
+              >立即前往回溯与复盘</el-button
             >
-              <el-row :gutter="12">
-                <el-col :span="6">
-                  <el-form-item label="专家姓名">
-                    <el-select
-                      v-model="reviewForm.expertName"
-                      filterable
-                      allow-create
-                      default-first-option
-                      clearable
-                      placeholder="选择已审专家，或直接手输外部专家"
-                      style="width: 100%"
-                      @focus="loadExpertOptions"
-                      @change="onExpertPicked"
-                    >
-                      <el-option
-                        v-for="item in expertOptions"
-                        :key="item.expertId"
-                        :label="item.expertName"
-                        :value="item.expertName"
-                      >
-                        <span>{{ item.expertName }}</span>
-                        <small class="expert-option-hint">{{
-                          [item.field, item.unit].filter(Boolean).join(' · ')
-                        }}</small>
-                      </el-option>
-                    </el-select>
-                  </el-form-item>
-                </el-col>
-                <el-col :span="6">
-                  <el-form-item label="专业领域">
-                    <el-input v-model="reviewForm.expertField" maxlength="40" />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="5">
-                  <el-form-item label="评分">
-                    <el-input-number v-model="reviewForm.score" :min="1" :max="100" style="width: 100%" />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="7">
-                  <el-form-item label="评价日期">
-                    <el-date-picker
-                      v-model="reviewForm.reviewDate"
-                      type="date"
-                      value-format="YYYY-MM-DD"
-                      style="width: 100%"
-                    />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="24">
-                  <el-form-item label="评价意见">
-                    <el-input
-                      v-model="reviewForm.opinion"
-                      type="textarea"
-                      :rows="2"
-                      maxlength="500"
-                      show-word-limit
-                    />
-                  </el-form-item>
-                </el-col>
-              </el-row>
-              <div class="form-actions">
-                <el-button type="primary" :loading="submitting" @click="submitReview"
-                  >提交评价</el-button
-                >
-              </div>
-            </el-form>
-          </div>
-
-          <!-- 沉淀 -->
-          <div v-if="currentEvent.status === 'CLOSED'" class="section">
-            <div class="section-head"><span>沉淀复用</span></div>
-            <div class="sink-actions">
-              <el-button
-                v-if="canCase"
-                :loading="submitting"
-                :disabled="!!depositedCaseId"
-                @click="sinkCase"
-                >{{ depositedCaseId ? '已沉淀案例' : '沉淀为历史案例' }}</el-button
-              >
-              <!-- 无处置方案时不能沉淀模板 -->
-              <el-button
-                v-if="canTemplate && disposal"
-                :loading="submitting"
-                :disabled="!!depositedTemplateId"
-                @click="sinkTemplate"
-                >{{ depositedTemplateId ? '已沉淀模板' : '沉淀为预案模板' }}</el-button
-              >
-              <span class="muted">已闭环事件可沉淀案例与模板，用于后续预案编制与回溯比对。</span>
-            </div>
-          </div>
+          </el-alert>
         </template>
       </div>
     </div>
@@ -2436,7 +2574,12 @@ async function sinkTemplate() {
           </el-col>
           <el-col :span="24">
             <el-form-item label="事件描述">
-              <el-input v-model="registerForm.description" type="textarea" :rows="3" maxlength="600" />
+              <el-input
+                v-model="registerForm.description"
+                type="textarea"
+                :rows="3"
+                maxlength="600"
+              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -2450,12 +2593,7 @@ async function sinkTemplate() {
     </el-dialog>
 
     <!-- 模拟外部推送（开发/演示环境） -->
-    <el-dialog
-      v-model="simulateVisible"
-      title="模拟外部推送"
-      width="min(760px, 96vw)"
-      top="8vh"
-    >
+    <el-dialog v-model="simulateVisible" title="模拟外部推送" width="min(760px, 96vw)" top="8vh">
       <el-alert
         type="info"
         :closable="false"
@@ -2532,7 +2670,12 @@ async function sinkTemplate() {
           </el-col>
           <el-col :span="12">
             <el-form-item label="事件描述">
-              <el-input v-model="simulateForm.description" type="textarea" :rows="2" maxlength="600" />
+              <el-input
+                v-model="simulateForm.description"
+                type="textarea"
+                :rows="2"
+                maxlength="600"
+              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -2589,7 +2732,9 @@ async function sinkTemplate() {
               <template #default="{ row }"><el-input v-model="row.name" size="small" /></template>
             </el-table-column>
             <el-table-column label="时限" width="120">
-              <template #default="{ row }"><el-input v-model="row.duration" size="small" /></template>
+              <template #default="{ row }"
+                ><el-input v-model="row.duration" size="small"
+              /></template>
             </el-table-column>
             <el-table-column label="责任岗位" width="160">
               <template #default="{ row }">
@@ -2616,11 +2761,15 @@ async function sinkTemplate() {
               <template #default="{ row }"><el-input v-model="row.output" size="small" /></template>
             </el-table-column>
             <el-table-column label="标准" min-width="180">
-              <template #default="{ row }"><el-input v-model="row.standard" size="small" /></template>
+              <template #default="{ row }"
+                ><el-input v-model="row.standard" size="small"
+              /></template>
             </el-table-column>
             <el-table-column label="操作" width="70" align="center">
               <template #default="{ $index }">
-                <el-button link type="danger" @click="adjustDraft.nodes.splice($index, 1)">删除</el-button>
+                <el-button link type="danger" @click="adjustDraft.nodes.splice($index, 1)"
+                  >删除</el-button
+                >
               </template>
             </el-table-column>
           </el-table>
@@ -2673,11 +2822,15 @@ async function sinkTemplate() {
               <template #default="{ row }"><el-input v-model="row.due" size="small" /></template>
             </el-table-column>
             <el-table-column label="标准" min-width="180">
-              <template #default="{ row }"><el-input v-model="row.standard" size="small" /></template>
+              <template #default="{ row }"
+                ><el-input v-model="row.standard" size="small"
+              /></template>
             </el-table-column>
             <el-table-column label="操作" width="70" align="center">
               <template #default="{ $index }">
-                <el-button link type="danger" @click="adjustDraft.tasks.splice($index, 1)">删除</el-button>
+                <el-button link type="danger" @click="adjustDraft.tasks.splice($index, 1)"
+                  >删除</el-button
+                >
               </template>
             </el-table-column>
           </el-table>
@@ -2716,7 +2869,13 @@ async function sinkTemplate() {
             </el-table-column>
             <el-table-column label="需求数量" width="130">
               <template #default="{ row }">
-                <el-input-number v-model="row.qty" :min="0.01" :precision="2" size="small" style="width: 100%" />
+                <el-input-number
+                  v-model="row.qty"
+                  :min="0.01"
+                  :precision="2"
+                  size="small"
+                  style="width: 100%"
+                />
               </template>
             </el-table-column>
             <el-table-column label="单位" width="90">
@@ -2729,7 +2888,9 @@ async function sinkTemplate() {
             </el-table-column>
             <el-table-column label="操作" width="70" align="center">
               <template #default="{ $index }">
-                <el-button link type="danger" @click="adjustDraft.resources.splice($index, 1)">删除</el-button>
+                <el-button link type="danger" @click="adjustDraft.resources.splice($index, 1)"
+                  >删除</el-button
+                >
               </template>
             </el-table-column>
           </el-table>
@@ -2784,11 +2945,15 @@ async function sinkTemplate() {
               <template #default="{ row }"><el-input v-model="row.team" size="small" /></template>
             </el-table-column>
             <el-table-column label="联系电话" width="140">
-              <template #default="{ row }"><el-input v-model="row.phone" size="small" placeholder="留空按台账带入" /></template>
+              <template #default="{ row }"
+                ><el-input v-model="row.phone" size="small" placeholder="留空按台账带入"
+              /></template>
             </el-table-column>
             <el-table-column label="操作" width="70" align="center">
               <template #default="{ $index }">
-                <el-button link type="danger" @click="adjustDraft.staff.splice($index, 1)">删除</el-button>
+                <el-button link type="danger" @click="adjustDraft.staff.splice($index, 1)"
+                  >删除</el-button
+                >
               </template>
             </el-table-column>
           </el-table>
@@ -2808,7 +2973,9 @@ async function sinkTemplate() {
       </el-form>
       <template #footer>
         <el-button @click="adjustDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitAdjustDialog">保存调整</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitAdjustDialog"
+          >保存调整</el-button
+        >
       </template>
     </el-dialog>
 
@@ -2823,7 +2990,9 @@ async function sinkTemplate() {
         <el-descriptions-item label="类型">{{
           feedbackForm.targetType === 'NODE' ? '流程节点' : '处置任务'
         }}</el-descriptions-item>
-        <el-descriptions-item label="名称" :span="2">{{ feedbackForm.targetName }}</el-descriptions-item>
+        <el-descriptions-item label="名称" :span="2">{{
+          feedbackForm.targetName
+        }}</el-descriptions-item>
       </el-descriptions>
       <el-form label-position="top">
         <el-form-item label="执行状态" required>
@@ -2987,7 +3156,11 @@ async function sinkTemplate() {
           </el-col>
           <el-col :span="8">
             <el-form-item label="事中现场数据">
-              <el-select v-model="outcomeForm.monitoredDuring" placeholder="请选择" style="width: 100%">
+              <el-select
+                v-model="outcomeForm.monitoredDuring"
+                placeholder="请选择"
+                style="width: 100%"
+              >
                 <el-option label="充分" value="FULL" />
                 <el-option label="部分" value="PART" />
                 <el-option label="无" value="NONE" />
@@ -3045,7 +3218,9 @@ async function sinkTemplate() {
             </el-form-item>
           </el-col>
           <el-col v-if="outcome?.confirmed === 1 || currentEvent?.status === 'CLOSED'" :span="24">
-            <el-form-item label="修改说明（结果已确认或事件已闭环后修改关键时间、伤亡损失或预判指标必填）">
+            <el-form-item
+              label="修改说明（结果已确认或事件已闭环后修改关键时间、伤亡损失或预判指标必填）"
+            >
               <el-input v-model="outcomeForm.remark" type="textarea" :rows="2" />
             </el-form-item>
           </el-col>
@@ -3077,6 +3252,15 @@ async function sinkTemplate() {
         <el-button type="primary" :loading="submitting" @click="submitConfirm">确认调整</el-button>
       </template>
     </el-dialog>
+
+    <!-- 过程附件：现场视频、调度指令、轨迹等过程材料 -->
+    <PlanAttachmentDrawer
+      v-model="attachmentVisible"
+      biz-type="EVENT"
+      :biz-id="currentEvent?.eventId"
+      :can-upload="canEventUpload"
+      title="过程附件"
+    />
   </section>
 </template>
 
@@ -3170,13 +3354,6 @@ async function sinkTemplate() {
 .shortfall-meta b {
   color: #d97706;
   font-family: var(--num-font);
-}
-
-.expert-option-hint {
-  float: right;
-  margin-left: 12px;
-  color: var(--el-text-color-secondary);
-  font-size: 11px;
 }
 
 .plan-page {
@@ -3403,20 +3580,65 @@ async function sinkTemplate() {
   gap: 8px;
   margin-top: 12px;
 }
-.review-form {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--line);
+/* 顶部四步业务状态条与作废提示 */
+.event-steps {
+  flex: none;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
+.canceled-tip {
+  flex: none;
 }
-.sink-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* 预案匹配区折叠面板：PENDING 隐藏折叠头直接展开，GENERATED 默认收起 */
+.match-collapse {
+  padding: 0 16px;
+  border: 1px solid var(--line);
+}
+.match-collapse :deep(.el-collapse-item__header) {
+  height: 44px;
+  border-bottom: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.match-collapse :deep(.el-collapse-item__wrap) {
+  border-bottom: none;
+}
+.match-collapse :deep(.el-collapse-item__content) {
+  padding-bottom: 14px;
+}
+.match-collapse--plain :deep(.el-collapse-item__header) {
+  display: none;
+}
+.candidate-tabs {
+  margin-top: 6px;
+}
+/* 协同联动参考折叠为单行条 */
+.synergy-collapse {
+  padding: 0 16px;
+  border: 1px solid var(--line);
+}
+.synergy-collapse :deep(.el-collapse-item__header) {
+  height: 42px;
+  border-bottom: none;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 600;
+}
+.synergy-collapse :deep(.el-collapse-item__wrap) {
+  border-bottom: none;
+}
+.synergy-collapse :deep(.el-collapse-item__content) {
+  padding-bottom: 12px;
+}
+.disposal-tabs {
+  margin-top: 10px;
+}
+.closed-trace-tip {
+  flex: none;
 }
 .push-table {
   margin-top: 10px;
