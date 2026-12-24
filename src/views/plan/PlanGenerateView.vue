@@ -37,7 +37,7 @@ import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { useDictOptions } from '@/composables/useDictOptions'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
-import { buildTransferRoute, materialOptionLabel } from '@/utils/share'
+import { materialOptionLabel } from '@/utils/share'
 import { validateWarehouseCoordPair } from '@/utils/resource'
 import WarehouseCoordPicker from '@/views/resource/WarehouseCoordPicker.vue'
 import { useVisualRegions } from '@/composables/useVisualRegions'
@@ -137,10 +137,6 @@ const canCancelEvent = computed(
     writable.value &&
     (can('plan:event:close') || can('plan:event:confirm') || can('plan:event:create')),
 )
-/** 缺口调拨入口权限：预案岗位无物资权限时直接隐藏，避免点进去撞 /403 */
-const canTransferCreate = computed(
-  () => writable.value && can('resource:material:list') && can('resource:transfer:create'),
-)
 const canClose = computed(() => writable.value && can('plan:event:close'))
 const canEditOutcome = computed(() => writable.value && can('event:outcome:edit'))
 const outcome = ref<EventOutcome>()
@@ -164,7 +160,7 @@ const detail = ref<PlanEventDetail>()
 const matches = ref<PlanEventMatches>()
 const selectedCandidateKey = ref<string>()
 const linkOptions = ref<PlanLinkOptions>({ materials: [], staff: [], teams: [] })
-/** 处置方案页签：流程节点 / 执行任务 / 联动人员 / 保障物资与出库 / 调整与推送记录 */
+/** 处置方案页签：流程节点 / 执行任务 / 联动人员 / 保障物资 / 调整与推送记录 */
 const disposalTab = ref('nodes')
 
 const confirmForm = reactive({ level: '', impactDegree: '' })
@@ -1007,49 +1003,6 @@ async function submitAdjust() {
   }
 }
 
-// ------------------------------------------------------------------ 出库申请
-
-/** 物资缺口常驻清单：直接由方案联动物资推导，刷新页面或切换事件都不丢失 */
-const persistentShortfalls = computed(() =>
-  disposalResources.value
-    .filter((row) => Number(row.gap) > 0)
-    .map((row) => ({
-      materialId: row.materialId == null ? null : Number(row.materialId),
-      materialName: String(row.name || ''),
-      unit: row.unit ? String(row.unit) : undefined,
-      need: Number(row.qty ?? 0),
-      gap: Number(row.gap ?? 0),
-    })),
-)
-
-/**
- * 发起调拨：默认向外部机构发起调入申请；本机构其他仓库有可用余量时可按本机构内调拨跳转。
- *
- * @param shortfall 缺口明细
- * @param mode 调拨方式，默认 cross_in
- */
-function goTransfer(
-  shortfall: { materialId: number | null; gap: number; materialName?: string },
-  mode: 'internal' | 'cross_in' = 'cross_in',
-) {
-  void router.push(
-    buildTransferRoute({
-      ...shortfall,
-      mode,
-      eventId: currentEvent.value?.eventId,
-    }),
-  )
-}
-
-/** 方案物资行转调拨入参：物资页按名称预填，无需用户再查找 */
-function transferShortfallOf(row: PlanSnapshotRow) {
-  return {
-    materialId: row.materialId == null ? null : Number(row.materialId),
-    materialName: String(row.name || ''),
-    gap: Number(row.gap ?? 0),
-  }
-}
-
 // ------------------------------------------------------------------ 推送与闭环
 
 async function doPush() {
@@ -1672,7 +1625,7 @@ function goTrace() {
                 </el-table>
               </el-tab-pane>
 
-              <el-tab-pane label="保障物资与出库" name="resources">
+              <el-tab-pane label="保障物资" name="resources">
                 <el-table :data="disposalResources" size="small" empty-text="暂无联动物资">
                   <el-table-column prop="name" label="物资" min-width="170" />
                   <el-table-column prop="qty" label="需求" width="90" align="right" />
@@ -1688,49 +1641,7 @@ function goTrace() {
                       >
                     </template>
                   </el-table-column>
-                  <el-table-column v-if="canTransferCreate" label="操作" width="100" align="center">
-                    <template #default="{ row }">
-                      <el-button
-                        v-if="Number(row.gap) > 0"
-                        link
-                        type="primary"
-                        @click="goTransfer(transferShortfallOf(row))"
-                        >发起调拨</el-button
-                      >
-                    </template>
-                  </el-table-column>
                 </el-table>
-
-                <div v-if="persistentShortfalls.length" class="shortfall-panel">
-                  <div class="shortfall-head">
-                    <span>物资缺口提醒（{{ persistentShortfalls.length }} 项）</span>
-                    <small>缺口不会自动补齐，可直接发起调拨或申请补充采购</small>
-                  </div>
-                  <div
-                    v-for="(item, index) in persistentShortfalls"
-                    :key="`${item.materialId}-${index}`"
-                    class="shortfall-row"
-                  >
-                    <span class="shortfall-name">{{ item.materialName }}</span>
-                    <span class="shortfall-meta"
-                      >需求 {{ item.need }}{{ item.unit || '' }} · 缺口
-                      <b>{{ item.gap }}{{ item.unit || '' }}</b></span
-                    >
-                    <div v-if="canTransferCreate" class="shortfall-actions">
-                      <el-button size="small" type="primary" plain @click="goTransfer(item)"
-                        >发起调拨</el-button
-                      >
-                      <el-button
-                        v-if="item.materialId != null"
-                        size="small"
-                        text
-                        type="primary"
-                        @click="goTransfer(item, 'internal')"
-                        >本机构内调拨</el-button
-                      >
-                    </div>
-                  </div>
-                </div>
 
                 <template v-if="stockMoves.length">
                   <div class="sub-head">关联出库申请进度（{{ stockMoves.length }} 条）</div>
@@ -2800,45 +2711,6 @@ function goTrace() {
   color: var(--el-text-color-regular);
 }
 
-.shortfall-panel {
-  margin: 10px 0;
-  padding: 10px 12px;
-  border: 1px solid #f6d7a8;
-  border-radius: var(--r-card);
-  background: #fff8ec;
-}
-
-.shortfall-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 8px;
-  color: #a8610a;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.shortfall-head small {
-  color: #b98a44;
-  font-size: 11px;
-  font-weight: 400;
-}
-
-.shortfall-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-  border-top: 1px dashed #f0dcbc;
-}
-
-.shortfall-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
 .event-coord-row {
   display: flex;
   align-items: center;
@@ -2849,23 +2721,6 @@ function goTrace() {
 
 .event-coord-row :deep(.el-input-number) {
   width: 170px;
-}
-
-.shortfall-name {
-  min-width: 160px;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.shortfall-meta {
-  flex: 1;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
-.shortfall-meta b {
-  color: #d97706;
-  font-family: var(--num-font);
 }
 
 .plan-page {
