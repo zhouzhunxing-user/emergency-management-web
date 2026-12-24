@@ -781,13 +781,6 @@ function switchTab(name: string | number | boolean | undefined) {
               <div><span>关键节点</span><strong>{{ replayDetail?.nodes?.filter((node) => node.isKey).length ?? 0 }}</strong></div>
               <div><span>提取时间</span><strong>{{ formatDateTime(replayDetail?.replay?.extractedAt) }}</strong></div>
             </div>
-            <el-alert
-              v-if="replayTask.replayStatus !== 'REPLAYED'"
-              type="warning"
-              :closable="false"
-              show-icon
-              title="完成过程再现后，处置效果与灾害损失评估才能确认结果。"
-            />
             <div>
               <el-button type="primary" @click="openReplay">打开过程再现</el-button>
               <el-button
