@@ -168,6 +168,92 @@ const directPlanId = ref<number>()
 const directCaseId = ref<number>()
 const directCompare = ref<DirectCompareResult>()
 const directCompareLoading = ref(false)
+/** 左栏预案响应流程：优先读取预案节点明细，兜底从比对行提取 */
+const directPlanNodes = computed(() => {
+  const nodes = directCompare.value?.plan?.nodes
+  if (nodes && nodes.length) {
+    return nodes.map((item, idx) => ({
+      no: item.no ?? idx + 1,
+      name: item.name,
+      duration: item.duration,
+      owner: item.owner,
+      standard: item.standard,
+    }))
+  }
+  return (directCompare.value?.rows || [])
+    .filter((row) => row.planName && row.planName !== '—')
+    .map((row, idx) => ({
+      no: idx + 1,
+      name: row.planName,
+      duration: '',
+      owner: row.planOwner,
+      standard: '',
+    }))
+})
+/** 右栏案例处置步骤：优先读取案例步骤明细，兜底从比对行提取 */
+const directCaseSteps = computed(() => {
+  const steps = directCompare.value?.planCase?.steps
+  if (steps && steps.length) {
+    return steps.map((item, idx) => ({
+      no: item.no ?? idx + 1,
+      name: item.name,
+      time: item.time,
+      action: item.action,
+    }))
+  }
+  return (directCompare.value?.rows || [])
+    .filter((row) => row.caseName && row.caseName !== '—')
+    .map((row, idx) => ({
+      no: idx + 1,
+      name: row.caseName,
+      time: row.caseTime,
+      action: row.caseAction,
+    }))
+})
+function splitCompareItems(raw?: string | null) {
+  const value = (raw || '').trim()
+  if (
+    !value ||
+    value === '—' ||
+    value.startsWith('未配置') ||
+    value.startsWith('未记录')
+  ) {
+    return []
+  }
+  return value
+    .split(/[；;、，,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+const directPlanResources = computed(() =>
+  splitCompareItems(directCompare.value?.resourceCompare?.planResources),
+)
+const directPlanStaff = computed(() =>
+  splitCompareItems(directCompare.value?.resourceCompare?.planStaff),
+)
+const directCaseResources = computed(() =>
+  splitCompareItems(directCompare.value?.resourceCompare?.caseResources),
+)
+const directPlanStandards = computed(() => {
+  const nodes = directCompare.value?.plan?.nodes || []
+  const structured = nodes
+    .filter((node) => node.name || node.standard)
+    .map((node, idx) => ({
+      no: node.no ?? idx + 1,
+      name: node.name || `节点 ${idx + 1}`,
+      duration: node.duration || '',
+      standard: node.standard || '—',
+    }))
+  if (structured.length) return structured
+  return splitCompareItems(directCompare.value?.effectivenessCompare?.planStandards).map(
+    (line, idx) => ({
+      no: idx + 1,
+      name: '',
+      duration: '',
+      standard: line,
+    }),
+  )
+})
 
 async function runDirectCompare() {
   if (!directPlanId.value || !directCaseId.value) {
@@ -1330,89 +1416,185 @@ function templateName(id?: number) {
 
         <div v-loading="directCompareLoading" class="direct-compare-body">
           <template v-if="directCompare">
-            <el-descriptions :column="4" border size="small" style="margin-bottom: 12px">
-              <el-descriptions-item label="比对预案" :span="2">
-                <b>{{ directCompare.plan.planName }}</b>
-                <span class="muted"
-                  >（{{ text(directCompare.plan.version) }} ·
-                  {{ directCompare.plan.eventType }}）</span
-                >
-              </el-descriptions-item>
-              <el-descriptions-item label="比对案例" :span="2">
-                <b>{{ directCompare.planCase.title }}</b>
-                <span class="muted"
-                  >（{{ text(directCompare.planCase.caseDate) }} ·
-                  {{ directCompare.planCase.eventType }}）</span
-                >
-              </el-descriptions-item>
-            </el-descriptions>
-
-            <div class="section-head"><span>流程节点与案例步骤差异</span></div>
-            <el-table
-              :data="directCompare.rows"
-              size="small"
-              empty-text="所选预案与案例均无节点步骤数据"
-            >
-              <el-table-column prop="no" label="#" width="50" align="center" />
-              <el-table-column prop="planName" label="预案流程节点" min-width="170" />
-              <el-table-column prop="planOwner" label="责任岗位" width="140" />
-              <el-table-column prop="caseName" label="案例处置步骤" min-width="170" />
-              <el-table-column label="实际时间" width="130">
-                <template #default="{ row }">{{ formatDateTime(row.caseTime) }}</template>
-              </el-table-column>
-              <el-table-column label="实际措施" min-width="220" show-overflow-tooltip>
-                <template #default="{ row }">{{ text(row.caseAction) }}</template>
-              </el-table-column>
-              <el-table-column label="差异结论" width="100" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="row.diff === '一致' ? 'success' : 'warning'" size="small">{{
-                    text(row.diff)
+            <!-- 顶部双主体对照头：左预案 / 右案例 -->
+            <div class="compare-grid compare-hero-grid">
+              <div class="compare-hero compare-hero--plan">
+                <div class="compare-hero__top">
+                  <span class="compare-badge compare-badge--plan">应急预案</span>
+                  <el-tag size="small" effect="plain">{{
+                    text(directCompare.plan.version)
                   }}</el-tag>
-                </template>
-              </el-table-column>
-            </el-table>
+                  <el-tag size="small" type="primary" effect="light">{{
+                    text(directCompare.plan.eventType)
+                  }}</el-tag>
+                </div>
+                <div class="compare-hero__title">{{ directCompare.plan.planName }}</div>
+                <div class="compare-hero__meta">
+                  <span>适用级别：{{ text(directCompare.plan.levels) }}</span>
+                  <span>·</span>
+                  <span>响应流程 {{ directPlanNodes.length }} 步</span>
+                </div>
+              </div>
+              <div class="compare-hero compare-hero--case">
+                <div class="compare-hero__top">
+                  <span class="compare-badge compare-badge--case">历史案例</span>
+                  <el-tag size="small" effect="plain">{{
+                    text(directCompare.planCase.caseDate)
+                  }}</el-tag>
+                  <el-tag size="small" type="success" effect="light">{{
+                    text(directCompare.planCase.eventType)
+                  }}</el-tag>
+                </div>
+                <div class="compare-hero__title">{{ directCompare.planCase.title }}</div>
+                <div class="compare-hero__meta">
+                  <span>实际处置时长：{{
+                    text(directCompare.effectivenessCompare.caseDuration)
+                  }}</span>
+                  <span>·</span>
+                  <span>处置步骤 {{ directCaseSteps.length }} 步</span>
+                </div>
+              </div>
+            </div>
 
-            <el-row :gutter="12" style="margin-top: 14px">
-              <el-col :span="12">
-                <div class="compare-card">
-                  <div class="section-head" style="margin-top: 0"><span>资源调配对比</span></div>
-                  <el-descriptions :column="1" border size="small">
-                    <el-descriptions-item label="预案联动物资">{{
-                      text(directCompare.resourceCompare.planResources)
-                    }}</el-descriptions-item>
-                    <el-descriptions-item label="预案联动人员">{{
-                      text(directCompare.resourceCompare.planStaff)
-                    }}</el-descriptions-item>
-                    <el-descriptions-item label="案例实际资源">{{
-                      text(directCompare.resourceCompare.caseResources)
-                    }}</el-descriptions-item>
-                  </el-descriptions>
+            <!-- 一、响应流程对照 -->
+            <div class="compare-band-head">响应流程对比</div>
+            <div class="compare-grid">
+              <div class="compare-card compare-card--plan">
+                <div class="compare-card__head">
+                  <span>预案响应流程（{{ directPlanNodes.length }} 步）</span>
                 </div>
-              </el-col>
-              <el-col :span="12">
-                <div class="compare-card">
-                  <div class="section-head" style="margin-top: 0"><span>措施有效性对比</span></div>
-                  <el-descriptions :column="1" border size="small">
-                    <el-descriptions-item label="预案执行标准">{{
-                      text(directCompare.effectivenessCompare.planStandards)
-                    }}</el-descriptions-item>
-                    <el-descriptions-item label="案例处置时长">{{
-                      text(directCompare.effectivenessCompare.caseDuration)
-                    }}</el-descriptions-item>
-                    <el-descriptions-item label="案例摘要">{{
-                      text(directCompare.effectivenessCompare.caseSummary)
-                    }}</el-descriptions-item>
-                    <el-descriptions-item label="复盘评价">{{
-                      text(directCompare.effectivenessCompare.caseEvaluation)
-                    }}</el-descriptions-item>
-                  </el-descriptions>
+                <el-table
+                  :data="directPlanNodes"
+                  size="small"
+                  empty-text="所选预案未配置流程节点"
+                >
+                  <el-table-column prop="no" label="#" width="44" align="center" />
+                  <el-table-column label="节点名称" min-width="150">
+                    <template #default="{ row }">{{ text(row.name) }}</template>
+                  </el-table-column>
+                  <el-table-column label="时限" width="118">
+                    <template #default="{ row }">{{ text(row.duration) }}</template>
+                  </el-table-column>
+                  <el-table-column label="责任岗位" width="130" show-overflow-tooltip>
+                    <template #default="{ row }">{{ text(row.owner) }}</template>
+                  </el-table-column>
+                </el-table>
+              </div>
+              <div class="compare-card compare-card--case">
+                <div class="compare-card__head">
+                  <span>案例处置步骤（{{ directCaseSteps.length }} 步）</span>
                 </div>
-              </el-col>
-            </el-row>
+                <el-table
+                  :data="directCaseSteps"
+                  size="small"
+                  empty-text="所选案例未记录处置步骤"
+                >
+                  <el-table-column prop="no" label="#" width="44" align="center" />
+                  <el-table-column label="步骤名称" min-width="130">
+                    <template #default="{ row }">{{ text(row.name) }}</template>
+                  </el-table-column>
+                  <el-table-column label="实际时间" width="110">
+                    <template #default="{ row }">{{ formatDateTime(row.time) }}</template>
+                  </el-table-column>
+                  <el-table-column label="处置措施" min-width="170" show-overflow-tooltip>
+                    <template #default="{ row }">{{ text(row.action) }}</template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </div>
+
+            <!-- 二、资源调配对照 -->
+            <div class="compare-band-head">资源调配对比</div>
+            <div class="compare-grid">
+              <div class="compare-card compare-card--plan">
+                <div class="compare-card__head"><span>预案计划配置</span></div>
+                <div class="compare-subblock">
+                  <div class="compare-sublabel">联动物资</div>
+                  <div v-if="directPlanResources.length" class="compare-chips">
+                    <span
+                      v-for="(item, idx) in directPlanResources"
+                      :key="`pr-${idx}`"
+                      class="compare-chip compare-chip--plan"
+                      >{{ item }}</span
+                    >
+                  </div>
+                  <div v-else class="muted">未配置联动物资</div>
+                </div>
+                <div class="compare-subblock">
+                  <div class="compare-sublabel">联动人员</div>
+                  <div v-if="directPlanStaff.length" class="compare-chips">
+                    <span
+                      v-for="(item, idx) in directPlanStaff"
+                      :key="`ps-${idx}`"
+                      class="compare-chip compare-chip--staff"
+                      >{{ item }}</span
+                    >
+                  </div>
+                  <div v-else class="muted">未配置联动人员规则</div>
+                </div>
+              </div>
+              <div class="compare-card compare-card--case">
+                <div class="compare-card__head"><span>案例实际投入</span></div>
+                <div class="compare-subblock">
+                  <div class="compare-sublabel">实际使用资源</div>
+                  <div v-if="directCaseResources.length" class="compare-chips">
+                    <span
+                      v-for="(item, idx) in directCaseResources"
+                      :key="`cr-${idx}`"
+                      class="compare-chip compare-chip--case"
+                      >{{ item }}</span
+                    >
+                  </div>
+                  <div v-else class="muted">未记录实际资源调配</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 三、措施有效性对照 -->
+            <div class="compare-band-head">措施有效性对比</div>
+            <div class="compare-grid">
+              <div class="compare-card compare-card--plan">
+                <div class="compare-card__head"><span>预案执行标准</span></div>
+                <ol v-if="directPlanStandards.length" class="standard-list">
+                  <li v-for="item in directPlanStandards" :key="item.no" class="standard-item">
+                    <span class="standard-no">{{ item.no }}</span>
+                    <div class="standard-body">
+                      <div v-if="item.name || item.duration" class="standard-title">
+                        <span>{{ item.name }}</span>
+                        <span v-if="item.duration" class="standard-time">{{ item.duration }}</span>
+                      </div>
+                      <div class="standard-desc">{{ item.standard }}</div>
+                    </div>
+                  </li>
+                </ol>
+                <div v-else class="muted">未配置执行标准</div>
+              </div>
+              <div class="compare-card compare-card--case">
+                <div class="compare-card__head"><span>案例实际效果与复盘</span></div>
+                <div class="effect-kpi">
+                  <span class="effect-kpi__label">实际处置时长</span>
+                  <span class="effect-kpi__value">{{
+                    text(directCompare.effectivenessCompare.caseDuration)
+                  }}</span>
+                </div>
+                <div class="compare-subblock">
+                  <div class="compare-sublabel">案例摘要</div>
+                  <p class="paragraph">
+                    {{ text(directCompare.effectivenessCompare.caseSummary) }}
+                  </p>
+                </div>
+                <div class="compare-subblock">
+                  <div class="compare-sublabel">复盘评价</div>
+                  <div class="evaluation-callout">
+                    {{ text(directCompare.effectivenessCompare.caseEvaluation) }}
+                  </div>
+                </div>
+              </div>
+            </div>
           </template>
           <el-empty
             v-else
-            description="请先选择一份已发布应急预案和一份历史案例，点击「开始比对」查看流程节点、资源调配与措施有效性差异"
+            description="请先选择一份已发布应急预案和一份历史案例，点击「开始比对」查看流程节点、资源调配与措施有效性对照"
             :image-size="80"
           />
         </div>
@@ -1755,13 +1937,232 @@ function templateName(id?: number) {
   font-size: 12px;
 }
 .direct-compare-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-height: 220px;
 }
-.compare-card {
-  padding: 10px 12px;
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.compare-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--r-card, 8px);
-  background: var(--el-fill-color-blank);
+  border-radius: var(--r-card, 10px);
+  background: #fff;
+}
+.compare-hero--plan {
+  border-left: 4px solid #2563eb;
+  background: linear-gradient(135deg, #f5f9ff 0%, #fff 60%);
+}
+.compare-hero--case {
+  border-left: 4px solid #0d9488;
+  background: linear-gradient(135deg, #f2fbf9 0%, #fff 60%);
+}
+.compare-hero__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.compare-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.compare-badge--plan {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.compare-badge--case {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+.compare-hero__title {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.compare-hero__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.compare-band-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+.compare-band-head::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--el-color-primary);
+}
+.compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--r-card, 10px);
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
+}
+.compare-card--plan {
+  border-top: 2px solid #93c5fd;
+}
+.compare-card--case {
+  border-top: 2px solid #5eead4;
+}
+.compare-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.compare-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.compare-sublabel {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.compare-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.compare-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.compare-chip--plan {
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1e40af;
+}
+.compare-chip--staff {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+}
+.compare-chip--case {
+  border: 1px solid #99f6e4;
+  background: #f0fdfa;
+  color: #115e59;
+}
+.standard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.standard-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.standard-no {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+}
+.standard-body {
+  flex: 1;
+  min-width: 0;
+}
+.standard-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.standard-time {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+}
+.standard-desc {
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.effect-kpi {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f0fdfa;
+  border: 1px solid #ccfbf1;
+}
+.effect-kpi__label {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 600;
+}
+.effect-kpi__value {
+  color: #115e59;
+  font-size: 16px;
+  font-weight: 700;
+}
+.evaluation-callout {
+  padding: 10px 12px;
+  border-left: 3px solid #0d9488;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  line-height: 1.7;
 }
 .review-form {
   margin-top: 14px;
@@ -1783,6 +2184,9 @@ function templateName(id?: number) {
     grid-template-columns: 1fr;
     grid-template-rows: 280px minmax(0, 1fr);
     overflow: auto;
+  }
+  .compare-grid {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 900px) {
