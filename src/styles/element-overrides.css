@@ -102,11 +102,26 @@
   font-weight: 500;
 }
 
+.el-button:not(.is-link):not(.is-text):not(.is-circle) {
+  min-width: 74px;
+}
+
 .el-button--small {
   --el-button-size: 28px;
   height: 28px;
   padding: 0 10px;
   font-size: 12.5px;
+}
+
+.el-button--small:not(.is-link):not(.is-text):not(.is-circle) {
+  min-width: 68px;
+}
+
+.el-button--large {
+  --el-button-size: 36px;
+  height: 36px;
+  padding: 0 16px;
+  font-size: 14px;
 }
 
 .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
@@ -124,10 +139,35 @@
   padding: 0;
 }
 
+.el-button--small.is-circle {
+  width: 28px;
+}
+
 .el-button.is-link {
   height: auto;
   padding: 0;
   font-weight: 500;
+}
+
+/* 消除 flex 筛选栏/工具条 gap 与 Element Plus 相邻按钮 margin-left 的双重间距 */
+:where(
+    .filter-bar,
+    .app-filter-bar,
+    .app-filter-bar__actions,
+    .toolbar,
+    .desk-toolbar,
+    .filters,
+    .card-actions,
+    .header-actions,
+    .head-actions,
+    .app-page-header__actions,
+    .app-workspace-card__toolbar,
+    .table-toolbar,
+    .table-toolbar__right
+  )
+  > .el-button
+  + .el-button {
+  margin-left: 0;
 }
 
 /* ---------------- 3. 分段控件（非 .app-pill-tabs） ---------------- */

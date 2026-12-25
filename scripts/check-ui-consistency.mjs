@@ -299,6 +299,26 @@ function addCheck(name, violations) {
   addCheck('Rule 10: 业务视图禁止使用原生表单输入标签', violations)
 }
 
+/* Rule 11: 禁止页面私自覆盖全局 .el-button 高度/内边距 */
+{
+  const violations = []
+  for (const file of walk(VIEWS_DIR, ['.vue'])) {
+    if (isPreview(file)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    const styleMatch = text.match(/<style[^>]*>([\s\S]*?)<\/style>/)
+    if (!styleMatch) continue
+    const styleOffset = styleMatch.index ?? 0
+    for (const bm of styleMatch[1].matchAll(/([^{}]*:deep\(\.el-button\)[^{]*)\{([^}]*)\}/g)) {
+      if (/\b(height|padding)\s*:/.test(bm[2])) {
+        violations.push(
+          `${rel(file)}:${lineOf(text, styleOffset + (bm.index ?? 0))} 禁止页面私自覆盖 .el-button 高度或内边距 "${bm[1].trim()}"`,
+        )
+      }
+    }
+  }
+  addCheck('Rule 11: 禁止页面私自覆盖全局按钮高度或内边距', violations)
+}
+
 let failed = 0
 for (const c of checks) {
   if (c.violations.length === 0) {

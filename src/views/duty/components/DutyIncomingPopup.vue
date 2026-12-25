@@ -160,6 +160,7 @@ function close() {
       <div v-if="call.voiceState === 'RINGING'" class="answer-keys">
         <el-button
           v-if="canCall && writable"
+          size="large"
           type="success"
           :icon="PhoneFilled"
           @click="emit('answer', call.callId)"
@@ -168,6 +169,7 @@ function close() {
         </el-button>
         <el-button
           v-if="canCall && writable"
+          size="large"
           type="danger"
           @click="emit('hangup', call.callId)"
         >
@@ -403,8 +405,6 @@ function close() {
 
 .answer-keys :deep(.el-button) {
   flex: 1;
-  height: 38px;
-  font-size: 14px;
   font-weight: 600;
 }
 

@@ -1068,11 +1068,6 @@ function escapeHtml(value: string) {
   box-shadow: 0 0 0 1px #e7ecf3 inset;
 }
 
-.atlas-filters :deep(.el-button) {
-  height: 30px;
-  padding: 0 10px;
-}
-
 .atlas-actions {
   display: flex;
   flex: none;
