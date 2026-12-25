@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 /* global File, Event, HTMLInputElement */
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -299,9 +302,10 @@ async function save() {
     <p v-else class="hint">
       在此维护本级考勤打卡设备档案与启用状态。
     </p>
-    <div class="registry-toolbar">
+    <AppFilterBar actions-end>
       <el-input
         v-model="searchText"
+        class="app-filter-keyword"
         :placeholder="isPeople ? '人员姓名 / 编号' : '设备编号 / 安装位置'"
         clearable
         maxlength="100"
@@ -331,8 +335,7 @@ async function save() {
             :value="value"
         /></template>
       </el-select>
-      <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-      <div class="registry-actions">
+      <template #actions>
         <el-button v-if="!isPeople && canEdit" @click="openImport">批量导入</el-button>
         <el-button v-if="!isPeople && canExport" :loading="exporting" @click="exportCsv()"
           >导出台账</el-button
@@ -340,15 +343,16 @@ async function save() {
         <el-button v-if="canEdit" type="primary" @click="isPeople ? editPerson() : editDevice()">{{
           isPeople ? '登记人员' : '登记设备'
         }}</el-button>
-      </div>
-    </div>
+        <el-button type="primary" :icon="Search" :loading="loading" @click="search">查询</el-button>
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load" />
+      </template>
+    </AppFilterBar>
     <el-alert v-if="failed" title="台账加载失败，可重新查询。" type="error" :closable="false" />
     <el-table
       v-if="isPeople"
       key="people"
       v-loading="loading"
       :data="people"
-      empty-text="暂无符合条件的人员"
     >
       <el-table-column prop="personName" label="姓名" min-width="110" />
       <el-table-column label="工号 / 编号" min-width="120"
@@ -369,26 +373,28 @@ async function save() {
         }}</template></el-table-column
       >
       <el-table-column label="状态" width="85" align="center"><template #default="{ row }"
-          ><el-tag :type="row.enabled ? 'success' : 'info'">{{
-            row.enabled ? '启用' : '停用'
-          }}</el-tag></template
+          ><AppStatusTag
+            :status="row.enabled ? '启用' : '停用'"
+            :type="row.enabled ? 'success' : 'info'" /></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="100" align="right"><template #default="{ row }"
+      <el-table-column v-if="canEdit" label="操作" width="100" fixed="right" align="center"><template #default="{ row }"
           ><el-button link type="primary" @click="editPerson(row)">{{
             row.personType === 'FORMAL' ? '设置岗位' : '编辑'
           }}</el-button></template
         ></el-table-column
       >
+      <template #empty>
+        <AppEmptyState compact description="暂无符合条件的人员" />
+      </template>
     </el-table>
     <el-table
       v-else
       key="devices"
       v-loading="loading"
       :data="devices"
-      empty-text="暂无符合条件的设备"
     >
-      <el-table-column prop="deviceNo" label="设备编号" min-width="125" />
+      <el-table-column prop="deviceNo" label="设备编号" min-width="115" />
       <el-table-column label="数据来源" width="105">
         <template #default="{ row }">
           <span>{{ row.dataSource === 'EXTERNAL' ? '外部同步' : '人工登记' }}</span>
@@ -399,30 +405,33 @@ async function save() {
           deviceTypes[row.deviceType]
         }}</template></el-table-column
       >
-      <el-table-column label="安装位置" min-width="180" show-overflow-tooltip
+      <el-table-column label="安装位置" min-width="170" show-overflow-tooltip
         ><template #default="{ row }: { row: AttendanceDevice }"
           >{{ locationTypes[row.locationType] }} · {{ row.location }}</template
         ></el-table-column
       >
-      <el-table-column label="绑定部门 / 岗位" min-width="155"
+      <el-table-column label="绑定部门 / 岗位" min-width="150"
         ><template #default="{ row }: { row: AttendanceDevice }"
           >{{ row.orgName }} · {{ row.deptName || '—' }} · {{ jobTypes[row.jobType] }}</template
         ></el-table-column
       >
-      <el-table-column prop="enabledOn" label="启用日期" width="115" />
+      <el-table-column prop="enabledOn" label="启用日期" width="110" />
       <el-table-column label="责任人" width="100"
         ><template #default="{ row }">{{ row.ownerName || '—' }}</template></el-table-column
       >
       <el-table-column label="状态" min-width="96" align="center"><template #default="{ row }"
-          ><el-tag :type="row.enabled ? 'success' : 'info'">{{
-            row.enabled ? '启用' : '停用'
-          }}</el-tag></template
+          ><AppStatusTag
+            :status="row.enabled ? '启用' : '停用'"
+            :type="row.enabled ? 'success' : 'info'" /></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="70" align="right"><template #default="{ row }"
+      <el-table-column v-if="canEdit" label="操作" width="70" fixed="right" align="center"><template #default="{ row }"
           ><el-button link type="primary" @click="editDevice(row)">编辑</el-button></template
         ></el-table-column
       >
+      <template #empty>
+        <AppEmptyState compact description="暂无符合条件的设备" />
+      </template>
     </el-table>
     <AppPagination
       v-model:page="page"
@@ -606,15 +615,11 @@ async function save() {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 16px;
 }
-.registry-header,
-.registry-toolbar,
-.registry-actions {
+.registry-header {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-.registry-header {
   justify-content: space-between;
 }
 .registry-header span,
@@ -625,21 +630,6 @@ async function save() {
   line-height: 1.6;
   font-size: 13px;
   margin: 12px 0;
-}
-.registry-toolbar {
-  margin: 12px 0;
-}
-.registry-toolbar > .el-input {
-  width: 210px;
-}
-.registry-toolbar > .el-select {
-  width: 125px;
-}
-.registry-actions {
-  margin-left: auto;
-}
-.registry-actions .el-button + .el-button {
-  margin-left: 0;
 }
 .registry-pagination {
   margin-top: 16px;

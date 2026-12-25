@@ -12,6 +12,7 @@ import {
   Star,
   Upload,
 } from '@element-plus/icons-vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -475,7 +476,7 @@ function sizeText(size: number) {
             <AppStatusTag :status="statusText" :type="statusType" />
           </div>
         </div>
-        <el-button link :icon="Close" @click="visible = false" />
+        <el-button link :icon="Close" title="关闭" aria-label="关闭" @click="visible = false" />
       </header>
 
       <el-alert
@@ -531,7 +532,7 @@ function sizeText(size: number) {
       </div>
 
       <div v-loading="loading" class="replay-body">
-        <el-empty v-if="!loading && !detail?.replay" description="尚未提取事件过程节点">
+        <AppEmptyState v-if="!loading && !detail?.replay" description="尚未提取事件过程节点">
           <el-button
             v-if="canMutate"
             v-permission="'eval:replay:edit'"
@@ -541,7 +542,7 @@ function sizeText(size: number) {
           >
             自动提取
           </el-button>
-        </el-empty>
+        </AppEmptyState>
         <template v-else>
           <div class="replay-filter">
             <el-radio-group v-model="keyOnly" size="small" aria-label="节点筛选">
@@ -624,7 +625,7 @@ function sizeText(size: number) {
               </div>
             </el-timeline-item>
           </el-timeline>
-          <el-empty v-else description="当前筛选条件下没有节点" />
+          <AppEmptyState v-else description="当前筛选条件下没有节点" />
         </template>
       </div>
     </div>
@@ -712,15 +713,17 @@ function sizeText(size: number) {
         v-loading="attachmentLoading"
         :data="attachmentRows"
         size="small"
-        empty-text="暂无材料"
       >
+        <template #empty>
+          <AppEmptyState compact description="暂无材料" />
+        </template>
         <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
         <el-table-column label="大小" width="90">
           <template #default="{ row }">{{ sizeText(row.fileSize) }}</template>
         </el-table-column>
         <el-table-column prop="uploadUserName" label="上传人" width="90" />
         <el-table-column prop="createTime" label="上传时间" width="160" />
-        <el-table-column label="操作" width="170" align="right">
+        <el-table-column label="操作" width="170" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="canPreviewMedia()"

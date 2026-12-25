@@ -14,11 +14,14 @@ import {
   resetDictDataOverride,
 } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { DictData, DictDataSaveData, DictType, DictTypeSaveData } from '@/types/system'
-import { statusLabel, statusTagType, type SystemTreeNode } from '@/utils/system'
+import { statusLabel, type SystemTreeNode } from '@/utils/system'
 import { clearDictOptionsCache } from '@/composables/useDictOptions'
 
 interface DictTypeFormData {
@@ -427,13 +430,6 @@ async function deleteData(item: DictData) {
     <SystemPageHeader title="字典管理">
       <template #default>
         <el-button
-          :icon="Refresh"
-          :loading="typesLoading || dataLoading"
-          circle
-          title="刷新"
-          @click="refreshAll"
-        />
-        <el-button
           v-if="isPlatformMode"
           v-permission="'sys:dict:create'"
           type="primary"
@@ -531,9 +527,8 @@ async function deleteData(item: DictData) {
             <el-descriptions-item label="字典名称">{{ currentType.dictName }}</el-descriptions-item>
             <el-descriptions-item label="字典类型">{{ currentType.dictType }}</el-descriptions-item>
             <el-descriptions-item label="状态"
-              ><el-tag :type="statusTagType(currentType.status)" effect="plain">{{
-                statusLabel(currentType.status)
-              }}</el-tag></el-descriptions-item
+              ><AppStatusTag :status="statusLabel(currentType.status)"
+            /></el-descriptions-item
             >
           </el-descriptions>
         </section>
@@ -544,39 +539,48 @@ async function deleteData(item: DictData) {
               <h2>字典数据</h2>
               <span class="panel-caption">共 {{ filteredData.length }} 条</span>
             </div>
-            <el-input
-              v-model="query.dictLabel"
-              class="filter-input"
-              clearable
-              placeholder="数据标签"
-              @keyup.enter="loadData"
-            />
-            <el-input
-              v-model="query.dictValue"
-              class="filter-input"
-              clearable
-              placeholder="数据键值"
-              @keyup.enter="loadData"
-            />
-            <el-button type="primary" :icon="Search" @click="loadData">查询</el-button>
-            <el-button @click="resetDataQuery">重置</el-button>
-            <el-button
-              v-if="!isTenantReadOnly"
-              v-permission="'sys:dict:create'"
-              type="primary"
-              :icon="Plus"
-              :disabled="!selectedType"
-              class="toolbar-action"
-              @click="openCreateData"
-              >{{ isOrgAdminMode ? '新增本级字典项' : '新增字典数据' }}</el-button
-            >
+            <AppFilterBar class="dict-filter" actions-end>
+              <el-input
+                v-model="query.dictLabel"
+                clearable
+                placeholder="数据标签"
+                @keyup.enter="loadData"
+              />
+              <el-input
+                v-model="query.dictValue"
+                clearable
+                placeholder="数据键值"
+                @keyup.enter="loadData"
+              />
+              <template #actions>
+                <el-button
+                  v-if="!isTenantReadOnly"
+                  v-permission="'sys:dict:create'"
+                  type="primary"
+                  :icon="Plus"
+                  :disabled="!selectedType"
+                  @click="openCreateData"
+                  >{{ isOrgAdminMode ? '新增本级字典项' : '新增字典数据' }}</el-button
+                >
+                <el-button type="primary" :icon="Search" :loading="dataLoading" @click="loadData">查询</el-button>
+                <el-button @click="resetDataQuery">重置</el-button>
+                <el-button
+                  :icon="Refresh"
+                  circle
+                  title="刷新"
+                  aria-label="刷新"
+                  :loading="typesLoading || dataLoading"
+                  @click="refreshAll"
+                />
+              </template>
+            </AppFilterBar>
           </template>
+          <div class="table-wrap">
           <el-table
             v-loading="dataLoading"
             :data="filteredData"
             row-key="dictDataId"
             height="100%"
-            empty-text="当前字典类型暂无数据"
           >
             <el-table-column
               prop="dictLabel"
@@ -599,12 +603,10 @@ async function deleteData(item: DictData) {
             </el-table-column>
             <el-table-column prop="sortOrder" label="排序" width="100" />
             <el-table-column label="状态" width="100" align="center"><template #default="{ row }"
-                ><el-tag :type="statusTagType(row.status)" effect="light">{{
-                  statusLabel(row.status)
-                }}</el-tag></template
+                ><AppStatusTag :status="statusLabel(row.status)" /></template
               ></el-table-column
             >
-            <el-table-column label="操作" width="250" fixed="right" align="right">
+            <el-table-column label="操作" width="210" fixed="right" align="center">
               <template #default="{ row }">
                 <el-button
                   v-if="!isTenantReadOnly"
@@ -648,7 +650,11 @@ async function deleteData(item: DictData) {
                 >
               </template>
             </el-table-column>
+            <template #empty>
+              <AppEmptyState compact description="当前字典类型暂无数据" />
+            </template>
           </el-table>
+          </div>
         </AppWorkspaceCard>
       </div>
     </div>
@@ -812,11 +818,14 @@ async function deleteData(item: DictData) {
   margin: 0;
   font-size: 14px;
 }
-.filter-input {
-  width: 150px;
+.dict-filter {
+  flex: 1;
+  min-width: 0;
 }
-.toolbar-action {
-  margin-left: auto;
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
 }
 .panel-heading {
   display: flex;

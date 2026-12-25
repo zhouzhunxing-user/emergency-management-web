@@ -163,7 +163,10 @@
     .app-page-header__actions,
     .app-workspace-card__toolbar,
     .table-toolbar,
-    .table-toolbar__right
+    .table-toolbar__right,
+    .app-table-toolbar,
+    .app-table-toolbar__left,
+    .app-table-toolbar__right
   )
   > .el-button
   + .el-button {
@@ -281,37 +284,20 @@
   color: var(--ink-3);
   font-size: 12px;
   font-weight: 600;
-  text-align: left;
+  text-align: center;
   vertical-align: middle;
 }
 
-/* 表头默认左对齐；显式 center / selection 居中，显式 right 右对齐 */
-.el-table th.el-table__cell > .cell {
+/* 表头统一居中（标题居中），数据区仍按列语义左/中/右对齐 */
+.el-table th.el-table__cell > .cell,
+.el-table th.el-table__cell.is-center > .cell,
+.el-table th.el-table__cell.is-right > .cell,
+.el-table th.el-table-column--selection > .cell {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  line-height: 1.4;
-  text-align: left;
-}
-
-.el-table th.el-table__cell.is-center,
-.el-table th.el-table-column--selection {
-  text-align: center;
-}
-
-.el-table th.el-table__cell.is-center > .cell,
-.el-table th.el-table-column--selection > .cell {
   justify-content: center;
+  line-height: 1.4;
   text-align: center;
-}
-
-.el-table th.el-table__cell.is-right {
-  text-align: right;
-}
-
-.el-table th.el-table__cell.is-right > .cell {
-  justify-content: flex-end;
-  text-align: right;
 }
 
 .el-table td.el-table__cell {
@@ -335,13 +321,23 @@
   line-height: 22px;
 }
 
+/* 操作列内容保持单行：按钮/下拉不换行，避免「查看月度 / 变更记录」折成两行 */
+.el-table td .cell:has(.el-button.is-link),
+.el-table td .cell:has(.el-button.is-text),
+.el-table td .cell:has(.el-dropdown) {
+  white-space: nowrap;
+}
+
 .el-table__empty-text {
   color: var(--ink-4);
   font-size: 12.5px;
 }
 
-/* 操作列文字链：统一 10px 间距，「更多」下拉箭头垂直居中对齐 */
-.el-table .cell .el-button.is-link + .el-button.is-link {
+/* 操作列文字链：统一 10px 间距（兼容 el-tooltip 包裹 span 的按钮），「更多」下拉箭头垂直居中对齐 */
+.el-table .cell .el-button.is-link + .el-button.is-link,
+.el-table .cell .el-button.is-link + span:has(> .el-button.is-link),
+.el-table .cell span:has(> .el-button.is-link) + .el-button.is-link,
+.el-table .cell span:has(> .el-button.is-link) + span:has(> .el-button.is-link) {
   margin-left: 10px;
 }
 

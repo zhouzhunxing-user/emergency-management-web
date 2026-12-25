@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { Collection, Document, Folder, Search, Tickets } from '@element-plus/icons-vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import type { SystemTreeNode } from '@/utils/system'
 
 interface TreeStoreNode {
@@ -175,7 +176,7 @@ defineExpose({
     <div v-if="searchable" class="tree-search">
       <el-input v-model="keyword" :placeholder="searchPlaceholder" clearable size="small">
         <template #prefix>
-          <el-icon><Search /></el-icon>
+          <el-icon aria-hidden="true"><Search /></el-icon>
         </template>
       </el-input>
     </div>
@@ -189,7 +190,7 @@ defineExpose({
           @click="handleRootClick"
         >
           <span class="tree-node-main">
-            <el-icon class="tree-type-icon"><Collection /></el-icon>
+            <el-icon class="tree-type-icon" aria-hidden="true"><Collection /></el-icon>
             <span class="tree-label">{{ rootActionLabel }}</span>
           </span>
         </button>
@@ -215,7 +216,7 @@ defineExpose({
               ]"
             >
               <span class="tree-node-main">
-                <el-icon v-if="data.nodeType" class="tree-type-icon">
+                <el-icon v-if="data.nodeType" class="tree-type-icon" aria-hidden="true">
                   <component :is="nodeIcon(data.nodeType)" />
                 </el-icon>
                 <span class="tree-label">{{ data.label }}</span>
@@ -232,7 +233,7 @@ defineExpose({
           </template>
         </el-tree>
       </template>
-      <el-empty v-else :description="emptyText" :image-size="70" />
+      <AppEmptyState v-else :description="emptyText" />
     </div>
   </section>
 </template>
@@ -247,7 +248,7 @@ defineExpose({
   overflow: hidden;
   border: 1px solid var(--border-color);
   border-radius: var(--r-card);
-  background: #fff;
+  background: var(--panel);
 }
 
 .tree-panel-header {
@@ -380,12 +381,12 @@ h2 {
 }
 
 .tree-node.is-level-1 .tree-type-icon {
-  color: #5a6c85;
+  color: var(--ink-3);
   font-size: 15px;
 }
 
 .tree-node.is-level-1.is-type-d .tree-type-icon {
-  color: #3b82f6;
+  color: var(--primary);
 }
 
 .tree-node.is-level-2 .tree-label {
@@ -405,7 +406,7 @@ h2 {
 }
 
 .tree-node.is-level-2.is-type-d .tree-type-icon {
-  color: #60a5fa;
+  color: var(--brand-active);
 }
 
 .tree-node.is-level-3 .tree-label {
@@ -458,7 +459,7 @@ h2 {
 }
 
 .tree-node.is-level-1 .tree-count-badge {
-  background: #edf2f8;
+  background: var(--line-3);
   color: var(--ink-3);
   font-weight: 500;
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import type { MenuNode } from '@/types/system'
 
 type PermissionNode = Omit<MenuNode, 'children'> & {
@@ -143,7 +144,7 @@ function typeLabel(type: MenuNode['menuType']) {
         </div>
       </template>
     </el-tree>
-    <el-empty v-else description="暂无菜单权限" :image-size="90" />
+    <AppEmptyState v-else description="暂无菜单权限" />
   </div>
 </template>
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import { listEvalImprovements, transferEvalImprovements } from '@/api/evaluation'
 import { getDutyAssuranceCandidates } from '@/api/dutyAssurance'
@@ -180,7 +181,10 @@ const STATUS_LABELS: Record<string, string> = {
       </div>
 
       <div class="section-title">已转办记录</div>
-      <el-table :data="improvements" size="small" empty-text="暂无转办记录">
+      <el-table :data="improvements" size="small">
+        <template #empty>
+          <AppEmptyState compact description="暂无转办记录" />
+        </template>
         <el-table-column prop="suggestionText" label="改进建议" min-width="240" show-overflow-tooltip />
         <el-table-column prop="assuranceTaskNo" label="保障任务编号" width="150" />
         <el-table-column prop="assuranceOwnerName" label="责任人" width="100" />

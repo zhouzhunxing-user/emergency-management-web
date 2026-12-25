@@ -19,6 +19,8 @@ import type {
   IntegrationSyncLog,
 } from '@/types/integration'
 import { downloadBlob } from '@/utils/download'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
@@ -247,9 +249,8 @@ defineExpose({ load })
         row-key="capability"
         size="small"
         height="100%"
-        empty-text="暂无外部能力"
       >
-        <el-table-column label="能力" min-width="190">
+        <el-table-column label="能力" min-width="170">
           <template #default="{ row }">
             <div class="capability-cell">
               <b>{{ row.name }}</b>
@@ -257,34 +258,28 @@ defineExpose({ load })
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="provider" label="提供方" width="100" align="center" />
-        <el-table-column prop="accessMode" label="接入方式" min-width="150" show-overflow-tooltip />
-        <el-table-column label="当前状态" width="120" align="center">
+        <el-table-column prop="provider" label="提供方" width="90" align="center" />
+        <el-table-column prop="accessMode" label="接入方式" min-width="130" show-overflow-tooltip />
+        <el-table-column label="当前状态" width="110" align="center">
           <template #default="{ row }">
             <el-tooltip v-if="row.note" :content="row.note" placement="top">
-              <el-tag :type="statusType(row.status)" size="small" effect="plain">
-                {{ row.statusText }}
-              </el-tag>
+              <AppStatusTag :status="row.statusText" :type="statusType(row.status)" />
             </el-tooltip>
-            <el-tag v-else :type="statusType(row.status)" size="small" effect="plain">
-              {{ row.statusText }}
-            </el-tag>
+            <AppStatusTag v-else :status="row.statusText" :type="statusType(row.status)" />
           </template>
         </el-table-column>
-        <el-table-column label="最近同步时间" width="160" align="center">
+        <el-table-column label="最近同步时间" width="150" align="center">
           <template #default="{ row }">{{ formatDateTime(row.lastSyncTime) }}</template>
         </el-table-column>
-        <el-table-column label="最近一次结果" min-width="170">
+        <el-table-column label="最近一次结果" min-width="140">
           <template #default="{ row }">
             <el-tooltip v-if="row.lastMessage" :content="row.lastMessage" placement="top">
-              <el-tag :type="resultType(row.lastResult)" size="small" effect="plain">
-                {{ resultText(row.lastResult) }}
-              </el-tag>
+              <AppStatusTag :status="resultText(row.lastResult)" :type="resultType(row.lastResult)" />
             </el-tooltip>
             <span v-else class="muted">{{ resultText(row.lastResult) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="250" align="right" class-name="operation-cell">
+        <el-table-column label="操作" width="160" align="center" fixed="right" class-name="operation-cell">
           <template #default="{ row }">
             <div class="cell-actions">
               <el-button
@@ -309,6 +304,9 @@ defineExpose({ load })
             </div>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无外部能力" />
+        </template>
       </el-table>
     </div>
 
@@ -319,7 +317,6 @@ defineExpose({ load })
         row-key="logId"
         size="small"
         height="100%"
-        empty-text="暂无同步记录"
       >
         <el-table-column prop="batchNo" label="同步批次" min-width="180" show-overflow-tooltip />
         <el-table-column label="来源" width="90" align="center">
@@ -337,9 +334,7 @@ defineExpose({ load })
         </el-table-column>
         <el-table-column label="结果" width="90" align="center">
           <template #default="{ row }">
-            <el-tag :type="resultType(row.status)" size="small" effect="plain">
-              {{ resultText(row.status) }}
-            </el-tag>
+            <AppStatusTag :status="resultText(row.status)" :type="resultType(row.status)" />
           </template>
         </el-table-column>
         <el-table-column prop="errorMsg" label="失败明细" min-width="220" show-overflow-tooltip>
@@ -348,6 +343,9 @@ defineExpose({ load })
         <el-table-column label="接收时间" width="160" align="center">
           <template #default="{ row }">{{ formatDateTime(row.receivedAt) }}</template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无同步记录" />
+        </template>
       </el-table>
     </el-drawer>
 
@@ -358,7 +356,6 @@ defineExpose({ load })
         row-key="logId"
         size="small"
         height="100%"
-        empty-text="暂无调用记录"
       >
         <el-table-column label="调用时间" width="160" align="center">
           <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
@@ -374,14 +371,15 @@ defineExpose({ load })
         </el-table-column>
         <el-table-column label="结果" width="90" align="center">
           <template #default="{ row }">
-            <el-tag :type="resultType(row.result)" size="small" effect="plain">
-              {{ resultText(row.result) }}
-            </el-tag>
+            <AppStatusTag :status="resultText(row.result)" :type="resultType(row.result)" />
           </template>
         </el-table-column>
         <el-table-column prop="errorMsg" label="失败原因" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">{{ row.errorMsg || '—' }}</template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无调用记录" />
+        </template>
       </el-table>
     </el-drawer>
 
@@ -479,7 +477,7 @@ defineExpose({ load })
 .cell-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 4px;
 }
 
@@ -491,7 +489,7 @@ defineExpose({ load })
 
 .failed {
   margin-left: 4px;
-  color: var(--danger, #dc2626);
+  color: var(--danger);
 }
 
 .import-body {
@@ -529,7 +527,7 @@ defineExpose({ load })
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--danger, #dc2626);
+  color: var(--danger);
   font-size: 12.5px;
 }
 </style>

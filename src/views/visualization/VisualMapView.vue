@@ -14,6 +14,8 @@ import {
 import { ElMessage, ElMessageBox } from 'element-plus'
 import MapCanvas from '@/components/common/MapCanvas.vue'
 import type { MapCityInfo, MapHeatPoint } from '@/components/common/MapCanvas.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
@@ -583,7 +585,7 @@ function escapeHtml(value: string) {
               />
             </div>
             <div class="atlas-actions">
-              <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+              <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="load" />
               <el-button v-if="canExport" @click="exportPoints">导出</el-button>
               <el-button v-if="canEditRegion" type="primary" @click="openRegionDialog">维护坐标</el-button>
             </div>
@@ -599,7 +601,7 @@ function escapeHtml(value: string) {
                 >
                   <span>图层</span>
                   <small>{{ cityCount }} 市 · {{ visibleEventsOnMap.length }} 事件</small>
-                  <el-icon class="atlas-layers__caret">
+                  <el-icon class="atlas-layers__caret" aria-hidden="true">
                     <ArrowUp v-if="layersOpen" />
                     <ArrowDown v-else />
                   </el-icon>
@@ -700,7 +702,7 @@ function escapeHtml(value: string) {
 
             <div v-if="showEmpty || showNoCoord" class="atlas-empty">
               <div class="atlas-empty__card">
-                <span class="atlas-empty__icon"><el-icon :size="22"><MapLocation /></el-icon></span>
+                <span class="atlas-empty__icon" aria-hidden="true"><el-icon :size="22"><MapLocation /></el-icon></span>
                 <b>{{ showEmpty ? '当前筛选条件下暂无事件' : '区域尚未维护地图坐标' }}</b>
                 <p>
                   {{
@@ -731,7 +733,8 @@ function escapeHtml(value: string) {
             <span>区域风险排行</span>
             <span class="section-hint">点击定位</span>
           </div>
-          <ul v-if="regions.length" class="risk-list">
+          <AppSkeleton v-if="loading && !regions.length" variant="list" :rows="5" />
+          <ul v-else-if="regions.length" class="risk-list">
             <li
               v-for="(item, index) in regions"
               :key="item.region"
@@ -763,7 +766,7 @@ function escapeHtml(value: string) {
               </div>
             </li>
           </ul>
-          <div v-else class="side-empty">当前条件下没有区域数据</div>
+          <AppEmptyState v-else description="当前条件下没有区域数据" />
         </section>
 
         <section class="side-card side-card--detail">
@@ -771,8 +774,9 @@ function escapeHtml(value: string) {
             <span>区域明细</span>
             <span class="section-hint">{{ selectedRegion || '未选择区域' }}</span>
           </div>
-          <div v-loading="detailLoading" class="detail-body">
-            <template v-if="regionSummary">
+          <div v-loading="detailLoading && !!regionSummary" class="detail-body">
+            <AppSkeleton v-if="detailLoading && !regionSummary" variant="list" :rows="3" />
+            <template v-else-if="regionSummary">
               <div class="detail-grid">
                 <div>
                   <b>{{ regionSummary.eventCount }}</b>
@@ -835,7 +839,7 @@ function escapeHtml(value: string) {
                 </el-button>
               </div>
             </template>
-            <div v-else class="side-empty">点击地图气泡或右侧排行查看区域明细</div>
+            <AppEmptyState v-else description="点击地图气泡或右侧排行查看区域明细" />
           </div>
         </section>
       </aside>
@@ -871,6 +875,9 @@ function escapeHtml(value: string) {
         <el-button type="primary" size="small" @click="openRegionForm()">新增区域坐标</el-button>
       </div>
       <el-table :data="coords" size="small" max-height="420">
+        <template #empty>
+          <AppEmptyState compact description="暂无区域坐标" />
+        </template>
         <el-table-column prop="regionName" label="区域名称" width="120" />
         <el-table-column prop="cityName" label="城市" width="110" />
         <el-table-column prop="road" label="路段" min-width="120" />
@@ -879,7 +886,7 @@ function escapeHtml(value: string) {
         <el-table-column label="所属" width="90">
           <template #default="{ row }">{{ row.orgId === 0 ? '全省' : '本机构' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right" align="right">
+        <el-table-column label="操作" width="120" fixed="right" align="center">
           <template #default="{ row }">
             <template v-if="row.orgId !== 0">
               <el-button link type="primary" @click="openRegionForm(row)">编辑</el-button>
@@ -1064,7 +1071,7 @@ function escapeHtml(value: string) {
 .atlas-filters :deep(.el-select__wrapper) {
   min-height: 30px;
   border-radius: 7px;
-  background: #f6f9fd;
+  background: var(--thead);
   box-shadow: 0 0 0 1px #e7ecf3 inset;
 }
 
@@ -1567,7 +1574,7 @@ function escapeHtml(value: string) {
   gap: 1px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #f6f9fd;
+  background: var(--thead);
 }
 
 .detail-grid b {
@@ -1591,7 +1598,7 @@ function escapeHtml(value: string) {
   margin: 9px 0 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #fafbfd;
+  background: var(--surface-subtle);
 }
 
 .detail-lines > div {
@@ -1658,7 +1665,7 @@ function escapeHtml(value: string) {
   padding: 10px;
   border: 1px dashed var(--line);
   border-radius: 8px;
-  background: #fafbfd;
+  background: var(--surface-subtle);
   color: var(--ink-4);
   font-size: 12px;
   text-align: center;

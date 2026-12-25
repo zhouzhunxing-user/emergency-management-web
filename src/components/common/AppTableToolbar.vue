@@ -30,6 +30,7 @@ const emit = defineEmits<{
         circle
         text
         title="刷新"
+        aria-label="刷新"
         :loading="loading"
         @click="emit('refresh')"
       />

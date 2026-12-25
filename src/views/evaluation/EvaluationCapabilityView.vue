@@ -20,6 +20,7 @@ import {
   saveEvalScores,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
@@ -517,7 +518,6 @@ function handleMore(command: string) {
   <section class="eval-page app-page--fixed">
     <AppPageHeader title="能力评估">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadTasks" />
         <template v-if="detail">
           <el-dropdown trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
@@ -584,7 +584,7 @@ function handleMore(command: string) {
 
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
-        <AppFilterBar>
+        <AppFilterBar actions-end>
           <el-select
             v-model="filter.period"
             clearable
@@ -624,6 +624,7 @@ function handleMore(command: string) {
             >
               重置
             </el-button>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="loadTasks" />
           </template>
         </AppFilterBar>
       </template>
@@ -650,7 +651,7 @@ function handleMore(command: string) {
                 <span v-if="task.overdue" class="text-danger">已逾期</span>
               </div>
             </div>
-            <el-empty v-if="!loading && !tasks.length" description="暂无评估任务" :image-size="60" />
+            <AppEmptyState v-if="!loading && !tasks.length" description="暂无评估任务" />
           </template>
           <template #footer>
             <AppPagination
@@ -752,7 +753,11 @@ function handleMore(command: string) {
               </div>
               <div class="radar-panel">
                 <ChartPanel v-if="hasRadarData" :option="radarOption" height="196px" />
-                <div v-else class="app-inline-empty">暂未评分，完成任意维度评分后将自动生成能力画像雷达图</div>
+                <AppEmptyState
+                  v-else
+                  compact
+                  description="暂未评分，完成任意维度评分后将自动生成能力画像雷达图"
+                />
               </div>
             </div>
 
@@ -815,7 +820,7 @@ function handleMore(command: string) {
               </div>
             </div>
           </div>
-          <el-empty v-else description="请选择评估任务" />
+          <AppEmptyState v-else description="请选择评估任务" />
         </EvaluationWorkspace>
       </div>
     </AppWorkspaceCard>

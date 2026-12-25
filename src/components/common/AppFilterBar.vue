@@ -10,6 +10,8 @@ withDefaults(
     searchText?: string
     resetText?: string
     showReset?: boolean
+    /** 查询/重置按钮组靠右对齐；筛选栏换行时按钮组仍作为整体保持在右侧，不拆散 */
+    actionsEnd?: boolean
   }>(),
   {
     compact: false,
@@ -18,6 +20,7 @@ withDefaults(
     searchText: '查询',
     resetText: '重置',
     showReset: true,
+    actionsEnd: false,
   },
 )
 
@@ -28,7 +31,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="app-filter-bar" :class="{ 'is-compact': compact }">
+  <div class="app-filter-bar" :class="{ 'is-compact': compact, 'is-actions-end': actionsEnd }">
     <slot />
     <div v-if="$slots.actions || showActions" class="app-filter-bar__actions">
       <slot name="actions">
@@ -44,6 +47,7 @@ const emit = defineEmits<{
 <style scoped>
 .app-filter-bar {
   display: flex;
+  width: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
@@ -71,11 +75,16 @@ const emit = defineEmits<{
 
 .app-filter-bar__actions {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
 }
 
 .app-filter-bar.is-compact {
   gap: 6px;
+}
+
+.app-filter-bar.is-actions-end .app-filter-bar__actions {
+  margin-left: auto;
 }
 </style>

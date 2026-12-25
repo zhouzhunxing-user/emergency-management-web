@@ -897,7 +897,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .map-canvas.is-light .map-canvas__viewport {
   background:
-    radial-gradient(120% 90% at 50% 38%, #f6f9fd 0%, #e9eef5 72%, #e2e8f1 100%);
+    radial-gradient(120% 90% at 50% 38%, var(--thead) 0%, #e9eef5 72%, #e2e8f1 100%);
 }
 
 .map-canvas.is-dark .map-canvas__viewport {
@@ -926,7 +926,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   flex-direction: column;
   gap: 2px;
   padding: 4px;
-  border: 1px solid var(--line-2, #e5ebf3);
+  border: 1px solid var(--line-2, var(--line-2));
   border-radius: 10px;
   background: rgb(255 255 255 / 92%);
   box-shadow: 0 10px 28px -16px rgb(15 23 42 / 38%);
@@ -941,7 +941,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--ink-3, #5c687a);
+  color: var(--ink-3, var(--ink-3));
   font-size: 15px;
   cursor: pointer;
   transition:
@@ -950,14 +950,14 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 }
 
 .map-canvas__controls button:hover {
-  background: var(--primary-soft, #eef5ff);
-  color: var(--primary, #1668e3);
+  background: var(--primary-soft, var(--primary-soft));
+  color: var(--primary, var(--primary));
 }
 
 .map-canvas__sep {
   height: 1px;
   margin: 2px 4px;
-  background: var(--line-2, #e5ebf3);
+  background: var(--line-2, var(--line-2));
 }
 
 .map-canvas.is-dark .map-canvas__controls {
@@ -984,7 +984,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   inset: 0;
   display: grid;
   place-items: center;
-  color: var(--ink-4, #8c96a6);
+  color: var(--ink-4, var(--ink-4));
   font-size: 13px;
   letter-spacing: 1px;
   pointer-events: none;
@@ -1078,7 +1078,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 }
 
 .atlas-city-label.is-active span {
-  color: #1668e3;
+  color: var(--primary);
   font-weight: 600;
 }
 
@@ -1285,7 +1285,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   height: 7px;
   margin-right: 5px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--ink-muted);
   vertical-align: 1px;
 }
 
@@ -1303,11 +1303,11 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .leaflet-tooltip.bm-tip {
   padding: 9px 12px;
-  border: 1px solid var(--line-2, #e5ebf3);
+  border: 1px solid var(--line-2, var(--line-2));
   border-radius: 10px;
   background: rgb(255 255 255 / 96%);
   box-shadow: 0 14px 34px -16px rgb(15 23 42 / 45%);
-  color: var(--ink-2, #333b48);
+  color: var(--ink-2, var(--ink-2));
   backdrop-filter: blur(6px);
 }
 
@@ -1326,7 +1326,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 }
 
 .bm-tip__title {
-  color: var(--ink, #1d2129);
+  color: var(--ink, var(--ink));
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.35;
@@ -1334,7 +1334,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .bm-tip__sub {
   margin-top: 3px;
-  color: var(--ink-3, #5c687a);
+  color: var(--ink-3, var(--ink-3));
   font-size: 11.5px;
   line-height: 1.45;
 }
@@ -1349,7 +1349,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .bm-tip__meta {
   margin-top: 5px;
-  color: var(--primary, #1668e3);
+  color: var(--primary, var(--primary));
   font-size: 11px;
   line-height: 1.4;
 }

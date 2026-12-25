@@ -13,6 +13,8 @@ import {
 } from '@/api/approval'
 import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 interface EditableNode {
   nodeName: string
@@ -254,9 +256,10 @@ onMounted(() => {
       <el-table-column prop="flowName" label="审批流程" width="168" show-overflow-tooltip />
       <el-table-column label="模式" width="108">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.enabled === 1 ? 'primary' : 'info'" effect="light">
-            {{ row.enabled === 1 ? '启用审批' : '免审直通' }}
-          </el-tag>
+          <AppStatusTag
+            :status="row.enabled === 1 ? '启用审批' : '免审直通'"
+            :type="row.enabled === 1 ? 'primary' : 'info'"
+          />
         </template>
       </el-table-column>
       <el-table-column label="审批链路" min-width="260">
@@ -279,12 +282,13 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="来源" width="104" align="center">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.customized ? 'success' : 'info'" effect="light">
-            {{ row.customized ? '本机构自定义' : '平台默认' }}
-          </el-tag>
+          <AppStatusTag
+            :status="row.customized ? '本机构自定义' : '平台默认'"
+            :type="row.customized ? 'success' : 'info'"
+          />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right" align="right">
+      <el-table-column label="操作" width="160" fixed="right" align="center">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Edit" :disabled="!canEdit" @click="openEdit(row)">
             配置流程
@@ -301,6 +305,9 @@ onMounted(() => {
           </el-button>
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState compact description="暂无审批流程" />
+      </template>
     </el-table>
 
     <el-drawer
@@ -311,7 +318,7 @@ onMounted(() => {
     >
       <div class="flow-drawer-body">
         <div v-if="form.remark" class="flow-tip-banner">
-          <el-icon class="flow-tip-icon"><InfoFilled /></el-icon>
+          <el-icon class="flow-tip-icon" aria-hidden="true"><InfoFilled /></el-icon>
           <span>{{ form.remark }}</span>
         </div>
 
@@ -398,6 +405,7 @@ onMounted(() => {
                   size="small"
                   :icon="ArrowUp"
                   title="上移"
+                  aria-label="上移"
                   :disabled="idx === 0"
                   @click="moveNode(idx, -1)"
                 />
@@ -406,6 +414,7 @@ onMounted(() => {
                   size="small"
                   :icon="ArrowDown"
                   title="下移"
+                  aria-label="下移"
                   :disabled="idx === form.nodes.length - 1"
                   @click="moveNode(idx, 1)"
                 />
@@ -415,6 +424,7 @@ onMounted(() => {
                   type="danger"
                   :icon="Delete"
                   title="删除步骤"
+                  aria-label="删除步骤"
                   @click="removeNode(idx)"
                 />
               </div>
@@ -591,7 +601,7 @@ onMounted(() => {
   height: 22px;
   border-radius: 50%;
   background: var(--primary);
-  color: #fff;
+  color: var(--panel);
   font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;

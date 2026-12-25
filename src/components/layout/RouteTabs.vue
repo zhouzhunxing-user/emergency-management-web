@@ -96,7 +96,13 @@ function handleCommand(command: string, tab: RouteTab) {
         >
           <span class="route-tab__dot" />
           <span class="route-tab__label">{{ tab.title }}</span>
-          <el-icon v-if="!tab.affix" class="route-tab__close" @click.stop="close(tab)">
+          <el-icon
+            v-if="!tab.affix"
+            class="route-tab__close"
+            role="button"
+            aria-label="关闭标签"
+            @click.stop="close(tab)"
+          >
             <Close />
           </el-icon>
         </button>
@@ -126,7 +132,7 @@ function handleCommand(command: string, tab: RouteTab) {
         @command="(command: string) => handleCommand(command, currentTab)"
       >
         <button type="button" class="route-tabs__more" title="标签操作" aria-label="标签操作">
-          <el-icon><ArrowDown /></el-icon>
+          <el-icon aria-hidden="true"><ArrowDown /></el-icon>
         </button>
         <template #dropdown>
           <el-dropdown-menu>
@@ -163,7 +169,7 @@ function handleCommand(command: string, tab: RouteTab) {
   gap: 6px;
   padding: 0 8px 0 10px;
   border-bottom: 1px solid var(--line-2);
-  background: #f8fafd;
+  background: var(--surface-muted);
   transition: left 0.2s ease;
 }
 
@@ -209,7 +215,7 @@ function handleCommand(command: string, tab: RouteTab) {
 }
 
 .route-tab:hover {
-  background: #eef4fc;
+  background: var(--primary-soft);
   color: var(--ink);
 }
 
@@ -225,7 +231,7 @@ function handleCommand(command: string, tab: RouteTab) {
   height: 5px;
   flex: none;
   border-radius: 50%;
-  background: #c0cad8;
+  background: var(--ink-5);
   transition: background-color 0.15s ease;
 }
 

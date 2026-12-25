@@ -2,7 +2,9 @@
 /* global HTMLInputElement, Event, Blob */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download, PhoneFilled, Plus, Search, Upload } from '@element-plus/icons-vue'
+import { Download, PhoneFilled, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import {
   directory,
@@ -287,6 +289,11 @@ function refreshPersonal(adjustPage: boolean) {
   void loadBirthdays()
 }
 
+function refreshList() {
+  if (personal.value) refreshPersonal(false)
+  else void load()
+}
+
 async function previewImport(event: Event) {
   const field = event.target as HTMLInputElement
   const file = field.files?.[0]
@@ -386,9 +393,6 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
         <el-button v-if="canEdit" :icon="Upload" :disabled="busy" @click="upload?.click()"
           >导入 CSV</el-button
         >
-        <el-button v-if="canExport" :icon="Download" :loading="downloading" @click="exportContacts"
-          >导出查询结果</el-button
-        >
         <input ref="upload" type="file" accept=".csv,text/csv" hidden @change="previewImport" />
       </div>
       <div v-else-if="canMonitor" class="directory-actions">
@@ -415,9 +419,13 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
         .join('、')}`"
     />
 
-    <div class="directory-filters">
+    <AppFilterBar
+      :loading="loading"
+      actions-end
+    >
       <el-input
         v-model="filter.keyword"
+        class="app-filter-keyword"
         clearable
         maxlength="100"
         :placeholder="personal ? '姓名 / 电话' : '姓名 / 电话 / 外部工号'"
@@ -432,7 +440,6 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
         clearable
         placeholder="按部门筛选"
         aria-label="部门名称"
-        style="width: 200px"
         @change="search"
       >
         <el-option
@@ -462,12 +469,26 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
           :value="filter.category"
         />
       </el-select>
-      <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-      <el-button @click="resetDirectory">重置</el-button>
-      <el-button v-if="personal && canEdit" link type="primary" @click="downloadTemplate"
-        >下载导入模板</el-button
-      >
-    </div>
+      <template #actions>
+        <el-button
+          v-if="personal && canExport"
+          :icon="Download"
+          :loading="downloading"
+          @click="exportContacts"
+          >导出查询结果</el-button
+        >
+        <el-button
+          v-if="personal && canEdit"
+          link
+          type="primary"
+          @click="downloadTemplate"
+          >下载导入模板</el-button
+        >
+        <el-button type="primary" :icon="Search" :loading="loading" @click="search">查询</el-button>
+        <el-button @click="resetDirectory">重置</el-button>
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="refreshList" />
+      </template>
+    </AppFilterBar>
 
     <el-alert
       v-if="loadFailed"
@@ -481,7 +502,6 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
       v-loading="loading"
       :data="employees"
       row-key="userId"
-      :empty-text="loadFailed ? '未加载' : '未找到符合条件的人员'"
       @selection-change="onSelectionChange"
     >
       <el-table-column
@@ -508,7 +528,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
           ><span v-else>{{ row.phone || '—' }}</span></template
         ></el-table-column
       >
-      <el-table-column v-if="canCall || canEdit" label="操作" width="168" align="right"><template #default="{ row }">
+      <el-table-column v-if="canCall || canEdit" label="操作" width="168" fixed="right" align="center"><template #default="{ row }">
           <el-button
             v-if="canCall && row.phone"
             type="primary"
@@ -527,13 +547,18 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
           >
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState
+          compact
+          :description="loadFailed ? '未加载' : '未找到符合条件的人员'"
+        />
+      </template>
     </el-table>
     <el-table
       v-else
       v-loading="loading"
       :data="contacts"
       row-key="contactId"
-      :empty-text="loadFailed ? '未加载' : '没有符合条件的个人联系人，可新增或从企业通讯录保存。'"
     >
       <el-table-column prop="displayName" label="姓名" min-width="120" />
       <el-table-column label="联系电话" min-width="155"
@@ -548,7 +573,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
       <el-table-column label="备注" min-width="210" show-overflow-tooltip
         ><template #default="{ row }">{{ row.remark || '—' }}</template></el-table-column
       >
-      <el-table-column v-if="canEdit || canCall" label="操作" width="190" align="right"><template #default="{ row }">
+      <el-table-column v-if="canEdit || canCall" label="操作" width="190" fixed="right" align="center"><template #default="{ row }">
           <el-button
             v-if="canCall && row.phone"
             type="primary"
@@ -566,6 +591,14 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
           </template>
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState
+          compact
+          :description="
+            loadFailed ? '未加载' : '没有符合条件的个人联系人，可新增或从企业通讯录保存。'
+          "
+        />
+      </template>
     </el-table>
     <div class="directory-footer">
       <AppPagination
@@ -676,8 +709,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
 }
 .directory-heading,
 .directory-footer,
-.directory-actions,
-.directory-filters {
+.directory-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -693,11 +725,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
-.directory-filters :is(.el-input, .el-select) {
-  width: min(200px, 100%);
-}
-.directory-actions .el-button + .el-button,
-.directory-filters .el-button + .el-button {
+.directory-actions .el-button + .el-button {
   margin-left: 0;
 }
 .directory-phone {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import { getDutyVoiceStats } from '@/api/duty'
 import { useAuthStore } from '@/stores/auth'
 import type { DutyVoiceDrilldown, DutyVoiceGranularity, DutyVoiceStatsRow } from '@/types/duty'
@@ -128,7 +130,11 @@ function periodLabel(period: string) {
       {{ auth.includeChildren ? '当前机构及下级' : '当前机构' }} ·
       北京时间。统计已入库的语音记录（含历史登记与手工补录）。
     </p>
-    <div class="voice-filters">
+    <AppFilterBar
+      class="voice-filters"
+      actions-end
+      :loading="loading"
+    >
       <el-date-picker
         v-model="range"
         type="daterange"
@@ -139,33 +145,36 @@ function periodLabel(period: string) {
         aria-label="统计日期范围"
         :clearable="false"
       />
-      <el-select v-model="granularity" aria-label="统计粒度" style="width: 105px">
+      <el-select v-model="granularity" aria-label="统计粒度">
         <el-option label="按日" value="DAY" />
         <el-option label="按月" value="MONTH" />
         <el-option label="按年" value="YEAR" />
       </el-select>
       <el-input
         v-model="number"
+        class="app-filter-keyword"
         aria-label="精确来电号码"
         maxlength="50"
         clearable
         placeholder="精确来电号码"
-        style="width: 165px"
         @keyup.enter="search"
       />
       <el-checkbox v-model="byNumber">按号码展开</el-checkbox>
-      <el-button type="primary" :icon="Search" :loading="loading" @click="search"
-        >查询统计</el-button
-      >
-    </div>
+      <template #actions>
+        <el-button type="primary" :icon="Search" :loading="loading" @click="search">查询统计</el-button>
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load" />
+      </template>
+    </AppFilterBar>
     <p class="voice-description">
       仅按年汇总最多查询 5 年；按日、月或展开号码最多查询 1 年。没有记录的时段不列出。
     </p>
-    <el-table
-      v-loading="loading"
-      :data="rows"
-      :empty-text="failed ? '查询失败，请检查范围后重试' : '所选范围无语音记录'"
-    >
+    <el-table v-loading="loading" :data="rows">
+      <template #empty>
+        <AppEmptyState
+          compact
+          :description="failed ? '查询失败，请检查范围后重试' : '所选范围无语音记录'"
+        />
+      </template>
       <el-table-column label="时段" min-width="100"
         ><template #default="{ row }">{{ periodLabel(row.periodStart) }}</template></el-table-column
       >
@@ -184,7 +193,7 @@ function periodLabel(period: string) {
       <el-table-column prop="ignoredCount" label="已忽略" min-width="66" align="right" />
       <el-table-column prop="manualCount" label="手工补录" min-width="82" align="right" />
       <el-table-column prop="demoCount" label="系统登记" min-width="82" align="right" />
-      <el-table-column label="操作" width="90" align="right">
+      <el-table-column label="操作" width="90" align="center" fixed="right">
         <template #default="{ row }"
           ><el-button link type="primary" @click="showDetails(row)">查看明细</el-button></template
         >
@@ -198,7 +207,7 @@ function periodLabel(period: string) {
         @change="load"
       >
         <span aria-live="polite">{{
-          loading ? '查询中…' : failed ? '统计未更新' : `共 ${total} 个统计分组`
+          loading ? '查询中…' : failed ? '统计未更新' : ''
         }}</span>
       </AppPagination>
     </div>
@@ -208,20 +217,12 @@ function periodLabel(period: string) {
 <style scoped>
 .voice-description {
   margin: 0 0 12px;
-  color: #566570;
+  color: var(--ink-3);
   font-size: 13px;
   line-height: 1.6;
 }
 .voice-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
   margin-bottom: 12px;
-}
-.voice-filters :deep(.el-date-editor) {
-  flex: 0 1 275px;
-  max-width: 100%;
 }
 .voice-footer {
   display: flex;
@@ -230,7 +231,7 @@ function periodLabel(period: string) {
   justify-content: space-between;
   gap: 10px;
   margin-top: 12px;
-  color: #566570;
+  color: var(--ink-3);
   font-size: 13px;
 }
 </style>

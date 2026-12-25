@@ -21,6 +21,7 @@ import {
   forceDisconnectReady,
   formatCallTimer,
 } from './voiceUi'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const props = defineProps<{
   calls: VoiceCall[]
@@ -357,9 +358,11 @@ function roomElapsed() {
               </el-button>
             </div>
           </div>
-          <div v-if="!roomLoading && !(roomDetail?.participants ?? []).length" class="room-empty">
-            暂无参会人明细
-          </div>
+          <AppEmptyState
+            v-if="!roomLoading && !(roomDetail?.participants ?? []).length"
+            class="room-empty"
+            description="暂无参会人明细"
+          />
         </div>
       </div>
       <template #footer>
@@ -430,7 +433,7 @@ function roomElapsed() {
 }
 
 .call-card.ringing {
-  background: #fffbeb;
+  background: var(--warning-bg);
 }
 
 .card-main {
@@ -468,7 +471,7 @@ function roomElapsed() {
   width: 2.5px;
   height: 40%;
   border-radius: 2px;
-  background: #34d399;
+  background: var(--success);
   animation: wave-bounce 0.9s ease-in-out infinite;
 }
 
@@ -497,7 +500,7 @@ function roomElapsed() {
 .timer {
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
   color: var(--brand);
   font-family: var(--num-font);
   font-variant-numeric: tabular-nums;
@@ -601,7 +604,7 @@ function roomElapsed() {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 
 .person-card.muted {
@@ -615,7 +618,7 @@ function roomElapsed() {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
   color: var(--brand);
   font-size: 13px;
   font-weight: 600;
@@ -653,9 +656,5 @@ function roomElapsed() {
 
 .room-empty {
   grid-column: 1 / -1;
-  padding: 36px 0;
-  color: var(--ink-4);
-  font-size: 12.5px;
-  text-align: center;
 }
 </style>

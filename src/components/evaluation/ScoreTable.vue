@@ -504,7 +504,7 @@ function openEvidence(indicator: EvalIndicatorNode) {
   gap: 10px;
   padding: 5px 12px;
   border-bottom: 1px solid var(--line-2);
-  background: #f6f9fd;
+  background: var(--thead);
 }
 
 .score-card__title {
@@ -567,7 +567,7 @@ function openEvidence(indicator: EvalIndicatorNode) {
 }
 
 .score-row.is-na {
-  background: #fafbfd;
+  background: var(--surface-subtle);
 }
 
 .score-row__main {

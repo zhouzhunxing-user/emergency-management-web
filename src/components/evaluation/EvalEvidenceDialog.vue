@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { Download, Upload } from '@element-plus/icons-vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import {
   deleteCommonAttachment,
   downloadCommonAttachment,
@@ -112,14 +113,17 @@ function sizeText(size: number) {
         <el-button :icon="Upload" size="small" :loading="uploading">上传材料</el-button>
       </el-upload>
     </div>
-    <el-table v-loading="loading" :data="rows" size="small" empty-text="暂无佐证材料">
+    <el-table v-loading="loading" :data="rows" size="small">
+      <template #empty>
+        <AppEmptyState compact description="暂无佐证材料" />
+      </template>
       <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
       <el-table-column label="大小" width="90">
         <template #default="{ row }">{{ sizeText(row.fileSize) }}</template>
       </el-table-column>
       <el-table-column prop="uploadUserName" label="上传人" width="90" />
       <el-table-column prop="createTime" label="上传时间" width="160" />
-      <el-table-column label="操作" width="130" align="right">
+      <el-table-column label="操作" width="130" align="center" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
           <el-button v-if="editable" link type="danger" @click="remove(row)">删除</el-button>

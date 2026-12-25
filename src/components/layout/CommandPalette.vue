@@ -112,12 +112,13 @@ defineExpose({ open, close, toggle })
       <div v-if="visible" class="cmdk-mask" @click.self="close">
         <div class="cmdk" role="dialog" aria-modal="true" aria-label="菜单搜索">
           <div class="cmdk__head">
-            <el-icon :size="16"><Search /></el-icon>
+            <el-icon :size="16" aria-hidden="true"><Search /></el-icon>
             <input
               ref="inputRef"
               v-model="keyword"
               class="cmdk__input"
               placeholder="搜索菜单、页面…"
+              aria-label="搜索菜单或页面"
               autocomplete="off"
             />
             <kbd>ESC</kbd>
@@ -130,6 +131,7 @@ defineExpose({ open, close, toggle })
               class="cmdk__item"
               :class="{ 'is-active': index === activeIndex }"
               :data-index="index"
+              :aria-label="`打开 ${item.title}`"
               @mouseenter="activeIndex = index"
               @click="choose(item)"
             >
@@ -170,7 +172,7 @@ defineExpose({ open, close, toggle })
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 70%);
   border-radius: 14px;
-  background: #fff;
+  background: var(--panel);
   box-shadow: 0 30px 80px -20px rgb(15 23 42 / 50%);
 }
 
@@ -194,7 +196,7 @@ defineExpose({ open, close, toggle })
 }
 
 .cmdk__input::placeholder {
-  color: #a3aebe;
+  color: var(--ink-muted);
 }
 
 kbd {
@@ -206,7 +208,7 @@ kbd {
   padding: 0 5px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: #f6f9fd;
+  background: var(--thead);
   color: var(--ink-4);
   font-family: var(--num-font);
   font-size: 10.5px;
@@ -281,7 +283,7 @@ kbd {
   gap: 16px;
   padding: 9px 16px;
   border-top: 1px solid var(--line-2);
-  background: #fafbfd;
+  background: var(--surface-subtle);
   color: var(--ink-4);
   font-size: 11px;
 }

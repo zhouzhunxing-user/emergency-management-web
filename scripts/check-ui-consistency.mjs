@@ -209,8 +209,8 @@ function addCheck(name, violations) {
       if (!labelMatch) continue
       const label = labelMatch[1].trim()
       const ln = lineOf(text, m.index ?? 0)
-      if (label === '操作' && !/align\s*=\s*["']right["']/.test(attrs)) {
-        violations.push(`${rel(file)}:${ln} 「操作」列缺少 align="right"`)
+      if (label === '操作' && !/align\s*=\s*["']center["']/.test(attrs)) {
+        violations.push(`${rel(file)}:${ln} 「操作」列缺少 align="center"`)
       }
       if (centerLabels.has(label) && !/align\s*=\s*["']center["']/.test(attrs)) {
         violations.push(`${rel(file)}:${ln} 「${label}」列缺少 align="center"`)
@@ -317,6 +317,103 @@ function addCheck(name, violations) {
     }
   }
   addCheck('Rule 11: 禁止页面私自覆盖全局按钮高度或内边距', violations)
+}
+
+/* Rule 12: v-permission 禁止挂在非元素根节点的 Element Plus 组件上（指令不会生效并刷屏告警） */
+{
+  const violations = []
+  // 这些组件根节点不是单个 DOM 元素，自定义指令无法按预期工作，必须改用 v-if="hasPermission('...')"
+  const fragmentRootTags = new Set([
+    'el-dropdown-item',
+    'el-option',
+    'el-tab-pane',
+    'el-menu-item',
+    'el-radio',
+    'el-checkbox',
+    'el-radio-button',
+    'el-checkbox-button',
+    'el-tree-node',
+  ])
+  for (const file of walk(SRC, ['.vue'])) {
+    if (isPreview(file)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    const tplMatch = text.match(/<template>([\s\S]*)<\/template>/)
+    if (!tplMatch) continue
+    for (const m of tplMatch[1].matchAll(/<([a-z][\w-]*)\b[^>]*?\bv-permission\b/g)) {
+      const tag = m[1]
+      if (!fragmentRootTags.has(tag)) continue
+      violations.push(
+        `${rel(file)}:${lineOf(text, (tplMatch.index ?? 0) + (m.index ?? 0))} v-permission 禁止直接挂在 <${tag}> 上，请改用 v-if="authStore.hasPermission('...')"`,
+      )
+    }
+  }
+  addCheck('Rule 12: v-permission 仅允许挂在原生元素或元素根组件上', violations)
+}
+
+/* Rule 13: 禁止新增硬编码色值（基线棘轮：只减不增；`--write-baseline` 重写基线） */
+{
+  const baselinePath = path.join(ROOT, 'scripts', 'ui-hex-baseline.json')
+  const writeBaseline = process.argv.includes('--write-baseline')
+  const hexRe = /#[0-9a-fA-F]{3,8}\b/g
+  const current = {}
+  const files = [...walk(VIEWS_DIR, ['.vue']), ...walk(path.join(SRC, 'components'), ['.vue'])]
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8')
+    const chunks = []
+    const styleMatch = text.match(/<style[^>]*>([\s\S]*?)<\/style>/)
+    if (styleMatch) chunks.push(styleMatch[1])
+    const tplMatch = text.match(/<template>([\s\S]*)<\/template>/)
+    if (tplMatch) {
+      for (const m of tplMatch[1].matchAll(/(?<![:\w-])style\s*=\s*"([^"]*)"/g)) chunks.push(m[1])
+    }
+    const counts = {}
+    for (const chunk of chunks) {
+      for (const m of chunk.matchAll(hexRe)) {
+        const hex = m[0].toLowerCase()
+        counts[hex] = (counts[hex] || 0) + 1
+      }
+    }
+    if (Object.keys(counts).length) current[rel(file)] = counts
+  }
+  if (writeBaseline) {
+    const total = Object.values(current).reduce(
+      (sum, counts) => sum + Object.values(counts).reduce((a, b) => a + b, 0),
+      0,
+    )
+    fs.writeFileSync(
+      baselinePath,
+      `${JSON.stringify(
+        {
+          note: '硬编码色值基线：只减不增。新增颜色请先在 src/styles/tokens.css 定义令牌；确需下调基线时运行 node scripts/check-ui-consistency.mjs --write-baseline',
+          files: current,
+        },
+        null,
+        2,
+      )}\n`,
+    )
+    console.log(`已写入 ${rel(baselinePath)}：${Object.keys(current).length} 个文件 / ${total} 处硬编码色值`)
+    process.exit(0)
+  }
+  const violations = []
+  let baseline = { files: {} }
+  if (fs.existsSync(baselinePath)) {
+    baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+  } else {
+    violations.push('缺少 scripts/ui-hex-baseline.json，请先运行 node scripts/check-ui-consistency.mjs --write-baseline')
+  }
+  const allowedFiles = baseline.files || {}
+  for (const [file, counts] of Object.entries(current)) {
+    const allowed = allowedFiles[file] || {}
+    for (const [hex, count] of Object.entries(counts)) {
+      const limit = allowed[hex] || 0
+      if (count > limit) {
+        violations.push(
+          `${file} 新增硬编码色值 "${hex}" ${count - limit} 处（基线 ${limit}），请改用 src/styles/tokens.css 变量`,
+        )
+      }
+    }
+  }
+  addCheck('Rule 13: 禁止新增硬编码色值（基线只减不增）', violations)
 }
 
 let failed = 0

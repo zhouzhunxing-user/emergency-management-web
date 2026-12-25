@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { Edit, Plus, Refresh, SwitchButton } from '@element-plus/icons-vue'
+import { Edit, Plus, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   addDept,
@@ -13,6 +13,9 @@ import {
   getUsers,
 } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
@@ -23,7 +26,6 @@ import {
   flattenTree,
   formatSystemDateTime,
   statusLabel,
-  statusTagType,
   type SystemTreeNode,
 } from '@/utils/system'
 
@@ -331,18 +333,11 @@ async function handleDelete(dept: Dept) {
   <section class="system-page app-page--fixed">
     <SystemPageHeader title="部门管理">
       <template #default>
-        <el-button
-          :icon="Refresh"
-          :loading="loading || usersLoading"
-          circle
-          title="刷新"
-          @click="refreshAll"
-        />
         <el-select
           v-model="selectedOrgId"
           filterable
           clearable
-          placeholder="请选择机构"
+          placeholder="选择机构"
           class="org-filter"
           :loading="referenceLoading"
         >
@@ -446,30 +441,30 @@ async function handleDelete(dept: Dept) {
             }}</el-descriptions-item>
             <el-descriptions-item label="排序">{{ selectedDept.sortOrder }}</el-descriptions-item>
             <el-descriptions-item label="状态"
-              ><el-tag :type="statusTagType(selectedDept.status)" effect="plain">{{
-                statusLabel(selectedDept.status)
-              }}</el-tag></el-descriptions-item
+              ><AppStatusTag :status="statusLabel(selectedDept.status)"
+            /></el-descriptions-item
             >
             <el-descriptions-item label="更新时间">{{
               formatSystemDateTime(selectedDept.updateTime)
             }}</el-descriptions-item>
           </el-descriptions>
         </section>
-        <el-empty v-else-if="!loading" description="请选择部门查看人员" :image-size="90" />
+        <AppEmptyState v-else-if="!loading" description="请选择部门查看人员" />
 
         <AppWorkspaceCard :padded="false">
           <template #toolbar>
-            <div class="toolbar-title">
-              <h2>部门人员</h2>
-              <span class="panel-caption">共 {{ departmentUsers.length }} 人</span>
-            </div>
-            <el-button
-              class="toolbar-refresh"
-              :icon="Refresh"
-              :loading="usersLoading"
-              @click="loadUsers"
-              >刷新人员</el-button
+            <AppTableToolbar
+              class="dept-table-toolbar"
+              :loading="loading || usersLoading"
+              @refresh="refreshAll"
             >
+              <template #left>
+                <div class="toolbar-title">
+                  <h2>部门人员</h2>
+                  <span class="panel-caption">共 {{ departmentUsers.length }} 人</span>
+                </div>
+              </template>
+            </AppTableToolbar>
           </template>
           <div v-if="userLoadError" class="table-error">
             <el-alert
@@ -484,7 +479,6 @@ async function handleDelete(dept: Dept) {
             :data="departmentUsers"
             row-key="userId"
             height="100%"
-            empty-text="当前部门暂无人员"
           >
             <el-table-column prop="nickName" label="姓名" min-width="120" show-overflow-tooltip />
             <el-table-column prop="username" label="账号" min-width="130" show-overflow-tooltip />
@@ -497,11 +491,12 @@ async function handleDelete(dept: Dept) {
               }}</template></el-table-column
             >
             <el-table-column label="状态" width="95" align="center"><template #default="{ row }"
-                ><el-tag :type="statusTagType(row.status)" effect="light">{{
-                  statusLabel(row.status)
-                }}</el-tag></template
+                ><AppStatusTag :status="statusLabel(row.status)" /></template
               ></el-table-column
             >
+            <template #empty>
+              <AppEmptyState compact description="当前部门暂无人员" />
+            </template>
           </el-table>
         </AppWorkspaceCard>
       </div>
@@ -671,6 +666,11 @@ h2 {
 
 .toolbar-refresh {
   margin-left: auto;
+}
+
+.dept-table-toolbar {
+  flex: 1;
+  margin-bottom: 0;
 }
 
 .panel-caption {

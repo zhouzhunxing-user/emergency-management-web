@@ -7,6 +7,9 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { formatDateTime } from '@/utils/format'
 import { ArrowDown, Download, Plus, Refresh, Search, Upload, User } from '@element-plus/icons-vue'
 import {
@@ -427,9 +430,16 @@ function canDeleteTask(task: DutyAssuranceTask) {
 /** 行内「更多」菜单是否还有可执行项 */
 function hasRowMoreActions(task: DutyAssuranceTask) {
   if (['COMPLETED', 'CANCELLED'].includes(task.status)) return false
-  if (task.status === 'ASSIGNED') return canEdit(task) || canCancel(task) || canDeleteTask(task)
+  if (task.status === 'ASSIGNED') {
+    return canEdit(task) || canReassign(task) || canCancel(task) || canDeleteTask(task)
+  }
   if (['IN_PROGRESS', 'RETURNED'].includes(task.status)) {
-    return canReassign(task) || (task.status === 'RETURNED' && canEdit(task)) || canCancel(task)
+    return (
+      canReassign(task) ||
+      (task.status === 'RETURNED' && canEdit(task)) ||
+      canCancel(task) ||
+      (canSubmitResolve(task) && canUpdateProgress(task))
+    )
   }
   if (task.status === 'PENDING_ACCEPT') return canCancel(task)
   return false
@@ -438,6 +448,7 @@ function hasRowMoreActions(task: DutyAssuranceTask) {
 function handleMoreCommand(command: string, task: DutyAssuranceTask) {
   if (command === 'assign') openAssign(task)
   else if (command === 'edit') openEdit(task)
+  else if (command === 'resolve') openAction('RESOLVE', task)
   else if (command === 'cancel') void cancelTask(task)
   else if (command === 'delete') void deleteTask(task)
 }
@@ -715,11 +726,6 @@ function canUploadAttachment(task: DutyAssuranceTask) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-        <el-button v-if="canAssign" :icon="User" :disabled="!selectedRows.length" @click="openAssign()"
-          >批量分配{{ selectedRows.length ? `（${selectedRows.length}）` : '' }}</el-button
-        >
-        <el-button v-if="canExport" :icon="Download" @click="exportRows">导出</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="resetCreate">新建保障任务</el-button>
       </template>
     </AppPageHeader>
@@ -728,37 +734,47 @@ function canUploadAttachment(task: DutyAssuranceTask) {
     <div class="app-page__body">
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
-        <div class="toolbar">
-        <el-input
-          v-model="keywordInput"
-          clearable
-          maxlength="100"
-          placeholder="搜索任务编号、标题或内容"
-          :prefix-icon="Search"
-          class="keyword"
-          @keyup.enter="search"
-        />
-        <el-select v-model="query.status" clearable placeholder="全部状态" class="status" @change="onStatusChange">
-          <el-option v-for="(label, value) in statusLabels" :key="value" :label="label" :value="value" />
-        </el-select>
-        <el-checkbox v-model="query.mine" @change="onMineChange">只看我承办</el-checkbox>
-        <el-checkbox v-model="query.todo" @change="onTodoChange">只看待我办理</el-checkbox>
-        <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-        <el-button @click="resetFilters">重置</el-button>
-        </div>
+        <AppFilterBar actions-end :loading="loading">
+          <el-input
+            v-model="keywordInput"
+            class="app-filter-keyword"
+            clearable
+            maxlength="100"
+            placeholder="搜索任务编号、标题或内容"
+            :prefix-icon="Search"
+            @keyup.enter="search"
+          />
+          <el-select v-model="query.status" clearable placeholder="任务状态" @change="onStatusChange">
+            <el-option v-for="(label, value) in statusLabels" :key="value" :label="label" :value="value" />
+          </el-select>
+          <el-checkbox v-model="query.mine" @change="onMineChange">只看我承办</el-checkbox>
+          <el-checkbox v-model="query.todo" @change="onTodoChange">只看待我办理</el-checkbox>
+          <template #actions>
+            <el-button v-if="canAssign" :icon="User" :disabled="!selectedRows.length" @click="openAssign()"
+              >批量分配{{ selectedRows.length ? `（${selectedRows.length}）` : '' }}</el-button
+            >
+            <el-button v-if="canExport" :icon="Download" @click="exportRows">导出</el-button>
+            <el-button type="primary" :icon="Search" :loading="loading" @click="search">查询</el-button>
+            <el-button @click="resetFilters">重置</el-button>
+            <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load" />
+          </template>
+        </AppFilterBar>
       </template>
 
+      <div class="table-body">
       <el-table
         ref="tableRef"
         v-loading="loading"
         :data="rows"
         row-key="taskId"
         height="100%"
-        empty-text="暂无保障任务"
         @selection-change="handleSelection"
       >
-        <el-table-column v-if="canAssign" type="selection" width="44" :selectable="canReassign" />
-        <el-table-column label="任务" min-width="240">
+        <template #empty>
+          <AppEmptyState compact description="暂无保障任务" />
+        </template>
+        <el-table-column v-if="canAssign" type="selection" width="42" :selectable="canReassign" />
+        <el-table-column label="任务" min-width="210" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="task-title">
               <strong>{{ row.title }}</strong>
@@ -767,29 +783,32 @@ function canUploadAttachment(task: DutyAssuranceTask) {
             <div class="subtext">{{ row.taskNo }} · {{ row.ownerName || '未分配' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="优先级" width="90">
+        <el-table-column label="优先级" width="76" align="center">
           <template #default="{ row }">
             <el-tag :type="priorityTypes[row.priority as DutyAssurancePriority]" effect="light" size="small">
               {{ priorityLabels[row.priority as DutyAssurancePriority] }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="截止时间" width="165">
+        <el-table-column label="截止时间" width="150">
           <template #default="{ row }">
             <span :class="{ overdue: overdue(row) }">{{ formatTime(row.dueAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="进度" width="150">
+        <el-table-column label="进度" width="130">
           <template #default="{ row }">
             <el-progress :percentage="row.progress" :stroke-width="8" />
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100" align="center">
+        <el-table-column label="状态" width="92" align="center">
           <template #default="{ row }">
-            <el-tag :type="statusTypes[row.status as DutyAssuranceStatus]" effect="light">{{ statusLabels[row.status as DutyAssuranceStatus] }}</el-tag>
+            <AppStatusTag
+              :status="statusLabels[row.status as DutyAssuranceStatus]"
+              :type="statusTypes[row.status as DutyAssuranceStatus]"
+            />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right" align="right">
+        <el-table-column label="操作" width="220" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
             <template v-if="row.status === 'ASSIGNED'">
@@ -801,7 +820,6 @@ function canUploadAttachment(task: DutyAssuranceTask) {
                 @click="startTask(row)"
                 >开始办理</el-button
               >
-              <el-button v-if="canReassign(row)" link @click="openAssign(row)">分配</el-button>
             </template>
             <template v-else-if="row.status === 'IN_PROGRESS' || row.status === 'RETURNED'">
               <el-button
@@ -812,7 +830,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
                 >{{ row.status === 'RETURNED' ? '继续整改' : '更新进度' }}</el-button
               >
               <el-button
-                v-if="canSubmitResolve(row)"
+                v-else-if="canSubmitResolve(row)"
                 link
                 type="success"
                 @click="openAction('RESOLVE', row)"
@@ -839,32 +857,26 @@ function canUploadAttachment(task: DutyAssuranceTask) {
               @command="(command: string) => handleMoreCommand(command, row)"
             >
               <el-button link type="primary">
-                更多<el-icon><ArrowDown /></el-icon>
+                更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item v-if="canReassign(row)" command="assign">分配</el-dropdown-item>
+                  <el-dropdown-item v-if="canEdit(row)" command="edit">编辑</el-dropdown-item>
                   <el-dropdown-item
-                    v-if="row.status !== 'ASSIGNED' && canReassign(row)"
-                    command="assign"
-                    >分配</el-dropdown-item
+                    v-if="canSubmitResolve(row) && canUpdateProgress(row)"
+                    command="resolve"
+                    >提交验收</el-dropdown-item
                   >
-                  <el-dropdown-item
-                    v-if="canEdit(row)"
-                    command="edit"
-                    >编辑</el-dropdown-item
-                  >
-                  <el-dropdown-item v-if="canCancel(row)" command="cancel"
-                    >取消任务</el-dropdown-item
-                  >
-                  <el-dropdown-item v-if="canDeleteTask(row)" command="delete" divided
-                    >删除</el-dropdown-item
-                  >
+                  <el-dropdown-item v-if="canCancel(row)" command="cancel">取消任务</el-dropdown-item>
+                  <el-dropdown-item v-if="canDeleteTask(row)" command="delete" divided>删除</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
+      </div>
 
       <template #footer>
         <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load" />
@@ -986,9 +998,10 @@ function canUploadAttachment(task: DutyAssuranceTask) {
               <el-tag :type="priorityTypes[detail.task.priority]" effect="light" size="small">{{
                 priorityLabels[detail.task.priority]
               }}</el-tag>
-              <el-tag :type="statusTypes[detail.task.status]" effect="light">{{
-                statusLabels[detail.task.status]
-              }}</el-tag>
+              <AppStatusTag
+                :status="statusLabels[detail.task.status]"
+                :type="statusTypes[detail.task.status]"
+              />
             </div>
           </div>
           <h2 class="overview-title">{{ detail.task.title }}</h2>
@@ -1118,14 +1131,12 @@ function canUploadAttachment(task: DutyAssuranceTask) {
 
 <style scoped>
 .assurance-page { gap: var(--space-3); }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.keyword { width: 280px; }
-.status { width: 140px; }
+.table-body { flex: 1; min-height: 0; padding: 0 16px; }
 .task-title { display: flex; align-items: center; gap: 8px; }
-.subtext { margin-top: 4px; color: #82909a; font-size: 12px; }
-.overdue { color: #c45656; }
+.subtext { margin-top: 4px; color: var(--ink-4); font-size: 12px; }
+.overdue { color: var(--danger-ink); }
 .wide { width: 100%; }
-.assign-hint { margin: 0 0 12px; color: #667783; font-size: 13px; }
+.assign-hint { margin: 0 0 12px; color: var(--ink-3); font-size: 13px; }
 .detail { padding: 0 2px; }
 
 /* 顶部概览卡：编号/分类 + 优先级/状态 + 标题 + 紧凑进度 */
@@ -1133,7 +1144,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
   padding: 12px 14px;
   border: 1px solid var(--line-2);
   border-radius: 8px;
-  background: #f7faff;
+  background: var(--surface-tint);
 }
 .overview-top {
   display: flex;

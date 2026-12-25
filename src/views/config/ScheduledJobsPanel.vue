@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search } from '@element-plus/icons-vue'
+import { ArrowDown, Search } from '@element-plus/icons-vue'
 import {
   getScheduledJobRuns,
   getScheduledJobs,
@@ -10,6 +10,9 @@ import {
   saveScheduledJob,
 } from '@/api/scheduledJob'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { useAuthStore } from '@/stores/auth'
 import type {
   ScheduledJob,
@@ -327,25 +330,25 @@ defineExpose({ load })
 
 <template>
   <div class="scheduled-jobs">
-    <div class="scheduled-jobs__filter">
-      <el-select v-model="moduleFilter" style="width: 136px" placeholder="全部模块">
+    <AppFilterBar class="scheduled-jobs__filter">
+      <el-select v-model="moduleFilter" placeholder="全部模块">
         <el-option label="全部模块" value="" />
         <el-option v-for="module in moduleOptions" :key="module" :label="module" :value="module" />
       </el-select>
-      <el-select v-model="enabledFilter" style="width: 116px">
+      <el-select v-model="enabledFilter" placeholder="全部状态">
         <el-option label="全部状态" value="" />
         <el-option label="启用" :value="1" />
         <el-option label="停用" :value="0" />
       </el-select>
       <el-input
         v-model="keyword"
+        class="app-filter-keyword"
         clearable
         :prefix-icon="Search"
         placeholder="搜索任务名称"
-        style="width: 220px"
       />
       <span class="scheduled-jobs__hint">执行时间均为北京时间，配置保存后自动按新频率生效</span>
-    </div>
+    </AppFilterBar>
 
     <div class="scheduled-jobs__body">
       <el-table
@@ -354,9 +357,8 @@ defineExpose({ load })
         row-key="jobCode"
         size="small"
         height="100%"
-        empty-text="暂无定时任务"
       >
-        <el-table-column label="任务名称与说明" min-width="300">
+        <el-table-column label="任务名称与说明" min-width="260">
           <template #default="{ row }">
             <div class="job-cell">
               <div class="job-cell__title">
@@ -380,8 +382,8 @@ defineExpose({ load })
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="module" label="所属模块" width="104" align="center" />
-        <el-table-column label="触发频率" width="132" align="center">
+        <el-table-column prop="module" label="所属模块" width="96" align="center" />
+        <el-table-column label="触发频率" width="120" align="center">
           <template #default="{ row }">
             <div class="trigger-cell">
               <span>{{ triggerText(row) }}</span>
@@ -389,7 +391,7 @@ defineExpose({ load })
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="启用" width="84" align="center">
+        <el-table-column label="启用" width="80" align="center">
           <template #default="{ row }">
             <el-switch
               v-model="row.enabled"
@@ -401,17 +403,12 @@ defineExpose({ load })
             />
           </template>
         </el-table-column>
-        <el-table-column label="最近执行" min-width="240">
+        <el-table-column label="最近执行" min-width="200">
           <template #default="{ row }">
             <div v-if="row.lastRunAt" class="last-run">
               <div class="last-run__line">
                 <span class="last-run__time">{{ row.lastRunAt }}</span>
-                <el-tag
-                  :type="row.lastStatus === 'SUCCESS' ? 'success' : 'danger'"
-                  size="small"
-                  effect="plain"
-                  >{{ row.lastStatus === 'SUCCESS' ? '成功' : '失败' }}</el-tag
-                >
+                <AppStatusTag :status="row.lastStatus === 'SUCCESS' ? '成功' : '失败'" />
                 <em>{{ row.lastAffectedCount ?? 0 }} 条 · {{ formatDuration(row.lastDurationMs) }}</em>
               </div>
               <em v-if="row.lastMessage" class="last-run__message">{{ row.lastMessage }}</em>
@@ -421,9 +418,9 @@ defineExpose({ load })
         </el-table-column>
         <el-table-column
           label="操作"
-          width="252"
+          width="190"
           fixed="right"
-          align="right"
+          align="center"
           class-name="operation-cell"
         >
           <template #default="{ row }">
@@ -446,17 +443,26 @@ defineExpose({ load })
                 >立即执行</el-button
               >
               <el-button link size="small" @click="openRuns(row)">执行记录</el-button>
-              <el-button
-                v-if="row.scopeType === 'ORG' && row.customized && canEdit && !readOnly"
-                link
-                type="danger"
-                size="small"
-                @click="resetJob(row)"
-                >恢复默认</el-button
-              >
+              <el-dropdown v-if="!readOnly && canEdit" trigger="click">
+                <el-button link type="primary" size="small"
+                  >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon
+                ></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      v-if="row.scopeType === 'ORG' && row.customized"
+                      @click="resetJob(row)"
+                      >恢复默认</el-dropdown-item
+                    >
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无定时任务" />
+        </template>
       </el-table>
     </div>
 
@@ -522,14 +528,14 @@ defineExpose({ load })
       :close-on-click-modal="false"
     >
       <div class="runs-drawer">
-        <div class="runs-drawer__filter">
-          <el-select v-model="runsStatus" style="width: 130px">
+        <AppFilterBar class="runs-drawer__filter">
+          <el-select v-model="runsStatus" placeholder="全部结果">
             <el-option label="全部结果" value="" />
             <el-option label="成功" value="SUCCESS" />
             <el-option label="失败" value="FAILED" />
           </el-select>
           <span class="scheduled-jobs__hint">手动执行不覆盖自动调度节奏</span>
-        </div>
+        </AppFilterBar>
         <div class="runs-drawer__body">
           <el-table
             v-loading="runsLoading"
@@ -537,7 +543,6 @@ defineExpose({ load })
             row-key="runId"
             size="small"
             height="100%"
-            empty-text="暂无执行记录"
           >
             <el-table-column prop="startedAt" label="执行时间" width="156" align="center" />
             <el-table-column prop="orgName" label="机构" width="128" align="center">
@@ -552,13 +557,7 @@ defineExpose({ load })
             </el-table-column>
             <el-table-column label="结果" width="76" align="center">
               <template #default="{ row }">
-                <el-tag
-                  :type="row.status === 'SUCCESS' ? 'success' : 'danger'"
-                  size="small"
-                  effect="plain"
-                >
-                  {{ row.status === 'SUCCESS' ? '成功' : '失败' }}
-                </el-tag>
+                <AppStatusTag :status="row.status === 'SUCCESS' ? '成功' : '失败'" />
               </template>
             </el-table-column>
             <el-table-column prop="affectedCount" label="处理条数" width="88" align="center" />
@@ -571,6 +570,9 @@ defineExpose({ load })
             <el-table-column label="摘要" min-width="200" show-overflow-tooltip>
               <template #default="{ row }">{{ row.message || '-' }}</template>
             </el-table-column>
+            <template #empty>
+              <AppEmptyState compact description="暂无执行记录" />
+            </template>
           </el-table>
         </div>
         <AppPagination
@@ -685,14 +687,14 @@ defineExpose({ load })
 }
 
 .muted {
-  color: #94a3b8;
+  color: var(--ink-muted);
   font-size: 12px;
 }
 
 .cell-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 2px;
 }
 

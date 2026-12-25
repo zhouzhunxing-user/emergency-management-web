@@ -5,6 +5,9 @@ import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
   ArrowDown,
   MapLocation,
@@ -1163,29 +1166,6 @@ function formatFileSize(size: number) {
       </template>
       <template #actions>
         <el-button
-          :icon="Refresh"
-          circle
-          title="刷新"
-          @click="viewTab === 'documents' ? documentsPanel?.refresh() : refreshAll()"
-        />
-        <el-dropdown v-if="viewTab === 'records'" trigger="click">
-          <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item
-                v-permission="'emg:duty:record:export'"
-                @click="exportRecords"
-                >导出记录</el-dropdown-item
-              >
-              <el-dropdown-item
-                v-permission="'emg:duty:record:export'"
-                @click="exportShiftSummary"
-                >值班总结</el-dropdown-item
-              >
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-        <el-button
           v-if="viewTab === 'records' && !authStore.readOnly"
           v-permission="'emg:duty:record:create'"
           type="primary"
@@ -1279,22 +1259,28 @@ function formatFileSize(size: number) {
           <span v-if="authStore.readOnly" class="ds-hint">当前为只读监管视图</span>
         </div>
 
-        <div class="desk-toolbar">
+        <AppFilterBar
+          class="desk-toolbar"
+          actions-end
+          :loading="loading"
+          @search="handleSearch"
+          @reset="handleReset"
+        >
           <el-input
             v-model="query.keyword"
-            class="keyword-input"
+            class="app-filter-keyword"
             clearable
             placeholder="搜索编号 / 标题 / 记录人"
             :prefix-icon="Search"
             @keyup.enter="handleSearch"
           />
-          <el-select v-model="query.source" clearable placeholder="全部来源" class="filter-select" @change="handleSearch">
+          <el-select v-model="query.source" clearable placeholder="全部来源" @change="handleSearch">
             <el-option v-for="item in SOURCE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <el-select v-model="query.recordStatus" clearable placeholder="全部状态" class="filter-select" :disabled="scope === 'review'" @change="handleSearch">
+          <el-select v-model="query.recordStatus" clearable placeholder="全部状态" :disabled="scope === 'review'" @change="handleSearch">
             <el-option v-for="item in STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <el-select v-model="scope" class="filter-select" @change="handleScopeChange">
+          <el-select v-model="scope" @change="handleScopeChange">
             <el-option label="全部记录" value="all" />
             <el-option v-if="showGroupTab" label="本组全部" value="group" />
             <el-option label="我的记录" value="mine" />
@@ -1307,13 +1293,37 @@ function formatFileSize(size: number) {
             type="date"
             value-format="YYYY-MM-DD"
             placeholder="班次日期"
-            class="date-filter"
             @change="handleSearch"
           />
-          <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-          <el-button @click="handleReset">重置</el-button>
-          <span class="desk-count">共 {{ total }} 条</span>
-        </div>
+          <template #actions>
+            <el-button type="primary" :icon="Search" :loading="loading" @click="handleSearch"
+              >查询</el-button
+            >
+            <el-button @click="handleReset">重置</el-button>
+            <el-dropdown
+              v-if="authStore.hasPermission('emg:duty:record:export')"
+              trigger="click"
+            >
+              <el-button
+                >更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon
+              ></el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item @click="exportRecords">导出记录</el-dropdown-item>
+                  <el-dropdown-item @click="exportShiftSummary">值班总结</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-button
+              :icon="Refresh"
+              circle
+              title="刷新"
+              aria-label="刷新"
+              :loading="loading"
+              @click="refreshAll"
+            />
+          </template>
+        </AppFilterBar>
 
         <div v-loading="loading" class="desk-feed">
           <div v-for="group in dayGroups" :key="group.key" class="day-group">
@@ -1335,9 +1345,10 @@ function formatFileSize(size: number) {
                 <div class="ev-top">
                   <el-tag size="small" effect="plain">{{ getTypeLabel(record.recordType) }}</el-tag>
                   <el-tag size="small" effect="plain" type="info">{{ getSourceLabel(record.source) }}</el-tag>
-                  <el-tag size="small" :type="getStatusTagType(record.recordStatus)">
-                    {{ getStatusLabel(record.recordStatus) }}
-                  </el-tag>
+                  <AppStatusTag
+                    :status="getStatusLabel(record.recordStatus)"
+                    :type="getStatusTagType(record.recordStatus)"
+                  />
                   <el-tag
                     v-if="record.reviewStatus === 'PENDING' && record.recordStatus !== 'PENDING_REVIEW'"
                     size="small"
@@ -1398,10 +1409,9 @@ function formatFileSize(size: number) {
               </div>
             </article>
           </div>
-          <el-empty
+          <AppEmptyState
             v-if="!records.length && !loading"
             description="当前筛选下暂无记录，点击「登记」开始"
-            :image-size="70"
           />
         </div>
 
@@ -1610,9 +1620,10 @@ function formatFileSize(size: number) {
               <h3>{{ detailRecord.recordTitle }}</h3>
               <div class="detail-tags">
                 <el-tag type="info" effect="plain">{{ getTypeLabel(detailRecord.recordType) }}</el-tag>
-                <el-tag :type="getStatusTagType(detailRecord.recordStatus)" effect="light">
-                  {{ getStatusLabel(detailRecord.recordStatus) }}
-                </el-tag>
+                <AppStatusTag
+                  :status="getStatusLabel(detailRecord.recordStatus)"
+                  :type="getStatusTagType(detailRecord.recordStatus)"
+                />
                 <el-tag v-if="detailRecord.focusFlag" type="warning" effect="plain"
                   >重点关注</el-tag
                 >
@@ -1705,9 +1716,11 @@ function formatFileSize(size: number) {
               <h4 class="app-drawer-section__title">复核与整改</h4>
             </div>
             <div class="detail-tags">
-              <el-tag v-if="detailRecord.reviewStatus && detailRecord.reviewStatus !== 'NOT_REQUIRED'" :type="detailRecord.reviewStatus === 'APPROVED' ? 'success' : detailRecord.reviewStatus === 'PENDING' ? 'warning' : 'danger'">
-                {{ detailRecord.reviewStatus === 'PENDING' ? '待复核' : detailRecord.reviewStatus === 'APPROVED' ? '复核通过' : '退回整改' }}
-              </el-tag>
+              <AppStatusTag
+                v-if="detailRecord.reviewStatus && detailRecord.reviewStatus !== 'NOT_REQUIRED'"
+                :status="detailRecord.reviewStatus === 'PENDING' ? '待复核' : detailRecord.reviewStatus === 'APPROVED' ? '复核通过' : '退回整改'"
+                :type="detailRecord.reviewStatus === 'APPROVED' ? 'success' : detailRecord.reviewStatus === 'PENDING' ? 'warning' : 'danger'"
+              />
               <el-tag v-if="detailRecord.correctionDeadline" type="danger" effect="plain">
                 整改期限：{{ formatDateTime(detailRecord.correctionDeadline) }}
               </el-tag>
@@ -2153,11 +2166,11 @@ function formatFileSize(size: number) {
 }
 
 .summary-item strong.danger {
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 
 .summary-item strong.focus {
-  color: #a16207;
+  color: var(--warning-ink);
 }
 
 .summary-note {
@@ -2200,18 +2213,6 @@ function formatFileSize(size: number) {
   border-bottom: 1px solid var(--line-2);
 }
 
-.keyword-input {
-  width: 235px;
-}
-
-.filter-select {
-  width: 128px;
-}
-
-.date-filter {
-  width: 150px;
-}
-
 .table-body {
   flex: 1;
   min-height: 0;
@@ -2238,7 +2239,7 @@ function formatFileSize(size: number) {
 }
 
 .focus-icon {
-  color: #d69e2e;
+  color: var(--warning);
 }
 
 .card-footer {
@@ -2356,8 +2357,8 @@ function formatFileSize(size: number) {
   padding: 12px;
   border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #f8fafb;
-  color: #475569;
+  background: var(--surface-muted);
+  color: var(--ink-3);
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2365,7 +2366,7 @@ function formatFileSize(size: number) {
 
 .follow-up {
   margin: 8px 0 0;
-  color: #8a6a17;
+  color: var(--warning-ink);
   font-size: 12px;
 }
 
@@ -2404,7 +2405,7 @@ function formatFileSize(size: number) {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #f9fbfb;
+  background: var(--surface-tint);
 }
 
 .source-card strong {
@@ -2516,11 +2517,11 @@ function formatFileSize(size: number) {
 }
 
 .rail-row:hover {
-  background: #f4f8fc;
+  background: var(--hover);
 }
 
 .rail-row.on {
-  background: #eaf3fa;
+  background: var(--primary-soft);
   color: var(--brand);
   font-weight: 600;
 }
@@ -2536,7 +2537,7 @@ function formatFileSize(size: number) {
 }
 
 .rail-row b.warn {
-  color: #b97a12;
+  color: var(--warning-ink);
 }
 
 .radd {
@@ -2551,12 +2552,12 @@ function formatFileSize(size: number) {
 }
 
 .radd:hover {
-  background: #d9eaf6;
+  background: var(--primary-line);
 }
 
 .rail-sep {
   margin: 8px 6px 3px;
-  color: #a8b3c2;
+  color: var(--ink-5);
   font-size: 10px;
   letter-spacing: 0.4px;
 }
@@ -2609,11 +2610,18 @@ function formatFileSize(size: number) {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #17a05e;
+  background: var(--success);
   box-shadow: 0 0 0 3px rgba(23, 160, 94, 0.15);
 }
 
 .desk-summary .el-button {
+  margin-left: 0;
+}
+
+.ds-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -2634,12 +2642,17 @@ function formatFileSize(size: number) {
   background: #fff;
 }
 
-.desk-toolbar .filter-select {
-  width: 118px;
+/* 筛选控件略收窄，1620 宽度下筛选条件与查询/重置/更多/刷新保持同一行 */
+.desk-toolbar.desk-toolbar :deep(.el-input.app-filter-keyword) {
+  width: 210px;
 }
 
-.desk-toolbar .date-filter {
-  width: 140px;
+.desk-toolbar.desk-toolbar :deep(.el-select) {
+  width: 122px;
+}
+
+.desk-toolbar.desk-toolbar :deep(.el-date-editor.el-input) {
+  width: 136px;
 }
 
 .desk-count {
@@ -2694,12 +2707,12 @@ function formatFileSize(size: number) {
 }
 
 .ev-card:hover {
-  border-color: #bcd4e6;
+  border-color: var(--primary-line);
   box-shadow: 0 6px 16px -12px rgba(23, 107, 135, 0.5);
 }
 
 .ev-card.focus {
-  border-left: 3px solid #d9962b;
+  border-left: 3px solid var(--warning);
 }
 
 .ev-time {
@@ -2729,7 +2742,7 @@ function formatFileSize(size: number) {
 
 .ev-no {
   margin-left: auto;
-  color: #a8b3c2;
+  color: var(--ink-5);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }

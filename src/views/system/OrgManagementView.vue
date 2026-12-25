@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { Edit, Refresh, SwitchButton } from '@element-plus/icons-vue'
+import { Edit, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { deleteOrg, editOrg, getOrgTree } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
@@ -15,7 +18,6 @@ import {
   formatSystemDateTime,
   orgLevelLabel,
   statusLabel,
-  statusTagType,
   type SystemTreeNode,
 } from '@/utils/system'
 
@@ -207,11 +209,7 @@ async function handleDelete(org: Org) {
 
 <template>
   <section class="system-page app-page--fixed">
-    <SystemPageHeader title="机构管理">
-      <template #default>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadOrgs" />
-      </template>
-    </SystemPageHeader>
+    <SystemPageHeader title="机构管理" />
     <ReadOnlyAlert v-if="systemReadOnly" />
 
     <div class="app-page__body">
@@ -243,9 +241,7 @@ async function handleDelete(org: Org) {
                 <span class="org-kicker">机构概览</span>
                 <div class="org-title-row">
                   <h2>{{ currentOrg.orgName }}</h2>
-                  <el-tag :type="statusTagType(currentOrg.status)" effect="light" round>
-                    {{ statusLabel(currentOrg.status) }}
-                  </el-tag>
+                  <AppStatusTag :status="statusLabel(currentOrg.status)" />
                 </div>
                 <p class="org-meta">
                   {{ orgLevelLabel(currentOrg.orgLevel) }} · 下设
@@ -306,40 +302,45 @@ async function handleDelete(org: Org) {
 
           <AppWorkspaceCard :padded="false">
             <template #toolbar>
-              <div class="toolbar-title">
-                <h2>下级机构</h2>
-                <span class="panel-caption">共 {{ currentOrg.children.length }} 个</span>
-              </div>
+              <AppTableToolbar
+                class="org-table-toolbar"
+                :loading="loading"
+                @refresh="loadOrgs"
+              >
+                <template #left>
+                  <div class="toolbar-title">
+                    <h2>下级机构</h2>
+                    <span class="panel-caption">共 {{ currentOrg.children.length }} 个</span>
+                  </div>
+                </template>
+              </AppTableToolbar>
             </template>
             <el-table
               :data="currentOrg.children"
               row-key="orgId"
               height="100%"
-              empty-text="暂无下级机构"
             >
               <el-table-column
                 prop="orgName"
                 label="机构名称"
-                min-width="180"
+                min-width="150"
                 show-overflow-tooltip
               />
-              <el-table-column label="层级" width="130">{{
+              <el-table-column label="层级" width="100">{{
                 orgLevelLabel(currentOrg.orgLevel + 1)
               }}</el-table-column>
-              <el-table-column prop="sortOrder" label="排序" width="100" />
-              <el-table-column label="状态" width="100" align="center">
+              <el-table-column prop="sortOrder" label="排序" width="76" />
+              <el-table-column label="状态" width="84" align="center">
                 <template #default="{ row }"
-                  ><el-tag :type="statusTagType(row.status)" effect="light">{{
-                    statusLabel(row.status)
-                  }}</el-tag></template
+                  ><AppStatusTag :status="statusLabel(row.status)" /></template
                 >
               </el-table-column>
-              <el-table-column label="创建时间" width="175"
+              <el-table-column label="创建时间" width="150"
                 ><template #default="{ row }">{{
                   formatSystemDateTime(row.createTime)
                 }}</template></el-table-column
               >
-              <el-table-column label="操作" width="190" fixed="right" align="right">
+              <el-table-column label="操作" width="170" fixed="right" align="center">
                 <template #default="{ row }">
                   <el-button
                     v-if="!systemReadOnly"
@@ -370,10 +371,13 @@ async function handleDelete(org: Org) {
                   >
                 </template>
               </el-table-column>
+              <template #empty>
+                <AppEmptyState compact description="暂无下级机构" />
+              </template>
             </el-table>
           </AppWorkspaceCard>
         </template>
-        <el-empty v-else-if="!loading" description="请选择机构查看明细" :image-size="100" />
+        <AppEmptyState v-else-if="!loading" description="请选择机构查看明细" />
       </div>
     </div>
     </div>
@@ -496,7 +500,7 @@ async function handleDelete(org: Org) {
   justify-content: space-between;
   gap: 24px;
   padding-bottom: 22px;
-  border-bottom: 1px solid #eef2f6;
+  border-bottom: 1px solid var(--line-3);
 }
 .org-identity {
   min-width: 0;
@@ -517,14 +521,14 @@ async function handleDelete(org: Org) {
 }
 .org-title-row h2 {
   margin: 0;
-  color: #1e293b;
+  color: var(--ink);
   font-size: 23px;
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 .org-meta {
   margin: 8px 0 0;
-  color: #7b8798;
+  color: var(--ink-3);
   font-size: 13px;
 }
 .org-facts {
@@ -539,17 +543,17 @@ async function handleDelete(org: Org) {
   flex-direction: column;
   gap: 6px;
   padding: 14px 16px;
-  border: 1px solid #edf1f5;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: linear-gradient(180deg, #fbfcfd 0%, #f7f9fb 100%);
+  background: linear-gradient(180deg, var(--surface-subtle) 0%, var(--surface-tint) 100%);
 }
 .fact-item span {
-  color: #8a96a6;
+  color: var(--ink-4);
   font-size: 12px;
 }
 .fact-item strong {
   overflow: hidden;
-  color: #26364a;
+  color: var(--ink-2);
   font-size: 15px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -578,7 +582,7 @@ async function handleDelete(org: Org) {
 }
 .panel-heading h2 {
   margin: 0;
-  color: #26364a;
+  color: var(--ink-2);
   font-size: 16px;
   font-weight: 600;
 }
@@ -593,6 +597,11 @@ async function handleDelete(org: Org) {
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
+}
+
+.org-table-toolbar {
+  flex: 1;
+  margin-bottom: 0;
 }
 
 .panel-caption {

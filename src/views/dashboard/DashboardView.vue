@@ -18,7 +18,9 @@ import {
 } from '@element-plus/icons-vue'
 import { getWorkbench } from '@/api/dashboard'
 import { markAllNoticesRead, markNoticeRead } from '@/api/notice'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { getSourceLabel, getStatusLabel, getTypeLabel } from '@/config/duty'
 import { useAuthStore } from '@/stores/auth'
@@ -35,6 +37,9 @@ const itemTab = ref<'mine' | 'unclosed'>('mine')
 const tabInitialized = ref(false)
 const noticeTab = ref<'all' | 'unread'>('all')
 const noticeLoading = ref(false)
+/** 首屏无数据时用骨架屏占位；后续刷新保留旧数据并走 v-loading 遮罩，避免两者叠加 */
+const showSkeleton = computed(() => loading.value && !data.value)
+const showLoadingMask = computed(() => loading.value && Boolean(data.value))
 
 const canCreate = computed(
   () => !authStore.readOnly && authStore.hasPermission('emg:duty:record:create'),
@@ -206,7 +211,7 @@ async function readAllNotices() {
 </script>
 
 <template>
-  <section v-loading="loading" class="workbench app-page--scroll">
+  <section v-loading="showLoadingMask" class="workbench app-page--scroll">
     <ReadOnlyAlert v-if="authStore.readOnly" />
 
     <AppPageHeader title="值守工作台">
@@ -215,7 +220,7 @@ async function readAllNotices() {
         <span v-if="data?.roleLabel" class="muted">当前为「{{ data.roleLabel }}」视角</span>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" @click="load" />
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" @click="load" />
         <el-button v-if="canViewRecords" :icon="Document" @click="go('/duty/records')"
           >{{ recordsMenuLabel }}</el-button
         >
@@ -236,6 +241,18 @@ async function readAllNotices() {
       <el-button size="small" @click="load">重新加载</el-button>
     </el-alert>
 
+    <template v-if="showSkeleton">
+      <AppSkeleton variant="kpi" :rows="4" />
+      <div class="wb-grid">
+        <AppSkeleton variant="list" :rows="5" />
+        <div class="wb-side-skeleton">
+          <AppSkeleton variant="list" :rows="3" />
+          <AppSkeleton variant="list" :rows="4" />
+        </div>
+      </div>
+    </template>
+
+    <template v-else>
     <section class="shift-strip">
       <template v-if="shift">
         <div class="ss-main">
@@ -336,10 +353,10 @@ async function readAllNotices() {
             </div>
             <span class="fr-action">查看<el-icon><ArrowRight /></el-icon></span>
           </article>
-          <el-empty
+          <AppEmptyState
             v-if="!items.length"
+            compact
             :description="itemTab === 'mine' ? '我的未闭环事项已全部处理' : '当前没有未闭环事项'"
-            :image-size="60"
           />
         </div>
       </section>
@@ -368,7 +385,7 @@ async function readAllNotices() {
               </span>
               <el-icon><ArrowRight /></el-icon>
             </button>
-            <el-empty v-if="!visibleTodos.length" description="当前没有待办" :image-size="52" />
+            <AppEmptyState v-if="!visibleTodos.length" compact description="当前没有待办" />
           </div>
         </section>
 
@@ -419,7 +436,7 @@ async function readAllNotices() {
               </span>
               <em v-if="notice.time" class="notice-time">{{ notice.time }}</em>
             </button>
-            <el-empty v-if="!noticeList.length" description="暂无通知" :image-size="52" />
+            <AppEmptyState v-if="!noticeList.length" compact description="暂无通知" />
           </div>
         </section>
 
@@ -482,6 +499,7 @@ async function readAllNotices() {
         办理结果自动同步至信息记录，无需重复登记
       </span>
     </section>
+    </template>
   </section>
 </template>
 
@@ -823,6 +841,12 @@ async function readAllNotices() {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.75fr);
   align-items: start;
+  gap: 16px;
+}
+
+.wb-side-skeleton {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
 }
 

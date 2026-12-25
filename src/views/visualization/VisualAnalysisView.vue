@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -301,7 +302,6 @@ function exportAnalysis() {
   <section class="visual-page app-page--scroll">
     <AppPageHeader title="数据分析">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-button
           v-if="authStore.hasPermission('visual:export')"
           :disabled="!result"
@@ -313,7 +313,7 @@ function exportAnalysis() {
 
     <section class="page-card overview-board">
       <div class="overview-board__filter">
-        <AppFilterBar>
+        <AppFilterBar actions-end>
           <el-date-picker
             v-model="period"
             type="daterange"
@@ -321,18 +321,18 @@ function exportAnalysis() {
             :clearable="false"
             start-placeholder="当期开始"
             end-placeholder="当期结束"
-            style="width: 260px"
           />
-          <el-select v-model="baselineMode" style="width: 190px" @change="load">
+          <el-select v-model="baselineMode" @change="load">
             <el-option label="上一个同长度期间" value="PREVIOUS" />
             <el-option label="上一年度同期" value="YEAR_AGO" />
           </el-select>
-          <el-select v-model="dimension" style="width: 140px" @change="load">
+          <el-select v-model="dimension" @change="load">
             <el-option v-for="item in dimensionOptions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
           <template #actions>
             <el-button type="primary" :icon="Search" :loading="loading" @click="load">查询</el-button>
             <el-button @click="reset">重置</el-button>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="load" />
           </template>
         </AppFilterBar>
       </div>
@@ -345,7 +345,7 @@ function exportAnalysis() {
         <span class="muted">按{{ dimensionOptions.find((item) => item.value === dimension)?.label }}分组，最多显示六组</span>
       </div>
       <ChartPanel v-if="result && result.groupCompare.length" :option="compareOption" height="280px" />
-      <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
+      <AppEmptyState v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" />
     </div>
 
     <div class="page-card">
@@ -358,7 +358,7 @@ function exportAnalysis() {
         :option="trendOption"
         height="280px"
       />
-      <el-empty v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" :image-size="60" />
+      <AppEmptyState v-else :description="result ? '暂无统计数据' : '请选择分析周期后查询'" />
       <p v-if="result?.trend?.some((item) => item.actual !== null)" class="chart-note">
         {{ trendNote }}
       </p>
@@ -377,7 +377,10 @@ function exportAnalysis() {
           <span>类型结构变化</span>
           <span class="muted">本期与基准期各类别占比</span>
         </div>
-        <el-table :data="result.structure" size="small" empty-text="暂无结构数据">
+        <el-table :data="result.structure" size="small">
+          <template #empty>
+            <AppEmptyState compact description="暂无结构数据" />
+          </template>
           <el-table-column prop="group" label="事件类别" min-width="120" />
           <el-table-column label="本期占比" width="100" align="right">
             <template #default="{ row }">{{ formatRate(row.currentRate) }}</template>
@@ -399,7 +402,10 @@ function exportAnalysis() {
           <span>区域风险趋势</span>
           <span class="muted">与基准期相比，升降 10 及以上视为加剧或缓解</span>
         </div>
-        <el-table :data="result.regionTrend" size="small" empty-text="暂无区域数据">
+        <el-table :data="result.regionTrend" size="small">
+          <template #empty>
+            <AppEmptyState compact description="暂无区域数据" />
+          </template>
           <el-table-column prop="region" label="区域" min-width="100" />
           <el-table-column prop="currentRisk" label="本期风险" width="90" align="right" />
           <el-table-column prop="baselineRisk" label="基准期" width="90" align="right" />
@@ -428,7 +434,7 @@ function exportAnalysis() {
       <ol v-if="result.conclusions.length" class="conclusion-list">
         <li v-for="(item, index) in result.conclusions" :key="index">{{ item }}</li>
       </ol>
-      <el-empty v-else description="当前数据不足以生成结论" :image-size="60" />
+      <AppEmptyState v-else description="当前数据不足以生成结论" />
     </div>
   </section>
 </template>

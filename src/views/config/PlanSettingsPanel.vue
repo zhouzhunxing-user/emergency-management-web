@@ -111,7 +111,7 @@ defineExpose({ load })
         </el-form-item>
       </el-form>
       <div class="setting-hint">
-        <el-icon :size="14"><InfoFilled /></el-icon>
+        <el-icon :size="14" aria-hidden="true"><InfoFilled /></el-icon>
         <span>
           保存后每日自动检查复审到期与临近演练计划，并按提前天数发送站内提醒。复审周期用于计算预案下次复审日期。
         </span>

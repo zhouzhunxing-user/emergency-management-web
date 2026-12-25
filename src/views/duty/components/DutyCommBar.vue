@@ -348,7 +348,7 @@ function onDispatchConfirm(payload: {
     <div v-if="showDispatchMenu" class="seat-right">
       <el-dropdown trigger="click">
         <el-button :icon="UserFilled">
-          群组调度<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          群组调度<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon>
         </el-button>
         <template #dropdown>
           <el-dropdown-menu>
@@ -379,6 +379,7 @@ function onDispatchConfirm(payload: {
 </template>
 
 <style scoped>
+/* 话务调度条：浅色工具栏，与全站「浅灰画布 + 白卡 + 单一主蓝」体系一致；软电话弹层保留深色终端质感 */
 .comm-seat {
   display: flex;
   flex: 0 0 auto;
@@ -386,10 +387,10 @@ function onDispatchConfirm(payload: {
   gap: 12px;
   min-height: 56px;
   padding: 8px 16px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #0f213b 0%, #173054 100%);
-  color: #e6eefb;
-  box-shadow: 0 8px 20px rgb(15 33 59 / 22%);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: linear-gradient(180deg, #f8fbff 0%, #f1f6fd 100%);
+  color: var(--ink-2);
 }
 
 .seat-left {
@@ -404,8 +405,9 @@ function onDispatchConfirm(payload: {
   align-items: center;
   gap: 6px;
   padding: 3px 8px;
+  border: 1px solid var(--line-2);
   border-radius: 999px;
-  background: rgb(255 255 255 / 8%);
+  background: #fff;
 }
 
 .status-dot {
@@ -416,31 +418,31 @@ function onDispatchConfirm(payload: {
 }
 
 .status-dot.idle {
-  background: #34d399;
+  background: var(--success);
   animation: seat-breathe 1.8s ease-in-out infinite;
 }
 
 .status-dot.calling {
-  background: #60a5fa;
-  box-shadow: 0 0 0 3px rgb(96 165 250 / 25%);
+  background: var(--primary);
+  box-shadow: 0 0 0 3px rgb(var(--primary-rgb) / 18%);
 }
 
 .status-dot.busy {
-  background: #fbbf24;
+  background: var(--warning);
 }
 
 .status-dot.offline {
-  background: #94a3b8;
+  background: var(--ink-muted);
 }
 
 @keyframes seat-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgb(52 211 153 / 45%);
+    box-shadow: 0 0 0 0 rgb(22 163 74 / 45%);
   }
 
   50% {
-    box-shadow: 0 0 0 5px rgb(52 211 153 / 0%);
+    box-shadow: 0 0 0 5px rgb(22 163 74 / 0%);
   }
 }
 
@@ -456,25 +458,25 @@ function onDispatchConfirm(payload: {
 }
 
 .agent-select :deep(.el-select__selected-item) {
-  color: #e6eefb;
+  color: var(--ink);
   font-size: 12.5px;
   font-weight: 600;
 }
 
 .agent-name {
-  color: #cbd8ee;
+  color: var(--ink-3);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .online-badge {
-  color: #9fb2cf;
+  color: var(--ink-4);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .online-badge.is-active {
-  color: #93c5fd;
+  color: var(--primary);
   font-weight: 600;
 }
 
@@ -491,16 +493,16 @@ function onDispatchConfirm(payload: {
 }
 
 .quick-number :deep(.el-input__wrapper) {
-  background: rgb(255 255 255 / 10%);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .quick-number :deep(.el-input__inner) {
-  color: #e6eefb;
+  color: var(--ink);
 }
 
 .quick-number :deep(.el-input__inner::placeholder) {
-  color: #8ba0bf;
+  color: var(--ink-4);
 }
 
 .seat-right {
@@ -656,14 +658,14 @@ function onDispatchConfirm(payload: {
   padding: 7px 10px;
   border: 1px solid var(--line-2);
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--surface-muted);
   text-align: left;
   cursor: pointer;
 }
 
 .hot-item:hover {
   border-color: var(--brand);
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
 }
 
 .hot-name {

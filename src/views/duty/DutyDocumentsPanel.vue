@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download, Search, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import {
   acknowledgeDocument,
   acknowledgeOrgDocument,
@@ -23,6 +23,9 @@ import {
 } from '@/api/dutyDocument'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { useDictOptions } from '@/composables/useDictOptions'
 import { useAuthStore } from '@/stores/auth'
 import { downloadBlob, exportCsvFile } from '@/utils/download'
@@ -502,6 +505,11 @@ async function handleArchive(doc: DutyDocument) {
   }
 }
 
+function handleDocMoreCommand(command: string, doc: DutyDocument) {
+  if (command === 'submit') void handleSubmit(doc)
+  else if (command === 'delete') void handleDelete(doc)
+}
+
 async function handleUpload(file: globalThis.File) {
   if (!active.value) return false
   uploading.value = true
@@ -592,27 +600,33 @@ onMounted(async () => {
 <template>
   <section class="documents-panel">
     <!-- 筛选工具栏 -->
-    <div class="filter-bar">
+    <AppFilterBar
+      actions-end
+      :loading="loading"
+    >
       <el-input
         v-model="query.keyword"
+        class="app-filter-keyword"
         placeholder="搜索文号、主题、单位或正文"
         clearable
-        style="width: 240px"
         @keyup.enter="load(true)"
         @clear="load(true)"
       />
-      <el-select v-model="query.type" placeholder="收/发文" clearable style="width: 112px" @change="load(true)">
+      <el-select v-model="query.type" placeholder="收/发文类型" clearable @change="load(true)">
         <el-option label="收文" value="INCOMING" />
         <el-option label="发文" value="OUTGOING" />
       </el-select>
-      <el-select v-model="query.status" placeholder="状态" clearable style="width: 120px" @change="load(true)">
+      <el-select v-model="query.status" placeholder="公文状态" clearable @change="load(true)">
         <el-option v-for="(label, val) in statusLabels" :key="val" :label="label" :value="val" />
       </el-select>
       <el-checkbox v-model="query.ack" @change="load(true)">只看待我签收</el-checkbox>
-      <el-button type="primary" :icon="Search" @click="load(true)">查询</el-button>
-      <el-button @click="resetFilters">重置</el-button>
-      <el-button v-if="canExportDoc" :icon="Download" :disabled="!rows.length" @click="handleExport">导出</el-button>
-    </div>
+      <template #actions>
+        <el-button v-if="canExportDoc" :icon="Download" :disabled="!rows.length" @click="handleExport">导出</el-button>
+        <el-button type="primary" :icon="Search" :loading="loading" @click="load(true)">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load(false)" />
+      </template>
+    </AppFilterBar>
 
     <!-- 全宽标准主表 -->
     <el-table
@@ -621,60 +635,41 @@ onMounted(async () => {
       class="doc-table"
       @row-click="(row: DutyDocument) => openDetail(row.documentId)"
     >
-      <el-table-column prop="documentNo" label="文号" width="140" show-overflow-tooltip />
-      <el-table-column label="类型" width="76" align="center">
+      <template #empty>
+        <AppEmptyState compact description="暂无收发文记录" />
+      </template>
+      <el-table-column prop="documentNo" label="文号" width="130" show-overflow-tooltip />
+      <el-table-column label="类型" width="66" align="center">
         <template #default="{ row }">
           <el-tag size="small" effect="light" :type="row.documentType === 'INCOMING' ? 'primary' : 'success'">
             {{ row.documentType === 'INCOMING' ? '收文' : '发文' }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="title" label="主题" min-width="220" show-overflow-tooltip />
-      <el-table-column prop="counterpartyUnit" label="来文/发文单位" width="150" show-overflow-tooltip>
+      <el-table-column prop="title" label="主题" min-width="200" show-overflow-tooltip />
+      <el-table-column prop="counterpartyUnit" label="来文/发文单位" width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ row.counterpartyUnit || '—' }}</template>
       </el-table-column>
-      <el-table-column prop="docDate" label="成文日期" width="112" align="center">
+      <el-table-column prop="docDate" label="成文日期" width="100" align="center">
         <template #default="{ row }">{{ row.docDate || '—' }}</template>
       </el-table-column>
-      <el-table-column label="密级" width="76" align="center">
+      <el-table-column label="密级" width="64" align="center">
         <template #default="{ row }">{{ confidentialityLabels[row.confidentiality] || row.confidentiality }}</template>
       </el-table-column>
-      <el-table-column label="状态" width="94" align="center">
+      <el-table-column label="状态" width="86" align="center">
         <template #default="{ row }">
-          <el-tag size="small" effect="light" :type="statusTagType(row.status)">
-            {{ statusLabels[row.status] || row.status }}
-          </el-tag>
+          <AppStatusTag :status="statusLabels[row.status] || row.status" :type="statusTagType(row.status)" />
         </template>
       </el-table-column>
-      <el-table-column label="签收" width="78" align="center">
+      <el-table-column label="签收" width="70" align="center">
         <template #default="{ row }">
           {{ row.receivedCount || 0 }}/{{ row.recipientCount || 0 }}
         </template>
       </el-table-column>
-      <el-table-column label="跨机构签收" width="96" align="center">
-        <template #default="{ row }">
-          {{ row.orgDispatchCount ? `${row.orgAckCount || 0}/${row.orgDispatchCount}` : '—' }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="createByName" label="登记人" width="96" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.createByName || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="登记时间" width="156">
-        <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="200" fixed="right" align="right">
+      <el-table-column label="操作" width="150" fixed="right" align="center">
         <template #default="{ row }">
           <el-button link type="primary" @click.stop="openDetail(row.documentId)">详情</el-button>
           <el-button v-if="canEditDoc(row)" link type="primary" @click.stop="openEdit(row)">编辑</el-button>
-          <el-button
-            v-if="canEditDoc(row)"
-            link
-            type="success"
-            :disabled="acting"
-            @click.stop="handleSubmit(row)"
-          >
-            提交
-          </el-button>
           <el-button
             v-if="canDistribute && row.status === 'APPROVED'"
             link
@@ -683,15 +678,19 @@ onMounted(async () => {
           >
             分发
           </el-button>
-          <el-button
-            v-if="canDeleteDoc(row)"
-            link
-            type="danger"
-            :disabled="acting"
-            @click.stop="handleDelete(row)"
+          <el-dropdown
+            v-if="canEditDoc(row) || canDeleteDoc(row)"
+            trigger="click"
+            @command="(command: string) => handleDocMoreCommand(command, row)"
           >
-            删除
-          </el-button>
+            <el-button link type="primary">更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon></el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="canEditDoc(row)" command="submit">提交</el-dropdown-item>
+                <el-dropdown-item v-if="canDeleteDoc(row)" command="delete" divided>删除</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </template>
       </el-table-column>
     </el-table>
@@ -716,9 +715,7 @@ onMounted(async () => {
         <template v-if="active">
           <!-- 顶部操作条 -->
           <div class="drawer-actions">
-            <el-tag :type="statusTagType(active.status)" effect="light">
-              {{ statusLabels[active.status] || active.status }}
-            </el-tag>
+            <AppStatusTag :status="statusLabels[active.status] || active.status" :type="statusTagType(active.status)" />
             <el-tag v-if="active.sourceDocumentId" type="warning" effect="plain">
               来源机构：{{ active.crossOrgReceipt?.fromOrgName || active.counterpartyUnit || '—' }}
             </el-tag>
@@ -831,13 +828,10 @@ onMounted(async () => {
               <el-table-column prop="toOrgName" label="接收机构" min-width="150" />
               <el-table-column label="签收状态" width="96" align="center">
                 <template #default="{ row }">
-                  <el-tag
-                    size="small"
+                  <AppStatusTag
+                    :status="row.status === 'ACKNOWLEDGED' ? '已签收' : '待签收'"
                     :type="row.status === 'ACKNOWLEDGED' ? 'success' : 'warning'"
-                    effect="light"
-                  >
-                    {{ row.status === 'ACKNOWLEDGED' ? '已签收' : '待签收' }}
-                  </el-tag>
+                  />
                 </template>
               </el-table-column>
               <el-table-column label="签收人" width="100">
@@ -876,9 +870,10 @@ onMounted(async () => {
                 <el-table-column prop="userName" label="接收人" width="110" />
                 <el-table-column label="签收状态" width="96" align="center">
                   <template #default="{ row }">
-                    <el-tag size="small" :type="row.receivedAt ? 'success' : 'warning'" effect="light">
-                      {{ row.receivedAt ? '已签收' : '待签收' }}
-                    </el-tag>
+                    <AppStatusTag
+                      :status="row.receivedAt ? '已签收' : '待签收'"
+                      :type="row.receivedAt ? 'success' : 'warning'"
+                    />
                   </template>
                 </el-table-column>
                 <el-table-column label="签收时间" width="156">
@@ -917,7 +912,7 @@ onMounted(async () => {
                 <el-table-column label="上传时间" width="156">
                   <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="right">
+                <el-table-column label="操作" width="80" align="center" fixed="right">
                   <template #default="{ row }">
                     <el-button link type="primary" @click="handleDownload(row.attachmentId, row.fileName)">
                       下载
@@ -1205,13 +1200,6 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
 }
 
 .doc-table :deep(.el-table__row) {

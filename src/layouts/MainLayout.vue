@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus'
 import MenuTree from '@/components/layout/MenuTree.vue'
 import RouteTabs from '@/components/layout/RouteTabs.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { useRouteTabs } from '@/composables/useRouteTabs'
 import { approvalTodoCount, refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useMenuTitle } from '@/composables/useMenuTitle'
@@ -28,9 +29,11 @@ const authStore = useAuthStore()
 const { resetTabs } = useRouteTabs()
 const commandRef = ref<InstanceType<typeof CommandPalette>>()
 const isMobile = ref(window.innerWidth <= 900)
+// 1280 及以下默认折叠侧栏，把横向空间让给数据区
+const isNarrow = ref(window.innerWidth <= 1280)
 const switching = ref(false)
 const isDev = import.meta.env.DEV
-if (isMobile.value) {
+if (isMobile.value || isNarrow.value) {
   appStore.collapsed = true
 }
 
@@ -52,7 +55,6 @@ const roleText = computed(() => {
 })
 const isSystemRoute = computed(() => route.path.startsWith('/system'))
 const isConfigRoute = computed(() => route.path.startsWith('/config'))
-const isPreviewRoute = computed(() => route.path.startsWith('/preview'))
 const isScheduleRoute = computed(() => route.path.startsWith('/duty/schedule'))
 const isAttendanceRoute = computed(() => route.path.startsWith('/duty/attendance'))
 const isCommunicationRoute = computed(() => route.path.startsWith('/duty/communications'))
@@ -61,7 +63,6 @@ const isPlainRoute = computed(
   () =>
     isSystemRoute.value ||
     isConfigRoute.value ||
-    isPreviewRoute.value ||
     isScheduleRoute.value ||
     isAttendanceRoute.value ||
     isCommunicationRoute.value ||
@@ -78,7 +79,14 @@ watch(
 )
 
 function handleResize() {
-  isMobile.value = window.innerWidth <= 900
+  const width = window.innerWidth
+  const wasNarrow = isNarrow.value
+  isMobile.value = width <= 900
+  isNarrow.value = width <= 1280
+  // 仅从宽屏跨到窄屏时自动折叠一次，用户手动展开后不再强制收起
+  if (isNarrow.value && !wasNarrow) {
+    appStore.collapsed = true
+  }
 }
 
 function handleMenuSelect() {
@@ -314,18 +322,28 @@ watch(
           />
         </el-select>
 
-        <el-radio-group
+        <el-tooltip
           v-if="authStore.hasChildren && (!isPlainRoute || authStore.includeChildren)"
-          :model-value="authStore.includeChildren"
-          size="small"
-          :disabled="switching"
-          @change="changeScope"
+          content="数据范围：本级仅查看当前单位，含下级同时汇总下属机构"
+          placement="bottom"
+          :show-after="300"
         >
-          <el-radio-button :value="false">本级</el-radio-button>
-          <el-radio-button :value="true">含下级</el-radio-button>
-        </el-radio-group>
+          <span class="scope-switch">
+            <el-radio-group
+              :model-value="authStore.includeChildren"
+              size="small"
+              :disabled="switching"
+              @change="changeScope"
+            >
+              <el-radio-button :value="false">本级</el-radio-button>
+              <el-radio-button :value="true">含下级</el-radio-button>
+            </el-radio-group>
+          </span>
+        </el-tooltip>
         <el-tag v-if="authStore.readOnly" type="info" effect="plain" size="small">只读</el-tag>
-        <el-tag v-if="isDev" type="warning" effect="plain" size="small">开发环境</el-tag>
+        <el-tag v-if="isDev" class="env-tag" type="warning" effect="plain" size="small"
+          >开发环境</el-tag
+        >
 
         <button
           class="notice-button"
@@ -342,7 +360,7 @@ watch(
           :value="approvalBadge"
           :hidden="approvalTodoCount === 0 || authStore.readOnly"
           :max="99"
-          class="notice-badge"
+          class="notice-badge approval-badge"
         >
           <button
             class="notice-button"
@@ -358,15 +376,15 @@ watch(
 
         <el-badge
           :value="unreadBadge"
+          :is-dot="true"
           :hidden="unreadCount === 0"
-          :max="99"
           class="notice-badge"
         >
           <button
             class="notice-button"
             type="button"
-            title="消息中心"
-            aria-label="消息中心"
+            :title="unreadCount ? `消息中心（${unreadCount} 条未读）` : '消息中心'"
+            :aria-label="unreadCount ? `消息中心，${unreadCount} 条未读` : '消息中心'"
             @click="openNoticeCenter"
           >
             <el-icon :size="17"><Bell /></el-icon>
@@ -374,7 +392,12 @@ watch(
         </el-badge>
 
         <el-dropdown trigger="click">
-          <button class="user-button" type="button">
+          <button
+            class="user-button"
+            type="button"
+            :title="isDev ? '当前为开发环境' : undefined"
+            :aria-label="`用户菜单，${authStore.userInfo?.user.nickName || '当前用户'}`"
+          >
             <span class="avatar">{{ authStore.userInfo?.user.nickName.slice(0, 1) }}</span>
             <span class="user-name">{{ authStore.userInfo?.user.nickName }}</span>
             <el-icon><ArrowDown /></el-icon>
@@ -468,10 +491,9 @@ watch(
           <p class="notice-item__content">{{ item.content }}</p>
           <span class="notice-item__time">{{ formatDateTime(item.createTime) }}</span>
         </button>
-        <el-empty
+        <AppEmptyState
           v-if="!noticeLoading && !notices.length"
           :description="noticeFilter === 'unread' ? '暂无未读消息' : '暂无消息'"
-          :image-size="70"
         />
       </div>
     </el-drawer>
@@ -595,6 +617,11 @@ watch(
   padding-right: 16px;
 }
 
+.scope-switch {
+  display: inline-flex;
+  align-items: center;
+}
+
 .scope-label {
   color: rgb(255 255 255 / 68%);
   font-size: 11px;
@@ -667,9 +694,32 @@ watch(
   height: 16px;
   min-width: 16px;
   padding: 0 4px;
-  border: 1.5px solid #196de8;
+  border: 1.5px solid var(--brand);
   font-size: 10.5px;
   line-height: 13px;
+}
+
+/* 通知未读角标保持红色，审批待办改主色底，两类角标一眼可区分 */
+.notice-badge:not(.approval-badge) :deep(.el-badge__content) {
+  background: var(--danger);
+  color: var(--panel);
+}
+
+/* 未读通知只显示小圆点（数量放 tooltip / aria-label），减少顶栏红点噪音 */
+.notice-badge:not(.approval-badge) :deep(.el-badge__content.is-dot) {
+  width: 8px;
+  height: 8px;
+  min-width: 8px;
+  padding: 0;
+  border: 1.5px solid var(--brand);
+  right: 5px;
+  top: 5px;
+}
+
+.approval-badge :deep(.el-badge__content) {
+  border-color: var(--primary-line);
+  background: var(--primary);
+  color: var(--panel);
 }
 
 .notice-button {
@@ -989,6 +1039,13 @@ watch(
   }
 }
 
+/* 1366 及以下把「开发环境」标签收进用户菜单提示，顶栏只留业务要素 */
+@media (max-width: 1366px) {
+  .env-tag {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .app-shell {
     height: auto;
@@ -1000,11 +1057,36 @@ watch(
     min-height: calc(100vh - var(--top-h));
     margin-top: var(--top-h);
     margin-left: 0;
-    overflow: visible;
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+
+  /* 锁高页面在窄屏同样允许横向兜底滚动，避免内容撑破视口 */
+  .page-content:has(> .app-page--fixed) {
+    overflow-x: auto;
+    overflow-y: visible;
   }
 
   .topbar {
     gap: 4px;
+  }
+
+  /* 窄屏收敛非核心元素：隐藏文字标签、面包屑与范围切换，给核心操作留出宽度 */
+  .scope-label,
+  .user-name,
+  .crumb,
+  .scope-switch,
+  .env-tag {
+    display: none;
+  }
+
+  .top-right {
+    gap: 6px;
+    padding-right: 8px;
+  }
+
+  .org-select {
+    width: 110px;
   }
 
   .brand {

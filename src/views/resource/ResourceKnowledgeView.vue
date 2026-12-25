@@ -19,6 +19,8 @@ import { getApprovalByBiz } from '@/api/approval'
 import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -392,7 +394,6 @@ function docStatusLabel(status: string) {
   <section class="resource-page app-page--fixed">
     <AppPageHeader title="知识文献">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()">新建文献</el-button>
       </template>
     </AppPageHeader>
@@ -402,26 +403,40 @@ function docStatusLabel(status: string) {
     <div class="app-page__body">
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
-      <div class="toolbar">
-        <el-input
-          v-model="docKeyword"
-          placeholder="标题 / 标签 / 摘要"
-          clearable
-          style="width: 220px"
-          @keyup.enter="loadDocs"
-        />
-        <el-select v-model="docCategory" placeholder="分类" clearable style="width: 130px">
-          <el-option v-for="item in docCategories" :key="item" :label="item" :value="item" />
-        </el-select>
-        <el-select v-model="docStatus" placeholder="状态" clearable style="width: 120px">
-          <el-option label="草稿" value="DRAFT" />
-          <el-option label="待审核" value="PENDING" />
-          <el-option label="已发布" value="PUBLISHED" />
-          <el-option label="已驳回" value="REJECTED" />
-        </el-select>
-        <el-button type="primary" :icon="Search" @click="loadDocs">查询</el-button>
-        <el-button @click="resetDocs">重置</el-button>
-      </div>
+        <div class="workspace-toolbar">
+          <AppFilterBar actions-end :loading="loading" @search="loadDocs" @reset="resetDocs">
+            <el-input
+              v-model="docKeyword"
+              class="app-filter-keyword"
+              placeholder="标题 / 标签 / 摘要"
+              clearable
+              @keyup.enter="loadDocs"
+            />
+            <el-select v-model="docCategory" placeholder="分类" clearable>
+              <el-option v-for="item in docCategories" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-select v-model="docStatus" placeholder="状态" clearable>
+              <el-option label="草稿" value="DRAFT" />
+              <el-option label="待审核" value="PENDING" />
+              <el-option label="已发布" value="PUBLISHED" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+            <template #actions>
+              <el-button type="primary" :icon="Search" :loading="loading" @click="loadDocs"
+                >查询</el-button
+              >
+              <el-button @click="resetDocs">重置</el-button>
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="reload"
+              />
+            </template>
+          </AppFilterBar>
+        </div>
       </template>
       <el-table
         v-loading="loading"
@@ -429,22 +444,21 @@ function docStatusLabel(status: string) {
         size="small"
         row-key="docId"
         height="100%"
-        empty-text="暂无文献"
       >
-        <el-table-column label="文献标题" min-width="280">
+        <el-table-column label="文献标题" min-width="220">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">{{ row.title }}</el-button>
             <div class="muted">{{ row.tags || row.summary || '—' }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="category" label="分类" width="110" />
-        <el-table-column prop="version" label="版本" width="80" align="center" />
-        <el-table-column label="状态" width="95" align="center">
+        <el-table-column prop="category" label="分类" width="100" />
+        <el-table-column prop="version" label="版本" width="70" align="center" />
+        <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
             <AppStatusTag :status="docStatusLabel(row.docStatus)" />
           </template>
         </el-table-column>
-        <el-table-column label="来源" width="110" align="center">
+        <el-table-column label="来源" width="100" align="center">
           <template #default="{ row }">
             <el-tag v-if="isOwnDoc(row)" size="small" effect="plain">本机构</el-tag>
             <el-tag v-else-if="row.shared !== 1" size="small" type="info" effect="plain"
@@ -453,12 +467,12 @@ function docStatusLabel(status: string) {
             <el-tag v-else size="small" type="success" effect="plain">跨机构共享</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="对外共享" width="90" align="center">
+        <el-table-column label="对外共享" width="80" align="center">
           <template #default="{ row }">{{ row.shared ? '是' : '否' }}</template>
         </el-table-column>
-        <el-table-column prop="ownerName" label="上传人" width="90" />
-        <el-table-column prop="downloads" label="查看" width="70" align="center" />
-        <el-table-column label="操作" width="220" fixed="right" align="right">
+        <el-table-column prop="ownerName" label="上传人" width="80" />
+        <el-table-column prop="downloads" label="查看" width="64" align="center" />
+        <el-table-column label="操作" width="220" fixed="right" align="center">
           <template #default="{ row }">
             <el-button
               v-if="
@@ -494,7 +508,9 @@ function docStatusLabel(status: string) {
               <el-button link type="success" @click="reviewDoc(row, true)">发布</el-button>
             </template>
             <el-dropdown v-if="canReviewRow(row) || canDeleteRow(row)" trigger="click">
-              <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
+              <el-button link type="primary"
+                >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button
+              >
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item v-if="canReviewRow(row)" @click="reviewDoc(row, false)"
@@ -508,6 +524,9 @@ function docStatusLabel(status: string) {
             </el-dropdown>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无文献" />
+        </template>
       </el-table>
       <template #footer>
         <AppPagination v-model:page="docPage" v-model:page-size="docPageSize" :total="docs.length" />
@@ -626,13 +645,13 @@ function docStatusLabel(status: string) {
             <el-button size="small" :loading="uploading">上传附件</el-button>
           </el-upload>
         </div>
-        <el-table :data="detailAttachments" size="small" empty-text="暂无附件">
+        <el-table :data="detailAttachments" size="small">
           <el-table-column prop="fileName" label="文件名" min-width="220" show-overflow-tooltip />
           <el-table-column label="大小" width="90" align="right">
             <template #default="{ row }">{{ formatSize(row.fileSize) }}</template>
           </el-table-column>
           <el-table-column prop="uploadUserName" label="上传人" width="90" />
-          <el-table-column label="操作" width="140" align="right">
+          <el-table-column label="操作" width="140" fixed="right" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="downloadAttachment(row)">下载</el-button>
               <el-button v-if="canWriteAttachment" link type="danger" @click="removeAttachment(row)"
@@ -640,6 +659,9 @@ function docStatusLabel(status: string) {
               >
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无附件" />
+          </template>
         </el-table>
 
         <h4>版本记录</h4>
@@ -673,22 +695,9 @@ function docStatusLabel(status: string) {
 .resource-page {
   gap: var(--space-3);
 }
-.toolbar,
-.toolbar-right {
+.workspace-toolbar {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.toolbar {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.toolbar-right {
-  margin-left: auto;
+  width: 100%;
 }
 .muted {
   color: var(--el-text-color-secondary);

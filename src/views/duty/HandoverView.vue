@@ -42,6 +42,11 @@ import {
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { getSourceLabel, getStatusLabel } from '@/config/duty'
 import { formatDateTime } from '@/utils/format'
 
@@ -1179,7 +1184,6 @@ function formatFileSize(size: number) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" @click="tab === 'track' ? loadTracking() : loadAll()" />
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">统计分析</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
           >发起交接</el-button
@@ -1221,15 +1225,16 @@ function formatFileSize(size: number) {
         </el-table-column>
         <el-table-column label="状态" width="110" align="center">
           <template #default="{ row }">
-            <el-tag :type="handoverStatusType(row.handoverStatus)" size="small" effect="plain">
-              {{ handoverStatusLabel(row.handoverStatus) }}
-            </el-tag>
+            <AppStatusTag
+              :status="handoverStatusLabel(row.handoverStatus)"
+              :type="handoverStatusType(row.handoverStatus)"
+            />
           </template>
         </el-table-column>
         <el-table-column label="我的事项" min-width="190">
           <template #default="{ row }">{{ myActionLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="90" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="selectActive(row.handoverId)">打开</el-button>
           </template>
@@ -1256,12 +1261,13 @@ function formatFileSize(size: number) {
         </el-table-column>
         <el-table-column label="状态" width="110" align="center">
           <template #default="{ row }">
-            <el-tag :type="pendingStatusType(row.handoverStatus)" size="small" effect="plain">
-              {{ pendingStatusLabel(row.handoverStatus) }}
-            </el-tag>
+            <AppStatusTag
+              :status="pendingStatusLabel(row.handoverStatus)"
+              :type="pendingStatusType(row.handoverStatus)"
+            />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" align="right">
+        <el-table-column label="操作" width="100" align="center" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.handoverId || canManageOwn" link type="primary" @click="handlePendingShift(row)">
               {{ pendingActionLabel(row) }}
@@ -1279,9 +1285,10 @@ function formatFileSize(size: number) {
             {{ active.outgoingLeaderName || '-' }} → {{ active.incomingLeaderName || '待选择' }}
           </div>
         </div>
-        <el-tag :type="statusMeta[active.handoverStatus].type" effect="light">
-          {{ statusMeta[active.handoverStatus].label }}
-        </el-tag>
+        <AppStatusTag
+          :status="statusMeta[active.handoverStatus].label"
+          :type="statusMeta[active.handoverStatus].type"
+        />
       </div>
 
       <el-steps :active="stepActive" simple class="handover-steps">
@@ -1316,39 +1323,45 @@ function formatFileSize(size: number) {
 
       <div class="handover-grid">
         <section class="items-panel">
-          <div class="panel-toolbar">
-            <div class="panel-title">
-              交接事项
-              <span class="counts"
-                >共 {{ active.itemTotal }} 项 · 重点关注 {{ active.focusTotal }} 项</span
-              >
-            </div>
-            <div class="toolbar-actions">
-              <el-button v-if="canEdit" size="small" :icon="Plus" @click="openManual"
-                >手工补充</el-button
-              >
-              <el-button
-                v-if="canAssign"
-                size="small"
-                type="primary"
-                plain
-                :disabled="!selectedItems.length"
-                @click="openBatchAssign"
-                >批量指派{{ selectedItems.length ? `（${selectedItems.length}）` : '' }}</el-button
-              >
-              <el-button v-if="canExport" size="small" :icon="Download" @click="exportActive"
-                >导出</el-button
-              >
-            </div>
-          </div>
+          <AppTableToolbar class="panel-toolbar" :loading="loading" @refresh="loadAll">
+            <template #left>
+              <div class="panel-title">
+                交接事项
+                <span class="counts"
+                  >共 {{ active.itemTotal }} 项 · 重点关注 {{ active.focusTotal }} 项</span
+                >
+              </div>
+            </template>
+            <template #right>
+              <div class="toolbar-actions">
+                <el-button v-if="canEdit" size="small" :icon="Plus" @click="openManual"
+                  >手工补充</el-button
+                >
+                <el-button
+                  v-if="canAssign"
+                  size="small"
+                  type="primary"
+                  plain
+                  :disabled="!selectedItems.length"
+                  @click="openBatchAssign"
+                  >批量指派{{ selectedItems.length ? `（${selectedItems.length}）` : '' }}</el-button
+                >
+                <el-button v-if="canExport" size="small" :icon="Download" @click="exportActive"
+                  >导出</el-button
+                >
+              </div>
+            </template>
+          </AppTableToolbar>
 
           <el-table
             ref="itemsTableRef"
             :data="active.items"
             row-key="itemId"
-            empty-text="当前没有未闭环事项"
             @selection-change="handleAssignSelection"
           >
+            <template #empty>
+              <AppEmptyState compact description="当前没有未闭环事项" />
+            </template>
             <el-table-column
               v-if="canAssign"
               type="selection"
@@ -1467,7 +1480,7 @@ function formatFileSize(size: number) {
                 >
               </div>
             </div>
-            <p v-else class="muted">暂无附件</p>
+            <AppEmptyState v-else description="暂无附件" />
           </section>
 
           <section class="side-actions">
@@ -1553,175 +1566,197 @@ function formatFileSize(size: number) {
     </div>
 
     <div v-else class="page-card empty-card">
-      <h3>当前没有需要你办理的交接单</h3>
-      <p>发起交接后，系统会自动汇总本单位全部未闭环事项；已办结、已归档事项不会进入交接。</p>
-      <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
-        >发起交接</el-button
-      >
+      <AppEmptyState description="当前没有需要你办理的交接单">
+        <p>发起交接后，系统会自动汇总本单位全部未闭环事项；已办结、已归档事项不会进入交接。</p>
+        <el-button v-if="canCreate" type="primary" :icon="Plus" @click="createDraft"
+          >发起交接</el-button
+        >
+      </AppEmptyState>
     </div>
       </div>
 
       <div v-show="tab === 'track'" class="handover-pane">
-        <div class="page-card track-card">
-          <div class="panel-toolbar track-toolbar">
+        <AppWorkspaceCard :padded="false">
+          <template #toolbar>
             <div class="panel-title">
               交接事项跟踪
               <span class="counts">已签字交接单的事项 · 状态以台账当前值为准</span>
             </div>
-            <div class="track-filters">
+          </template>
+          <div class="pane-filter-wrap">
+            <AppFilterBar
+              actions-end
+              :loading="trackLoading"
+            >
               <el-input
                 v-model="trackKeyword"
+                class="app-filter-keyword"
                 clearable
                 placeholder="搜索事项编号 / 标题"
-                style="width: 220px"
                 @keyup.enter="searchTracking"
               />
-              <el-select v-model="trackStatus" style="width: 118px" @change="changeTrackStatus">
+              <el-select v-model="trackStatus" placeholder="闭环状态" @change="changeTrackStatus">
                 <el-option label="未闭环" value="open" />
                 <el-option label="已闭环" value="closed" />
                 <el-option label="全部" value="all" />
               </el-select>
-              <el-button type="primary" :icon="Search" @click="searchTracking">查询</el-button>
-              <el-button @click="resetTracking">重置</el-button>
-            </div>
+              <template #actions>
+                <el-button type="primary" :icon="Search" :loading="trackLoading" @click="searchTracking">查询</el-button>
+                <el-button @click="resetTracking">重置</el-button>
+                <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="trackLoading" @click="loadTracking" />
+              </template>
+            </AppFilterBar>
           </div>
-          <el-table
-            v-loading="trackLoading"
-            :data="trackRows"
-            row-key="itemId"
-            empty-text="暂无交接事项"
-          >
-            <el-table-column label="事项" min-width="280">
-              <template #default="{ row }">
-                <div class="item-title">
-                  <strong>{{ row.recordTitle }}</strong>
-                  <span>
-                    {{ row.recordNo || '手工补充' }} · {{ row.handoverNo }} ·
-                    {{ row.shiftName || '-' }}
+          <div class="table-body">
+            <el-table v-loading="trackLoading" :data="trackRows" row-key="itemId" height="100%">
+              <template #empty>
+                <AppEmptyState compact description="暂无交接事项" />
+              </template>
+              <el-table-column label="事项" min-width="240" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div class="item-title">
+                    <strong>{{ row.recordTitle }}</strong>
+                    <span>
+                      {{ row.recordNo || '手工补充' }} · {{ row.handoverNo }} ·
+                      {{ row.shiftName || '-' }}
+                    </span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="来源 / 分组" width="130">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="plain">{{
+                    row.source ? itemSourceLabel(row) : '手工'
+                  }}</el-tag>
+                  <el-tag
+                    v-if="row.itemGroup === 'FOCUS'"
+                    size="small"
+                    type="warning"
+                    effect="plain"
+                    style="margin-left: 4px"
+                    >关注</el-tag
+                  >
+                </template>
+              </el-table-column>
+              <el-table-column label="责任人" width="130" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div class="track-person">
+                    <span>{{
+                      row.currentAssigneeName || row.assignedToName || row.assigneeName || '未指派'
+                    }}</span>
+                    <small v-if="row.assignedToName">接班指派</small>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="整改时限" width="150">
+                <template #default="{ row }">
+                  <span :class="{ 'track-overdue': row.overdue }">
+                    {{ row.correctionDeadline ? formatDateTime(row.correctionDeadline) : '—' }}
                   </span>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="来源 / 分组" width="160">
-              <template #default="{ row }">
-                <el-tag size="small" effect="plain">{{
-                  row.source ? itemSourceLabel(row) : '手工'
-                }}</el-tag>
-                <el-tag
-                  v-if="row.itemGroup === 'FOCUS'"
-                  size="small"
-                  type="warning"
-                  effect="plain"
-                  style="margin-left: 4px"
-                  >关注</el-tag
-                >
-              </template>
-            </el-table-column>
-            <el-table-column label="责任人" width="150">
-              <template #default="{ row }">
-                <div class="track-person">
-                  <span>{{
-                    row.currentAssigneeName || row.assignedToName || row.assigneeName || '未指派'
+                  <el-tag v-if="row.overdue" size="small" type="danger" style="margin-left: 4px"
+                    >超时</el-tag
+                  >
+                </template>
+              </el-table-column>
+              <el-table-column label="当前状态" width="100" align="center">
+                <template #default="{ row }">
+                  <AppStatusTag
+                    :status="row.closed ? '已闭环' : getStatusLabel(row.currentStatus || row.snapshotStatus)"
+                    :type="row.closed ? 'success' : 'warning'"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="签字时间" width="145">
+                <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
+              </el-table-column>
+              <el-table-column label="操作" width="105" fixed="right" align="center">
+                <template #default="{ row }">
+                  <el-button
+                    v-if="trackHasSourceJump(row)"
+                    link
+                    type="primary"
+                    @click="openTrackRecord(row)"
+                    >{{ row.recordId ? '查看台账' : '查看原单' }}</el-button
+                  >
+                  <el-button
+                    v-if="
+                      row.manualFlag &&
+                      !row.closed &&
+                      !authStore.readOnly &&
+                      (authStore.hasPermission('emg:duty:handover:create') ||
+                        authStore.hasPermission('emg:duty:handover:review'))
+                    "
+                    link
+                    type="primary"
+                    @click="closeTrackItem(row)"
+                    >标记闭环</el-button
+                  >
+                  <span v-if="!trackHasSourceJump(row) && !(row.manualFlag && !row.closed)" class="muted">{{
+                    row.closed ? '已闭环' : '—'
                   }}</span>
-                  <small v-if="row.assignedToName">接班指派</small>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="整改时限" width="170">
-              <template #default="{ row }">
-                <span :class="{ 'track-overdue': row.overdue }">
-                  {{ row.correctionDeadline ? formatDateTime(row.correctionDeadline) : '—' }}
-                </span>
-                <el-tag v-if="row.overdue" size="small" type="danger" style="margin-left: 4px"
-                  >超时</el-tag
-                >
-              </template>
-            </el-table-column>
-            <el-table-column label="当前状态" width="110" align="center">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.closed ? 'success' : 'warning'" effect="light">
-                  {{ row.closed ? '已闭环' : getStatusLabel(row.currentStatus || row.snapshotStatus) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="签字时间" width="160">
-              <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="110" fixed="right" align="right">
-              <template #default="{ row }">
-                <el-button
-                  v-if="trackHasSourceJump(row)"
-                  link
-                  type="primary"
-                  @click="openTrackRecord(row)"
-                  >{{ row.recordId ? '查看台账' : '查看原单' }}</el-button
-                >
-                <el-button
-                  v-if="
-                    row.manualFlag &&
-                    !row.closed &&
-                    !authStore.readOnly &&
-                    (authStore.hasPermission('emg:duty:handover:create') ||
-                      authStore.hasPermission('emg:duty:handover:review'))
-                  "
-                  link
-                  type="primary"
-                  @click="closeTrackItem(row)"
-                  >标记闭环</el-button
-                >
-                <span v-if="!trackHasSourceJump(row) && !(row.manualFlag && !row.closed)" class="muted">{{
-                  row.closed ? '已闭环' : '—'
-                }}</span>
-              </template>
-            </el-table-column>
-          </el-table>
-          <AppPagination
-            v-model:page="trackPage"
-            v-model:page-size="trackSize"
-            :total="trackTotal"
-            class="history-pagination"
-            @change="loadTracking"
-          />
-        </div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+          <template #footer>
+            <AppPagination
+              v-model:page="trackPage"
+              v-model:page-size="trackSize"
+              :total="trackTotal"
+              @change="loadTracking"
+            />
+          </template>
+        </AppWorkspaceCard>
       </div>
 
       <div v-show="tab === 'history'" class="handover-pane">
-    <div class="page-card history-card">
-      <div class="panel-toolbar">
+    <AppWorkspaceCard :padded="false">
+      <template #toolbar>
         <div class="panel-title">交接记录</div>
-      </div>
-      <el-table :data="history" row-key="handoverId" empty-text="暂无交接记录">
-        <el-table-column prop="handoverNo" label="交接单号" width="160" />
-        <el-table-column label="交接日期" width="110">
+        <el-button
+          class="history-refresh"
+          :icon="Refresh"
+          circle
+          title="刷新"
+          aria-label="刷新"
+          :loading="loading"
+          @click="loadAll"
+        />
+      </template>
+      <div class="table-body">
+      <el-table :data="history" row-key="handoverId" height="100%">
+        <template #empty>
+          <AppEmptyState compact description="暂无交接记录" />
+        </template>
+        <el-table-column prop="handoverNo" label="交接单号" width="155" />
+        <el-table-column label="交接日期" width="105">
           <template #default="{ row }">{{ row.handoverDate }}</template>
         </el-table-column>
-        <el-table-column label="班次" width="100">
+        <el-table-column label="班次" width="96">
           <template #default="{ row }">{{ row.shiftName || '-' }}</template>
         </el-table-column>
-        <el-table-column label="交班 → 接班" min-width="190">
+        <el-table-column label="交班 → 接班" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.outgoingLeaderName || '-' }} → {{ row.incomingLeaderName || '待选择' }}
           </template>
         </el-table-column>
-        <el-table-column label="事项" width="120">
+        <el-table-column label="事项" width="115">
           <template #default="{ row }">
             {{ row.itemTotal }} 项 / 关注 {{ row.focusTotal }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100" align="center">
+        <el-table-column label="状态" width="96" align="center">
           <template #default="{ row }">
-            <el-tag
+            <AppStatusTag
+              :status="statusMeta[row.handoverStatus as DutyHandoverStatus].label"
               :type="statusMeta[row.handoverStatus as DutyHandoverStatus].type"
-              effect="light"
-            >
-              {{ statusMeta[row.handoverStatus as DutyHandoverStatus].label }}
-            </el-tag>
+            />
           </template>
         </el-table-column>
-        <el-table-column label="签字时间" width="170">
+        <el-table-column label="签字时间" width="160">
           <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="108" fixed="right" align="right">
+        <el-table-column label="操作" width="108" fixed="right" align="center">
           <template #default="{ row }">
             <el-button
               v-if="
@@ -1750,14 +1785,16 @@ function formatFileSize(size: number) {
           </template>
         </el-table-column>
       </el-table>
-      <AppPagination
-        v-model:page="historyPage"
-        v-model:page-size="historySize"
-        :total="historyTotal"
-        class="history-pagination"
-        @change="loadHistory"
-      />
-    </div>
+      </div>
+      <template #footer>
+        <AppPagination
+          v-model:page="historyPage"
+          v-model:page-size="historySize"
+          :total="historyTotal"
+          @change="loadHistory"
+        />
+      </template>
+    </AppWorkspaceCard>
       </div>
     </div>
     </div>
@@ -1959,9 +1996,10 @@ function formatFileSize(size: number) {
               {{ detailData.incomingLeaderName || '-' }}
             </div>
           </div>
-          <el-tag :type="statusMeta[detailData.handoverStatus].type" effect="light">
-            {{ statusMeta[detailData.handoverStatus].label }}
-          </el-tag>
+          <AppStatusTag
+            :status="statusMeta[detailData.handoverStatus].label"
+            :type="statusMeta[detailData.handoverStatus].type"
+          />
         </div>
         <el-descriptions :column="2" size="small" border class="detail-desc">
           <el-descriptions-item label="交接项">{{ detailData.itemTotal }} 项</el-descriptions-item>
@@ -2134,9 +2172,9 @@ function formatFileSize(size: number) {
               }}</template>
             </el-table-column>
           </el-table>
-          <el-empty v-if="!stats.total" description="暂无可统计的交接单" :image-size="56" />
+          <AppEmptyState v-if="!stats.total" description="暂无可统计的交接单" />
         </template>
-        <el-empty v-else-if="!statsLoading" description="统计加载失败，请刷新" :image-size="56" />
+        <AppEmptyState v-else-if="!statsLoading" description="统计加载失败，请刷新" />
       </div>
     </el-drawer>
 
@@ -2183,7 +2221,7 @@ function formatFileSize(size: number) {
 
 .handover-group:hover {
   border-color: var(--brand);
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
 }
 
 .handover-group__count {
@@ -2213,10 +2251,6 @@ function formatFileSize(size: number) {
 .workflow-event p {
   margin: 4px 0 0;
   white-space: pre-wrap;
-}
-.history-pagination {
-  margin-top: 14px;
-  justify-content: flex-end;
 }
 .handover-page {
   gap: var(--space-3);
@@ -2304,8 +2338,14 @@ function formatFileSize(size: number) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;  padding: 11px 14px;
+  gap: 12px;
+  margin-bottom: 0;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--line-2);
+}
+
+.items-panel > .panel-toolbar {
+  margin-bottom: 0;
 }
 
 .panel-title {
@@ -2450,19 +2490,10 @@ function formatFileSize(size: number) {
   text-align: center;
 }
 
-.empty-card h3 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
 .empty-card p {
   margin: 0 0 16px;
   color: var(--ink-4);
   font-size: 13px;
-}
-
-.history-card {
-  padding: 4px 18px 10px;
 }
 
 .full-width {
@@ -2470,7 +2501,7 @@ function formatFileSize(size: number) {
 }
 
 .muted {
-  color: #9aa6ae;
+  color: var(--ink-muted);
   font-size: 12px;
 }
 
@@ -2486,7 +2517,7 @@ function formatFileSize(size: number) {
 
 .dialog-hint {
   margin-top: 6px;
-  color: #b26a00;
+  color: var(--warning-ink);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -2499,7 +2530,7 @@ function formatFileSize(size: number) {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 7px;
-  background: #f7fafb;
+  background: var(--surface-tint);
   font-size: 13px;
 }
 
@@ -2532,7 +2563,7 @@ function formatFileSize(size: number) {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 7px;
-  background: #f7fafb;
+  background: var(--surface-tint);
 }
 
 .assign-card strong {
@@ -2565,19 +2596,19 @@ function formatFileSize(size: number) {
   flex-direction: column;
   gap: 6px;
   padding: 12px;
-  background: #f6f9fa;
+  background: var(--surface-tint);
   border-radius: 8px;
 }
 .stats-grid span {
-  color: #82909a;
+  color: var(--ink-4);
   font-size: 12px;
 }
 .stats-grid strong {
   font-size: 20px;
-  color: #263b4a;
+  color: var(--ink);
 }
 .stats-grid .danger {
-  color: #c45656;
+  color: var(--danger-ink);
 }
 
 .detail-desc {
@@ -2595,20 +2626,20 @@ function formatFileSize(size: number) {
 
 .handover-pane {
   display: flex;
+  flex: 1;
   min-height: 0;
   flex-direction: column;
 }
 
-.track-toolbar {
-  flex-wrap: wrap;
-  gap: 12px;
+.pane-filter-wrap,
+.history-refresh {
+  margin-left: auto;
 }
 
-.track-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.table-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
 }
 
 .track-person {
@@ -2623,7 +2654,7 @@ function formatFileSize(size: number) {
 }
 
 .track-overdue {
-  color: #b23a3a;
+  color: var(--danger-ink);
   font-weight: 600;
 }
 

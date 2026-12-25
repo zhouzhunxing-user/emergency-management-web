@@ -68,7 +68,7 @@ defineExpose({ load })
         </el-form-item>
       </el-form>
       <div class="setting-hint">
-        <el-icon :size="14"><InfoFilled /></el-icon>
+        <el-icon :size="14" aria-hidden="true"><InfoFilled /></el-icon>
         <span>
           每日自动检查应急人员与车辆资质到期情况并发送站内提醒；盘点周期在每月或每季度首日自动为有物资的仓库生成盘点单，最近生成日期：{{
             setting.lastCheckDate || '—'

@@ -10,6 +10,7 @@ import {
   uploadResourceAttachment,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import type { ResourceAttachment } from '@/types/resource'
 import { downloadBlob } from '@/utils/download'
 
@@ -116,7 +117,7 @@ function sizeText(size: number) {
         <el-button :icon="Upload" :loading="uploading" size="small">上传附件</el-button>
       </el-upload>
     </div>
-    <el-table v-loading="loading" :data="rows" size="small" empty-text="暂无附件">
+    <el-table v-loading="loading" :data="rows" size="small">
       <el-table-column prop="fileName" label="文件名" min-width="180" show-overflow-tooltip />
       <el-table-column label="大小" width="90">
         <template #default="{ row }">{{ sizeText(row.fileSize) }}</template>
@@ -125,12 +126,15 @@ function sizeText(size: number) {
       <el-table-column label="上传时间" width="160">
         <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="130" fixed="right" align="right">
+      <el-table-column label="操作" width="130" fixed="right" align="center">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
           <el-button v-if="row.canDelete && !authStore.readOnly" link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState compact description="暂无附件" />
+      </template>
     </el-table>
   </el-drawer>
 </template>

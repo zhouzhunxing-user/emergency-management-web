@@ -12,6 +12,8 @@ import {
   type PatrolPlanRow,
 } from '@/api/dutyPatrolPlan'
 import { useAuthStore } from '@/stores/auth'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const auth = useAuthStore()
 const canEdit = computed(() => !auth.readOnly && auth.hasPermission('emg:config:duty:patrol:edit'))
@@ -122,7 +124,7 @@ async function save() {
         >新增巡查计划</el-button
       >
     </div>
-    <el-table v-loading="loading" :data="rows" empty-text="本级暂无巡查计划">
+    <el-table v-loading="loading" :data="rows">
       <el-table-column
         prop="plan.planName"
         label="计划名称"
@@ -154,15 +156,16 @@ async function save() {
         >
       </el-table-column>
       <el-table-column label="状态" width="92" align="center"><template #default="{ row }"
-          ><el-tag :type="row.plan.enabled ? 'success' : 'info'" size="small">{{
-            row.plan.enabled ? '启用' : '停用'
-          }}</el-tag></template
+          ><AppStatusTag :status="row.plan.enabled ? '启用' : '停用'" /></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="86" align="right"><template #default="{ row }"
+      <el-table-column v-if="canEdit" label="操作" width="86" align="center" fixed="right"><template #default="{ row }"
           ><el-button link type="primary" @click="edit(row)">编辑</el-button></template
         ></el-table-column
       >
+      <template #empty>
+        <AppEmptyState compact description="本级暂无巡查计划" />
+      </template>
     </el-table>
     <el-dialog
       v-model="visible"

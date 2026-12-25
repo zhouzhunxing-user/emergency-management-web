@@ -1,0 +1,202 @@
+{
+  "note": "硬编码色值基线：只减不增。新增颜色请先在 src/styles/tokens.css 定义令牌；确需下调基线时运行 node scripts/check-ui-consistency.mjs --write-baseline",
+  "files": {
+    "src/views/auth/LoginView.vue": {
+      "#eef4ff": 1,
+      "#f7faff": 1,
+      "#eaf2fe": 1,
+      "#fff": 5,
+      "#e8f2ff": 1,
+      "#e3e9f2": 1,
+      "#b7c6d9": 1,
+      "#475569": 1
+    },
+    "src/views/dashboard/DashboardView.vue": {
+      "#f7fbff": 1,
+      "#7db9ff": 2,
+      "#e6effc": 1,
+      "#fff": 1,
+      "#f6f9fe": 2
+    },
+    "src/views/duty/ComplaintProgressView.vue": {
+      "#fff": 1
+    },
+    "src/views/duty/DutyComplaintsPanel.vue": {
+      "#fff": 1
+    },
+    "src/views/duty/DutyRecordList.vue": {
+      "#fff": 5
+    },
+    "src/views/duty/PatrolView.vue": {
+      "#fff": 1
+    },
+    "src/views/duty/components/DutyActiveCalls.vue": {
+      "#fff": 2,
+      "#0f213b": 1,
+      "#173054": 1,
+      "#e6eefb": 1,
+      "#9fb2cf": 2,
+      "#7ef0c1": 1
+    },
+    "src/views/duty/components/DutyCommBar.vue": {
+      "#f8fbff": 1,
+      "#f1f6fd": 1,
+      "#fff": 2,
+      "#0d1b2e": 1,
+      "#16283f": 1,
+      "#06111d": 1,
+      "#1f3a55": 1,
+      "#7ef0c1": 1,
+      "#7ea6cf": 1,
+      "#9fb8d6": 1,
+      "#24405c": 1,
+      "#1d3350": 1,
+      "#152741": 1,
+      "#e6eefb": 1,
+      "#21395a": 1,
+      "#7f96b5": 1
+    },
+    "src/views/duty/components/DutyIncomingPopup.vue": {
+      "#fff": 2,
+      "#fbbf24": 3,
+      "#0f213b": 2,
+      "#173054": 2,
+      "#e6eefb": 2,
+      "#fcd34d": 1,
+      "#7ef0c1": 2,
+      "#cbd8ee": 1,
+      "#1f3a55": 1,
+      "#60a5fa": 1
+    },
+    "src/views/duty/components/DutyVoiceDetailDrawer.vue": {
+      "#f2f8ff": 1,
+      "#e8f2ff": 1
+    },
+    "src/views/duty/components/DutyVoiceDispatchDialog.vue": {
+      "#fff": 2
+    },
+    "src/views/duty/components/ScheduleAssignDrawer.vue": {
+      "#fff": 1
+    },
+    "src/views/duty/components/ScheduleGenerateDrawer.vue": {
+      "#fff": 5
+    },
+    "src/views/duty/components/ScheduleMatrix.vue": {
+      "#fff": 1
+    },
+    "src/views/evaluation/EvaluationCapabilityView.vue": {
+      "#fcfdfe": 1,
+      "#fff": 4,
+      "#edf1f6": 1
+    },
+    "src/views/evaluation/EvaluationEffectView.vue": {
+      "#fff": 3
+    },
+    "src/views/evaluation/EvaluationLossView.vue": {
+      "#fff": 1
+    },
+    "src/views/evaluation/EvaluationOverviewView.vue": {
+      "#fff": 1
+    },
+    "src/views/evaluation/EvaluationPlanView.vue": {
+      "#fff": 3,
+      "#fcfdfe": 1,
+      "#edf1f6": 1
+    },
+    "src/views/evaluation/EvaluationSystemView.vue": {
+      "#fff": 3
+    },
+    "src/views/plan/PlanTemplateView.vue": {
+      "#fff": 1
+    },
+    "src/views/plan/PlanTraceView.vue": {
+      "#fff": 2
+    },
+    "src/views/plan/components/PlanGenerateDisposalSection.vue": {
+      "#fff": 1
+    },
+    "src/views/plan/components/PlanGenerateEventInfo.vue": {
+      "#fff": 2
+    },
+    "src/views/plan/components/PlanGenerateMatchSection.vue": {
+      "#fff": 1
+    },
+    "src/views/plan/components/PlanGenerateOutcomeSection.vue": {
+      "#fff": 1
+    },
+    "src/views/resource/ResourceMap.vue": {
+      "#fff": 4,
+      "#fff6f5": 1
+    },
+    "src/views/resource/ResourceOverviewView.vue": {
+      "#f6d9a8": 1,
+      "#fff8ec": 1,
+      "#a2650a": 1,
+      "#f4f8fd": 1,
+      "#fff": 3,
+      "#7c5cfc": 1,
+      "#f5f8fc": 1,
+      "#7db9ff": 1,
+      "#f7faff": 1,
+      "#eef2f7": 1,
+      "#69b1ff": 1
+    },
+    "src/views/resource/ResourceShareView.vue": {
+      "#7db9ff": 1,
+      "#fff": 1
+    },
+    "src/views/visualization/ReportPrintView.vue": {
+      "#fff": 3,
+      "#fff7e6": 1,
+      "#b45309": 1,
+      "#f5f7fa": 1,
+      "#bfc7d2": 1,
+      "#f2f4f6": 1
+    },
+    "src/views/visualization/VisualAnalysisView.vue": {
+      "#0f766e": 1,
+      "#fcfdfe": 1
+    },
+    "src/views/visualization/VisualDashboardView.vue": {
+      "#f9fbfe": 1
+    },
+    "src/views/visualization/VisualMapView.vue": {
+      "#eef2f7": 1,
+      "#e7ecf3": 1,
+      "#f4f8fd": 1,
+      "#c8d4e3": 1,
+      "#fff": 4,
+      "#f9dfda": 2,
+      "#fbefdb": 2,
+      "#e4f1eb": 2,
+      "#dc5a52": 1,
+      "#e5484d": 1,
+      "#dfa39a": 1,
+      "#e0c28d": 1,
+      "#a3cbb8": 1,
+      "#f5f8fc": 2,
+      "#fff1e6": 1,
+      "#c2410c": 1,
+      "#edf1f6": 1
+    },
+    "src/components/common/MapCanvas.vue": {
+      "#e9eef5": 1,
+      "#e2e8f1": 1,
+      "#12304a": 1,
+      "#0a1e30": 1,
+      "#071726": 1,
+      "#a9d8f5": 1,
+      "#e6f7ff": 1
+    },
+    "src/components/evaluation/EvaluationWorkspace.vue": {
+      "#f8fafd": 1,
+      "#fff": 1
+    },
+    "src/components/evaluation/ScoreTable.vue": {
+      "#fff": 5,
+      "#bbf7d0": 1,
+      "#15803d": 1,
+      "#fde68a": 1
+    }
+  }
+}

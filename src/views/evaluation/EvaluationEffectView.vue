@@ -28,6 +28,7 @@ import {
   saveEvalScores,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
@@ -435,7 +436,6 @@ async function submitCreateEventTask() {
   <section class="eval-page app-page--fixed">
     <AppPageHeader title="处置效果评估">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadTasks" />
         <template v-if="detail">
           <el-dropdown trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
@@ -502,7 +502,7 @@ async function submitCreateEventTask() {
 
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
-        <AppFilterBar>
+        <AppFilterBar actions-end>
           <el-select v-model="filter.status" placeholder="状态" clearable>
             <el-option label="草稿" value="DRAFT" />
             <el-option label="已确认" value="CONFIRMED" />
@@ -529,6 +529,7 @@ async function submitCreateEventTask() {
             >
               重置
             </el-button>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="loadTasks" />
           </template>
         </AppFilterBar>
       </template>
@@ -555,7 +556,7 @@ async function submitCreateEventTask() {
                 <span v-if="task.overdue" class="text-danger">已逾期</span>
               </div>
             </div>
-            <el-empty v-if="!loading && !tasks.length" description="暂无可评估事件" :image-size="60" />
+            <AppEmptyState v-if="!loading && !tasks.length" description="暂无可评估事件" />
           </template>
           <template #footer>
             <AppPagination
@@ -600,7 +601,7 @@ async function submitCreateEventTask() {
             </div>
 
             <div v-if="!replayDone" class="replay-gate">
-              <el-icon class="replay-gate__icon"><WarningFilled /></el-icon>
+              <el-icon class="replay-gate__icon" aria-hidden="true"><WarningFilled /></el-icon>
               <div class="replay-gate__text">
                 <strong>尚未完成事件过程再现</strong>
                 <span>可直接填写指标评分并确认结果，也可先补充事件过程再现作为复盘依据。</span>
@@ -641,7 +642,7 @@ async function submitCreateEventTask() {
               </div>
             </div>
           </div>
-          <el-empty v-else description="请选择评估任务" />
+          <AppEmptyState v-else description="请选择评估任务" />
         </EvaluationWorkspace>
       </div>
     </AppWorkspaceCard>

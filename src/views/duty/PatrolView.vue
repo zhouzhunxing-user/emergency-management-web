@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import { MapLocation, Plus, Refresh, TrendCharts, Upload, User, View } from '@element-plus/icons-vue'
+import { ArrowDown, MapLocation, Plus, Refresh, Search, TrendCharts, Upload, User } from '@element-plus/icons-vue'
 import {
   addDutyPatrolCamera,
   assignDutyPatrolTask,
@@ -31,6 +31,9 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { useCompactViewport } from '@/composables/useCompactViewport'
@@ -516,6 +519,25 @@ function refresh() {
   void loadWarehouses()
 }
 
+function resetPatrolFilters() {
+  date.value = todayString()
+  rangeMode.value = 'date'
+  statusFilter.value = undefined
+  patrolPage.value = 1
+  void loadTasks()
+}
+
+function handlePatrolMore(command: string, row: DutyPatrolTask) {
+  if (command === 'record') viewRecord(row.recordId)
+  else if (command === 'delete') void removeTask(row)
+  else if (command === 'assign') openAssign(row)
+}
+
+function handleCameraMore(command: string, row: DutyPatrolCamera) {
+  if (command === 'edit') openCameraDialog(row)
+  else if (command === 'delete') void removeCamera(row)
+}
+
 async function loadAttachments(taskId: number) {
   attachmentLoading.value = true
   try {
@@ -921,16 +943,6 @@ async function removeTask(task: DutyPatrolTask) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" circle title="刷新" @click="refresh" />
-        <el-date-picker
-          v-model="date"
-          type="date"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-          :disabled="rangeMode === 'shift'"
-          class="date-filter"
-          @change="loadTasks"
-        />
         <el-button v-if="canStats" :icon="TrendCharts" @click="openStats">巡查统计</el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreate()"
           >新建任务</el-button
@@ -944,57 +956,82 @@ async function removeTask(task: DutyPatrolTask) {
     <AppWorkspaceCard v-if="sourceView === 'cameras'" :padded="false">
       <template #toolbar>
         <span class="card-title">视频点位目录</span>
-        <el-button
-          v-if="canManagePoints && !authStore.includeChildren"
-          class="toolbar-right"
-          type="primary"
-          size="small"
-          :icon="Plus"
-          @click="openCameraDialog()"
-          >新增视频点位</el-button
-        >
-      </template>
-      <el-table :data="cameras" row-key="cameraId" height="100%" empty-text="当前范围尚无视频点位">
-        <el-table-column v-if="authStore.includeChildren" label="机构" width="130"
-          ><template #default="{ row }">{{ orgName(row.orgId) }}</template></el-table-column
-        >
-        <el-table-column prop="cameraName" label="摄像机" min-width="140" />
-        <el-table-column prop="pointName" label="点位" min-width="180" />
-        <el-table-column prop="cameraCode" label="编号" min-width="135" />
-        <el-table-column label="挂载仓库" min-width="140">
-          <template #default="{ row }">{{ warehouseName(row.warehouseId) }}</template>
-        </el-table-column>
-        <el-table-column label="坐标" width="170">
-          <template #default="{ row }">{{ coordinateText(row.longitude, row.latitude) }}</template>
-        </el-table-column>
-        <el-table-column label="来源 / 状态" min-width="170" align="center">
-          <template #default="{ row }"
-            ><el-tag :type="row.videoSource === 'DEMO' ? 'info' : 'success'" effect="light">{{
-              row.videoSource === 'DEMO' ? '站内视频' : '外部接入'
-            }}</el-tag
-            >&nbsp;{{ cameraState(row) }}</template
+        <div class="toolbar-right">
+          <el-button
+            :icon="Refresh"
+            circle
+            title="刷新"
+            aria-label="刷新"
+            :loading="loading"
+            @click="refresh"
+          />
+          <el-button
+            v-if="canManagePoints && !authStore.includeChildren"
+            type="primary"
+            size="small"
+            :icon="Plus"
+            @click="openCameraDialog()"
+            >新增视频点位</el-button
           >
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right" align="right">
-          <template #default="{ row }">
-            <el-button
-              link
-              type="primary"
-              :disabled="!row.playbackPath"
-              :title="row.playbackPath ? undefined : '该点位暂无播放地址'"
-              @click="openPreview(row)"
-              >预览</el-button
-            >
-            <el-button v-if="canCreate" link type="primary" @click="openCreate(row)"
-              >新建任务</el-button
-            >
-            <template v-if="canManagePoints && !authStore.includeChildren">
-              <el-button link type="primary" @click="openCameraDialog(row)">编辑</el-button>
-              <el-button link type="danger" @click="removeCamera(row)">删除</el-button>
-            </template>
+        </div>
+      </template>
+      <div class="table-body">
+        <el-table :data="cameras" row-key="cameraId" height="100%">
+          <template #empty>
+            <AppEmptyState compact description="当前范围尚无视频点位" />
           </template>
-        </el-table-column>
-      </el-table>
+          <el-table-column v-if="authStore.includeChildren" label="机构" width="100" show-overflow-tooltip
+            ><template #default="{ row }">{{ orgName(row.orgId) }}</template></el-table-column
+          >
+          <el-table-column prop="cameraName" label="摄像机" min-width="120" show-overflow-tooltip />
+          <el-table-column prop="pointName" label="点位" min-width="140" show-overflow-tooltip />
+          <el-table-column prop="cameraCode" label="编号" min-width="110" show-overflow-tooltip />
+          <el-table-column label="挂载仓库" min-width="110" show-overflow-tooltip>
+            <template #default="{ row }">{{ warehouseName(row.warehouseId) }}</template>
+          </el-table-column>
+          <el-table-column label="坐标" width="140">
+            <template #default="{ row }">{{ coordinateText(row.longitude, row.latitude) }}</template>
+          </el-table-column>
+          <el-table-column label="来源 / 状态" min-width="130" align="center">
+            <template #default="{ row }"
+              ><el-tag :type="row.videoSource === 'DEMO' ? 'info' : 'success'" effect="light">{{
+                row.videoSource === 'DEMO' ? '站内视频' : '外部接入'
+              }}</el-tag
+              >&nbsp;{{ cameraState(row) }}</template
+            >
+          </el-table-column>
+          <el-table-column label="操作" width="150" fixed="right" align="center">
+            <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                :disabled="!row.playbackPath"
+                :title="row.playbackPath ? undefined : '该点位暂无播放地址'"
+                @click="openPreview(row)"
+                >预览</el-button
+              >
+              <el-button v-if="canCreate" link type="primary" @click="openCreate(row)"
+                >新建任务</el-button
+              >
+              <el-dropdown
+                v-if="canManagePoints && !authStore.includeChildren"
+                trigger="click"
+                @command="(command: string) => handleCameraMore(command, row)"
+              >
+                <el-button link type="primary"
+                  >更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon
+                ></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="edit">编辑</el-dropdown-item>
+                    <el-dropdown-item command="delete" divided>删除</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
     </AppWorkspaceCard>
 
     <div v-if="sourceView === 'tasks'" class="summary-strip">
@@ -1031,40 +1068,60 @@ async function removeTask(task: DutyPatrolTask) {
         <el-tag v-if="rangeMode === 'shift'" size="small" effect="plain" type="info">
           {{ shiftReady ? `本班次 ${shiftContext?.shiftName || ''} · ${shiftContext?.dutyDate || ''}` : '未排班 · 按当日查询' }}
         </el-tag>
-        <el-button
-          v-if="canAssign"
-          size="small"
-          :icon="User"
-          :disabled="!assignableSelected.length"
-          @click="openBatchAssign"
-          >批量分配{{ assignableSelected.length ? `（${assignableSelected.length}）` : '' }}</el-button
-        >
-        <el-button
-          v-if="canReview"
-          size="small"
-          type="primary"
-          plain
-          :disabled="!reviewableSelected.length"
-          @click="batchApprove"
-          >批量审批{{ reviewableSelected.length ? `（${reviewableSelected.length}）` : '' }}</el-button
-        >
-        <el-select
-          v-model="statusFilter"
-          clearable
-          placeholder="全部状态"
-          aria-label="巡查状态"
-          style="width: 138px"
-        >
-          <el-option label="待审批" value="PLAN_PENDING" />
-          <el-option label="待修改" value="PLAN_RETURNED" />
-          <el-option
-            v-for="(status, code) in statusMeta"
-            :key="code"
-            :label="status.label"
-            :value="code"
-          />
-        </el-select>
       </template>
+      <div class="table-toolbar-wrap">
+        <AppFilterBar actions-end :loading="loading" @search="loadTasks" @reset="resetPatrolFilters">
+          <el-date-picker
+            v-model="date"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+            :disabled="rangeMode === 'shift'"
+            placeholder="巡查日期"
+            aria-label="巡查日期"
+            @change="loadTasks"
+          />
+          <el-select v-model="statusFilter" clearable placeholder="巡查状态" aria-label="巡查状态">
+            <el-option label="待审批" value="PLAN_PENDING" />
+            <el-option label="待修改" value="PLAN_RETURNED" />
+            <el-option
+              v-for="(status, code) in statusMeta"
+              :key="code"
+              :label="status.label"
+              :value="code"
+            />
+          </el-select>
+          <template #actions>
+            <el-button
+              v-if="canAssign"
+              :icon="User"
+              :disabled="!assignableSelected.length"
+              @click="openBatchAssign"
+              >批量分配{{ assignableSelected.length ? `（${assignableSelected.length}）` : '' }}</el-button
+            >
+            <el-button
+              v-if="canReview"
+              type="primary"
+              plain
+              :disabled="!reviewableSelected.length"
+              @click="batchApprove"
+              >批量审批{{ reviewableSelected.length ? `（${reviewableSelected.length}）` : '' }}</el-button
+            >
+            <el-button type="primary" :icon="Search" :loading="loading" @click="loadTasks"
+              >查询</el-button
+            >
+            <el-button @click="resetPatrolFilters">重置</el-button>
+            <el-button
+              :icon="Refresh"
+              circle
+              title="刷新"
+              aria-label="刷新"
+              :loading="loading"
+              @click="refresh"
+            />
+          </template>
+        </AppFilterBar>
+      </div>
       <div class="table-body">
         <el-table
           ref="patrolTableRef"
@@ -1074,42 +1131,46 @@ async function removeTask(task: DutyPatrolTask) {
           height="100%"
           @selection-change="handleSelection"
         >
+          <template #empty>
+            <AppEmptyState compact description="当前范围暂无巡查任务" />
+          </template>
           <el-table-column
             v-if="canAssign || canReview"
             type="selection"
-            width="42"
+            width="40"
             :selectable="canSelectPatrolRow"
           />
-          <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
+          <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="110" show-overflow-tooltip>
             <template #default="{ row }">{{ orgName(row.orgId) }}</template>
           </el-table-column>
-          <el-table-column label="巡查点位" min-width="160" show-overflow-tooltip>
+          <el-table-column label="巡查点位" min-width="145" show-overflow-tooltip>
             <template #default="{ row }">
               <div>{{ row.pointName }}</div>
-              <small v-if="row.cameraName || row.planName" class="muted">{{
-                row.cameraName || row.planName
-              }}</small>
+              <small v-if="row.cameraName || row.planName || row.recordNo" class="muted">
+                {{ row.cameraName || row.planName }}
+                <template v-if="row.recordNo"> · 记录 {{ row.recordNo }}</template>
+              </small>
             </template>
           </el-table-column>
           <el-table-column
             prop="patrolItem"
             label="巡查内容"
-            min-width="140"
+            min-width="120"
             show-overflow-tooltip
           />
-          <el-table-column v-if="!compact" label="计划时间" width="120">
+          <el-table-column v-if="!compact" label="计划时间" width="140" show-overflow-tooltip>
             <template #default="{ row }">{{ formatDateTime(row.planTime) }}</template>
           </el-table-column>
-          <el-table-column label="所属班次" width="118">
+          <el-table-column label="所属班次" width="100">
             <template #default="{ row }">
               <span class="shift-capsule">{{ row.shiftName || '未匹配班次' }}</span>
               <small v-if="row.shiftDate" class="shift-date">{{ row.shiftDate }}</small>
             </template>
           </el-table-column>
-          <el-table-column label="巡查责任人" width="100">
+          <el-table-column label="巡查责任人" width="100" show-overflow-tooltip>
             <template #default="{ row }">{{ row.ownerName || (row.taskStatus === 'TODO' ? '待认领' : '-') }}</template>
           </el-table-column>
-          <el-table-column label="优先级" width="82">
+          <el-table-column label="优先级" width="68" align="center">
             <template #default="{ row }">
               <el-tag
                 :type="priorityMeta[(row.priority as keyof typeof priorityMeta) || 'NORMAL'].type"
@@ -1119,14 +1180,12 @@ async function removeTask(task: DutyPatrolTask) {
               >
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="105" align="center">
+          <el-table-column label="状态" width="92" align="center">
             <template #default="{ row }">
-              <el-tag :type="displayStatus(row).type" effect="light">
-                {{ displayStatus(row).label }}
-              </el-tag>
+              <AppStatusTag :status="displayStatus(row).label" :type="displayStatus(row).type" />
             </template>
           </el-table-column>
-          <el-table-column label="整改跟踪" min-width="142">
+          <el-table-column label="整改跟踪" min-width="115" show-overflow-tooltip>
             <template #default="{ row }">
               <div>{{ row.rectificationAssigneeName || '—' }}</div>
               <small v-if="row.deadline" class="muted"
@@ -1137,25 +1196,8 @@ async function removeTask(task: DutyPatrolTask) {
               >
             </template>
           </el-table-column>
-          <el-table-column v-if="!compact" label="关联记录" width="140">
-            <template #default="{ row }">{{ row.recordNo || '-' }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="210" fixed="right" align="right">
+          <el-table-column label="操作" width="150" fixed="right" align="center">
             <template #default="{ row }">
-              <el-button
-                v-if="
-                  row.taskStatus === 'TODO' &&
-                  row.planReviewStatus !== 'PENDING' &&
-                  row.planReviewStatus !== 'RETURNED' &&
-                  canAssign
-                "
-                link
-                type="warning"
-                size="small"
-                :icon="User"
-                @click="openAssign(row)"
-                >分配</el-button
-              >
               <el-button link type="primary" size="small" @click="openResult(row)">{{
                 row.reviewable && canReview
                   ? '审批'
@@ -1163,27 +1205,50 @@ async function removeTask(task: DutyPatrolTask) {
                     ? '执行巡查'
                     : '任务详情'
               }}</el-button>
-              <el-button
+              <el-dropdown
                 v-if="
-                  row.recordId &&
-                  row.taskStatus !== 'UNAVAILABLE' &&
-                  authStore.hasPermission('emg:duty:record:list')
+                  (row.taskStatus === 'TODO' &&
+                    row.planReviewStatus !== 'PENDING' &&
+                    row.planReviewStatus !== 'RETURNED' &&
+                    canAssign) ||
+                  (row.recordId &&
+                    row.taskStatus !== 'UNAVAILABLE' &&
+                    authStore.hasPermission('emg:duty:record:list')) ||
+                  canDeleteTask(row)
                 "
-                link
-                type="primary"
-                size="small"
-                :icon="View"
-                @click="viewRecord(row.recordId)"
-                >查看记录</el-button
+                trigger="click"
+                @command="(command: string) => handlePatrolMore(command, row)"
               >
-              <el-button
-                v-if="canDeleteTask(row)"
-                link
-                type="danger"
-                size="small"
-                @click="removeTask(row)"
-                >删除</el-button
-              >
+                <el-button link type="primary" size="small"
+                  >更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon
+                ></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      v-if="
+                        row.taskStatus === 'TODO' &&
+                        row.planReviewStatus !== 'PENDING' &&
+                        row.planReviewStatus !== 'RETURNED' &&
+                        canAssign
+                      "
+                      command="assign"
+                      >分配</el-dropdown-item
+                    >
+                    <el-dropdown-item
+                      v-if="
+                        row.recordId &&
+                        row.taskStatus !== 'UNAVAILABLE' &&
+                        authStore.hasPermission('emg:duty:record:list')
+                      "
+                      command="record"
+                      >查看记录</el-dropdown-item
+                    >
+                    <el-dropdown-item v-if="canDeleteTask(row)" command="delete" divided
+                      >删除</el-dropdown-item
+                    >
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
               <span v-if="row.taskStatus === 'ACCEPTED' && !row.recordId" class="muted"
                 >已验收</span
               >
@@ -1197,7 +1262,7 @@ async function removeTask(task: DutyPatrolTask) {
           v-model:page-size="patrolPageSize"
           :total="visibleTasks.length"
         >
-          共 {{ visibleTasks.length }} 个任务，异常处理在值守记录中办结
+          异常处理在值守记录中办结
         </AppPagination>
       </template>
     </AppWorkspaceCard>
@@ -1233,9 +1298,7 @@ async function removeTask(task: DutyPatrolTask) {
         <!-- 顶部单行摘要条：点位、状态、周期/内容与提交信息 -->
         <div class="result-summary">
           <strong>{{ detailTask.pointName }}</strong>
-          <el-tag :type="displayStatus(detailTask).type" effect="light" size="small">{{
-            displayStatus(detailTask).label
-          }}</el-tag>
+          <AppStatusTag :status="displayStatus(detailTask).label" :type="displayStatus(detailTask).type" />
           <span v-if="detailTask.planName" class="summary-chip"
             >周期计划：{{ detailTask.planName }}</span
           >
@@ -1297,7 +1360,6 @@ async function removeTask(task: DutyPatrolTask) {
               </template>
               <p v-else class="muted">历史任务未关联视频点位画面。</p>
             </section>
-
             <section class="result-card">
               <div class="card-head">
                 <div class="card-head-left">
@@ -1325,21 +1387,19 @@ async function removeTask(task: DutyPatrolTask) {
                   :http-request="uploadAttachment"
                 >
                   <button type="button" class="photo-upload-card" :disabled="attachmentUploading">
-                    <el-icon><Upload /></el-icon>
+                    <el-icon aria-hidden="true"><Upload /></el-icon>
                     <span>{{ attachmentUploading ? '上传中…' : '上传截图' }}</span>
                   </button>
                 </el-upload>
               </div>
-              <p
+              <AppEmptyState
                 v-if="
                   !attachmentLoading &&
                   !patrolAttachments.length &&
                   !(detailTask.executable && canReport)
                 "
-                class="muted"
-              >
-                暂无画面截图或佐证图片
-              </p>
+                description="暂无画面截图或佐证图片"
+              />
             </section>
           </div>
 
@@ -1767,9 +1827,9 @@ async function removeTask(task: DutyPatrolTask) {
               }}</template>
             </el-table-column>
           </el-table>
-          <el-empty v-if="!stats.total" description="暂无可统计的巡查任务" :image-size="56" />
+          <AppEmptyState v-if="!stats.total" description="暂无可统计的巡查任务" />
         </template>
-        <el-empty v-else-if="!statsLoading" description="统计加载失败，请刷新" :image-size="56" />
+        <AppEmptyState v-else-if="!statsLoading" description="统计加载失败，请刷新" />
       </div>
     </el-drawer>
   </section>
@@ -1783,11 +1843,11 @@ async function removeTask(task: DutyPatrolTask) {
 }
 .stats-panel { display: grid; gap: 16px; }
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
-.stats-grid > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: #f6f9fa; border-radius: 8px; }
-.stats-grid span { color: #82909a; font-size: 12px; }
-.stats-grid strong { font-size: 20px; color: #263b4a; }
-.stats-grid .warning { color: #d39a35; }
-.stats-grid .danger { color: #c45656; }
+.stats-grid > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface-tint); border-radius: 8px; }
+.stats-grid span { color: var(--ink-4); font-size: 12px; }
+.stats-grid strong { font-size: 20px; color: var(--ink); }
+.stats-grid .warning { color: var(--warning); }
+.stats-grid .danger { color: var(--danger-ink); }
 .checklist {
   display: grid;
   row-gap: 6px;
@@ -1824,7 +1884,7 @@ async function removeTask(task: DutyPatrolTask) {
   margin-bottom: 16px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: #f2f6fa;
+  background: var(--surface-muted);
 }
 .result-summary strong {
   color: var(--ink);
@@ -1883,7 +1943,7 @@ async function removeTask(task: DutyPatrolTask) {
   white-space: nowrap;
 }
 .required-mark {
-  color: #c45656;
+  color: var(--danger-ink);
   font-style: normal;
 }
 .quality-select {
@@ -1902,7 +1962,7 @@ async function removeTask(task: DutyPatrolTask) {
   padding: 8px;
   border: 1px solid var(--line-2);
   border-radius: 8px;
-  background: #fafbfd;
+  background: var(--surface-subtle);
 }
 .photo-name {
   overflow: hidden;
@@ -1923,7 +1983,7 @@ async function removeTask(task: DutyPatrolTask) {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px dashed #b8c4d0;
+  border: 1px dashed var(--ink-5);
   border-radius: 8px;
   background: transparent;
   color: var(--ink-3);
@@ -1938,9 +1998,9 @@ async function removeTask(task: DutyPatrolTask) {
   display: grid;
   gap: 4px;
   padding: 10px 14px;
-  border: 1px solid #f0dfae;
+  border: 1px solid var(--warning);
   border-radius: 10px;
-  background: #fdf8e8;
+  background: var(--warning-bg);
 }
 .manual-verify p {
   margin: 0;
@@ -1994,8 +2054,8 @@ async function removeTask(task: DutyPatrolTask) {
   gap: var(--space-3);
 }
 
-.date-filter {
-  width: 150px;
+.table-toolbar-wrap {
+  padding: 12px 16px 0;
 }
 
 .shift-capsule {
@@ -2003,7 +2063,7 @@ async function removeTask(task: DutyPatrolTask) {
   align-items: center;
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
   color: var(--brand);
   font-size: 12px;
   white-space: nowrap;
@@ -2080,6 +2140,9 @@ async function removeTask(task: DutyPatrolTask) {
 }
 
 .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -2090,7 +2153,7 @@ async function removeTask(task: DutyPatrolTask) {
 }
 
 .muted {
-  color: #9aa6ae;
+  color: var(--ink-muted);
   font-size: 13px;
 }
 
@@ -2114,7 +2177,7 @@ async function removeTask(task: DutyPatrolTask) {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 7px;
-  background: #f7fafb;
+  background: var(--surface-tint);
 }
 
 .task-card div {

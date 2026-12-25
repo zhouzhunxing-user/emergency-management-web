@@ -21,6 +21,7 @@ import {
 } from '@/api/evaluation'
 import { getPlanDoc } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -462,7 +463,7 @@ async function recalculate() {
   <section class="eval-page app-page--fixed">
     <AppPageHeader title="预案评估">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadAll" />
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="loadAll" />
         <template v-if="detail">
           <el-dropdown trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
@@ -581,7 +582,7 @@ async function recalculate() {
                 </span>
               </div>
             </div>
-            <el-empty v-if="!loading && !plans.length" description="暂无已发布预案" :image-size="60" />
+            <AppEmptyState v-if="!loading && !plans.length" description="暂无已发布预案" />
           </template>
 
           <div v-if="selectedPlan || detail" class="plan-detail">
@@ -675,16 +676,19 @@ async function recalculate() {
               </div>
             </template>
             <div v-else class="no-task">
-              <el-empty description="该预案尚未发起评估">
+              <AppEmptyState description="该预案尚未发起评估">
                 <el-button v-if="canScore && !readOnly" type="primary" @click="openPeriodDialog">
                   发起评估
                 </el-button>
-              </el-empty>
+              </AppEmptyState>
             </div>
 
             <div class="related">
               <div class="section-title">关联事件</div>
-              <el-table :data="relatedEvents" size="small" empty-text="评估期间内没有使用该预案的事件">
+              <el-table :data="relatedEvents" size="small">
+                <template #empty>
+                  <AppEmptyState compact description="评估期间内没有使用该预案的事件" />
+                </template>
                 <el-table-column prop="title" label="事件" min-width="220" show-overflow-tooltip />
                 <el-table-column prop="level" label="级别" width="80" />
                 <el-table-column label="发生时间" width="160">
@@ -696,7 +700,7 @@ async function recalculate() {
               </el-table>
             </div>
           </div>
-          <el-empty v-else description="请选择预案" />
+          <AppEmptyState v-else description="请选择预案" />
         </EvaluationWorkspace>
       </div>
     </AppWorkspaceCard>

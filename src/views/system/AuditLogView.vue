@@ -5,6 +5,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -190,10 +193,6 @@ async function confirmArchive() {
   <section class="audit-page app-page--fixed">
     <AppPageHeader title="审计日志">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadLogs" />
-        <el-button v-permission="'sys:audit:export'" :icon="Download" @click="handleExport"
-          >导出</el-button
-        >
         <el-button
           v-if="!authStore.readOnly"
           v-permission="'sys:audit:archive'"
@@ -207,7 +206,7 @@ async function confirmArchive() {
     <div class="app-page__body">
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
-      <div class="filter-bar">
+      <AppFilterBar actions-end :loading="loading">
         <el-date-picker
           v-model="query.dateRange"
           type="daterange"
@@ -215,17 +214,16 @@ async function confirmArchive() {
           start-placeholder="开始日期"
           end-placeholder="结束日期"
           range-separator="至"
-          class="range-filter"
         />
         <el-input
           v-model="query.keyword"
-          class="keyword-input"
+          class="app-filter-keyword"
           clearable
           placeholder="搜索操作人 / 对象 / 摘要"
           :prefix-icon="Search"
           @keyup.enter="handleSearch"
         />
-        <el-select v-model="query.module" clearable placeholder="全部模块" class="filter-select">
+        <el-select v-model="query.module" clearable placeholder="全部模块">
           <el-option
             v-for="item in AUDIT_MODULE_OPTIONS"
             :key="item.value"
@@ -233,7 +231,7 @@ async function confirmArchive() {
             :value="item.value"
           />
         </el-select>
-        <el-select v-model="query.action" clearable placeholder="全部动作" class="filter-select">
+        <el-select v-model="query.action" clearable placeholder="全部动作">
           <el-option
             v-for="item in AUDIT_ACTION_OPTIONS"
             :key="item.value"
@@ -241,17 +239,22 @@ async function confirmArchive() {
             :value="item.value"
           />
         </el-select>
-        <el-select v-model="query.result" clearable placeholder="全部结果" class="result-filter">
+        <el-select v-model="query.result" clearable placeholder="全部结果">
           <el-option label="成功" :value="1" />
           <el-option label="失败" :value="0" />
         </el-select>
         <el-checkbox v-model="query.includeArchived" @change="handleSearch">含已归档</el-checkbox>
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button @click="handleReset">重置</el-button>
-      </div>
+        <template #actions>
+          <el-button v-permission="'sys:audit:export'" :icon="Download" @click="handleExport">导出</el-button>
+          <el-button type="primary" :icon="Search" :loading="loading" @click="handleSearch">查询</el-button>
+          <el-button @click="handleReset">重置</el-button>
+          <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="loadLogs" />
+        </template>
+      </AppFilterBar>
       </template>
 
       <div class="table-body">
+        <div class="table-wrap">
         <el-table v-loading="loading" :data="logs" row-key="logId" height="100%">
           <el-table-column label="操作时间" width="152">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
@@ -280,23 +283,25 @@ async function confirmArchive() {
           </el-table-column>
           <el-table-column label="结果" width="84" align="center">
             <template #default="{ row }">
-              <el-tag :type="getResultTagType(row.result)" size="small" effect="light">
-                {{ getResultLabel(row.result) }}
-              </el-tag>
+              <AppStatusTag
+                :status="getResultLabel(row.result)"
+                :type="getResultTagType(row.result)"
+              />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="74" fixed="right" align="right">
+          <el-table-column label="操作" width="74" fixed="right" align="center">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openDetail(row)">查看</el-button>
             </template>
           </el-table-column>
           <template #empty>
-            <div class="empty-state">
-              <strong>当前条件下没有操作记录</strong>
-              <span>可放宽时间范围，或清空模块与动作筛选后重试。</span>
-            </div>
+            <AppEmptyState
+              compact
+              description="当前条件下没有操作记录，可放宽时间范围或清空模块与动作筛选后重试"
+            />
           </template>
         </el-table>
+        </div>
       </div>
 
         <template #footer>
@@ -321,9 +326,10 @@ async function confirmArchive() {
             <div class="detail-tags">
               <el-tag type="info" effect="plain">{{ detail.module }}</el-tag>
               <el-tag effect="plain">{{ detail.action }}</el-tag>
-              <el-tag :type="getResultTagType(detail.result)" effect="light">
-                {{ getResultLabel(detail.result) }}
-              </el-tag>
+              <AppStatusTag
+                :status="getResultLabel(detail.result)"
+                :type="getResultTagType(detail.result)"
+              />
               <el-tag v-if="detail.archived" type="warning" effect="plain">已归档</el-tag>
             </div>
           </div>
@@ -413,34 +419,17 @@ async function confirmArchive() {
   gap: var(--space-3);
 }
 
-.filter-bar {
+.table-body {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 16px;
 }
 
-.range-filter {
-  width: 240px;
-}
-
-.keyword-input {
-  width: 220px;
-}
-
-.filter-select {
-  width: 124px;
-}
-
-.result-filter {
-  width: 110px;
-}
-
-.table-body {
+.table-wrap {
   flex: 1;
   min-height: 0;
-  padding: 0 16px;
 }
 
 .person-cell {
@@ -478,20 +467,6 @@ async function confirmArchive() {
 .object-cell span {
   color: var(--ink-4);
   font-size: 11px;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 28px 0;
-  color: var(--ink-4);
-  font-size: 12px;
-}
-
-.empty-state strong {
-  color: #4a5863;
-  font-size: 13px;
 }
 
 .card-footer {
@@ -545,7 +520,7 @@ async function confirmArchive() {
   padding: 12px;
   overflow: auto;
   border-radius: 6px;
-  background: #f6f8f9;
+  background: var(--thead);
   color: var(--ink-2);
   font-size: 12px;
   line-height: 1.6;
@@ -554,7 +529,7 @@ async function confirmArchive() {
 }
 
 .archive-tip {
-  color: #5c6b76;
+  color: var(--ink-3);
   font-size: 12px;
   line-height: 1.7;
 }

@@ -43,6 +43,8 @@ import ScheduledJobsPanel from './ScheduledJobsPanel.vue'
 import ApprovalFlowsPanel from './ApprovalFlowsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import type { DutyLeaderCandidate, DutyGroup, DutyGroupSaveData } from '@/types/dutySchedule'
 import type {
   DutyAttendanceRuleSaveData,
@@ -51,7 +53,7 @@ import type {
   DutySpecialDate,
   DutySpecialDateSaveData,
 } from '@/types/dutyConfig'
-import { statusLabel, statusTagType } from '@/utils/system'
+import { statusLabel } from '@/utils/system'
 import { downloadBlob } from '@/utils/download'
 
 interface ShiftFormData {
@@ -796,13 +798,7 @@ function dateTypeLabel(type: string) {
 
 <template>
   <section class="module-page config-page app-page--fixed">
-    <AppPageHeader title="业务配置">
-      <template #actions>
-        <el-tooltip content="刷新配置" placement="bottom">
-          <el-button :icon="Refresh" circle @click="refreshAll" />
-        </el-tooltip>
-      </template>
-    </AppPageHeader>
+    <AppPageHeader title="业务配置" />
 
     <div class="config-layout">
       <aside class="config-nav white-card">
@@ -845,6 +841,15 @@ function dateTypeLabel(type: string) {
         <div class="card-toolbar">
           <div class="filter-group config-toolbar-left"></div>
           <div class="card-actions">
+          <el-tooltip content="刷新配置" placement="bottom">
+            <el-button
+              :icon="Refresh"
+              circle
+              title="刷新配置"
+              aria-label="刷新配置"
+              @click="refreshAll"
+            />
+          </el-tooltip>
           <el-upload
             v-if="activeTab === 'shifts' && !readOnly"
             v-permission="'emg:config:duty:shift:create'"
@@ -956,13 +961,12 @@ function dateTypeLabel(type: string) {
           row-key="shiftId"
           size="small"
           height="100%"
-          empty-text="暂无班次"
         >
           <el-table-column prop="shiftName" label="班次名称" min-width="160" />
           <el-table-column label="时间" min-width="170">
             <template #default="{ row }">
               <span class="time-cell">
-                <el-icon><Clock /></el-icon>
+                <el-icon aria-hidden="true"><Clock /></el-icon>
                 {{ formatShiftTime(row) }}
               </span>
             </template>
@@ -976,9 +980,7 @@ function dateTypeLabel(type: string) {
           <el-table-column prop="sortOrder" label="排序" width="80" align="center" />
           <el-table-column label="状态" width="96" align="center">
             <template #default="{ row }">
-              <el-tag :type="statusTagType(row.status)" effect="light">{{
-                statusLabel(row.status)
-              }}</el-tag>
+              <AppStatusTag :status="statusLabel(row.status)" />
             </template>
           </el-table-column>
           <el-table-column
@@ -986,7 +988,7 @@ function dateTypeLabel(type: string) {
             label="操作"
             width="150"
             fixed="right"
-            align="right"
+            align="center"
             class-name="operation-cell"
           >
             <template #default="{ row }">
@@ -1012,6 +1014,9 @@ function dateTypeLabel(type: string) {
               </div>
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无班次" />
+          </template>
         </el-table>
 
         <el-form
@@ -1108,7 +1113,7 @@ function dateTypeLabel(type: string) {
           </section>
 
           <div class="setting-hint">
-            <el-icon :size="14"><InfoFilled /></el-icon>
+            <el-icon :size="14" aria-hidden="true"><InfoFilled /></el-icon>
             <span>
               考勤机推送未带状态时，按应上下班时间与容忍分钟自动判定迟到、早退、缺勤；
               加班申请提交时按本月已批累计校验上限，0 表示不限制。
@@ -1123,12 +1128,11 @@ function dateTypeLabel(type: string) {
           row-key="specialDateId"
           size="small"
           height="100%"
-          empty-text="暂无特殊日期"
         >
           <el-table-column label="日期" width="140" align="center">
             <template #default="{ row }">
               <span class="time-cell">
-                <el-icon><Calendar /></el-icon>
+                <el-icon aria-hidden="true"><Calendar /></el-icon>
                 {{ row.specialDate }}
               </span>
             </template>
@@ -1146,9 +1150,7 @@ function dateTypeLabel(type: string) {
           </el-table-column>
           <el-table-column label="状态" width="96" align="center">
             <template #default="{ row }">
-              <el-tag :type="statusTagType(row.status)" effect="light">{{
-                statusLabel(row.status)
-              }}</el-tag>
+              <AppStatusTag :status="statusLabel(row.status)" />
             </template>
           </el-table-column>
           <el-table-column
@@ -1156,7 +1158,7 @@ function dateTypeLabel(type: string) {
             label="操作"
             width="150"
             fixed="right"
-            align="right"
+            align="center"
             class-name="operation-cell"
           >
             <template #default="{ row }">
@@ -1182,6 +1184,9 @@ function dateTypeLabel(type: string) {
               </div>
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无特殊日期" />
+          </template>
         </el-table>
 
         <el-table
@@ -1191,7 +1196,6 @@ function dateTypeLabel(type: string) {
           row-key="groupId"
           size="small"
           height="100%"
-          empty-text="暂无班组"
         >
           <el-table-column prop="groupName" label="班组名称" min-width="150" />
           <el-table-column label="组长" min-width="130">
@@ -1203,9 +1207,7 @@ function dateTypeLabel(type: string) {
           <el-table-column prop="sortOrder" label="排序" width="80" align="center" />
           <el-table-column label="状态" width="96" align="center">
             <template #default="{ row }">
-              <el-tag :type="statusTagType(row.status)" effect="light">{{
-                statusLabel(row.status)
-              }}</el-tag>
+              <AppStatusTag :status="statusLabel(row.status)" />
             </template>
           </el-table-column>
           <el-table-column
@@ -1213,7 +1215,7 @@ function dateTypeLabel(type: string) {
             label="操作"
             width="150"
             fixed="right"
-            align="right"
+            align="center"
             class-name="operation-cell"
           >
             <template #default="{ row }">
@@ -1239,6 +1241,9 @@ function dateTypeLabel(type: string) {
               </div>
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无班组" />
+          </template>
         </el-table>
       </div>
 
@@ -1501,31 +1506,6 @@ function dateTypeLabel(type: string) {
   margin: 0;
 }
 
-.page-header {
-  display: flex;
-  flex: 0 0 auto;
-  min-height: 36px;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.page-header h2 {
-  cursor: help;
-  margin: 0;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 26px;
-}
-
-.header-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-}
-
 .white-card {
   display: flex;
   flex: 1;
@@ -1650,7 +1630,7 @@ function dateTypeLabel(type: string) {
 .cell-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 4px;
 }
 
@@ -1661,7 +1641,7 @@ function dateTypeLabel(type: string) {
 }
 
 .muted {
-  color: #94a3b8;
+  color: var(--ink-muted);
   font-size: 12px;
 }
 
@@ -1696,7 +1676,7 @@ function dateTypeLabel(type: string) {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 8px;
-  background: #fff;
+  background: var(--panel);
 }
 
 .rule-switch-text {
@@ -1768,12 +1748,6 @@ function dateTypeLabel(type: string) {
 }
 
 @media (max-width: 700px) {
-  .page-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-  }
-
   .rule-grid,
   .form-grid {
     grid-template-columns: 1fr;

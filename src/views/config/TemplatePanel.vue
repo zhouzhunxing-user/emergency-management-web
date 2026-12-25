@@ -9,6 +9,8 @@ import {
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
 import type { ResourceTemplate } from '@/types/resource'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
@@ -141,34 +143,34 @@ defineExpose({ load })
 
 <template>
   <div v-loading="loading" class="template-panel">
-    <div class="toolbar">
-      <el-select v-model="type" placeholder="全部类型" clearable style="width: 180px" @change="load">
+    <AppFilterBar actions-end>
+      <el-select v-model="type" placeholder="全部类型" clearable @change="load">
         <el-option v-for="item in typeOptions" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
-      <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-      <el-button @click="resetFilters">重置</el-button>
-      <div class="toolbar-right">
+      <template #actions>
+        <el-button type="primary" :icon="Search" @click="load">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="open()">新增模板</el-button>
-      </div>
-    </div>
+      </template>
+    </AppFilterBar>
     <p class="muted">
       {{ variableHint }}
     </p>
     <div class="template-table">
-    <el-table :data="templates" size="small" row-key="templateId" height="100%" empty-text="暂无模板">
-      <el-table-column label="类型" width="130">
+    <el-table :data="templates" size="small" row-key="templateId" height="100%">
+      <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ typeLabel(row.templateType) }}</template>
       </el-table-column>
-      <el-table-column prop="templateCode" label="编码" min-width="210" />
-      <el-table-column prop="templateName" label="名称" min-width="160" />
-      <el-table-column prop="description" label="说明" min-width="200" show-overflow-tooltip />
+      <el-table-column prop="templateCode" label="编码" min-width="180" />
+      <el-table-column prop="templateName" label="名称" min-width="140" />
+      <el-table-column prop="description" label="说明" min-width="170" show-overflow-tooltip />
       <el-table-column label="来源" width="90" align="center">
         <template #default="{ row }">{{ row.orgId === 0 ? '全局' : '本机构' }}</template>
       </el-table-column>
       <el-table-column label="启用" width="70" align="center">
         <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="190" fixed="right" align="right">
+      <el-table-column label="操作" width="170" fixed="right" align="center">
         <template #default="{ row }">
           <template v-if="row.orgId === 0">
             <el-button link type="primary" @click="view(row)">查看</el-button>
@@ -180,6 +182,9 @@ defineExpose({ load })
           </template>
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState compact description="暂无模板" />
+      </template>
     </el-table>
     </div>
 
@@ -255,15 +260,6 @@ defineExpose({ load })
   gap: 10px;
   overflow: hidden;
   padding: 10px 14px;
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.toolbar-right {
-  margin-left: auto;
 }
 .muted {
   margin: 0;

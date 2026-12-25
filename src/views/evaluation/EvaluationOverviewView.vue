@@ -6,6 +6,8 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
 import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -34,6 +36,8 @@ const periodOptions = buildEvalPeriodOptions()
 const filter = reactive({ period: '', evalType: '' })
 const loading = ref(false)
 const overview = ref<EvalOverview | null>(null)
+/** 首次加载且尚无总览数据时展示骨架屏；筛选查询保留旧数据，仅表格/按钮走 loading */
+const showSkeleton = computed(() => loading.value && !overview.value)
 const todoTasks = ref<EvalTask[]>([])
 const coverageTasks = ref<EvalTask[]>([])
 const coveragePage = reactive({ page: 1, pageSize: 20, total: 0 })
@@ -228,18 +232,14 @@ function reset() {
 
 <template>
   <section class="eval-page app-page--scroll">
-    <AppPageHeader title="评估总览">
-      <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-      </template>
-    </AppPageHeader>
+    <AppPageHeader title="评估总览" />
 
     <ReadOnlyAlert v-if="readOnly" />
 
     <section class="page-card overview-board">
       <div class="overview-board__filter">
-        <AppFilterBar>
-          <el-select v-model="filter.period" placeholder="评估期间" style="width: 160px">
+        <AppFilterBar actions-end>
+          <el-select v-model="filter.period" placeholder="评估期间">
             <el-option label="全部期间" value="" />
             <el-option
               v-for="item in periodOptions"
@@ -249,7 +249,7 @@ function reset() {
             />
           </el-select>
           <el-checkbox v-model="onlyOverdue">仅看逾期任务</el-checkbox>
-          <el-select v-model="filter.evalType" placeholder="评估类型" clearable style="width: 180px">
+          <el-select v-model="filter.evalType" placeholder="评估类型" clearable>
             <el-option
               v-for="type in typeOrder"
               :key="type"
@@ -260,10 +260,20 @@ function reset() {
           <template #actions>
             <el-button type="primary" :icon="Search" :loading="loading" @click="onQuery">查询</el-button>
             <el-button @click="reset">重置</el-button>
+            <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="load" />
           </template>
         </AppFilterBar>
       </div>
 
+      <!-- 筛选区常驻，仅指标与卡片区在首次加载时切换为骨架屏 -->
+      <template v-if="showSkeleton">
+        <div class="overview-board__skeleton">
+          <AppSkeleton variant="kpi" :rows="6" />
+          <AppSkeleton variant="card" :rows="3" />
+        </div>
+      </template>
+
+      <template v-else>
       <AppKpiStrip compact :items="kpiItems" class="overview-kpi-strip" />
 
       <div class="type-cards">
@@ -299,19 +309,21 @@ function reset() {
           </div>
         </div>
       </div>
+      </template>
     </section>
 
+    <template v-if="showSkeleton">
+      <AppSkeleton variant="table" :rows="4" />
+      <AppSkeleton variant="table" :rows="5" />
+    </template>
+
+    <template v-else>
     <div v-if="(overview?.orgRankings?.length || 0) > 1" class="page-card">
       <div class="section-head">
         <span>分机构评估对比排行</span>
         <span class="muted">按评估均分倒序（无分机构排后），含下级视角自然展开</span>
       </div>
-      <el-table
-        v-loading="loading"
-        :data="overview?.orgRankings || []"
-        size="small"
-        empty-text="暂无分机构评估数据"
-      >
+      <el-table v-loading="loading" :data="overview?.orgRankings || []" size="small">
         <el-table-column prop="orgName" label="机构" min-width="180" show-overflow-tooltip />
         <el-table-column prop="total" label="任务数" width="90" align="right" />
         <el-table-column prop="completed" label="已完成" width="90" align="right" />
@@ -328,6 +340,9 @@ function reset() {
             <span :class="{ 'text-danger': row.overdue > 0 }">{{ row.overdue }}</span>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无分机构评估数据" />
+        </template>
       </el-table>
     </div>
 
@@ -336,7 +351,7 @@ function reset() {
         <span>评估待办</span>
         <span class="muted">共 {{ todoRows.length }} 条</span>
       </div>
-      <el-table v-loading="loading" :data="todoRows" size="small" empty-text="暂无待办评估任务">
+      <el-table v-loading="loading" :data="todoRows" size="small">
         <el-table-column prop="title" label="评估任务" min-width="240" show-overflow-tooltip />
         <el-table-column label="类型" width="140">
           <template #default="{ row }">{{ EVAL_TYPE_LABELS[row.evalType] || row.evalType }}</template>
@@ -351,17 +366,21 @@ function reset() {
         </el-table-column>
         <el-table-column label="待办原因" width="120" align="center">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.reason === '已逾期' ? 'danger' : 'warning'">
-              {{ row.reason }}
-            </el-tag>
+            <AppStatusTag
+              :status="row.reason"
+              :type="row.reason === '已逾期' ? 'danger' : 'warning'"
+            />
           </template>
         </el-table-column>
         <el-table-column prop="deadline" label="截止时间" width="160" />
-        <el-table-column label="操作" width="80" fixed="right" align="right">
+        <el-table-column label="操作" width="80" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" @click="openTask(row)">办理</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无待办评估任务" />
+        </template>
       </el-table>
     </div>
 
@@ -370,7 +389,7 @@ function reset() {
         <span>事件评估覆盖明细</span>
         <span class="muted">处置效果评估与灾害损失核定状态</span>
       </div>
-      <el-table v-loading="loading" :data="coverageTasks" size="small" empty-text="暂无事件评估任务">
+      <el-table v-loading="loading" :data="coverageTasks" size="small">
         <el-table-column prop="objectName" label="事件" min-width="220" show-overflow-tooltip />
         <el-table-column prop="eventLevel" label="级别" width="80" />
         <el-table-column label="结束时间" width="160">
@@ -395,11 +414,14 @@ function reset() {
             />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" fixed="right" align="right">
+        <el-table-column label="操作" width="90" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" @click="openTask(row)">查看</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无事件评估任务" />
+        </template>
       </el-table>
       <AppPagination
         v-if="coveragePage.total > 0"
@@ -419,7 +441,6 @@ function reset() {
         v-if="recentReports.length"
         :data="recentReports"
         size="small"
-        empty-text="暂无评估报告"
       >
         <el-table-column prop="reportNo" label="报告编号" width="180" />
         <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
@@ -434,14 +455,15 @@ function reset() {
         <el-table-column label="更新时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right" align="right">
+        <el-table-column label="操作" width="80" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" @click="openReport(row)">查看</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-else description="暂无评估报告" :image-size="60" />
+      <AppEmptyState v-else compact description="暂无评估报告" />
     </div>
+    </template>
   </section>
 </template>
 
@@ -460,6 +482,24 @@ function reset() {
 .overview-board__filter {
   padding: 8px 14px;
   border-bottom: 1px solid var(--line-3);
+}
+
+/* 查询 / 重置作为一组整体右对齐，避免重置按钮单独掉行到左侧 */
+.overview-board__filter :deep(.app-filter-bar__actions) {
+  margin-left: auto;
+}
+
+/* 概览看板内骨架：去掉独立卡片投影，与看板容器融为一体 */
+.overview-board__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.overview-board__skeleton :deep(.sk-kpi),
+.overview-board__skeleton :deep(.sk-card) {
+  box-shadow: none;
 }
 
 .overview-kpi-strip {

@@ -31,6 +31,9 @@ import { getEventOutcome } from '@/api/event'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { formatDateTime } from '@/utils/format'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import PlanAttachmentDrawer from './PlanAttachmentDrawer.vue'
@@ -880,7 +883,13 @@ function templateName(id?: number) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
+        <el-button
+          v-if="pageTab === 'case' && canCaseEdit"
+          type="primary"
+          :icon="Plus"
+          @click="openCase()"
+          >新增案例</el-button
+        >
       </template>
     </AppPageHeader>
 
@@ -889,22 +898,22 @@ function templateName(id?: number) {
     <div class="app-page__body">
       <div v-if="pageTab === 'trace'" class="trace-layout">
         <!-- 事件列表 -->
-        <aside class="page-card event-list">
+        <AppWorkspaceCard :padded="false" class="event-list">
           <div class="filter-stack">
-            <el-input
-              v-model="eventKeyword"
-              placeholder="事件标题 / 编号 / 关键字"
-              clearable
-              size="small"
-              @keyup.enter="loadEvents"
-            />
-            <div class="filter-row">
+            <AppFilterBar compact class="event-filter-bar">
+              <el-input
+                v-model="eventKeyword"
+                class="app-filter-keyword"
+                placeholder="事件标题 / 编号 / 关键字"
+                clearable
+                size="small"
+                @keyup.enter="loadEvents"
+              />
               <el-select
                 v-model="statusFilter"
                 placeholder="状态（待回溯）"
                 clearable
                 size="small"
-                style="flex: 1"
                 @change="loadEvents"
               >
                 <el-option label="已推送" value="PUSHED" />
@@ -917,13 +926,30 @@ function templateName(id?: number) {
                 clearable
                 filterable
                 size="small"
-                style="flex: 1"
                 @change="loadEvents"
               >
                 <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
               </el-select>
-            </div>
-            <el-button type="primary" size="small" :icon="Search" @click="loadEvents">查询</el-button>
+              <template #actions>
+                <el-button
+                  type="primary"
+                  size="small"
+                  :icon="Search"
+                  :loading="eventsLoading"
+                  @click="loadEvents"
+                  >查询</el-button
+                >
+                <el-button
+                  :icon="Refresh"
+                  size="small"
+                  circle
+                  title="刷新"
+                  aria-label="刷新"
+                  :loading="loading"
+                  @click="reload"
+                />
+              </template>
+            </AppFilterBar>
             <p class="muted">默认展示已推送、处置中与已闭环事件。</p>
           </div>
           <div v-loading="eventsLoading" class="event-items">
@@ -936,19 +962,19 @@ function templateName(id?: number) {
             >
               <div class="event-item-title">{{ item.title }}</div>
               <div class="event-item-meta">
-                <el-tag :type="eventStatusTag(item.status)" size="small">{{
-                  eventStatusLabel(item.status)
-                }}</el-tag>
+                <AppStatusTag
+                  :status="eventStatusLabel(item.status)"
+                  :type="eventStatusTag(item.status)"
+                />
                 <span class="muted">{{ item.category }} · {{ text(item.level) }}</span>
               </div>
               <div class="muted">
                 {{ text(item.eventNo) }} · {{ formatDateTime(item.occurredAt) }}
               </div>
             </div>
-            <el-empty
+            <AppEmptyState
               v-if="!visibleEvents.length && !eventsLoading"
               :description="emptyDescription"
-              :image-size="60"
             >
               <el-button
                 v-if="showSwitchChildren"
@@ -957,12 +983,12 @@ function templateName(id?: number) {
                 @click="switchToChildren"
                 >切换为含下级查看</el-button
               >
-            </el-empty>
+            </AppEmptyState>
           </div>
-        </aside>
+        </AppWorkspaceCard>
 
         <!-- 事件详情 -->
-        <section v-loading="detailLoading" class="page-card event-detail">
+        <AppWorkspaceCard v-loading="detailLoading" scrollable class="event-detail">
           <template v-if="eventDetail">
             <div class="detail-head">
               <div>
@@ -973,9 +999,10 @@ function templateName(id?: number) {
                 </span>
               </div>
               <div class="detail-actions">
-                <el-tag :type="eventStatusTag(eventDetail.event.status)" size="small">{{
-                  eventStatusLabel(eventDetail.event.status)
-                }}</el-tag>
+                <AppStatusTag
+                  :status="eventStatusLabel(eventDetail.event.status)"
+                  :type="eventStatusTag(eventDetail.event.status)"
+                />
                 <el-button size="small" :icon="Connection" @click="startDirectCompare"
                   >发起比对</el-button
                 >
@@ -1075,7 +1102,7 @@ function templateName(id?: number) {
                     <div v-if="log.content" class="muted">{{ log.content }}</div>
                   </el-timeline-item>
                 </el-timeline>
-                <el-empty v-else description="暂无过程记录" :image-size="60" />
+                <AppEmptyState v-else compact description="暂无过程记录" />
 
                 <div class="section-head">
                   <span>处置方案任务</span>
@@ -1083,8 +1110,10 @@ function templateName(id?: number) {
                 <el-table
                   :data="disposalTasks"
                   size="small"
-                  empty-text="暂无处置任务（事件尚未生成方案）"
                 >
+                  <template #empty>
+                    <AppEmptyState compact description="暂无处置任务（事件尚未生成方案）" />
+                  </template>
                   <el-table-column label="#" width="50" align="center">
                     <template #default="{ row }">{{ text(row.no) }}</template>
                   </el-table-column>
@@ -1108,8 +1137,10 @@ function templateName(id?: number) {
                 <el-table
                   :data="disposalNodes"
                   size="small"
-                  empty-text="暂无流程节点（事件尚未生成方案）"
                 >
+                  <template #empty>
+                    <AppEmptyState compact description="暂无流程节点（事件尚未生成方案）" />
+                  </template>
                   <el-table-column label="#" width="50" align="center">
                     <template #default="{ row }">{{ text(row.no) }}</template>
                   </el-table-column>
@@ -1134,7 +1165,10 @@ function templateName(id?: number) {
               <!-- 资源调度与处置结果 -->
               <el-tab-pane label="资源与结果" name="outcome">
                 <div class="section-head" style="margin-top: 0"><span>保障物资清单</span></div>
-                <el-table :data="disposalResources" size="small" empty-text="方案未配置保障物资">
+                <el-table :data="disposalResources" size="small">
+                  <template #empty>
+                    <AppEmptyState compact description="方案未配置保障物资" />
+                  </template>
                   <el-table-column label="物资" min-width="180">
                     <template #default="{ row }">{{ text(row.name) }}</template>
                   </el-table-column>
@@ -1152,11 +1186,10 @@ function templateName(id?: number) {
                   </el-table-column>
                   <el-table-column label="状态" width="100" align="center">
                     <template #default="{ row }">
-                      <el-tag
+                      <AppStatusTag
+                        :status="text(row.status)"
                         :type="row.status === '可满足' ? 'success' : 'warning'"
-                        size="small"
-                        >{{ text(row.status) }}</el-tag
-                      >
+                      />
                     </template>
                   </el-table-column>
                 </el-table>
@@ -1175,9 +1208,8 @@ function templateName(id?: number) {
                     </el-table-column>
                     <el-table-column label="状态" width="100" align="center">
                       <template #default="{ row }">
-                        <el-tag
-                          size="small"
-                          effect="light"
+                        <AppStatusTag
+                          :status="STOCK_MOVE_STATUS[row.status] || row.status"
                           :type="
                             row.status === 'ACCEPTED'
                               ? 'success'
@@ -1185,15 +1217,17 @@ function templateName(id?: number) {
                                 ? 'danger'
                                 : 'warning'
                           "
-                          >{{ STOCK_MOVE_STATUS[row.status] || row.status }}</el-tag
-                        >
+                        />
                       </template>
                     </el-table-column>
                   </el-table>
                 </template>
 
                 <div class="section-head"><span>调度人员清单</span></div>
-                <el-table :data="disposalStaffList" size="small" empty-text="方案未匹配调度人员">
+                <el-table :data="disposalStaffList" size="small">
+                  <template #empty>
+                    <AppEmptyState compact description="方案未匹配调度人员" />
+                  </template>
                   <el-table-column label="姓名" width="110">
                     <template #default="{ row }">{{ text(row.name) }}</template>
                   </el-table-column>
@@ -1240,8 +1274,10 @@ function templateName(id?: number) {
                 <el-table
                   :data="eventDetail.reviews || []"
                   size="small"
-                  empty-text="该事件暂无专家评价"
                 >
+                  <template #empty>
+                    <AppEmptyState compact description="该事件暂无专家评价" />
+                  </template>
                   <el-table-column prop="expertName" label="专家" width="120" />
                   <el-table-column prop="expertField" label="领域" width="140" />
                   <el-table-column label="评分" width="90" align="right">
@@ -1335,37 +1371,32 @@ function templateName(id?: number) {
               </el-tab-pane>
             </el-tabs>
           </template>
-          <el-empty v-else description="请选择左侧事件查看回溯详情" :image-size="80" />
-        </section>
+          <AppEmptyState v-else description="请选择左侧事件查看回溯详情" />
+        </AppWorkspaceCard>
       </div>
 
       <!-- 预案与案例独立比对 -->
       <AppWorkspaceCard v-else-if="pageTab === 'compare'" scrollable>
         <template #toolbar>
-          <div class="toolbar case-toolbar">
-            <el-select
-              v-model="directEventType"
-              placeholder="事件类别"
-              clearable
-              style="width: 130px"
-            >
+          <AppFilterBar actions-end>
+            <el-select v-model="directEventType" placeholder="事件类别" clearable>
               <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-select v-model="directLevel" placeholder="事件级别" clearable style="width: 105px">
+            <el-select v-model="directLevel" placeholder="事件级别" clearable>
               <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
             </el-select>
             <el-input
               v-model="directKeyword"
+              class="app-filter-keyword"
               placeholder="筛选预案 / 案例关键字"
               clearable
-              style="width: 190px"
             />
             <el-select
               v-model="directPlanId"
               placeholder="选择已发布应急预案"
               filterable
               clearable
-              style="width: 240px"
+              style="width: 250px"
             >
               <el-option
                 v-for="item in filteredDirectPlans"
@@ -1383,7 +1414,7 @@ function templateName(id?: number) {
               placeholder="选择历史案例"
               filterable
               clearable
-              style="width: 240px"
+              style="width: 250px"
             >
               <el-option
                 v-for="item in filteredDirectCases"
@@ -1396,22 +1427,30 @@ function templateName(id?: number) {
                 :value="item.caseId"
               />
             </el-select>
-            <el-button
-              type="primary"
-              :icon="Search"
-              :loading="directCompareLoading"
-              @click="runDirectCompare"
-              >开始比对</el-button
-            >
-            <div class="toolbar-right">
+            <template #actions>
               <el-button
                 v-if="canTraceExport && directCompare"
                 :icon="Download"
                 @click="exportDirect"
                 >导出比对结果</el-button
               >
-            </div>
-          </div>
+              <el-button
+                type="primary"
+                :icon="Search"
+                :loading="directCompareLoading"
+                @click="runDirectCompare"
+                >开始比对</el-button
+              >
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="reload"
+              />
+            </template>
+          </AppFilterBar>
         </template>
 
         <div v-loading="directCompareLoading" class="direct-compare-body">
@@ -1466,8 +1505,10 @@ function templateName(id?: number) {
                 <el-table
                   :data="directPlanNodes"
                   size="small"
-                  empty-text="所选预案未配置流程节点"
                 >
+                  <template #empty>
+                    <AppEmptyState compact description="所选预案未配置流程节点" />
+                  </template>
                   <el-table-column prop="no" label="#" width="44" align="center" />
                   <el-table-column label="节点名称" min-width="150">
                     <template #default="{ row }">{{ text(row.name) }}</template>
@@ -1487,8 +1528,10 @@ function templateName(id?: number) {
                 <el-table
                   :data="directCaseSteps"
                   size="small"
-                  empty-text="所选案例未记录处置步骤"
                 >
+                  <template #empty>
+                    <AppEmptyState compact description="所选案例未记录处置步骤" />
+                  </template>
                   <el-table-column prop="no" label="#" width="44" align="center" />
                   <el-table-column label="步骤名称" min-width="130">
                     <template #default="{ row }">{{ text(row.name) }}</template>
@@ -1592,10 +1635,9 @@ function templateName(id?: number) {
               </div>
             </div>
           </template>
-          <el-empty
+          <AppEmptyState
             v-else
             description="请先选择一份已发布应急预案和一份历史案例，点击「开始比对」查看流程节点、资源调配与措施有效性对照"
-            :image-size="80"
           />
         </div>
       </AppWorkspaceCard>
@@ -1603,34 +1645,40 @@ function templateName(id?: number) {
       <!-- 案例库 -->
       <AppWorkspaceCard v-else :padded="false">
         <template #toolbar>
-          <div class="toolbar case-toolbar">
+          <AppFilterBar
+            actions-end
+            :loading="casesLoading"
+            @search="searchCases"
+            @reset="resetCases"
+          >
             <el-input
               v-model="caseKeyword"
+              class="app-filter-keyword"
               placeholder="案例标题 / 摘要 / 关键字"
               clearable
-              style="width: 240px"
               @keyup.enter="searchCases"
             />
-            <el-select
-              v-model="caseEventType"
-              placeholder="事件类别"
-              clearable
-              filterable
-              style="width: 150px"
-            >
+            <el-select v-model="caseEventType" placeholder="事件类别" clearable filterable>
               <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-button type="primary" :icon="Search" @click="searchCases">查询</el-button>
-            <el-button @click="resetCases">重置</el-button>
-            <div class="toolbar-right">
+            <template #actions>
               <el-button v-if="canCaseExport" :icon="Download" @click="exportCases"
                 >导出案例</el-button
               >
-              <el-button v-if="canCaseEdit" type="primary" :icon="Plus" @click="openCase()"
-                >新增案例</el-button
+              <el-button type="primary" :icon="Search" :loading="casesLoading" @click="searchCases"
+                >查询</el-button
               >
-            </div>
-          </div>
+              <el-button @click="resetCases">重置</el-button>
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="reload"
+              />
+            </template>
+          </AppFilterBar>
         </template>
         <el-table
           v-loading="casesLoading"
@@ -1638,27 +1686,26 @@ function templateName(id?: number) {
           size="small"
           row-key="caseId"
           height="100%"
-          empty-text="暂无案例"
         >
-          <el-table-column prop="title" label="案例标题" min-width="240" show-overflow-tooltip />
-          <el-table-column prop="orgName" label="所属单位" width="130" show-overflow-tooltip />
-          <el-table-column prop="eventType" label="事件类别" width="110" />
-          <el-table-column label="级别" width="80" align="center">
+          <el-table-column prop="title" label="案例标题" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="orgName" label="所属单位" width="110" show-overflow-tooltip />
+          <el-table-column prop="eventType" label="事件类别" width="90" />
+          <el-table-column label="级别" width="70" align="center">
             <template #default="{ row }">{{ text(row.level) }}</template>
           </el-table-column>
-          <el-table-column label="日期" width="110" align="center">
+          <el-table-column label="日期" width="96" align="center">
             <template #default="{ row }">{{ text(row.caseDate) }}</template>
           </el-table-column>
-          <el-table-column label="地点" width="150" show-overflow-tooltip>
+          <el-table-column label="地点" width="120" show-overflow-tooltip>
             <template #default="{ row }">{{ text(row.location) }}</template>
           </el-table-column>
-          <el-table-column label="关联预案" min-width="180" show-overflow-tooltip>
+          <el-table-column label="关联预案" min-width="140" show-overflow-tooltip>
             <template #default="{ row }">{{ planName(row.planId) }}</template>
           </el-table-column>
-          <el-table-column label="处置时长" width="110" align="center">
+          <el-table-column label="处置时长" width="90" align="center">
             <template #default="{ row }">{{ text(row.duration) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="130" fixed="right" align="right">
+          <el-table-column label="操作" width="120" fixed="right" align="center">
             <template #default="{ row }">
               <el-button v-if="canCaseEdit" link type="primary" @click="openCase(row)"
                 >编辑</el-button
@@ -1668,15 +1715,16 @@ function templateName(id?: number) {
               >
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无案例" />
+          </template>
         </el-table>
         <template #footer>
           <AppPagination
             v-model:page="casePage"
             v-model:page-size="casePageSize"
             :total="cases.length"
-          >
-            共 {{ cases.length }} 个案例
-          </AppPagination>
+          />
         </template>
       </AppWorkspaceCard>
     </div>
@@ -1766,7 +1814,10 @@ function templateName(id?: number) {
           <span>处置步骤</span>
           <el-button size="small" :icon="Plus" @click="addCaseStep">增加步骤</el-button>
         </div>
-        <el-table :data="caseSteps" size="small" empty-text="暂未登记处置步骤">
+        <el-table :data="caseSteps" size="small">
+          <template #empty>
+            <AppEmptyState compact description="暂未登记处置步骤" />
+          </template>
           <el-table-column label="#" width="50" align="center">
             <template #default="{ row }">{{ row.no }}</template>
           </el-table-column>
@@ -1785,7 +1836,7 @@ function templateName(id?: number) {
               <el-input v-model="row.action" size="small" maxlength="200" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="80" align="right">
+          <el-table-column label="操作" width="80" align="center">
             <template #default="{ $index }">
               <el-button link type="danger" @click="removeCaseStep($index)">删除</el-button>
             </template>
@@ -1901,8 +1952,9 @@ function templateName(id?: number) {
 }
 .event-detail {
   min-height: 0;
-  overflow: auto;
-  padding: 14px 16px;
+}
+.event-filter-bar {
+  width: 100%;
 }
 .detail-head {
   display: flex;
@@ -1959,11 +2011,11 @@ function templateName(id?: number) {
 }
 .compare-hero--plan {
   border-color: var(--primary-line);
-  background: #f9fbfe;
+  background: var(--surface-tint);
 }
 .compare-hero--case {
-  border-color: #99f6e4;
-  background: #f7fdfc;
+  border-color: var(--success-bg);
+  background: var(--surface-tint);
 }
 .compare-hero__top {
   display: flex;
@@ -1984,8 +2036,8 @@ function templateName(id?: number) {
   color: var(--primary-hover);
 }
 .compare-badge--case {
-  background: #ccfbf1;
-  color: #0f766e;
+  background: var(--success-bg);
+  color: var(--success-ink);
 }
 .compare-hero__title {
   color: var(--ink);
@@ -2027,10 +2079,10 @@ function templateName(id?: number) {
   box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
 .compare-card--plan {
-  border-top: 2px solid #93c5fd;
+  border-top: 2px solid var(--primary-line);
 }
 .compare-card--case {
-  border-top: 2px solid #5eead4;
+  border-top: 2px solid var(--success);
 }
 .compare-card__head {
   display: flex;
@@ -2066,17 +2118,17 @@ function templateName(id?: number) {
 .compare-chip--plan {
   border: 1px solid var(--primary-line);
   background: var(--primary-soft);
-  color: #1e40af;
+  color: var(--brand-deep);
 }
 .compare-chip--staff {
   border: 1px solid var(--line-2);
-  background: #f8fafc;
-  color: #334155;
+  background: var(--surface-muted);
+  color: var(--ink-2);
 }
 .compare-chip--case {
-  border: 1px solid #99f6e4;
-  background: #f0fdfa;
-  color: #115e59;
+  border: 1px solid var(--success-bg);
+  background: var(--success-bg);
+  color: var(--success-ink);
 }
 .standard-list {
   display: flex;
@@ -2092,7 +2144,7 @@ function templateName(id?: number) {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 .standard-no {
   display: inline-flex;
@@ -2127,7 +2179,7 @@ function templateName(id?: number) {
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--line-2);
-  color: #475569;
+  color: var(--ink-3);
   font-size: 11px;
   font-weight: 500;
 }
@@ -2142,16 +2194,16 @@ function templateName(id?: number) {
   justify-content: space-between;
   padding: 10px 14px;
   border-radius: 8px;
-  background: #f0fdfa;
-  border: 1px solid #ccfbf1;
+  background: var(--success-bg);
+  border: 1px solid var(--success-bg);
 }
 .effect-kpi__label {
-  color: #0f766e;
+  color: var(--success-ink);
   font-size: 12px;
   font-weight: 600;
 }
 .effect-kpi__value {
-  color: #115e59;
+  color: var(--success-ink);
   font-size: 16px;
   font-weight: 700;
 }
@@ -2187,11 +2239,6 @@ function templateName(id?: number) {
   }
   .compare-grid {
     grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 900px) {
-  .page-header {
-    flex-direction: column;
   }
 }
 </style>

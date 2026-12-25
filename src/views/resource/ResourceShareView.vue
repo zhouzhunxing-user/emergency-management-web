@@ -19,7 +19,11 @@ import {
   type ShareTargetDirectory,
 } from '@/api/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import ResourceShareRuleDialog from './ResourceShareRuleDialog.vue'
 import type {
@@ -432,20 +436,19 @@ async function submitTarget() {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
-        <template v-if="shareTab === 'export'">
-          <el-button v-if="canShare" :icon="Share" @click="buildShareText">生成群消息</el-button>
-          <el-button v-if="canShare" :icon="Download" @click="exportShare">导出清单</el-button>
-          <el-button v-if="canShare" type="primary" :icon="Share" @click="pushShare"
-            >一键发起共享</el-button
-          >
-        </template>
+        <el-button
+          v-if="shareTab === 'export' && canShare"
+          type="primary"
+          :icon="Share"
+          @click="pushShare"
+          >一键发起共享</el-button
+        >
       </template>
     </AppPageHeader>
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <div class="page-card">
+    <AppWorkspaceCard :padded="false">
       <div v-show="shareTab === 'export'" class="tab-pane export-pane">
         <section class="share-config">
           <div class="share-config__head">
@@ -505,16 +508,27 @@ async function submitTarget() {
             <b>可共享物资</b>
             <span class="count-chip">共 {{ shareMaterials.length }} 项</span>
           </div>
-          <div class="share-list-tools">
+          <div class="share-list-actions">
             <el-input
               v-model="shareKeyword"
               placeholder="按物资名称、分类、位置、负责人筛选"
               clearable
               :prefix-icon="Search"
+              style="width: 260px"
             />
             <span class="picked-chip" :class="{ 'is-active': shareSelection.length > 0 }">
               已选 {{ shareSelection.length }} 项
             </span>
+            <el-button v-if="canShare" :icon="Share" @click="buildShareText">生成群消息</el-button>
+            <el-button v-if="canShare" :icon="Download" @click="exportShare">导出清单</el-button>
+            <el-button
+              :icon="Refresh"
+              circle
+              title="刷新"
+              aria-label="刷新"
+              :loading="loading"
+              @click="reload"
+            />
           </div>
         </div>
         <el-table
@@ -522,7 +536,6 @@ async function submitTarget() {
           :data="shareMaterials"
           size="small"
           row-key="materialId"
-          empty-text="暂无物资"
           @selection-change="onShareSelection"
         >
           <el-table-column type="selection" width="46" :reserve-selection="true" />
@@ -540,66 +553,69 @@ async function submitTarget() {
             <template #default="{ row }">{{ shareLocation(row) }}</template>
           </el-table-column>
           <el-table-column prop="ownerName" label="负责人" width="90" />
+          <template #empty>
+            <AppEmptyState compact description="暂无物资" />
+          </template>
         </el-table>
       </div>
 
       <div v-show="shareTab === 'records'" class="tab-pane pane-flex">
-        <div class="toolbar">
-          <el-radio-group
-            v-model="recordDirection"
-            size="small"
-            aria-label="共享记录视角"
-            @change="onDirectionChange"
-          >
-            <el-radio-button value="OUTBOUND">我发出的</el-radio-button>
-            <el-radio-button value="INBOUND">我收到的</el-radio-button>
-          </el-radio-group>
-          <span class="muted">共 {{ records.length }} 条共享记录</span>
-        </div>
+        <AppTableToolbar :loading="loading" @refresh="reload">
+          <template #left>
+            <el-radio-group
+              v-model="recordDirection"
+              size="small"
+              aria-label="共享记录视角"
+              @change="onDirectionChange"
+            >
+              <el-radio-button value="OUTBOUND">我发出的</el-radio-button>
+              <el-radio-button value="INBOUND">我收到的</el-radio-button>
+            </el-radio-group>
+            <span class="muted">共 {{ records.length }} 条共享记录</span>
+          </template>
+        </AppTableToolbar>
         <div class="pane-table">
-          <el-table
-            :data="records"
-            size="small"
-            row-key="recordId"
-            empty-text="暂无共享记录"
-            height="100%"
-          >
+          <el-table :data="records" size="small" row-key="recordId" height="100%">
             <el-table-column
               v-if="recordDirection === 'INBOUND'"
               prop="orgName"
               label="发起机构"
-              min-width="170"
+              min-width="130"
             >
               <template #default="{ row }">{{ row.orgName || '—' }}</template>
             </el-table-column>
-            <el-table-column v-else prop="target" label="接收方" min-width="170" />
-            <el-table-column prop="channel" label="渠道" width="130" />
-            <el-table-column label="方式" width="100">
+            <el-table-column v-else prop="target" label="接收方" min-width="130" />
+            <el-table-column prop="channel" label="渠道" width="90" />
+            <el-table-column label="方式" width="80">
               <template #default="{ row }">{{ shareModeLabel(row.shareMode) }}</template>
             </el-table-column>
-            <el-table-column prop="scope" label="共享内容" min-width="240" show-overflow-tooltip />
-            <el-table-column label="格式" width="80" align="center">
+            <el-table-column prop="scope" label="共享内容" min-width="130" show-overflow-tooltip />
+            <el-table-column label="格式" width="60" align="center">
               <template #default="{ row }">{{ shareFormatLabel(row.format) }}</template>
             </el-table-column>
-            <el-table-column prop="operator" label="操作人" width="90" />
-            <el-table-column label="状态" width="120" align="center">
+            <el-table-column prop="operator" label="操作人" width="75" />
+            <el-table-column label="状态" width="95" align="center">
               <template #default="{ row }">
-                <el-tag :type="shareStatusType(row.recordStatus)" size="small" effect="light">
-                  {{ shareStatusLabel(row.recordStatus) }}
-                </el-tag>
+                <AppStatusTag
+                  :status="row.recordStatus"
+                  :label="shareStatusLabel(row.recordStatus)"
+                  :type="shareStatusType(row.recordStatus)"
+                />
               </template>
             </el-table-column>
-            <el-table-column label="确认时间" width="160">
+            <el-table-column label="确认时间" width="120">
               <template #default="{ row }">{{ formatDateTime(row.ackTime) }}</template>
             </el-table-column>
-            <el-table-column label="时间" width="160">
+            <el-table-column label="时间" width="120">
               <template #default="{ row }">{{ formatDateTime(row.shareTime) }}</template>
             </el-table-column>
             <el-table-column
               v-if="recordDirection === 'INBOUND'"
               label="操作"
-              width="170"
-              fixed="right" align="right">
+              width="140"
+              fixed="right"
+              align="center"
+            >
               <template #default="{ row }">
                 <el-button
                   v-if="canAckRecord(row)"
@@ -613,44 +629,41 @@ async function submitTarget() {
                 >
               </template>
             </el-table-column>
+            <template #empty>
+              <AppEmptyState compact description="暂无共享记录" />
+            </template>
           </el-table>
         </div>
       </div>
 
       <div v-show="shareTab === 'rules'" class="tab-pane pane-flex">
-        <div class="toolbar">
-          <span class="muted"
-            >自动/协议共享命中规则后按规则推送外部协作单位；具备规则权限的管理员可直接在此维护。</span
-          >
-          <div class="toolbar-right">
+        <AppTableToolbar :loading="loading" @refresh="reload">
+          <template #left>
+            <span class="muted"
+              >自动/协议共享命中规则后按规则推送外部协作单位；具备规则权限的管理员可直接在此维护。</span
+            >
+          </template>
+          <template #right>
             <el-button v-if="canManageTarget" type="primary" :icon="Plus" @click="openRuleDialog()"
               >新增规则</el-button
             >
-          </div>
-        </div>
+          </template>
+        </AppTableToolbar>
         <div class="pane-table">
-          <el-table
-            :data="rules"
-            size="small"
-            row-key="ruleId"
-            empty-text="暂无共享规则"
-            height="100%"
-          >
-            <el-table-column prop="ruleName" label="规则" min-width="200" />
-            <el-table-column prop="target" label="共享对象" min-width="180" />
-            <el-table-column prop="categories" label="分类" width="160" />
-            <el-table-column label="方式" width="100">
+          <el-table :data="rules" size="small" row-key="ruleId" height="100%">
+            <el-table-column prop="ruleName" label="规则" min-width="180" />
+            <el-table-column prop="target" label="共享对象" min-width="160" />
+            <el-table-column prop="categories" label="分类" width="130" />
+            <el-table-column label="方式" width="90">
               <template #default="{ row }">{{ shareModeLabel(row.shareMode) }}</template>
             </el-table-column>
             <el-table-column label="启用" width="70" align="center">
               <template #default="{ row }">
-                <el-tag size="small" effect="light" :type="row.enabled ? 'success' : 'info'">{{
-                  row.enabled ? '已启用' : '已停用'
-                }}</el-tag>
+                <AppStatusTag :status="row.enabled ? '已启用' : '已停用'" />
               </template>
             </el-table-column>
-            <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
-            <el-table-column v-if="canManageTarget" label="操作" width="180" fixed="right" align="right">
+            <el-table-column prop="note" label="说明" min-width="160" show-overflow-tooltip />
+            <el-table-column v-if="canManageTarget" label="操作" width="180" fixed="right" align="center">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openRuleDialog(row)">编辑</el-button>
                 <el-button link :type="row.enabled ? 'warning' : 'success'" @click="toggleRule(row)">{{
@@ -659,10 +672,13 @@ async function submitTarget() {
                 <el-button link type="danger" @click="removeRule(row)">删除</el-button>
               </template>
             </el-table-column>
+            <template #empty>
+              <AppEmptyState compact description="暂无共享规则" />
+            </template>
           </el-table>
         </div>
       </div>
-    </div>
+    </AppWorkspaceCard>
 
     <ResourceShareRuleDialog v-model="ruleDialog" :rule="editingRule" @saved="onRuleSaved" />
 
@@ -705,19 +721,6 @@ async function submitTarget() {
   gap: 12px;
 }
 
-.page-card {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-card);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-
 .tab-pane {
   min-height: 0;
   flex: 1;
@@ -737,9 +740,8 @@ async function submitTarget() {
   overflow: hidden;
 }
 
-.tab-pane.pane-flex > .toolbar {
+.tab-pane.pane-flex > .app-table-toolbar {
   flex: 0 0 auto;
-  margin-bottom: 10px;
 }
 
 .pane-table {
@@ -749,22 +751,6 @@ async function submitTarget() {
   flex-direction: column;
 }
 
-.toolbar,
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.toolbar {
-  margin-bottom: 12px;
-}
-
-.toolbar-right {
-  margin-left: auto;
-}
-
 /* 共享设置面板：紧凑单行配置 + 柔和提示条 */
 .share-config {
   padding: 12px 14px 11px;
@@ -772,7 +758,7 @@ async function submitTarget() {
   border-radius: 10px;
   background:
     radial-gradient(60% 120% at 0% 0%, rgb(var(--primary-rgb) / 5%) 0%, transparent 62%),
-    #fafbfd;
+    var(--surface-subtle);
 }
 
 .share-config__head {
@@ -850,7 +836,7 @@ async function submitTarget() {
   flex: none;
 }
 
-/* 列表头：标题 + 数量 + 搜索 + 已选统计 */
+/* 列表头：标题 + 数量 + 筛选 */
 .share-list-head {
   display: flex;
   flex-wrap: wrap;
@@ -858,6 +844,14 @@ async function submitTarget() {
   justify-content: space-between;
   gap: 10px;
   margin: 14px 0 10px;
+}
+
+.share-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .share-list-title {
@@ -870,16 +864,6 @@ async function submitTarget() {
   color: var(--ink);
   font-size: 13.5px;
   font-weight: 600;
-}
-
-.share-list-tools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.share-list-tools .el-input {
-  width: 300px;
 }
 
 .count-chip,

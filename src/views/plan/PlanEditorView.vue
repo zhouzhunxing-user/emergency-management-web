@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -894,7 +895,10 @@ const summaryRows = computed(() => [
                 <span>处置流程节点</span>
                 <el-button size="small" :icon="Plus" @click="addNode">新增节点</el-button>
               </div>
-              <el-table :data="form.nodes" size="small" empty-text="请至少填写一个处置流程节点">
+              <el-table :data="form.nodes" size="small">
+                <template #empty>
+                  <AppEmptyState compact description="请至少填写一个处置流程节点" />
+                </template>
                 <el-table-column label="#" width="56" align="center">
                   <template #default="{ $index }">{{ $index + 1 }}</template>
                 </el-table-column>
@@ -938,7 +942,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.standard" placeholder="执行标准" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="150" align="right">
+                <el-table-column label="操作" width="150" align="center">
                   <template #default="{ $index }">
                     <el-button link type="primary" @click="moveNode($index, -1)">上移</el-button>
                     <el-button link type="primary" @click="moveNode($index, 1)">下移</el-button>
@@ -951,7 +955,10 @@ const summaryRows = computed(() => [
                 <span>任务规则</span>
                 <el-button size="small" :icon="Plus" @click="addTask">新增任务</el-button>
               </div>
-              <el-table :data="form.tasks" size="small" empty-text="暂无任务规则">
+              <el-table :data="form.tasks" size="small">
+                <template #empty>
+                  <AppEmptyState compact description="暂无任务规则" />
+                </template>
                 <el-table-column label="#" width="56" align="center">
                   <template #default="{ $index }">{{ $index + 1 }}</template>
                 </el-table-column>
@@ -1000,7 +1007,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.standard" placeholder="执行标准" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="right">
+                <el-table-column label="操作" width="80" align="center">
                   <template #default="{ $index }">
                     <el-button link type="danger" @click="removeRow(form.tasks, $index)">删除</el-button>
                   </template>
@@ -1014,7 +1021,10 @@ const summaryRows = computed(() => [
                 <span>联动物资</span>
                 <el-button size="small" :icon="Plus" @click="addResource">新增物资</el-button>
               </div>
-              <el-table :data="form.resources" size="small" empty-text="暂无联动物资">
+              <el-table :data="form.resources" size="small">
+                <template #empty>
+                  <AppEmptyState compact description="暂无联动物资" />
+                </template>
                 <el-table-column label="关联物资" width="210">
                   <template #default="{ row }">
                     <el-select
@@ -1054,7 +1064,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.note" placeholder="用途或补充说明" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="right">
+                <el-table-column label="操作" width="80" align="center">
                   <template #default="{ $index }">
                     <el-button link type="danger" @click="removeRow(form.resources, $index)"
                       >删除</el-button
@@ -1067,7 +1077,10 @@ const summaryRows = computed(() => [
                 <span>人员规则</span>
                 <el-button size="small" :icon="Plus" @click="addStaff">新增人员规则</el-button>
               </div>
-              <el-table :data="form.staff" size="small" empty-text="暂无人员规则">
+              <el-table :data="form.staff" size="small">
+                <template #empty>
+                  <AppEmptyState compact description="暂无人员规则" />
+                </template>
                 <el-table-column label="关联人员" width="190">
                   <template #default="{ row }">
                     <el-select
@@ -1134,7 +1147,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.note" placeholder="队伍或职责说明" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="right">
+                <el-table-column label="操作" width="80" align="center">
                   <template #default="{ $index }">
                     <el-button link type="danger" @click="removeRow(form.staff, $index)">删除</el-button>
                   </template>
@@ -1158,8 +1171,10 @@ const summaryRows = computed(() => [
               <el-table
                 :data="form.nodes.filter((node) => node.name?.trim())"
                 size="small"
-                empty-text="暂无节点"
               >
+                <template #empty>
+                  <AppEmptyState compact description="暂无节点" />
+                </template>
                 <el-table-column label="#" width="50" align="center">
                   <template #default="{ $index }">{{ $index + 1 }}</template>
                 </el-table-column>
@@ -1173,8 +1188,10 @@ const summaryRows = computed(() => [
               <el-table
                 :data="form.resources.filter((item) => item.name?.trim())"
                 size="small"
-                empty-text="暂无联动物资"
               >
+                <template #empty>
+                  <AppEmptyState compact description="暂无联动物资" />
+                </template>
                 <el-table-column prop="name" label="物资" min-width="180" />
                 <el-table-column prop="qty" label="数量" width="90" align="right" />
                 <el-table-column prop="unit" label="单位" width="80" />
@@ -1184,8 +1201,10 @@ const summaryRows = computed(() => [
                 :data="form.staff.filter((item) => item.role?.trim())"
                 size="small"
                 class="preview-table"
-                empty-text="暂无人员规则"
               >
+                <template #empty>
+                  <AppEmptyState compact description="暂无人员规则" />
+                </template>
                 <el-table-column prop="role" label="角色" min-width="160" />
                 <el-table-column prop="count" label="人数" width="80" align="right" />
                 <el-table-column prop="post" label="岗位" width="130" />
@@ -1301,7 +1320,10 @@ const summaryRows = computed(() => [
                 >生成预案初稿</el-button
               >
             </div>
-            <el-empty v-if="!templateLoading && !templates.length" description="暂无已发布模板，请先到预案模板发布" />
+            <AppEmptyState
+              v-if="!templateLoading && !templates.length"
+              description="暂无已发布模板，请先到预案模板发布"
+            />
           </el-form>
         </template>
 
@@ -1414,23 +1436,6 @@ const summaryRows = computed(() => [
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-.page-header h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-.page-header p {
-  margin: 0;
-  color: var(--ink-4);
-  font-size: 13px;
 }
 .header-actions {
   display: flex;

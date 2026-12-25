@@ -47,7 +47,7 @@ async function handleLogin() {
       <aside class="login-aside">
         <div class="aside-brand">
           <span class="brand-mark">
-            <el-icon :size="22"><Management /></el-icon>
+            <el-icon :size="22" aria-hidden="true"><Management /></el-icon>
           </span>
           <div>
             <h1>应急管理平台</h1>
@@ -180,7 +180,7 @@ async function handleLogin() {
   flex-direction: column;
   padding: 38px 38px 30px;
   overflow: hidden;
-  background: linear-gradient(150deg, #1357c6 0%, #1668e3 48%, #1f76f2 100%);
+  background: linear-gradient(150deg, var(--brand-deep) 0%, var(--primary) 48%, var(--brand-active) 100%);
   color: #fff;
 }
 
@@ -365,7 +365,7 @@ async function handleLogin() {
   min-height: 44px;
   padding: 0 12px;
   border-radius: 8px;
-  background: #f6f9fd;
+  background: var(--thead);
   box-shadow: 0 0 0 1px #e3e9f2 inset;
 }
 
@@ -398,7 +398,7 @@ async function handleLogin() {
   padding: 12px 14px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: #fafbfd;
+  background: var(--surface-subtle);
 }
 
 .demo-title {

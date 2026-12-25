@@ -15,7 +15,7 @@ export function useRouteTabs() {
   function addRoute(route: RouteLocationNormalizedLoaded) {
     const title = String(route.meta?.title || '')
     if (!title || route.path === '/login') return
-    if (route.path.startsWith('/preview') || route.path.includes('/print/')) return
+    if (route.path.includes('/print/')) return
     const existing = tabs.find((tab) => tab.path === route.path)
     if (existing) {
       existing.fullPath = route.fullPath

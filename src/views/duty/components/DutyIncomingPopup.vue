@@ -121,7 +121,7 @@ function close() {
       />
       <span class="capsule-name">{{ call.callerName || call.contactNumber || '来电' }}</span>
       <span class="capsule-timer">{{ elapsed }}</span>
-      <el-icon><ArrowUp /></el-icon>
+      <el-icon aria-hidden="true"><ArrowUp /></el-icon>
     </button>
 
     <aside
@@ -142,8 +142,8 @@ function close() {
         <span class="terminal-timer">{{ elapsed }}</span>
       </div>
       <div class="terminal-tools">
-        <el-button link :icon="ArrowDown" title="最小化" @click="minimized = true" />
-        <el-button link :icon="Close" title="关闭来电弹屏" @click="close" />
+        <el-button link :icon="ArrowDown" title="最小化" aria-label="最小化" @click="minimized = true" />
+        <el-button link :icon="Close" title="关闭来电弹屏" aria-label="关闭来电弹屏" @click="close" />
       </div>
 
       <div class="caller-screen">
@@ -315,7 +315,7 @@ function close() {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--ink-muted);
 }
 
 .ring.is-ringing {

@@ -45,11 +45,10 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
 </script>
 
 <template>
-  <AppFilterBar>
+  <AppFilterBar actions-end>
     <el-select
       :model-value="modelValue.range"
       placeholder="时间范围"
-      style="width: 150px"
       @update:model-value="(value: StatFilter['range']) => update('range', value)"
     >
       <el-option v-for="item in RANGE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
@@ -58,7 +57,6 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
       v-if="showYear"
       :model-value="modelValue.year"
       placeholder="年度"
-      style="width: 110px"
       @update:model-value="(value: number) => update('year', value)"
     >
       <el-option v-for="year in yearOptions" :key="year" :label="`${year} 年`" :value="year" />
@@ -67,7 +65,6 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
       :model-value="modelValue.category"
       placeholder="事件类别"
       clearable
-      style="width: 150px"
       @update:model-value="(value: string) => update('category', value || '')"
     >
       <el-option v-for="item in options.categories" :key="item" :label="item" :value="item" />
@@ -76,7 +73,6 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
       :model-value="modelValue.level"
       placeholder="事件等级"
       clearable
-      style="width: 130px"
       @update:model-value="(value: string) => update('level', value || '')"
     >
       <el-option v-for="item in options.levels" :key="item" :label="item" :value="item" />
@@ -85,7 +81,6 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
       :model-value="modelValue.region"
       placeholder="区域"
       clearable
-      style="width: 140px"
       @update:model-value="(value: string) => update('region', value || '')"
     >
       <el-option v-for="item in options.regions" :key="item" :label="item" :value="item" />

@@ -2,6 +2,7 @@
 import { formatDateTime } from '@/utils/format'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { getReportPrint } from '@/api/visualization'
 import { parseReportContent, reportTypeLabel } from '@/utils/visualization'
 import type { Report } from '@/types/visualization'
@@ -158,7 +159,7 @@ function printNow() {
       <p v-if="report.confirmNote" class="confirm-note">确认意见：{{ report.confirmNote }}</p>
     </article>
 
-    <el-empty v-else-if="!loading" :description="error || '报告不存在'" />
+    <AppEmptyState v-else-if="!loading" :description="error || '报告不存在'" />
   </div>
 </template>
 
@@ -166,7 +167,7 @@ function printNow() {
 .print-page {
   min-height: 100vh;
   padding: 24px;
-  background: #eff3f8;
+  background: var(--line-3);
 }
 
 .print-toolbar {
@@ -184,7 +185,7 @@ function printNow() {
   border-radius: 4px;
   background: #fff;
   box-shadow: 0 10px 30px -18px rgb(15 23 42 / 35%);
-  color: #1d2129;
+  color: var(--ink);
   font-size: 13px;
   line-height: 1.8;
 }
@@ -198,7 +199,7 @@ function printNow() {
 .draft-banner {
   margin-bottom: 14px;
   padding: 8px 12px;
-  border: 1px dashed #d97706;
+  border: 1px dashed var(--warning);
   border-radius: 4px;
   background: #fff7e6;
   color: #b45309;
@@ -208,7 +209,7 @@ function printNow() {
 
 .paper-subtitle {
   margin: 6px 0 20px;
-  color: #5c687a;
+  color: var(--ink-3);
   font-size: 13px;
   text-align: center;
 }
@@ -222,7 +223,7 @@ function printNow() {
 .info-table th,
 .info-table td {
   padding: 6px 8px;
-  border: 1px solid #d7e0ec;
+  border: 1px solid var(--line);
   font-size: 12px;
   text-align: left;
 }
@@ -265,7 +266,7 @@ ol {
 
 .confirm-note {
   margin-top: 24px;
-  color: #5c687a;
+  color: var(--ink-3);
   font-size: 12px;
 }
 

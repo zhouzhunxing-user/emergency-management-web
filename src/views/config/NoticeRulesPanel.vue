@@ -4,6 +4,8 @@ import { ElMessage } from 'element-plus'
 import { getNoticeRules, saveNoticeRule } from '@/api/notice'
 import { getRoles, getUserOptions } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import type { NoticeRule } from '@/types/notice'
 import type { Role, UserOption } from '@/types/system'
 
@@ -175,7 +177,6 @@ defineExpose({ load })
       row-key="sceneCode"
       size="small"
       height="100%"
-      empty-text="暂无通知场景"
     >
       <el-table-column label="通知场景" min-width="230">
         <template #default="{ row }">
@@ -207,18 +208,19 @@ defineExpose({ load })
       </el-table-column>
       <el-table-column label="状态" width="76" align="center">
         <template #default="{ row }">
-          <el-tag :type="row.enabled ? 'success' : 'info'" size="small" effect="plain">
-            {{ row.enabled ? '启用' : '停用' }}
-          </el-tag>
+          <AppStatusTag :status="row.enabled ? '启用' : '停用'" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="80" align="right">
+      <el-table-column label="操作" width="80" align="center" fixed="right">
         <template #default="{ row }">
           <el-button v-if="canEditNotice" link type="primary" @click="openEdit(row)">
             配置
           </el-button>
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState compact description="暂无通知场景" />
+      </template>
     </el-table>
 
     <el-dialog

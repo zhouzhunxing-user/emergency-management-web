@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -819,13 +820,6 @@ function changePageSize(value: number) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button
-          :icon="Refresh"
-          :loading="activeTab === 'stat' ? statLoading : reportLoading"
-          circle
-          title="刷新"
-          @click="activeTab === 'stat' ? loadPreview() : loadReports()"
-        />
         <template v-if="activeTab === 'stat'">
           <el-button :loading="statExporting" :disabled="!canExport || !preview" @click="exportStat">导出 Excel</el-button>
           <el-button :disabled="!preview" @click="printStat">打印</el-button>
@@ -858,7 +852,7 @@ function changePageSize(value: number) {
             </div>
 
             <div class="preview-column">
-              <AppFilterBar>
+              <AppFilterBar actions-end>
                 <el-date-picker
                   v-if="template === 'STAT_MONTH'"
                   v-model="statMonth"
@@ -866,9 +860,9 @@ function changePageSize(value: number) {
                   value-format="YYYY-MM"
                   placeholder="统计月份"
                   :clearable="false"
-                  style="width: 160px"
+                  style="width: 150px"
                 />
-                <el-select v-if="template === 'STAT_YEAR'" v-model="statYear" style="width: 130px">
+                <el-select v-if="template === 'STAT_YEAR'" v-model="statYear">
                   <el-option v-for="year in [currentYear, currentYear - 1, currentYear - 2]" :key="year" :label="`${year} 年`" :value="String(year)" />
                 </el-select>
                 <el-date-picker
@@ -881,11 +875,12 @@ function changePageSize(value: number) {
                   :clearable="false"
                   style="width: 250px"
                 />
-                <el-select v-if="template === 'STAT_CUSTOM'" v-model="customDimension" style="width: 150px">
+                <el-select v-if="template === 'STAT_CUSTOM'" v-model="customDimension">
                   <el-option v-for="item in DIMENSION_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
                 </el-select>
                 <template #actions>
                   <el-button type="primary" :icon="Search" :loading="statLoading" @click="loadPreview">查询</el-button>
+                  <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="statLoading" @click="loadPreview" />
                 </template>
               </AppFilterBar>
 
@@ -922,7 +917,7 @@ function changePageSize(value: number) {
                     <span>编制时间：{{ formatDateTime(preview.compiledAt) }}</span>
                   </div>
                 </template>
-                <el-empty v-else description="请选择报表模板并查询" :image-size="60" />
+                <AppEmptyState v-else description="请选择报表模板并查询" />
               </div>
             </div>
           </div>
@@ -930,7 +925,7 @@ function changePageSize(value: number) {
 
         <div v-show="activeTab === 'report'" class="report-pane">
           <div class="page-card page-card--inner">
-            <AppFilterBar>
+            <AppFilterBar actions-end>
               <el-input
                 v-model="reportFilter.keyword"
                 class="app-filter-keyword"
@@ -938,7 +933,7 @@ function changePageSize(value: number) {
                 clearable
                 @keyup.enter="searchReports"
               />
-              <el-select v-model="reportFilter.reportType" placeholder="报告类型" clearable style="width: 190px">
+              <el-select v-model="reportFilter.reportType" placeholder="报告类型" clearable>
                 <el-option
                   v-for="item in FILTER_TYPE_OPTIONS"
                   :key="item.value"
@@ -946,7 +941,7 @@ function changePageSize(value: number) {
                   :value="item.value"
                 />
               </el-select>
-              <el-select v-model="reportFilter.status" placeholder="状态" clearable style="width: 130px" @change="searchReports">
+              <el-select v-model="reportFilter.status" placeholder="状态" clearable @change="searchReports">
                 <el-option label="草稿" value="DRAFT" />
                 <el-option label="待审批" value="PENDING" />
                 <el-option label="已确认" value="CONFIRMED" />
@@ -955,6 +950,7 @@ function changePageSize(value: number) {
               <template #actions>
                 <el-button type="primary" :icon="Search" :loading="reportLoading" @click="searchReports">查询</el-button>
                 <el-button @click="resetReportFilter">重置</el-button>
+                <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="reportLoading" @click="loadReports" />
               </template>
             </AppFilterBar>
           </div>
@@ -970,6 +966,9 @@ function changePageSize(value: number) {
               style="width: 100%; cursor: pointer"
               @row-click="openReportDetail"
             >
+              <template #empty>
+                <AppEmptyState compact description="暂无评估报告" />
+              </template>
               <el-table-column prop="reportNo" label="报告编号" width="160" show-overflow-tooltip />
               <el-table-column prop="title" label="报告标题" min-width="240" show-overflow-tooltip />
               <el-table-column label="报告类型" width="130" show-overflow-tooltip>
@@ -986,7 +985,7 @@ function changePageSize(value: number) {
               <el-table-column label="更新时间" width="164">
                 <template #default="{ row }">{{ formatDateTime(row.updateTime || row.createTime) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="100" fixed="right" align="right">
+              <el-table-column label="操作" width="100" fixed="right" align="center">
                 <template #default="{ row }">
                   <el-button link type="primary" @click.stop="openReportDetail(row)">查看详情</el-button>
                 </template>
@@ -1175,7 +1174,7 @@ function changePageSize(value: number) {
                   </el-collapse-item>
                 </el-collapse>
               </template>
-              <el-empty v-else-if="!detailLoading" description="暂无报告详情" :image-size="80" />
+              <AppEmptyState v-else-if="!detailLoading" description="暂无报告详情" />
             </div>
           </el-drawer>
         </div>

@@ -14,13 +14,13 @@ function showApprovalBadge(item: MenuNode) {
   <template v-for="item in items" :key="item.menuId">
     <el-sub-menu v-if="item.children?.length" :index="item.route || `dir-${item.menuId}`">
       <template #title>
-        <el-icon><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
+        <el-icon aria-hidden="true"><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
         <span>{{ item.menuName }}</span>
       </template>
       <MenuTree :items="item.children" />
     </el-sub-menu>
     <el-menu-item v-else-if="item.menuType === 'D'" :index="`dir-${item.menuId}`" disabled>
-      <el-icon><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
+      <el-icon aria-hidden="true"><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
       <template #title>
         <span class="empty-dir-title">
           {{ item.menuName }}
@@ -29,7 +29,7 @@ function showApprovalBadge(item: MenuNode) {
       </template>
     </el-menu-item>
     <el-menu-item v-else :index="item.route || undefined">
-      <el-icon><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
+      <el-icon aria-hidden="true"><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
       <template #title>
         <span class="menu-item-title">
           <span>{{ item.menuName }}</span>
@@ -53,7 +53,7 @@ function showApprovalBadge(item: MenuNode) {
   padding: 1px 6px;
   border-radius: 9px;
   background: rgb(255 255 255 / 8%);
-  color: #7895a6;
+  color: var(--ink-muted);
   font-size: 10px;
   font-style: normal;
   letter-spacing: 0.04em;
@@ -77,8 +77,8 @@ function showApprovalBadge(item: MenuNode) {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: #f56c6c;
-  color: #fff;
+  background: var(--danger);
+  color: var(--panel);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;

@@ -8,8 +8,11 @@ import { RESOURCE_LAYERS, resourceLayerStyle } from '@/config/resourceLayers'
 import { isWarehouseSingleLayer, warehouseLayerSummary, warehouseSummary } from '@/utils/resource'
 import type { WarehouseSingleLayer } from '@/utils/resource'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import type {
   ResourceDistributionResponse,
@@ -22,6 +25,9 @@ import { downloadBlob } from '@/utils/download'
 const router = useRouter()
 const authStore = useAuthStore()
 const loading = ref(false)
+/** 是否已完成过首次加载：仅首屏无数据时展示骨架屏，后续刷新不闪骨架 */
+const loaded = ref(false)
+const showSkeleton = computed(() => loading.value && !loaded.value)
 const summary = ref<ResourceSummary>({ kpi: {}, todo: {}, categories: [], warehouses: [] })
 const distribution = ref<ResourceDistributionResponse>(emptyDistribution())
 const monthUseRows = ref<ResourceMaterial[]>([])
@@ -261,6 +267,7 @@ async function load() {
     distribution.value = emptyDistribution()
   } finally {
     loading.value = false
+    loaded.value = true
   }
   void loadMonthUse()
 }
@@ -312,7 +319,7 @@ function iotTag(status: string) {
   <section class="resource-page app-page--scroll">
     <AppPageHeader title="资源总览">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="load" />
         <el-button v-if="canExport" :icon="Download" @click="exportCsv">导出资源</el-button>
         <el-button v-if="canCreateMaterial" type="primary" :icon="Plus" @click="openQuickCreate"
           >快速录入资源</el-button
@@ -322,6 +329,18 @@ function iotTag(status: string) {
 
     <ReadOnlyAlert v-if="readOnly" />
 
+    <template v-if="showSkeleton">
+      <AppSkeleton variant="kpi" :rows="6" />
+      <AppSkeleton variant="card" :rows="6" />
+      <div class="content-grid">
+        <AppSkeleton variant="card" :rows="4" />
+        <AppSkeleton variant="table" :rows="4" />
+      </div>
+      <AppSkeleton variant="list" :rows="4" />
+      <AppSkeleton variant="table" :rows="4" />
+    </template>
+
+    <template v-else>
     <AppKpiStrip v-loading="loading" compact :items="kpiItems" />
 
     <section class="page-card map-panel">
@@ -345,7 +364,7 @@ function iotTag(status: string) {
             <el-popover v-if="hasUnmounted" placement="bottom-end" :width="292" trigger="click">
               <template #reference>
                 <span class="res-unmounted">
-                  <el-icon><WarningFilled /></el-icon>
+                  <el-icon aria-hidden="true"><WarningFilled /></el-icon>
                   另有 {{ unmountedTotal }} 项未上图
                 </span>
               </template>
@@ -435,7 +454,7 @@ function iotTag(status: string) {
               <em v-if="hub.warn" class="res-warn">预警</em>
             </li>
           </ul>
-          <div v-else class="res-empty">当前图层与搜索条件下暂无仓库</div>
+          <AppEmptyState v-else compact description="当前图层与搜索条件下暂无仓库" />
         </aside>
 
         <div class="res-foot">按仓库坐标汇聚展示</div>
@@ -467,10 +486,13 @@ function iotTag(status: string) {
           <span>物资分类统计</span>
           <small>按分类汇总台账与库存</small>
         </div>
-        <el-table :data="summary.categories" size="small" height="260" empty-text="暂无物资数据">
+        <el-table :data="summary.categories" size="small" height="260">
           <el-table-column prop="categoryName" label="分类" min-width="120" />
           <el-table-column prop="materialCount" label="台账数" width="90" align="center" />
           <el-table-column prop="totalQuantity" label="库存合计" width="110" align="right" />
+          <template #empty>
+            <AppEmptyState compact description="暂无物资数据" />
+          </template>
         </el-table>
       </section>
     </div>
@@ -491,7 +513,12 @@ function iotTag(status: string) {
           <b class="usage-count">{{ item.monthUse }} {{ item.unit || '' }}</b>
         </div>
       </div>
-      <div v-else class="app-inline-empty">本月暂无物资调度使用记录</div>
+      <AppEmptyState
+        v-else
+        compact
+        class="app-inline-empty"
+        description="本月暂无物资调度使用记录"
+      />
     </section>
 
     <section class="page-card">
@@ -499,13 +526,13 @@ function iotTag(status: string) {
         <span>仓库与物联接入状态</span>
         <small>自动同步仓储物联网状态，未接入时库存以手工台账为准</small>
       </div>
-      <el-table :data="summary.warehouses" size="small" row-key="warehouseId" empty-text="暂无仓库">
+      <el-table :data="summary.warehouses" size="small" row-key="warehouseId">
         <el-table-column prop="warehouseName" label="仓库" min-width="180" />
         <el-table-column prop="orgName" label="所属单位" width="140" />
         <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
         <el-table-column label="物联网" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="iotTag(row.iotStatus)" size="small">{{ row.iotStatusLabel }}</el-tag>
+            <AppStatusTag :status="row.iotStatus" :label="row.iotStatusLabel" :type="iotTag(row.iotStatus)" />
           </template>
         </el-table-column>
         <el-table-column prop="lastSync" label="最后同步" width="150" />
@@ -515,12 +542,16 @@ function iotTag(status: string) {
             <span v-else class="muted">未标注</span>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无仓库" />
+        </template>
       </el-table>
       <p class="map-note">
-        <el-icon><Box /></el-icon>
+        <el-icon aria-hidden="true"><Box /></el-icon>
         未接入仓储物联网的仓库以手工录入或导入库存为准，接入后自动同步最新状态。
       </p>
     </section>
+    </template>
 
     <el-drawer
       v-model="drawerVisible"
@@ -538,9 +569,11 @@ function iotTag(status: string) {
             {{ selectedWarehouse.manager || '—' }} / {{ selectedWarehouse.phone || '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="物联状态">
-            <el-tag :type="iotTag(selectedWarehouse.iotStatus)" size="small">
-              {{ selectedWarehouse.iotStatusLabel }}
-            </el-tag>
+            <AppStatusTag
+              :status="selectedWarehouse.iotStatus"
+              :label="selectedWarehouse.iotStatusLabel"
+              :type="iotTag(selectedWarehouse.iotStatus)"
+            />
           </el-descriptions-item>
           <el-descriptions-item label="坐标">
             {{ Number(selectedWarehouse.lng).toFixed(6) }}, {{ Number(selectedWarehouse.lat).toFixed(6) }}
@@ -550,7 +583,7 @@ function iotTag(status: string) {
           </el-descriptions-item>
           <el-descriptions-item label="挂载合计" :span="2">
             {{ warehouseSummary(selectedWarehouse.counts) }}
-            <el-tag v-if="selectedWarehouse.warn" type="danger" size="small" effect="plain">预警</el-tag>
+            <AppStatusTag v-if="selectedWarehouse.warn" status="预警" type="danger" />
           </el-descriptions-item>
         </el-descriptions>
 
@@ -571,12 +604,12 @@ function iotTag(status: string) {
               <el-table-column prop="location" label="货位" width="100" show-overflow-tooltip />
               <el-table-column label="状态" width="80" align="center">
                 <template #default="{ row }">
-                  <el-tag v-if="row.warn" type="danger" size="small" effect="plain">预警</el-tag>
+                  <AppStatusTag v-if="row.warn" status="预警" type="danger" />
                   <span v-else class="muted">正常</span>
                 </template>
               </el-table-column>
             </el-table>
-            <div v-else class="app-inline-empty">暂无挂载物资</div>
+            <AppEmptyState v-else compact class="app-inline-empty" description="暂无挂载物资" />
           </el-tab-pane>
 
           <el-tab-pane :label="`应急机构 ${selectedWarehouse.counts.org}`" name="org">
@@ -592,7 +625,7 @@ function iotTag(status: string) {
               <el-table-column prop="phone" label="联系电话" width="130" />
               <el-table-column prop="staffCount" label="人员规模" width="90" align="center" />
             </el-table>
-            <div v-else class="app-inline-empty">暂无挂载应急机构</div>
+            <AppEmptyState v-else compact class="app-inline-empty" description="暂无挂载应急机构" />
           </el-tab-pane>
 
           <el-tab-pane :label="`救援队伍 ${selectedWarehouse.counts.team}`" name="team">
@@ -611,7 +644,7 @@ function iotTag(status: string) {
                 <template #default="{ row }">{{ teamStatusLabel(row.status) }}</template>
               </el-table-column>
             </el-table>
-            <div v-else class="app-inline-empty">暂无挂载救援队伍</div>
+            <AppEmptyState v-else compact class="app-inline-empty" description="暂无挂载救援队伍" />
           </el-tab-pane>
 
           <el-tab-pane :label="`应急运力 ${selectedWarehouse.counts.vehicle}`" name="vehicle">
@@ -630,7 +663,7 @@ function iotTag(status: string) {
               </el-table-column>
               <el-table-column prop="location" label="当前位置" min-width="130" show-overflow-tooltip />
             </el-table>
-            <div v-else class="app-inline-empty">暂无挂载应急运力</div>
+            <AppEmptyState v-else compact class="app-inline-empty" description="暂无挂载应急运力" />
           </el-tab-pane>
 
           <el-tab-pane :label="`应急专家 ${selectedWarehouse.counts.expert}`" name="expert">
@@ -646,7 +679,7 @@ function iotTag(status: string) {
               <el-table-column prop="field" label="专业领域" width="120" />
               <el-table-column prop="phone" label="联系电话" width="130" />
             </el-table>
-            <div v-else class="app-inline-empty">暂无挂载应急专家</div>
+            <AppEmptyState v-else compact class="app-inline-empty" description="暂无挂载应急专家" />
           </el-tab-pane>
         </el-tabs>
       </template>
@@ -852,7 +885,7 @@ function iotTag(status: string) {
   font-weight: 700;
 }
 .res-layer-dot--all {
-  background: linear-gradient(135deg, #1668e3, #7c5cfc);
+  background: linear-gradient(135deg, var(--primary), #7c5cfc);
 }
 .res-layer-name {
   flex: 1;
@@ -971,12 +1004,6 @@ function iotTag(status: string) {
   font-style: normal;
   font-weight: 600;
 }
-.res-empty {
-  padding: 24px 10px;
-  color: var(--ink-4);
-  font-size: 12px;
-  text-align: center;
-}
 .res-foot {
   position: absolute;
   z-index: 510;
@@ -1002,6 +1029,14 @@ function iotTag(status: string) {
 }
 .muted {
   color: var(--el-text-color-secondary);
+}
+/* 抽屉/卡片内统一空态：覆盖全局单行虚线空态样式，保持 AppEmptyState 居中紧凑 */
+.app-inline-empty.app-empty-state {
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 @media (max-width: 1100px) {
   .res-map-stage {

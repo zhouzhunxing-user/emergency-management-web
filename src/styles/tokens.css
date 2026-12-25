@@ -22,7 +22,7 @@
   --ink: #1d2129;
   --ink-2: #333b48;
   --ink-3: #5c687a;
-  --ink-4: #8c96a6;
+  --ink-4: #667085;
   --ink-5: #bcc4d0;
 
   /* 线与面 */
@@ -47,6 +47,15 @@
   --info-bg: #eef5ff;
   --neutral: #64748b;
   --neutral-bg: #f1f5f9;
+
+  /* 高频辅助色（原硬编码色值收口后的统一令牌） */
+  --ink-muted: #94a3b8;
+  --surface-muted: #f8fafc;
+  --surface-tint: #f7fafb;
+  --primary-soft-2: #eef6ff;
+  --danger-ink: #c45656;
+  --success-ink: #0f9d76;
+  --warning-ink: #b26a00;
 
   /* 尺寸与圆角 */
   --top-h: 48px;

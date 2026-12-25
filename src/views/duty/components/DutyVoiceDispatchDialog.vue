@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { directory, type EmployeeContact, type PersonalContact } from '@/api/dutyDirectory'
 import type { VoiceIntegrationMode, VoiceParticipant } from '@/api/dutyVoice'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -286,12 +287,11 @@ function submit() {
                 >加入整组</el-button
               >
             </div>
-            <div
+            <AppEmptyState
               v-if="!quickGroups.length && !quickLoading"
               class="pick-empty"
-            >
-              暂无快捷联动组：请先在个人通讯录或企业通讯录维护联系人及手机号
-            </div>
+              description="暂无快捷联动组：请先在个人通讯录或企业通讯录维护联系人及手机号"
+            />
           </template>
           <template v-else>
             <div
@@ -309,7 +309,11 @@ function submit() {
               <span class="pick-dept">{{ item.dept || '—' }}</span>
               <span class="pick-phone">{{ item.phone }}</span>
             </div>
-            <div v-if="!options.length && !loading" class="pick-empty">没有匹配的联系人</div>
+            <AppEmptyState
+              v-if="!options.length && !loading"
+              class="pick-empty"
+              description="没有匹配的联系人"
+            />
           </template>
         </div>
       </section>
@@ -398,7 +402,7 @@ function submit() {
   padding: 12px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 
 .pane-head {
@@ -454,7 +458,7 @@ function submit() {
 }
 
 .pick-row.picked {
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
 }
 
 .pick-name {
@@ -480,10 +484,7 @@ function submit() {
 }
 
 .pick-empty {
-  padding: 32px 0;
-  color: var(--ink-4);
-  font-size: 12.5px;
-  text-align: center;
+  padding: 20px 0;
 }
 
 .group-card {

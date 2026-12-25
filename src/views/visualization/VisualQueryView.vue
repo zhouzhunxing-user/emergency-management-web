@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { Download } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
 import StatFilterBar from '@/components/visualization/StatFilterBar.vue'
@@ -269,18 +271,13 @@ async function handleExport() {
 
 <template>
   <section class="visual-page app-page--scroll">
-    <AppPageHeader title="查询统计">
-      <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-        <el-button v-if="canExport" :loading="exporting" @click="handleExport">导出</el-button>
-      </template>
-    </AppPageHeader>
+    <AppPageHeader title="查询统计" />
 
     <section class="page-card overview-board">
       <div class="overview-board__filter">
         <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset">
           <template #extra>
-            <el-select v-model="dimensionIndex" style="width: 170px" placeholder="统计维度" @change="onDimensionChange">
+            <el-select v-model="dimensionIndex" placeholder="统计维度" @change="onDimensionChange">
               <el-option
                 v-for="(item, index) in GROUP_BY_OPTIONS"
                 :key="`${item.value}-${item.granularity || ''}`"
@@ -295,10 +292,10 @@ async function handleExport() {
     </section>
 
     <div v-if="isEmpty" class="page-card">
-      <el-empty description="当前统计维度下没有数据">
+      <AppEmptyState description="当前统计维度下没有数据">
         <el-button @click="reset">清除筛选</el-button>
         <p class="empty-hint">可能的原因：统计期间内没有事件，或所选类别、等级、区域没有匹配记录。</p>
-      </el-empty>
+      </AppEmptyState>
     </div>
 
     <template v-else>
@@ -323,13 +320,27 @@ async function handleExport() {
             }}</span
           >
         </div>
+        <AppTableToolbar :loading="loading" @refresh="load">
+          <template #right>
+            <el-button
+              v-if="canExport"
+              :icon="Download"
+              :loading="exporting"
+              @click="handleExport"
+            >
+              导出
+            </el-button>
+          </template>
+        </AppTableToolbar>
         <el-table
           v-loading="loading"
           :data="rows"
           size="small"
-          empty-text="没有统计数据"
           @row-click="openRow"
         >
+          <template #empty>
+            <AppEmptyState compact description="没有统计数据" />
+          </template>
           <el-table-column prop="group" :label="selected.label.includes('时间') ? '期间' : '分组'" min-width="140" />
           <el-table-column v-if="rows.some((r) => r.subGroup)" label="子维度" width="120">
             <template #default="{ row }">{{ row.subGroup || '—' }}</template>

@@ -15,6 +15,8 @@ import AppPagination from '@/components/common/AppPagination.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import {
   addUser,
   assignUserRoles,
@@ -31,7 +33,7 @@ import {
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { DeptOption, Org, Role, UserOption, UserSaveData, UserVO } from '@/types/system'
-import { flattenTree, formatSystemDateTime, statusLabel, statusTagType } from '@/utils/system'
+import { flattenTree, formatSystemDateTime, statusLabel } from '@/utils/system'
 
 interface UserFormData {
   username: string
@@ -48,6 +50,13 @@ interface UserFormData {
 const route = useRoute()
 const authStore = useAuthStore()
 const systemReadOnly = computed(() => authStore.isSystemReadOnly)
+// 行内「更多」菜单改用 v-if 控制：v-permission 挂在 el-dropdown-item（非元素根节点）上不生效
+const canEditUser = computed(() => authStore.hasPermission('sys:user:edit'))
+const canDeleteUser = computed(() => authStore.hasPermission('sys:user:delete'))
+const canAssignRole = computed(() => authStore.hasPermission('sys:user:assign-role'))
+const canOpenMoreMenu = computed(
+  () => canAssignRole.value || canEditUser.value || canDeleteUser.value,
+)
 const users = ref<UserVO[]>([])
 const orgs = ref<Org[]>([])
 const roles = ref<Role[]>([])
@@ -473,7 +482,6 @@ function roleNames(ids: number[]) {
   <section class="system-page user-page app-page--fixed">
     <SystemPageHeader title="用户管理">
       <template #default>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadUsers" />
         <el-button
           v-if="!systemReadOnly"
           v-permission="'sys:user:create'"
@@ -490,14 +498,9 @@ function roleNames(ids: number[]) {
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <el-form :model="query" class="filter-bar" @submit.prevent="loadUsers">
-          <el-form-item>
+          <AppFilterBar actions-end>
             <el-input v-model="query.username" clearable placeholder="请输入账号" />
-          </el-form-item>
-          <el-form-item>
             <el-input v-model="query.nickName" clearable placeholder="请输入姓名" />
-          </el-form-item>
-          <el-form-item>
             <el-select
               v-model="query.orgId"
               clearable
@@ -512,8 +515,6 @@ function roleNames(ids: number[]) {
                 :value="item.orgId"
               />
             </el-select>
-          </el-form-item>
-          <el-form-item>
             <el-select
               v-model="query.deptId"
               clearable
@@ -529,8 +530,6 @@ function roleNames(ids: number[]) {
                 :value="item.deptId"
               />
             </el-select>
-          </el-form-item>
-          <el-form-item>
             <el-select
               v-model="query.roleId"
               clearable
@@ -545,16 +544,16 @@ function roleNames(ids: number[]) {
                 :value="item.roleId"
               />
             </el-select>
-          </el-form-item>
-          <el-form-item>
             <el-select v-model="query.status" clearable placeholder="全部状态">
               <el-option label="启用" :value="1" />
               <el-option label="停用" :value="0" />
             </el-select>
-          </el-form-item>
-          <el-button type="primary" :icon="Search" @click="loadUsers">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-          </el-form>
+            <template #actions>
+              <el-button type="primary" :icon="Search" :loading="loading" @click="loadUsers">查询</el-button>
+              <el-button @click="resetQuery">重置</el-button>
+              <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="loadUsers" />
+            </template>
+          </AppFilterBar>
         </template>
 
     <div v-if="referenceError" class="inline-error">
@@ -594,18 +593,17 @@ function roleNames(ids: number[]) {
         :data="pagedUsers"
         row-key="userId"
         height="100%"
-        empty-text="暂无符合条件的用户"
       >
-        <el-table-column prop="username" label="账号" min-width="92" show-overflow-tooltip />
+        <el-table-column prop="username" label="账号" min-width="88" show-overflow-tooltip />
         <el-table-column
           prop="externalEmployeeNo"
           label="外部工号"
-          min-width="98"
+          min-width="88"
           show-overflow-tooltip
         >
           <template #default="{ row }">{{ row.externalEmployeeNo || '-' }}</template>
         </el-table-column>
-        <el-table-column prop="nickName" label="姓名" min-width="90" show-overflow-tooltip>
+        <el-table-column prop="nickName" label="姓名" min-width="84" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.nickName }}
             <el-tag v-if="isCurrentUser(row)" type="warning" effect="plain" size="small"
@@ -613,27 +611,27 @@ function roleNames(ids: number[]) {
             >
           </template>
         </el-table-column>
-        <el-table-column prop="orgName" label="机构" min-width="88" show-overflow-tooltip />
-        <el-table-column label="部门" min-width="92" show-overflow-tooltip>
+        <el-table-column prop="orgName" label="机构" min-width="80" show-overflow-tooltip />
+        <el-table-column label="部门" min-width="80" show-overflow-tooltip>
           <template #default="{ row }">{{ row.deptName || '-' }}</template>
         </el-table-column>
-        <el-table-column label="角色" min-width="112" show-overflow-tooltip>
+        <el-table-column label="角色" min-width="92" show-overflow-tooltip>
           <template #default="{ row }">{{
             row.roleNames?.length ? row.roleNames.join('、') : roleNames(row.roleIds) || '-'
           }}</template>
         </el-table-column>
-        <el-table-column prop="phone" label="手机号" width="110">
+        <el-table-column prop="phone" label="手机号" width="112">
           <template #default="{ row }">{{ row.phone || '-' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="64" align="center">
+        <el-table-column label="状态" width="80" align="center">
           <template #default="{ row }">
             <AppStatusTag :status="row.status === 1 ? '启用' : '停用'" />
           </template>
         </el-table-column>
-        <el-table-column label="创建时间" width="138">
+        <el-table-column label="创建时间" width="150">
           <template #default="{ row }">{{ formatSystemDateTime(row.createTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="256" fixed="right" align="right">
+        <el-table-column label="操作" width="200" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-tooltip
@@ -643,8 +641,7 @@ function roleNames(ids: number[]) {
             >
               <span>
                 <el-button
-                  v-if="!systemReadOnly"
-                  v-permission="'sys:user:edit'"
+                  v-if="!systemReadOnly && canEditUser"
                   link
                   type="primary"
                   :icon="Edit"
@@ -654,44 +651,33 @@ function roleNames(ids: number[]) {
                 >
               </span>
             </el-tooltip>
-            <el-tooltip
-              :disabled="canManage(row)"
-              :content="manageDisabledReason(row)"
-              placement="top"
-            >
-              <span>
-                <el-button
-                  v-if="!systemReadOnly"
-                  v-permission="'sys:user:assign-role'"
-                  link
-                  type="primary"
-                  :icon="UserFilled"
-                  :disabled="!canManage(row)"
-                  @click="openAssignRoles(row)"
-                  >分配角色</el-button
-                >
-              </span>
-            </el-tooltip>
-            <el-dropdown v-if="!systemReadOnly" trigger="click">
-              <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
+            <el-dropdown v-if="!systemReadOnly && canOpenMoreMenu" trigger="click">
+              <el-button link type="primary">更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item
-                    v-permission="'sys:user:edit'"
+                    v-if="canAssignRole"
+                    :icon="UserFilled"
+                    :disabled="!canManage(row)"
+                    @click="openAssignRoles(row)"
+                    >分配角色</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="canEditUser"
                     :disabled="!canManage(row)"
                     @click="openResetPassword(row)"
                     >重置密码</el-dropdown-item
                   >
                   <el-dropdown-item
-                    v-permission="'sys:user:edit'"
+                    v-if="canEditUser"
                     :disabled="!canManage(row)"
                     @click="toggleStatus(row)"
                     >{{ row.status === 1 ? '停用' : '启用' }}</el-dropdown-item
                   >
                   <el-dropdown-item
-                    v-permission="'sys:user:delete'"
+                    v-if="canDeleteUser"
                     :disabled="!canManage(row)"
-                    divided
+                    :divided="canAssignRole || canEditUser"
                     @click="handleDelete(row)"
                     >删除</el-dropdown-item
                   >
@@ -700,11 +686,13 @@ function roleNames(ids: number[]) {
             </el-dropdown>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无符合条件的用户" />
+        </template>
       </el-table>
       </div>
       </div>
         <template #footer>
-          <span class="table-footer">共 {{ filteredUsers.length }} 位用户</span>
           <AppPagination
             v-model:page="userPage"
             v-model:page-size="userPageSize"
@@ -905,9 +893,8 @@ function roleNames(ids: number[]) {
           }}</el-descriptions-item>
           <el-descriptions-item label="手机号">{{ detailUser.phone || '-' }}</el-descriptions-item>
           <el-descriptions-item label="状态"
-            ><el-tag :type="statusTagType(detailUser.status)" effect="plain">{{
-              statusLabel(detailUser.status)
-            }}</el-tag></el-descriptions-item
+            ><AppStatusTag :status="statusLabel(detailUser.status)"
+          /></el-descriptions-item
           >
           <el-descriptions-item label="创建时间">{{
             formatSystemDateTime(detailUser.createTime)
@@ -926,31 +913,10 @@ function roleNames(ids: number[]) {
 .system-page {
   gap: var(--space-3);
 }
-/* 单行筛选工具条：控件统一 32px，不换行 */
-.filter-bar {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.filter-bar :deep(.el-form-item) {
-  margin: 0;
-}
-.filter-bar .el-input {
-  width: 130px;
-}
-.filter-bar .el-select {
-  width: 140px;
-}
 .table-wrap {
   min-height: 0;
   flex: 1;
   padding: 0 16px;
-}
-.table-footer {
-  color: var(--text-secondary);
-  font-size: 12px;
 }
 .inline-error,
 .table-error {

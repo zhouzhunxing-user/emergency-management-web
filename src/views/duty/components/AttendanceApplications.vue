@@ -12,6 +12,8 @@ import {
 } from '@/api/dutyAttendance'
 import { useAuthStore } from '@/stores/auth'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import type {
   AttendanceApplication,
   AttendanceApplicationStatus,
@@ -258,7 +260,7 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
 
 <template>
   <el-drawer v-model="visible" title="考勤申请中心" size="var(--drawer-lg)">
-    <div class="application-tools">
+    <AppFilterBar actions-end>
       <el-radio-group
         v-if="canApprove && canApply"
         v-model="team"
@@ -270,12 +272,13 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
       </el-radio-group>
       <el-date-picker
         v-model="month"
+        class="month-filter"
         type="month"
         value-format="YYYY-MM"
         :clearable="false"
         aria-label="提交月份"
       />
-      <el-select v-model="status" aria-label="审批状态" style="width: 115px">
+      <el-select v-model="status" aria-label="审批状态">
         <el-option label="全部状态" value="" />
         <el-option
           v-for="(label, value) in statusLabels"
@@ -284,9 +287,11 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
           :value="value"
         />
       </el-select>
-      <el-button v-if="maySubmit && !team" type="primary" @click="startForm()">发起申请</el-button>
-      <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
-    </div>
+      <template #actions>
+        <el-button v-if="maySubmit && !team" type="primary" @click="startForm()">发起申请</el-button>
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load" />
+      </template>
+    </AppFilterBar>
     <p class="application-note">
       按提交月份查看。考勤申诉从本人考勤异常记录发起；审批留痕，不改写外部打卡。
     </p>
@@ -294,7 +299,6 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
       v-loading="loading"
       :data="filtered"
       row-key="applicationId"
-      :empty-text="failed ? '数据加载失败，请刷新' : '暂无符合条件的申请'"
     >
       <el-table-column label="类型" width="98"
         ><template #default="{ row }">{{
@@ -316,12 +320,18 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
           statusLabels[row.status as AttendanceApplicationStatus]
         }}</template></el-table-column
       >
-      <el-table-column label="操作" width="78" align="right"><template #default="{ row }"
+      <el-table-column label="操作" width="78" fixed="right" align="center"><template #default="{ row }"
           ><el-button link type="primary" @click="openDetail(row)">{{
             mayReview(row) ? '审批' : '查看'
           }}</el-button></template
         ></el-table-column
       >
+      <template #empty>
+        <AppEmptyState
+          compact
+          :description="failed ? '数据加载失败，请刷新' : '暂无符合条件的申请'"
+        />
+      </template>
     </el-table>
   </el-drawer>
 
@@ -447,20 +457,11 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
 </template>
 
 <style scoped>
-.application-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.application-tools :deep(.el-date-editor) {
-  width: 142px;
-}
-.application-tools :deep(.el-button + .el-button) {
-  margin-left: 0;
+.month-filter {
+  width: 150px;
 }
 .application-note {
-  color: #526370;
+  color: var(--ink-3);
   font-size: 13px;
 }
 .review-form {

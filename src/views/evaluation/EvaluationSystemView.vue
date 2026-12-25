@@ -21,6 +21,7 @@ import {
   saveEvalScores,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
@@ -520,6 +521,7 @@ function switchTab(name: string | number | boolean | undefined) {
           :loading="loading"
           circle
           title="刷新"
+          aria-label="刷新"
           @click="activeTab === 'replay' ? loadReplayTasks() : loadTasks()"
         />
         <template v-if="activeTab === 'system' && selectedTask">
@@ -593,7 +595,7 @@ function switchTab(name: string | number | boolean | undefined) {
 
     <AppWorkspaceCard :padded="false">
       <template v-if="activeTab === 'system'" #toolbar>
-        <AppFilterBar>
+        <AppFilterBar actions-end>
           <el-select
             v-model="filter.period"
             clearable
@@ -659,7 +661,7 @@ function switchTab(name: string | number | boolean | undefined) {
                 <span v-if="task.overdue" class="text-danger">已逾期</span>
               </div>
             </div>
-            <el-empty v-if="!loading && !tasks.length" description="暂无评估任务" :image-size="60" />
+            <AppEmptyState v-if="!loading && !tasks.length" description="暂无评估任务" />
           </template>
           <template #footer>
             <AppPagination
@@ -749,7 +751,7 @@ function switchTab(name: string | number | boolean | undefined) {
               </div>
             </div>
           </div>
-          <el-empty v-else description="请选择评估任务" />
+          <AppEmptyState v-else description="请选择评估任务" />
         </EvaluationWorkspace>
       </div>
 
@@ -775,7 +777,7 @@ function switchTab(name: string | number | boolean | undefined) {
                 <span>{{ formatDateTime(task.eventClosedAt) }}</span>
               </div>
             </div>
-            <el-empty v-if="!replayLoading && !replayTasks.length" description="暂无可再现事件" :image-size="60" />
+            <AppEmptyState v-if="!replayLoading && !replayTasks.length" description="暂无可再现事件" />
           </template>
 
           <div v-if="replayTask" class="replay-panel">
@@ -801,7 +803,7 @@ function switchTab(name: string | number | boolean | undefined) {
               </el-button>
             </div>
           </div>
-          <el-empty v-else description="请选择事件" />
+          <AppEmptyState v-else description="请选择事件" />
         </EvaluationWorkspace>
       </div>
 

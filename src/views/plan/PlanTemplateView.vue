@@ -8,6 +8,10 @@ import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addPlanTemplate,
@@ -412,13 +416,6 @@ function isLocalRow(row: PlanTemplate) {
 
 function dataSourceLabel(source?: string) {
   return { SYSTEM: '标准预置', DEMO: '系统预置', IMPORT: '导入', MANUAL: '自建' }[source || ''] || '自建'
-}
-
-function dataSourceTag(source?: string): 'primary' | 'info' | 'warning' | 'success' {
-  if (source === 'SYSTEM') return 'primary'
-  if (source === 'DEMO') return 'info'
-  if (source === 'IMPORT') return 'warning'
-  return 'success'
 }
 
 function statusTag(value: string | undefined) {
@@ -845,6 +842,12 @@ function defaultValidUntil() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(d)
 }
 
+function resetApplyFilters() {
+  applyKeyword.value = ''
+  applyStatusFilter.value = ''
+  void loadApplies()
+}
+
 function applyStatusLabel(value?: string) {
   return APPLY_STATUS_MAP[value || ''] || value || '—'
 }
@@ -1247,7 +1250,6 @@ defineExpose({ RULE_TYPE_OPTIONS })
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button
           v-if="activeViewTab === 'templates' && canCreate"
           type="primary"
@@ -1276,31 +1278,48 @@ defineExpose({ RULE_TYPE_OPTIONS })
     <div v-if="activeViewTab === 'templates'" class="app-page__body">
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
-      <div class="filter-bar">
-        <el-input
-          v-model="keyword"
-          placeholder="模板名称 / 编号 / 关键字"
-          clearable
-          style="width: 240px"
-          @keyup.enter="searchTemplates"
-        />
-        <el-select v-model="category" placeholder="模板类型" clearable style="width: 140px">
-          <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
-        </el-select>
-        <el-select v-model="eventType" placeholder="事件类别" clearable style="width: 150px">
-          <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
-        </el-select>
-        <el-select v-model="status" placeholder="状态" clearable style="width: 130px">
-          <el-option
-            v-for="(label, value) in STATUS_MAP"
-            :key="value"
-            :label="label"
-            :value="value"
+        <AppFilterBar
+          actions-end
+          :loading="loading"
+          @search="searchTemplates"
+          @reset="resetFilters"
+        >
+          <el-input
+            v-model="keyword"
+            class="app-filter-keyword"
+            placeholder="模板名称 / 编号 / 关键字"
+            clearable
+            @keyup.enter="searchTemplates"
           />
-        </el-select>
-        <el-button type="primary" :icon="Search" @click="searchTemplates">查询</el-button>
-        <el-button @click="resetFilters">重置</el-button>
-      </div>
+          <el-select v-model="category" placeholder="模板类型" clearable>
+            <el-option v-for="item in CATEGORIES" :key="item" :label="item" :value="item" />
+          </el-select>
+          <el-select v-model="eventType" placeholder="事件类别" clearable>
+            <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
+          </el-select>
+          <el-select v-model="status" placeholder="状态" clearable>
+            <el-option
+              v-for="(label, value) in STATUS_MAP"
+              :key="value"
+              :label="label"
+              :value="value"
+            />
+          </el-select>
+          <template #actions>
+            <el-button type="primary" :icon="Search" :loading="loading" @click="searchTemplates"
+              >查询</el-button
+            >
+            <el-button @click="resetFilters">重置</el-button>
+            <el-button
+              :icon="Refresh"
+              circle
+              title="刷新"
+              aria-label="刷新"
+              :loading="loading"
+              @click="reload"
+            />
+          </template>
+        </AppFilterBar>
       </template>
 
       <el-table
@@ -1309,57 +1328,54 @@ defineExpose({ RULE_TYPE_OPTIONS })
         height="100%"
         size="small"
         row-key="templateId"
-        empty-text="暂无预案模板"
       >
-        <el-table-column label="模板名称 / 编号" min-width="240">
+        <el-table-column label="模板名称 / 编号" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
-            <div>{{ row.templateName }}</div>
-            <span class="muted">{{ row.templateCode || '—' }}｜{{ row.orgName || '—' }}</span>
+            <el-button link type="primary" @click="openView(row)">{{ row.templateName }}</el-button>
+            <span class="muted"
+              >{{ row.templateCode || '—' }}｜{{ row.orgName || '—' }}｜{{
+                dataSourceLabel(row.dataSource)
+              }}｜使用 {{ row.usageCount ?? 0 }} 次｜{{ formatDateTime(row.updateTime) }}</span
+            >
           </template>
         </el-table-column>
-        <el-table-column prop="category" label="类型" width="120" align="center" />
-        <el-table-column prop="eventType" label="事件类别" width="110" align="center" />
-        <el-table-column label="适用级别" width="175">
-          <template #default="{ row }">{{ joinText(row.levels) }}</template>
+        <el-table-column prop="category" label="类型" width="104" align="center" />
+        <el-table-column prop="eventType" label="事件类别" width="90" align="center" />
+        <el-table-column label="适用条件" width="120" show-overflow-tooltip>
+          <template #default="{ row }"
+            >{{ joinText(row.levels) }}｜{{ joinText(row.impacts) }}</template
+          >
         </el-table-column>
-        <el-table-column label="影响程度" width="150">
-          <template #default="{ row }">{{ joinText(row.impacts) }}</template>
-        </el-table-column>
-        <el-table-column label="适用路段 / 区域" min-width="200">
+        <el-table-column label="适用路段 / 区域" min-width="120" show-overflow-tooltip>
           <template #default="{ row }">
             <div>{{ row.roads || '—' }}</div>
-            <span class="muted">{{ row.region || '—' }}｜{{ row.direction || '—' }}</span>
+            <span v-if="row.region || row.direction" class="muted">{{
+              [row.region, row.direction].filter(Boolean).join('｜')
+            }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="version" label="版本" width="80" align="right" />
-        <el-table-column label="使用授权" width="160" align="center">
+        <el-table-column prop="version" label="版本" width="52" align="center" />
+        <el-table-column label="使用授权" width="162" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.status === 'PUBLISHED'" :type="authStatusTag(row)" size="small">{{
-              authStatusLabel(row)
-            }}</el-tag>
+            <AppStatusTag
+              v-if="row.status === 'PUBLISHED'"
+              :status="row.applyStatus || 'NONE'"
+              :label="authStatusLabel(row)"
+              :type="authStatusTag(row)"
+            />
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="数据来源" width="96" align="center">
+        <el-table-column label="状态" width="72" align="center">
           <template #default="{ row }">
-            <el-tag :type="dataSourceTag(row.dataSource)" size="small">{{
-              dataSourceLabel(row.dataSource)
-            }}</el-tag>
+            <AppStatusTag
+              :status="statusLabel(row.status)"
+              :type="statusTag(row.status)"
+            />
           </template>
         </el-table-column>
-        <el-table-column prop="usageCount" label="使用次数" width="90" align="right" />
-        <el-table-column label="状态" width="90" align="center">
+        <el-table-column label="操作" width="200" fixed="right" align="center">
           <template #default="{ row }">
-            <el-tag :type="statusTag(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="ownerName" label="维护人" width="90" />
-        <el-table-column label="更新时间" width="165">
-          <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right" align="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openView(row)">查看</el-button>
             <el-button
               v-if="
                 canCompose && isLocalRow(row) && row.status === 'PUBLISHED' && row.canUse === true
@@ -1394,7 +1410,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
               >编辑</el-button
             >
             <el-dropdown trigger="click">
-              <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
+              <el-button link type="primary">更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="openValidate(row)">合规校验</el-dropdown-item>
@@ -1427,6 +1443,9 @@ defineExpose({ RULE_TYPE_OPTIONS })
             </el-dropdown>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无预案模板" />
+        </template>
       </el-table>
       <template #footer>
         <AppPagination
@@ -1473,15 +1492,20 @@ defineExpose({ RULE_TYPE_OPTIONS })
 
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <div class="filter-bar">
+          <AppFilterBar
+            actions-end
+            :loading="applyLoading"
+            @search="loadApplies"
+            @reset="resetApplyFilters"
+          >
             <el-input
               v-model="applyKeyword"
+              class="app-filter-keyword"
               placeholder="申请单号 / 模板名称 / 申请人"
               clearable
-              style="width: 240px"
               @keyup.enter="loadApplies"
             />
-            <el-select v-model="applyStatusFilter" placeholder="审批状态" clearable style="width: 140px">
+            <el-select v-model="applyStatusFilter" placeholder="审批状态" clearable>
               <el-option
                 v-for="(label, value) in APPLY_STATUS_MAP"
                 :key="value"
@@ -1489,18 +1513,21 @@ defineExpose({ RULE_TYPE_OPTIONS })
                 :value="value"
               />
             </el-select>
-            <el-button type="primary" :icon="Search" @click="loadApplies">查询</el-button>
-            <el-button
-              @click="
-                () => {
-                  applyKeyword = ''
-                  applyStatusFilter = ''
-                  loadApplies()
-                }
-              "
-              >重置</el-button
-            >
-          </div>
+            <template #actions>
+              <el-button type="primary" :icon="Search" :loading="applyLoading" @click="loadApplies"
+                >查询</el-button
+              >
+              <el-button @click="resetApplyFilters">重置</el-button>
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="applyLoading"
+                @click="reload"
+              />
+            </template>
+          </AppFilterBar>
         </template>
 
         <el-table
@@ -1509,35 +1536,36 @@ defineExpose({ RULE_TYPE_OPTIONS })
           height="100%"
           size="small"
           row-key="applyId"
-          empty-text="暂无模板使用申请"
         >
-          <el-table-column prop="applyNo" label="申请单号" width="170" />
-          <el-table-column label="申请模板" min-width="220">
+          <el-table-column prop="applyNo" label="申请单号" width="130" show-overflow-tooltip />
+          <el-table-column label="申请模板" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
               <div>{{ row.templateName }}</div>
               <span class="muted">{{ row.templateCode || '—' }}｜{{ row.orgName || '—' }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="applicantName" label="申请人" width="100" />
-          <el-table-column prop="applicantUnitMask" label="申请单位" min-width="140" />
+          <el-table-column prop="applicantName" label="申请人" width="76" />
+          <el-table-column prop="applicantUnitMask" label="申请单位" min-width="96" show-overflow-tooltip />
           <el-table-column
             prop="usageSceneMask"
             label="使用场景"
-            min-width="170"
+            min-width="110"
             show-overflow-tooltip
           />
-          <el-table-column prop="validUntil" label="有效期至" width="115" />
-          <el-table-column label="状态" width="95" align="center">
+          <el-table-column prop="validUntil" label="有效期至" width="96" />
+          <el-table-column label="状态" width="82" align="center">
             <template #default="{ row }">
-              <el-tag :type="applyStatusTag(row.dynamicStatus || row.status)" size="small">
-                {{ applyStatusLabel(row.dynamicStatus || row.status) }}
-              </el-tag>
+              <AppStatusTag
+                :status="row.dynamicStatus || row.status || ''"
+                :label="applyStatusLabel(row.dynamicStatus || row.status)"
+                :type="applyStatusTag(row.dynamicStatus || row.status)"
+              />
             </template>
           </el-table-column>
-          <el-table-column label="提交时间" width="160">
+          <el-table-column label="提交时间" width="132">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right" align="right">
+          <el-table-column label="操作" width="176" fixed="right" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="openApplyDetail(row)">详情 / 审批</el-button>
               <el-button
@@ -1564,6 +1592,9 @@ defineExpose({ RULE_TYPE_OPTIONS })
               >
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无模板使用申请" />
+          </template>
         </el-table>
       </AppWorkspaceCard>
     </div>
@@ -1572,11 +1603,13 @@ defineExpose({ RULE_TYPE_OPTIONS })
     <div v-else-if="activeViewTab === 'rules'" class="app-page__body">
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <div class="filter-bar">
-            <span class="muted"
-              >模板发布时将按以下生效规则执行校验；编辑平台默认规则会自动生成本机构覆盖规则。</span
-            >
-          </div>
+          <AppTableToolbar :loading="rulesLoading" @refresh="reload">
+            <template #left>
+              <span class="muted"
+                >模板发布时将按以下生效规则执行校验；编辑平台默认规则会自动生成本机构覆盖规则。</span
+              >
+            </template>
+          </AppTableToolbar>
         </template>
 
         <el-table
@@ -1585,29 +1618,28 @@ defineExpose({ RULE_TYPE_OPTIONS })
           height="100%"
           size="small"
           row-key="ruleCode"
-          empty-text="暂无校验规则"
         >
-          <el-table-column prop="ruleCode" label="规则编码" width="170" />
-          <el-table-column prop="ruleName" label="规则名称" min-width="180" />
-          <el-table-column label="规则类型" width="150">
+          <el-table-column prop="ruleCode" label="规则编码" width="130" />
+          <el-table-column prop="ruleName" label="规则名称" min-width="150" show-overflow-tooltip />
+          <el-table-column label="规则类型" width="130">
             <template #default="{ row }">{{ ruleTypeLabel(row.ruleType) }}</template>
           </el-table-column>
-          <el-table-column prop="thresholdVal" label="阈值" width="80" align="right" />
-          <el-table-column label="级别" width="105" align="center">
+          <el-table-column prop="thresholdVal" label="阈值" width="64" align="right" />
+          <el-table-column label="级别" width="88" align="center">
             <template #default="{ row }">
               <el-tag :type="row.severity === 'BLOCK' ? 'danger' : 'warning'" size="small">
                 {{ row.severity === 'BLOCK' ? '强制校验' : '提示建议' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="来源" width="110" align="center">
+          <el-table-column label="来源" width="100" align="center">
             <template #default="{ row }">
               <el-tag v-if="row.platformDefault" type="info" size="small">平台默认</el-tag>
               <el-tag v-else-if="row.overridden" type="primary" size="small">本机构覆盖</el-tag>
               <el-tag v-else type="success" size="small">本机构自建</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="启用" width="85" align="center">
+          <el-table-column label="启用" width="70" align="center">
             <template #default="{ row }">
               <el-switch
                 :model-value="row.enabled === 1"
@@ -1616,8 +1648,8 @@ defineExpose({ RULE_TYPE_OPTIONS })
               />
             </template>
           </el-table-column>
-          <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
-          <el-table-column label="操作" width="160" fixed="right" align="right">
+          <el-table-column prop="description" label="说明" min-width="140" show-overflow-tooltip />
+          <el-table-column label="操作" width="140" fixed="right" align="center">
             <template #default="{ row }">
               <el-button v-if="canManageRules" link type="primary" @click="openRuleDialog(row)"
                 >编辑</el-button
@@ -1631,6 +1663,9 @@ defineExpose({ RULE_TYPE_OPTIONS })
               >
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无校验规则" />
+          </template>
         </el-table>
       </AppWorkspaceCard>
     </div>
@@ -1654,13 +1689,13 @@ defineExpose({ RULE_TYPE_OPTIONS })
 
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <div class="filter-bar">
+          <AppFilterBar actions-end :loading="backupsLoading" @search="loadBackups">
             <el-select
               v-model="backupFilterTemplateId"
+              class="app-filter-keyword"
               placeholder="按模板筛选快照"
               clearable
               filterable
-              style="width: 240px"
               @change="loadBackups"
             >
               <el-option
@@ -1670,26 +1705,38 @@ defineExpose({ RULE_TYPE_OPTIONS })
                 :value="item.templateId"
               />
             </el-select>
-            <template v-if="canGovern || canEdit || canPublish">
-              <el-select
-                v-model="backupTargetTemplateId"
-                placeholder="选择要备份的本机构模板"
-                clearable
-                filterable
-                style="width: 240px"
-              >
-                <el-option
-                  v-for="item in allLocalTemplates"
-                  :key="item.templateId"
-                  :label="`${item.templateName}（${item.version || 'V1.0'}）`"
-                  :value="item.templateId"
-                />
-              </el-select>
-              <el-button type="primary" :loading="backupSubmitting" @click="doManualBackupSelected"
+            <el-select
+              v-if="canGovern || canEdit || canPublish"
+              v-model="backupTargetTemplateId"
+              placeholder="待备份本机构模板"
+              clearable
+              filterable
+            >
+              <el-option
+                v-for="item in allLocalTemplates"
+                :key="item.templateId"
+                :label="`${item.templateName}（${item.version || 'V1.0'}）`"
+                :value="item.templateId"
+              />
+            </el-select>
+            <template #actions>
+              <el-button
+                v-if="canGovern || canEdit || canPublish"
+                type="primary"
+                :loading="backupSubmitting"
+                @click="doManualBackupSelected"
                 >立即手动备份</el-button
               >
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="backupsLoading"
+                @click="reload"
+              />
             </template>
-          </div>
+          </AppFilterBar>
         </template>
 
         <el-table
@@ -1698,7 +1745,6 @@ defineExpose({ RULE_TYPE_OPTIONS })
           height="100%"
           size="small"
           row-key="backupId"
-          empty-text="暂无模板备份快照"
         >
           <el-table-column label="模板名称 / 编号" min-width="220">
             <template #default="{ row }">
@@ -1721,7 +1767,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-table-column label="备份时间" width="165">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="160" fixed="right" align="right">
+          <el-table-column label="操作" width="160" fixed="right" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="doDownloadBackup(row)">导出备份</el-button>
               <el-button
@@ -1733,6 +1779,9 @@ defineExpose({ RULE_TYPE_OPTIONS })
               >
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无模板备份快照" />
+          </template>
         </el-table>
       </AppWorkspaceCard>
     </div>
@@ -1871,7 +1920,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
               <span>处置流程节点</span>
               <el-button size="small" :icon="Plus" @click="addNode">新增节点</el-button>
             </div>
-            <el-table :data="form.nodes" size="small" empty-text="请至少填写一个处置流程节点">
+            <el-table :data="form.nodes" size="small">
+              <template #empty>
+                <AppEmptyState compact description="请至少填写一个处置流程节点" />
+              </template>
               <el-table-column label="#" width="56" align="center">
                 <template #default="{ $index }">{{ $index + 1 }}</template>
               </el-table-column>
@@ -1915,7 +1967,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.standard" placeholder="判定或执行标准" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="150" align="right">
+              <el-table-column label="操作" width="150" align="center">
                 <template #default="{ $index }">
                   <el-button link type="primary" @click="moveNode($index, -1)">上移</el-button>
                   <el-button link type="primary" @click="moveNode($index, 1)">下移</el-button>
@@ -1930,7 +1982,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
               <span>任务规则</span>
               <el-button size="small" :icon="Plus" @click="addTask">新增任务</el-button>
             </div>
-            <el-table :data="form.tasks" size="small" empty-text="暂无任务规则">
+            <el-table :data="form.tasks" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无任务规则" />
+              </template>
               <el-table-column label="#" width="56" align="center">
                 <template #default="{ $index }">{{ $index + 1 }}</template>
               </el-table-column>
@@ -1979,7 +2034,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.standard" placeholder="执行标准" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="right">
+              <el-table-column label="操作" width="80" align="center">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.tasks, $index)">删除</el-button>
                 </template>
@@ -1992,7 +2047,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
               <span>联动物资</span>
               <el-button size="small" :icon="Plus" @click="addResource">新增物资</el-button>
             </div>
-            <el-table :data="form.resources" size="small" empty-text="暂无联动物资">
+            <el-table :data="form.resources" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无联动物资" />
+              </template>
               <el-table-column label="关联物资" width="210">
                 <template #default="{ row }">
                   <el-select
@@ -2032,7 +2090,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.note" placeholder="用途或补充说明" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="right">
+              <el-table-column label="操作" width="80" align="center">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.resources, $index)"
                     >删除</el-button
@@ -2045,7 +2103,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
               <span>人员规则</span>
               <el-button size="small" :icon="Plus" @click="addStaff">新增人员规则</el-button>
             </div>
-            <el-table :data="form.staff" size="small" empty-text="暂无人员规则">
+            <el-table :data="form.staff" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无人员规则" />
+              </template>
               <el-table-column label="关联人员" width="190">
                 <template #default="{ row }">
                   <el-select
@@ -2112,7 +2173,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.note" placeholder="队伍或职责说明" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="right">
+              <el-table-column label="操作" width="80" align="center">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.staff, $index)">删除</el-button>
                 </template>
@@ -2130,7 +2191,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
                 <el-button size="small" :icon="Plus" @click="addVariable">新增变量</el-button>
               </div>
             </div>
-            <el-table :data="form.variables" size="small" empty-text="暂无模板变量">
+            <el-table :data="form.variables" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无模板变量" />
+              </template>
               <el-table-column label="名称" min-width="220">
                 <template #default="{ row }">
                   <el-input v-model="row.name" placeholder="如 适用路段" />
@@ -2141,7 +2205,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.value" placeholder="如 G4 K45—K230" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="right">
+              <el-table-column label="操作" width="80" align="center">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.variables, $index)"
                     >删除</el-button
@@ -2211,9 +2275,12 @@ defineExpose({ RULE_TYPE_OPTIONS })
             <el-descriptions-item label="版本">{{ viewRow.version || '—' }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ statusLabel(viewRow.status) }}</el-descriptions-item>
             <el-descriptions-item label="使用授权状态">
-              <el-tag v-if="viewRow.status === 'PUBLISHED'" :type="authStatusTag(viewRow)" size="small">{{
-                authStatusLabel(viewRow)
-              }}</el-tag>
+              <AppStatusTag
+                v-if="viewRow.status === 'PUBLISHED'"
+                :status="viewRow.applyStatus || 'NONE'"
+                :label="authStatusLabel(viewRow)"
+                :type="authStatusTag(viewRow)"
+              />
               <span v-else>—</span>
             </el-descriptions-item>
             <el-descriptions-item label="使用次数">{{ viewRow.usageCount ?? 0 }}</el-descriptions-item>
@@ -2222,7 +2289,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <p class="desc-text">{{ viewRow.description || '暂无说明' }}</p>
 
           <div class="table-head"><span>处置流程节点</span></div>
-          <el-table :data="viewRow.nodes || []" size="small" empty-text="暂无节点">
+          <el-table :data="viewRow.nodes || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无节点" />
+            </template>
             <el-table-column prop="no" label="#" width="50" align="center" />
             <el-table-column prop="name" label="节点" min-width="180" />
             <el-table-column prop="duration" label="时限" width="120" />
@@ -2232,7 +2302,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </el-table>
 
           <div class="table-head"><span>任务规则</span></div>
-          <el-table :data="viewRow.tasks || []" size="small" empty-text="暂无任务规则">
+          <el-table :data="viewRow.tasks || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无任务规则" />
+            </template>
             <el-table-column prop="no" label="#" width="50" align="center" />
             <el-table-column prop="task" label="任务" min-width="180" />
             <el-table-column prop="owner" label="责任单位" width="150" />
@@ -2241,7 +2314,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </el-table>
 
           <div class="table-head"><span>联动物资</span></div>
-          <el-table :data="viewRow.resources || []" size="small" empty-text="暂无联动物资">
+          <el-table :data="viewRow.resources || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无联动物资" />
+            </template>
             <el-table-column prop="name" label="物资" min-width="180" />
             <el-table-column prop="qty" label="数量" width="90" align="right" />
             <el-table-column prop="unit" label="单位" width="80" />
@@ -2249,7 +2325,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </el-table>
 
           <div class="table-head"><span>人员规则</span></div>
-          <el-table :data="viewRow.staff || []" size="small" empty-text="暂无人员规则">
+          <el-table :data="viewRow.staff || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无人员规则" />
+            </template>
             <el-table-column prop="role" label="角色" min-width="160" />
             <el-table-column prop="count" label="人数" width="80" align="right" />
             <el-table-column prop="post" label="岗位" width="130" />
@@ -2257,12 +2336,15 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </el-table>
 
           <div class="table-head"><span>模板变量</span></div>
-          <el-table :data="viewRow.variables || []" size="small" empty-text="暂无模板变量">
+          <el-table :data="viewRow.variables || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无模板变量" />
+            </template>
             <el-table-column prop="name" label="名称" min-width="180" />
             <el-table-column prop="value" label="值" min-width="240" />
           </el-table>
         </template>
-        <el-empty v-else description="暂无模板详情" />
+        <AppEmptyState v-else description="暂无模板详情" />
       </div>
     </el-drawer>
 
@@ -2274,7 +2356,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
           >导出记录</el-button
         >
       </div>
-      <el-table v-loading="logsLoading" :data="logs" size="small" empty-text="暂无修改记录">
+      <el-table v-loading="logsLoading" :data="logs" size="small">
+        <template #empty>
+          <AppEmptyState compact description="暂无修改记录" />
+        </template>
         <el-table-column label="动作" width="90">
           <template #default="{ row }">{{ logActionLabel(row.action) }}</template>
         </el-table-column>
@@ -2325,7 +2410,10 @@ defineExpose({ RULE_TYPE_OPTIONS })
           </div>
         </el-form>
       </div>
-      <el-table v-loading="feedbackLoading" :data="feedbacks" size="small" empty-text="暂无反馈">
+      <el-table v-loading="feedbackLoading" :data="feedbacks" size="small">
+        <template #empty>
+          <AppEmptyState compact description="暂无反馈" />
+        </template>
         <el-table-column prop="userName" label="反馈人" width="100" />
         <el-table-column prop="roleName" label="角色" width="110" />
         <el-table-column label="评分" width="90" align="center">
@@ -2422,9 +2510,11 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item label="申请单号">{{ applyDetail.applyNo || '—' }}</el-descriptions-item>
             <el-descriptions-item label="当前状态">
-              <el-tag :type="applyStatusTag(applyDetail.dynamicStatus || applyDetail.status)" size="small">
-                {{ applyStatusLabel(applyDetail.dynamicStatus || applyDetail.status) }}
-              </el-tag>
+              <AppStatusTag
+                :status="applyDetail.dynamicStatus || applyDetail.status || ''"
+                :label="applyStatusLabel(applyDetail.dynamicStatus || applyDetail.status)"
+                :type="applyStatusTag(applyDetail.dynamicStatus || applyDetail.status)"
+              />
             </el-descriptions-item>
             <el-descriptions-item label="申请模板" :span="2">
               {{ applyDetail.templateName }}（{{ applyDetail.templateCode || '—' }}）
@@ -2458,7 +2548,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             />
           </div>
         </template>
-        <el-empty v-else description="未找到申请单详情" />
+        <AppEmptyState v-else description="未找到申请单详情" />
       </div>
     </el-drawer>
 

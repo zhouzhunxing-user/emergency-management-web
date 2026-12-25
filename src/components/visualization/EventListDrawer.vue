@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { pageStatEvents } from '@/api/visualization'
@@ -81,9 +82,11 @@ function changeSize(value: number) {
         v-loading="loading"
         :data="rows"
         size="small"
-        empty-text="当前筛选条件下没有事件"
         @row-click="(row: EventStatRow) => (detail = row)"
       >
+        <template #empty>
+          <AppEmptyState compact description="当前筛选条件下没有事件" />
+        </template>
         <el-table-column prop="eventNo" label="事件编号" width="150" />
         <el-table-column prop="title" label="事件标题" min-width="220" show-overflow-tooltip />
         <el-table-column prop="orgName" label="所属机构" width="130" show-overflow-tooltip />
@@ -109,7 +112,7 @@ function changeSize(value: number) {
             <span v-else class="muted">系统</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right" align="right">
+        <el-table-column label="操作" width="80" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" @click.stop="detail = row">查看</el-button>
           </template>

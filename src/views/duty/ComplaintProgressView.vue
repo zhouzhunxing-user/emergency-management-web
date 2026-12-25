@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { complaintStatuses, lookupComplaint, type ComplaintProgress } from '@/api/dutyComplaint'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 
 const code = ref('')
 const loading = ref(false)
@@ -47,7 +48,7 @@ async function search() {
       <section v-if="result" class="result" aria-live="polite">
         <div class="result-head">
           <strong>{{ result.complaintNo }}</strong
-          ><el-tag>{{ complaintStatuses[result.status] }}</el-tag>
+          ><AppStatusTag :status="complaintStatuses[result.status]" type="primary" />
         </div>
         <p>{{ result.publicFeedback || '暂无已确认的对外反馈。' }}</p>
       </section>
@@ -61,19 +62,19 @@ async function search() {
   display: grid;
   place-items: start center;
   padding: clamp(24px, 10vh, 96px) 16px;
-  background: #f1f5f8;
+  background: var(--neutral-bg);
   color: var(--ink);
 }
 .progress-card {
   width: min(100%, 510px);
   padding: clamp(18px, 6vw, 32px);
-  border: 1px solid #dde5ee;
+  border: 1px solid var(--line);
   border-radius: var(--r-card);
   background: #fff;
   box-shadow: 0 12px 32px rgb(15 23 42 / 6%);
 }
 .eyebrow {
-  color: #345c7a;
+  color: var(--ink-3);
   font-size: 14px;
 }
 h1 {
@@ -82,16 +83,16 @@ h1 {
 }
 p {
   line-height: 1.65;
-  color: #536579;
+  color: var(--ink-3);
 }
 .error {
-  color: #b42318;
+  color: var(--danger);
 }
 .result {
   margin-top: 20px;
   padding: 14px;
-  background: #f6f9fc;
-  border: 1px solid #dce6ef;
+  background: var(--thead);
+  border: 1px solid var(--line);
   border-radius: var(--r-card);
 }
 .result-head {

@@ -5,6 +5,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
@@ -801,16 +804,8 @@ function text(value?: string | number | null) {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button
-          :icon="Refresh"
-          :loading="tab === 'docs' ? loading : refLoading"
-          circle
-          title="刷新"
-          @click="tab === 'docs' ? reload() : loadRefDocs()"
-        />
         <template v-if="tab === 'docs'">
           <el-button v-if="canMatch" :icon="Search" @click="openMatch">预案匹配</el-button>
-          <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
           <el-button v-if="canDocCreate" type="primary" :icon="Plus" @click="openCreateDoc"
             >新增预案</el-button
           >
@@ -840,7 +835,7 @@ function text(value?: string | number | null) {
     />
 
     <div class="app-page__body">
-    <div class="page-card">
+    <AppWorkspaceCard :padded="false">
       <div v-show="tab === 'docs'" class="tab-pane pane-flex">
         <!-- 预案库 -->
           <div class="category-switch">
@@ -854,12 +849,18 @@ function text(value?: string | number | null) {
               >
             </el-radio-group>
           </div>
-          <div class="toolbar">
+          <AppFilterBar
+            class="pane-filter"
+            actions-end
+            :loading="docsLoading"
+            @search="loadDocs"
+            @reset="resetDocs"
+          >
             <el-input
               v-model="docKeyword"
+              class="app-filter-keyword"
               placeholder="预案名称 / 编号 / 关键字"
               clearable
-              style="width: 220px"
               @keyup.enter="loadDocs"
             />
             <el-select
@@ -869,34 +870,45 @@ function text(value?: string | number | null) {
               filterable
               allow-create
               default-first-option
-              style="width: 140px"
             >
               <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-select v-model="docLevel" placeholder="级别" clearable style="width: 100px">
+            <el-select v-model="docLevel" placeholder="级别" clearable>
               <el-option v-for="item in LEVELS" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-select v-model="docStatus" placeholder="状态" clearable style="width: 120px">
+            <el-select v-model="docStatus" placeholder="状态" clearable>
               <el-option label="草稿" value="DRAFT" />
               <el-option label="待审核" value="PENDING" />
               <el-option label="待发布" value="TO_PUBLISH" />
               <el-option label="已发布" value="PUBLISHED" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
-            <el-button type="primary" :icon="Search" @click="loadDocs">查询</el-button>
-            <el-button @click="resetDocs">重置</el-button>
-          </div>
+            <template #actions>
+              <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
+              <el-button type="primary" :icon="Search" :loading="docsLoading" @click="loadDocs"
+                >查询</el-button
+              >
+              <el-button @click="resetDocs">重置</el-button>
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="reload"
+              />
+            </template>
+          </AppFilterBar>
           <div class="pane-table">
             <el-table
               v-loading="docsLoading"
               :data="pagedDocs"
               size="small"
               row-key="planId"
-              empty-text="暂无预案"
               height="100%"
               @row-click="openDetail"
             >
-            <el-table-column label="预案名称" min-width="260">
+            <el-table-column label="预案名称" min-width="180" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-button link type="primary" @click.stop="openDetail(row)">{{
                   row.planName
@@ -905,33 +917,30 @@ function text(value?: string | number | null) {
                 <div class="muted">{{ row.planCode || '—' }}</div>
               </template>
             </el-table-column>
-            <el-table-column prop="category" label="类型" width="110" />
-            <el-table-column prop="eventType" label="事件类别" width="110" />
-            <el-table-column label="适用级别" width="120" show-overflow-tooltip>
-              <template #default="{ row }">{{ text(row.levels) }}</template>
+            <el-table-column prop="category" label="类型" width="80" />
+            <el-table-column prop="eventType" label="事件类别" width="88" />
+            <el-table-column label="级别 / 影响" width="110" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.levels) }}｜{{ text(row.impacts) }}</template>
             </el-table-column>
-            <el-table-column label="影响程度" width="120" show-overflow-tooltip>
-              <template #default="{ row }">{{ text(row.impacts) }}</template>
-            </el-table-column>
-            <el-table-column label="适用路段 / 区域" min-width="220" show-overflow-tooltip>
+            <el-table-column label="适用路段 / 区域" min-width="140" show-overflow-tooltip>
               <template #default="{ row }">
                 {{ text(row.roads) }}
                 <span class="muted">｜{{ text(row.region) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="version" label="版本" width="80" align="center" />
-            <el-table-column label="状态" width="95" align="center">
+            <el-table-column prop="version" label="版本" width="56" align="center" />
+            <el-table-column label="状态" width="78" align="center">
               <template #default="{ row }">
                 <AppStatusTag :status="docStatusLabel(row.status)" />
               </template>
             </el-table-column>
-            <el-table-column label="更新人 / 时间" width="170">
+            <el-table-column label="更新人 / 时间" width="116">
               <template #default="{ row }">
                 <div>{{ text(row.ownerName) }}</div>
                 <span class="muted">{{ formatDateTime(row.updateTime) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="240" fixed="right" align="right">
+            <el-table-column label="操作" width="180" fixed="right" align="center">
               <template #default="{ row }">
                 <div class="cell-actions" @click.stop>
                   <el-button link type="primary" @click="openDetail(row)">查看</el-button>
@@ -972,7 +981,7 @@ function text(value?: string | number | null) {
                   >
                   <el-dropdown v-if="rowMoreActions(row).length" trigger="click">
                     <el-button link type="primary"
-                      >更多<el-icon><ArrowDown /></el-icon></el-button
+                      >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button
                     >
                     <template #dropdown>
                       <el-dropdown-menu>
@@ -988,6 +997,9 @@ function text(value?: string | number | null) {
                 </div>
               </template>
             </el-table-column>
+            <template #empty>
+              <AppEmptyState compact description="暂无预案" />
+            </template>
           </el-table>
           </div>
           <AppPagination
@@ -999,53 +1011,64 @@ function text(value?: string | number | null) {
 
         <!-- 参考文件 -->
         <div v-show="tab === 'ref'" class="tab-pane pane-flex">
-          <div class="toolbar">
+          <AppFilterBar
+            class="pane-filter"
+            actions-end
+            :loading="refLoading"
+            @search="loadRefDocs"
+          >
             <el-input
               v-model="refKeyword"
+              class="app-filter-keyword"
               placeholder="文件名称 / 发文单位 / 发文字号"
               clearable
-              style="width: 240px"
               @keyup.enter="loadRefDocs"
             />
-            <el-select v-model="refStatus" placeholder="状态" clearable style="width: 120px">
+            <el-select v-model="refStatus" placeholder="状态" clearable>
               <el-option label="现行" value="CURRENT" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
-            <el-button type="primary" :icon="Search" @click="loadRefDocs">查询</el-button>
-          </div>
+            <template #actions>
+              <el-button type="primary" :icon="Search" :loading="refLoading" @click="loadRefDocs"
+                >查询</el-button
+              >
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="loadRefDocs"
+              />
+            </template>
+          </AppFilterBar>
           <div class="pane-table">
             <el-table
               v-loading="refLoading"
               :data="refDocs"
               size="small"
               row-key="docId"
-              empty-text="暂无参考文件"
               height="100%"
             >
-            <el-table-column prop="title" label="文件名称" min-width="260" show-overflow-tooltip />
-            <el-table-column prop="category" label="类型" width="130" />
-            <el-table-column prop="issuer" label="发文单位" min-width="170" />
-            <el-table-column prop="docNo" label="发文字号" width="180" show-overflow-tooltip />
-            <el-table-column label="版本" width="100" align="center">
+            <el-table-column prop="title" label="文件名称" min-width="180" show-overflow-tooltip />
+            <el-table-column prop="category" label="类型" width="90" />
+            <el-table-column prop="issuer" label="发文单位" min-width="120" show-overflow-tooltip />
+            <el-table-column prop="docNo" label="发文字号" width="130" show-overflow-tooltip />
+            <el-table-column label="版本" width="60" align="center">
               <template #default="{ row }">{{ text(row.docVersion) }}</template>
             </el-table-column>
-            <el-table-column label="发布日期" width="110" align="center">
+            <el-table-column label="发布日期" width="100" align="center">
               <template #default="{ row }">{{ formatDateTime(row.issuedAt) }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="85" align="center">
+            <el-table-column label="状态" width="76" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.status === 'CURRENT' ? 'success' : 'info'" size="small">{{
-                  refStatusLabel(row.status)
-                }}</el-tag>
+                <AppStatusTag
+                  :status="refStatusLabel(row.status)"
+                  :type="row.status === 'CURRENT' ? 'success' : 'info'"
+                />
               </template>
             </el-table-column>
-            <el-table-column label="摘要" min-width="220" show-overflow-tooltip>
-              <template #default="{ row }">{{ text(row.summary) }}</template>
-            </el-table-column>
-            <el-table-column label="附件" min-width="180" show-overflow-tooltip>
-              <template #default="{ row }">{{ text(row.fileName) }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="200" fixed="right" align="right">
+            <el-table-column label="操作" width="150" fixed="right" align="center">
               <template #default="{ row }">
                 <el-button
                   link
@@ -1061,11 +1084,13 @@ function text(value?: string | number | null) {
                 >
               </template>
             </el-table-column>
+            <template #empty>
+              <AppEmptyState compact description="暂无参考文件" />
+            </template>
           </el-table>
           </div>
         </div>
-
-      </div>
+    </AppWorkspaceCard>
     </div>
 
     <!-- 预案详情 -->
@@ -1115,7 +1140,10 @@ function text(value?: string | number | null) {
           </el-descriptions>
 
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">适用条件与处置流程</h4></div>
-          <el-table :data="detailDoc.nodes || []" size="small" empty-text="暂无处置流程节点">
+          <el-table :data="detailDoc.nodes || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无处置流程节点" />
+            </template>
             <el-table-column prop="no" label="#" width="50" align="center" />
             <el-table-column prop="name" label="节点" min-width="140" />
             <el-table-column prop="duration" label="时限" width="110" />
@@ -1125,7 +1153,10 @@ function text(value?: string | number | null) {
           </el-table>
 
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">任务规则</h4></div>
-          <el-table :data="detailDoc.tasks || []" size="small" empty-text="暂无任务规则">
+          <el-table :data="detailDoc.tasks || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无任务规则" />
+            </template>
             <el-table-column prop="no" label="#" width="50" align="center" />
             <el-table-column prop="task" label="任务" min-width="160" />
             <el-table-column prop="owner" label="责任岗位" width="150" />
@@ -1134,7 +1165,10 @@ function text(value?: string | number | null) {
           </el-table>
 
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">联动物资</h4></div>
-          <el-table :data="detailDoc.resources || []" size="small" empty-text="暂无联动物资">
+          <el-table :data="detailDoc.resources || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无联动物资" />
+            </template>
             <el-table-column prop="name" label="物资" min-width="160" />
             <el-table-column prop="qty" label="数量" width="90" align="right" />
             <el-table-column prop="unit" label="单位" width="90" />
@@ -1142,7 +1176,10 @@ function text(value?: string | number | null) {
           </el-table>
 
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">人员规则</h4></div>
-          <el-table :data="detailDoc.staff || []" size="small" empty-text="暂无联动人员规则">
+          <el-table :data="detailDoc.staff || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无联动人员规则" />
+            </template>
             <el-table-column prop="role" label="角色" min-width="160" />
             <el-table-column prop="count" label="人数" width="80" align="right" />
             <el-table-column prop="post" label="岗位" width="140" />
@@ -1150,7 +1187,10 @@ function text(value?: string | number | null) {
           </el-table>
 
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">编制依据文件</h4></div>
-          <el-table :data="detailDoc.basisDocs || []" size="small" empty-text="暂无编制依据文件">
+          <el-table :data="detailDoc.basisDocs || []" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无编制依据文件" />
+            </template>
             <el-table-column prop="title" label="文件名称" min-width="240" show-overflow-tooltip />
             <el-table-column prop="docNo" label="发文字号" width="180" show-overflow-tooltip />
             <el-table-column prop="issuer" label="发文单位" width="160" />
@@ -1176,7 +1216,10 @@ function text(value?: string | number | null) {
           </template>
 
           <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">版本记录</h4></div>
-          <el-table :data="detailVersions" size="small" empty-text="暂无版本记录">
+          <el-table :data="detailVersions" size="small">
+            <template #empty>
+              <AppEmptyState compact description="暂无版本记录" />
+            </template>
             <el-table-column prop="version" label="版本" width="90" align="center" />
             <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">{{ versionActionLabel(row.status) }}</template>
@@ -1198,7 +1241,7 @@ function text(value?: string | number | null) {
             @changed="() => { loadDocs(); if (detailDoc?.planId) openDetailById(detailDoc.planId) }"
           />
         </template>
-        <el-empty v-else-if="!detailLoading" description="暂无预案详情" />
+        <AppEmptyState v-else-if="!detailLoading" description="暂无预案详情" />
       </div>
       <template v-if="detailDoc" #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
@@ -1455,7 +1498,10 @@ function text(value?: string | number | null) {
         >
         <span class="muted">按事件类别、级别、影响程度、影响范围、路段和关键字在已发布预案中匹配。</span>
       </div>
-      <el-table v-loading="matchLoading" :data="matchRows" size="small" empty-text="暂无匹配结果">
+      <el-table v-loading="matchLoading" :data="matchRows" size="small">
+        <template #empty>
+          <AppEmptyState compact description="暂无匹配结果" />
+        </template>
         <el-table-column label="预案" min-width="220">
           <template #default="{ row }">
             <b>{{ row.plan.planName }}</b>
@@ -1615,6 +1661,10 @@ function text(value?: string | number | null) {
   flex: 0 0 auto;
   margin-bottom: 10px;
 }
+.pane-filter {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+}
 
 .detail-body {
   display: flex;
@@ -1643,9 +1693,6 @@ function text(value?: string | number | null) {
   margin-bottom: 10px;
 }
 @media (max-width: 900px) {
-  .page-header {
-    flex-direction: column;
-  }
   .match-form {
     grid-template-columns: 1fr;
   }

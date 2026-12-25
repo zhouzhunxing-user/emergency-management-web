@@ -37,6 +37,8 @@ import {
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
 import { getDeptOptions, getOrgOptions, getUserOptions } from '@/api/system'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 import { exportCsvFile } from '@/utils/download'
@@ -1141,7 +1143,7 @@ function handleLossMore(command: string) {
   <section class="eval-page app-page--scroll">
     <AppPageHeader title="灾害损失评估">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadDetail" />
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="loadDetail" />
         <el-dropdown v-if="detail" trigger="click" @command="handleLossMore">
           <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
@@ -1205,13 +1207,13 @@ function handleLossMore(command: string) {
     <ReadOnlyAlert v-if="readOnly" />
 
     <div class="page-card">
-      <div class="event-bar">
+      <AppFilterBar class="event-bar">
         <span class="event-bar__label">评估事件</span>
         <el-select
           v-model="selectedId"
           filterable
           placeholder="选择已闭环事件"
-          style="width: 420px"
+          style="width: 250px"
           @change="loadDetail"
         >
           <el-option
@@ -1224,7 +1226,7 @@ function handleLossMore(command: string) {
         <span v-if="detail" class="event-bar__meta">
           {{ detail.event?.eventNo || '—' }} · 结束时间 {{ formatDateTime(detail.event?.closedAt || detail.task.eventClosedAt) }}
         </span>
-      </div>
+      </AppFilterBar>
 
       <div v-if="detail" class="loss-body">
         <div class="kpi-row">
@@ -1270,6 +1272,9 @@ function handleLossMore(command: string) {
               <el-button @click="showLossLogs('COST')">核定日志</el-button>
             </div>
             <el-table :data="costRows" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无处置成本明细" />
+              </template>
               <el-table-column label="类别" width="110">
                 <template #default="{ row }">
                   <el-select v-if="costEditable" v-model="row.category" size="small">
@@ -1325,9 +1330,15 @@ function handleLossMore(command: string) {
                   <el-input v-model="row.note" size="small" :disabled="!costEditable" />
                 </template>
               </el-table-column>
-              <el-table-column v-if="costEditable" label="操作" width="70" fixed="right" align="right">
+              <el-table-column v-if="costEditable" label="操作" width="70" fixed="right" align="center">
                 <template #default="{ $index }">
-                  <el-button link type="danger" :icon="Delete" @click="removeCostRow($index)" />
+                  <el-button
+                    link
+                    type="danger"
+                    :icon="Delete"
+                    aria-label="删除"
+                    @click="removeCostRow($index)"
+                  />
                 </template>
               </el-table-column>
             </el-table>
@@ -1371,6 +1382,9 @@ function handleLossMore(command: string) {
               <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
             </div>
             <el-table :data="lossRows" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无灾害损失明细" />
+              </template>
               <el-table-column label="类别" width="130">
                 <template #default="{ row }">
                   <el-select v-if="lossEditable" v-model="row.category" size="small">
@@ -1427,9 +1441,15 @@ function handleLossMore(command: string) {
                   <el-input v-model="row.note" size="small" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
-              <el-table-column v-if="lossEditable" label="操作" width="70" fixed="right" align="right">
+              <el-table-column v-if="lossEditable" label="操作" width="70" fixed="right" align="center">
                 <template #default="{ $index }">
-                  <el-button link type="danger" :icon="Delete" @click="removeLossRow($index)" />
+                  <el-button
+                    link
+                    type="danger"
+                    :icon="Delete"
+                    aria-label="删除"
+                    @click="removeLossRow($index)"
+                  />
                 </template>
               </el-table-column>
             </el-table>
@@ -1572,11 +1592,7 @@ function handleLossMore(command: string) {
                     <el-button link @click="showLogs(item)">历史</el-button>
                   </div>
                 </div>
-                <el-empty
-                  v-if="!group.items.length"
-                  description="暂无记录"
-                  :image-size="50"
-                />
+                <AppEmptyState v-if="!group.items.length" description="暂无记录" />
               </div>
             </div>
           </el-tab-pane>
@@ -1618,7 +1634,7 @@ function handleLossMore(command: string) {
           </div>
         </el-card>
       </div>
-      <el-empty v-else description="请选择灾害损失评估任务" />
+      <AppEmptyState v-else description="请选择灾害损失评估任务" />
     </div>
 
     <el-dialog v-model="lossDialogVisible" title="新增损失项" width="560px">
@@ -1810,7 +1826,10 @@ function handleLossMore(command: string) {
     </el-dialog>
 
     <el-dialog v-model="lossLogVisible" :title="lossLogTitle" width="680px">
-      <el-table :data="lossLogs" size="small" empty-text="暂无操作记录">
+      <el-table :data="lossLogs" size="small">
+        <template #empty>
+          <AppEmptyState compact description="暂无操作记录" />
+        </template>
         <el-table-column label="时间" width="160">
           <template #default="{ row }">{{ formatDateTime(row.logTime) }}</template>
         </el-table-column>
@@ -1832,7 +1851,10 @@ function handleLossMore(command: string) {
     </el-dialog>
 
     <el-dialog v-model="logVisible" :title="`变更历史 · ${logTitle}`" width="620px">
-      <el-table :data="rewardLogs" size="small" empty-text="暂无变更记录">
+      <el-table :data="rewardLogs" size="small">
+        <template #empty>
+          <AppEmptyState compact description="暂无变更记录" />
+        </template>
         <el-table-column label="时间" width="160">
           <template #default="{ row }">{{ formatDateTime(row.logTime) }}</template>
         </el-table-column>

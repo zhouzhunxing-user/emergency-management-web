@@ -6,6 +6,8 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import {
   addRole,
   assignRoleMenus,
@@ -304,7 +306,6 @@ function viewUsers(role: Role) {
   <section class="system-page app-page--fixed">
     <SystemPageHeader title="角色管理">
       <template #default>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadRoles" />
         <el-button
           v-if="!systemReadOnly"
           v-permission="'sys:role:create'"
@@ -320,7 +321,7 @@ function viewUsers(role: Role) {
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <el-form :model="query" class="filter-bar" @submit.prevent="loadRoles">
+          <AppFilterBar actions-end>
             <el-select v-model="query.orgId" clearable filterable placeholder="全部机构">
               <el-option
                 v-for="item in orgOptions"
@@ -335,9 +336,12 @@ function viewUsers(role: Role) {
               <el-option label="启用" :value="1" />
               <el-option label="停用" :value="0" />
             </el-select>
-            <el-button type="primary" :icon="Search" @click="loadRoles">查询</el-button>
-            <el-button @click="resetQuery">重置</el-button>
-          </el-form>
+            <template #actions>
+              <el-button type="primary" :icon="Search" :loading="loading" @click="loadRoles">查询</el-button>
+              <el-button @click="resetQuery">重置</el-button>
+              <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="loadRoles" />
+            </template>
+          </AppFilterBar>
         </template>
 
       <div class="table-panel">
@@ -356,33 +360,32 @@ function viewUsers(role: Role) {
         :data="pagedRoles"
         row-key="roleId"
         height="100%"
-        empty-text="暂无符合条件的角色"
       >
-        <el-table-column prop="orgName" label="所属机构" min-width="150" show-overflow-tooltip />
-        <el-table-column label="角色" min-width="190">
+        <el-table-column prop="orgName" label="所属机构" min-width="110" show-overflow-tooltip />
+        <el-table-column label="角色" min-width="150">
           <template #default="{ row }"
             ><div class="role-name">
               <strong>{{ row.roleName }}</strong><span>{{ row.roleCode }}</span>
             </div></template
           >
         </el-table-column>
-        <el-table-column label="数据范围" min-width="180"
+        <el-table-column label="数据范围" min-width="140"
           ><template #default="{ row }">{{
             dataScopeOptions.find((item) => item.value === row.dataScope)?.label || '-'
           }}</template></el-table-column
         >
-        <el-table-column prop="userCount" label="用户数" width="90" />
-        <el-table-column prop="menuCount" label="权限数" width="90" />
-        <el-table-column label="状态" width="95" align="center"><template #default="{ row }"
+        <el-table-column prop="userCount" label="用户数" width="72" />
+        <el-table-column prop="menuCount" label="权限数" width="72" />
+        <el-table-column label="状态" width="80" align="center"><template #default="{ row }"
             ><AppStatusTag :status="row.status === 1 ? '启用' : '停用'" /></template
           ></el-table-column
         >
-        <el-table-column label="创建时间" width="175"
+        <el-table-column label="创建时间" width="150"
           ><template #default="{ row }">{{
             formatSystemDateTime(row.createTime)
           }}</template></el-table-column
         >
-        <el-table-column label="操作" width="210" fixed="right" align="right">
+        <el-table-column label="操作" width="190" fixed="right" align="center">
           <template #default="{ row }">
             <template v-if="!systemReadOnly">
               <el-button
@@ -402,20 +405,20 @@ function viewUsers(role: Role) {
               >
               <el-dropdown trigger="click">
                 <el-button link type="primary"
-                  >更多<el-icon><ArrowDown /></el-icon></el-button
+                  >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button
                 >
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item :icon="User" @click="viewUsers(row)">查看用户</el-dropdown-item>
                     <el-dropdown-item
-                      v-permission="'sys:role:edit'"
+                      v-if="authStore.hasPermission('sys:role:edit')"
                       :icon="SwitchButton"
                       :disabled="operatingId === row.roleId"
                       @click="toggleStatus(row)"
                       >{{ row.status === 1 ? '停用角色' : '启用角色' }}</el-dropdown-item
                     >
                     <el-dropdown-item
-                      v-permission="'sys:role:delete'"
+                      v-if="authStore.hasPermission('sys:role:delete')"
                       divided
                       :disabled="operatingId === row.roleId"
                       @click="handleDelete(row)"
@@ -430,11 +433,13 @@ function viewUsers(role: Role) {
             >
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="暂无符合条件的角色" />
+        </template>
       </el-table>
       </div>
       </div>
         <template #footer>
-          <span class="table-footer">共 {{ filteredRoles.length }} 个角色</span>
           <AppPagination
             v-model:page="rolePage"
             v-model:page-size="rolePageSize"
@@ -565,22 +570,6 @@ function viewUsers(role: Role) {
 .system-page {
   gap: var(--space-3);
 }
-.filter-bar {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.filter-bar :deep(.el-form-item) {
-  margin: 0;
-}
-.filter-bar .el-input {
-  width: 140px;
-}
-.filter-bar .el-select {
-  width: 150px;
-}
 .table-wrap {
   min-height: 0;
   flex: 1;
@@ -609,10 +598,6 @@ function viewUsers(role: Role) {
   font-size: 14px;
 }
 .role-name span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.table-footer {
   color: var(--text-secondary);
   font-size: 12px;
 }

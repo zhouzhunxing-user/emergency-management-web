@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { Edit, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
+import { ArrowDown, Edit, Plus, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   addMenu,
@@ -12,6 +12,9 @@ import {
   resetMenuOverride,
 } from '@/api/system'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
+import AppTableToolbar from '@/components/common/AppTableToolbar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import SystemPageHeader from '@/components/system/SystemPageHeader.vue'
 import SystemTreePanel from '@/components/system/SystemTreePanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -20,7 +23,6 @@ import {
   findTree,
   flattenTree,
   statusLabel,
-  statusTagType,
   type SystemTreeNode,
 } from '@/utils/system'
 
@@ -48,6 +50,9 @@ const isCoreMenu = computed(
   () => Boolean(editingMenu.value && CORE_MENU_IDS.has(editingMenu.value.menuId)),
 )
 const isCoreStatusLocked = computed(() => isOrgAdminMode.value && isCoreMenu.value)
+const canDeleteMenu = computed(
+  () => typeof authStore.hasPermission === 'function' && authStore.hasPermission('sys:menu:delete'),
+)
 const menuOptions = ref<MenuOptions>({ components: [], icons: [] })
 const selectedId = ref<number>()
 const loading = ref(false)
@@ -437,7 +442,6 @@ async function handleDelete(menu: MenuNode) {
   <section class="system-page app-page--fixed">
     <SystemPageHeader title="菜单管理">
       <template #default>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="loadMenus" />
         <el-button
           v-if="isPlatformMode"
           v-permission="'sys:menu:create'"
@@ -514,12 +518,18 @@ async function handleDelete(menu: MenuNode) {
             </div>
           </div>
         </template>
+        <div class="table-wrap">
+        <AppTableToolbar
+          class="menu-table-toolbar"
+          :loading="loading"
+          @refresh="loadMenus"
+        />
+        <div class="table-body">
         <el-table
           v-loading="loading"
           :data="displayedMenus"
           row-key="menuId"
           height="100%"
-          empty-text="暂无菜单"
         >
           <el-table-column prop="menuName" label="菜单名称" min-width="138" show-overflow-tooltip>
             <template #default="{ row }">
@@ -556,18 +566,16 @@ async function handleDelete(menu: MenuNode) {
           <el-table-column prop="sortOrder" label="排序" width="52" align="right" />
           <el-table-column label="显示" width="68" align="center"
             ><template #default="{ row }"
-              ><el-tag :type="row.visible === 1 ? 'success' : 'info'" effect="plain">{{
-                row.visible === 1 ? '显示' : '隐藏'
-              }}</el-tag></template
+              ><AppStatusTag
+                :status="row.visible === 1 ? '显示' : '隐藏'"
+                :type="row.visible === 1 ? 'success' : 'info'" /></template
             ></el-table-column
           >
           <el-table-column label="状态" width="64" align="center"><template #default="{ row }"
-              ><el-tag :type="statusTagType(row.status)" effect="light">{{
-                statusLabel(row.status)
-              }}</el-tag></template
+              ><AppStatusTag :status="statusLabel(row.status)" /></template
             ></el-table-column
           >
-          <el-table-column label="操作" width="155" fixed="right" align="right">
+          <el-table-column label="操作" width="165" fixed="right" align="center">
             <template #default="{ row }">
               <el-button
                 v-if="isPlatformMode && row.menuType !== 'F'"
@@ -607,18 +615,28 @@ async function handleDelete(menu: MenuNode) {
                 @click="handleResetOverride(row)"
                 >恢复默认</el-button
               >
-              <el-button
-                v-if="isPlatformMode"
-                v-permission="'sys:menu:delete'"
-                link
-                type="danger"
-                :loading="operatingId === row.menuId"
-                @click="handleDelete(row)"
-                >删除</el-button
-              >
+              <el-dropdown v-if="isPlatformMode && canDeleteMenu" trigger="click">
+                <el-button link type="primary"
+                  >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon
+                ></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      :disabled="operatingId === row.menuId"
+                      @click="handleDelete(row)"
+                      >删除</el-dropdown-item
+                    >
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无菜单" />
+          </template>
         </el-table>
+        </div>
+        </div>
       </AppWorkspaceCard>
     </div>
     </div>
@@ -838,6 +856,21 @@ h2 {
   color: var(--ink-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+}
+.table-wrap {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 16px;
+}
+.menu-table-toolbar {
+  flex: 0 0 auto;
+  margin-bottom: 12px;
+}
+.table-body {
+  flex: 1;
+  min-height: 0;
 }
 .drawer-body {
   min-height: 340px;

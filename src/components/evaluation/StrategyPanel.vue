@@ -13,6 +13,7 @@ import {
   listEvalStrategies,
 } from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import EvaluationWorkspace from './EvaluationWorkspace.vue'
 import {
@@ -252,7 +253,7 @@ async function remove() {
           <span v-if="item.linkedPlanName">· {{ item.linkedPlanName }}</span>
         </div>
       </div>
-      <el-empty v-if="!loading && !strategies.length" description="暂无策略" :image-size="60" />
+      <AppEmptyState v-if="!loading && !strategies.length" description="暂无策略" />
     </template>
 
     <div class="strategy-main">
@@ -352,7 +353,7 @@ async function remove() {
           :title="diff.message"
           class="diff-alert"
         />
-        <el-table v-if="diff && !diff.message" :data="diff.rows" size="small" border>
+        <el-table v-if="diff && !diff.message" :data="diff.rows" size="small">
           <el-table-column prop="name" label="指标" min-width="140" />
           <el-table-column label="预评估的预期值" width="150" align="right">
             <template #default="{ row }">{{ amountText(row.expected, row.code === 'COST' ? 2 : 1) }}</template>

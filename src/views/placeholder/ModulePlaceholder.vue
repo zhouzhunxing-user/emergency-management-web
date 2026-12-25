@@ -11,7 +11,7 @@ const title = computed(() => route.meta.title || '模块')
   <section class="page-panel placeholder-page">
     <el-empty :image-size="150">
       <template #image>
-        <el-icon :size="72" class="placeholder-icon"><FolderOpened /></el-icon>
+        <el-icon :size="72" class="placeholder-icon" aria-hidden="true"><FolderOpened /></el-icon>
       </template>
       <template #description>
         <h2>{{ title }}模块建设中</h2>
@@ -29,7 +29,7 @@ const title = computed(() => route.meta.title || '模块')
 }
 
 .placeholder-icon {
-  color: #9bb8c5;
+  color: var(--ink-4);
 }
 
 h2 {

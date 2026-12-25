@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
@@ -224,11 +226,13 @@ function matrixLabels(rows: DutyAttendance[]) {
     ...new Set(
       rows
         .filter(matches)
-        .map(
-          (row) =>
+        .map((row) => {
+          const label =
             row.businessStatus ||
-            attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']],
-        ),
+            attendanceLabels[row.attendanceStatus as DutyAttendance['attendanceStatus']]
+          // 月度矩阵单元格较窄：长文案用简称，避免折成两行
+          return label === '无打卡记录' ? '未打卡' : label
+        }),
     ),
   ]
 }
@@ -472,24 +476,15 @@ function exportCurrent() {
         <span v-if="auth.includeChildren" class="scope">含下级（只读）</span>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
         <el-dropdown
-          v-if="canSync || canImportAttendance || auth.hasPermission('emg:duty:attendance:export') || canAssess"
+          v-if="canSync || canImportAttendance"
           trigger="click"
         >
-          <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+          <el-button>更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon></el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="canSync" :icon="Clock" @click="openLogs">同步记录</el-dropdown-item>
               <el-dropdown-item v-if="canImportAttendance" :icon="Upload" @click="goImport">导入打卡数据</el-dropdown-item>
-              <el-dropdown-item
-                v-if="auth.hasPermission('emg:duty:attendance:export')"
-                :disabled="!filtered.length"
-                :icon="Download"
-                @click="exportCurrent"
-                >导出明细</el-dropdown-item
-              >
-              <el-dropdown-item v-if="canAssess" :icon="TrendCharts" @click="openAssessment">考核汇总</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -537,43 +532,70 @@ function exportCurrent() {
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <el-date-picker
-            v-if="mode === 'daily'"
-            v-model="date"
-            type="date"
-            value-format="YYYY-MM-DD"
-            :clearable="false"
-            aria-label="考勤日期"
-          />
-          <el-date-picker
-            v-else
-            v-model="month"
-            type="month"
-            format="YYYY 年 MM 月"
-            value-format="YYYY-MM"
-            :clearable="false"
-            aria-label="考勤月份"
-          />
-          <el-select v-model="filter" class="status-filter" aria-label="考勤状态">
-            <el-option label="全部状态" value="" />
-            <el-option label="仅看异常" value="EXCEPTION" />
-            <el-option
-              v-for="(label, value) in attendanceLabels"
-              :key="value"
-              :label="label"
-              :value="value"
+          <AppFilterBar actions-end>
+            <el-date-picker
+              v-if="mode === 'daily'"
+              v-model="date"
+              type="date"
+              value-format="YYYY-MM-DD"
+              :clearable="false"
+              aria-label="考勤日期"
             />
-          </el-select>
-          <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
+            <el-date-picker
+              v-else
+              v-model="month"
+              type="month"
+              format="YYYY 年 MM 月"
+              value-format="YYYY-MM"
+              :clearable="false"
+              aria-label="考勤月份"
+            />
+            <el-select
+              v-model="filter"
+              class="status-filter"
+              placeholder="全部状态"
+              aria-label="考勤状态"
+            >
+              <el-option label="全部状态" value="" />
+              <el-option label="仅看异常" value="EXCEPTION" />
+              <el-option
+                v-for="(label, value) in attendanceLabels"
+                :key="value"
+                :label="label"
+                :value="value"
+              />
+            </el-select>
+            <el-checkbox v-if="filter === 'EXCEPTION'" v-model="includeHandled">含已处理</el-checkbox>
+            <template #actions>
+              <el-button
+                v-if="auth.hasPermission('emg:duty:attendance:export')"
+                :icon="Download"
+                :disabled="!filtered.length"
+                @click="exportCurrent"
+                >导出明细</el-button
+              >
+              <el-button v-if="canAssess" :icon="TrendCharts" @click="openAssessment"
+                >考核汇总</el-button
+              >
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="load"
+              />
+            </template>
+          </AppFilterBar>
         </template>
 
+      <div class="attendance-table-wrap">
       <el-table
         v-if="mode === 'daily'"
         v-loading="loading"
         :data="pagedFiltered"
         :row-key="rowKey"
         height="100%"
-        :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
       >
         <el-table-column prop="nickName" label="人员" min-width="100" />
         <el-table-column prop="orgName" label="机构" min-width="140" show-overflow-tooltip />
@@ -589,15 +611,13 @@ function exportCurrent() {
           ></el-table-column
         >
         <el-table-column label="状态" width="95" align="center"><template #default="{ row }"
-            ><el-tag :type="statusType(row)" size="small">{{
-              businessStatusLabel(row)
-            }}</el-tag></template
+            ><AppStatusTag :status="businessStatusLabel(row)" :type="statusType(row)" /></template
           ></el-table-column
         >
         <el-table-column label="来源" width="92">
           <template #default="{ row }">{{ sourceLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="异常处理" min-width="145">
+        <el-table-column label="异常处理" min-width="135" fixed="right" align="center">
           <template #default="{ row }">
             <el-tooltip
               v-if="row.makeupFlag === 1"
@@ -636,6 +656,12 @@ function exportCurrent() {
             >
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState
+            compact
+            :description="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
+          />
+        </template>
       </el-table>
 
       <el-table
@@ -644,7 +670,6 @@ function exportCurrent() {
         :data="matrix"
         row-key="key"
         height="100%"
-        :empty-text="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
       >
         <el-table-column fixed label="人员 / 机构" width="176"
           ><template #default="{ row }"
@@ -683,7 +708,14 @@ function exportCurrent() {
             <span v-else class="scope">·</span>
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState
+            compact
+            :description="failed ? '数据加载失败，请刷新' : '没有符合条件的考勤记录'"
+          />
+        </template>
       </el-table>
+      </div>
         <template #footer>
           <AppPagination
             v-if="mode === 'daily'"
@@ -719,7 +751,7 @@ function exportCurrent() {
         <el-table-column label="来源" width="92">
           <template #default="{ row }">{{ sourceLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="操作" min-width="100" fixed="right" align="right"><template #default="{ row }">
+        <el-table-column label="操作" min-width="100" fixed="right" align="center"><template #default="{ row }">
             <el-button
               v-if="canHandle && row.exceptionHandled !== 1 && isAttendanceException(row)"
               link
@@ -779,7 +811,6 @@ function exportCurrent() {
         :data="logs"
         row-key="syncLogId"
         max-height="440"
-        empty-text="暂无同步记录"
       >
         <el-table-column prop="batchNo" label="批次" min-width="150" show-overflow-tooltip />
         <el-table-column label="来源" width="90">
@@ -797,6 +828,9 @@ function exportCurrent() {
           ><template #default="{ row }">{{ dateTime(row.syncTime) }}</template></el-table-column
         >
         <el-table-column prop="message" label="同步说明" min-width="190" show-overflow-tooltip />
+        <template #empty>
+          <AppEmptyState compact description="暂无同步记录" />
+        </template>
       </el-table>
     </el-dialog>
 
@@ -809,7 +843,7 @@ function exportCurrent() {
           :clearable="false"
           @change="loadAssessment"
         />
-        <el-button :icon="Refresh" :loading="assessmentLoading" circle title="刷新" @click="loadAssessment" />
+        <el-button :icon="Refresh" :loading="assessmentLoading" circle title="刷新" aria-label="刷新" @click="loadAssessment" />
         <el-button :icon="Download" :disabled="!assessmentRows.length" @click="exportAssessment"
           >导出考核</el-button
         >
@@ -820,7 +854,6 @@ function exportCurrent() {
         :data="assessmentRows"
         row-key="userId"
         max-height="480"
-        empty-text="该月暂无考勤数据"
       >
         <el-table-column prop="nickName" label="人员" width="110" />
         <el-table-column prop="orgName" label="机构" min-width="140" show-overflow-tooltip />
@@ -839,6 +872,9 @@ function exportCurrent() {
             <AppStatusTag :status="assessmentLabel(row)" :type="assessmentTagType(row)" />
           </template>
         </el-table-column>
+        <template #empty>
+          <AppEmptyState compact description="该月暂无考勤数据" />
+        </template>
       </el-table>
     </el-dialog>
 
@@ -884,7 +920,7 @@ function exportCurrent() {
 .source-empty {
   flex: 0 1 auto;
   overflow: hidden;
-  color: var(--warning, #d97706);
+  color: var(--warning, var(--warning));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -932,7 +968,7 @@ function exportCurrent() {
   color: var(--danger);
 }
 .summary-stat--warning strong {
-  color: var(--warning, #d97706);
+  color: var(--warning, var(--warning));
 }
 .summary-stat--muted strong,
 .summary-stat--muted span {
@@ -941,12 +977,16 @@ function exportCurrent() {
 .summary-stat--muted strong {
   font-weight: 500;
 }
-:deep(.app-workspace-card__toolbar .el-date-editor) {
-  width: 158px;
+.attendance-table-toolbar {
+  padding: 10px 16px 0;
 }
-.status-filter {
-  width: 123px;
+
+.attendance-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
+
 .matrix-org {
   display: block;
   overflow: hidden;
@@ -956,7 +996,7 @@ function exportCurrent() {
 .matrix-cell {
   display: flex;
   min-height: 26px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   justify-content: center;
   align-items: center;
@@ -968,24 +1008,28 @@ function exportCurrent() {
   font-size: 12px;
   cursor: pointer;
 }
+
+.matrix-cell > span {
+  white-space: nowrap;
+}
 .matrix-cell:hover,
 .matrix-cell:focus-visible {
-  background: #eaf2f5;
+  background: var(--hover);
 }
 .matrix-cell small {
-  color: #62717b;
+  color: var(--ink-3);
   white-space: nowrap;
 }
 .tone-success {
-  color: #22664b;
+  color: var(--success-ink);
 }
 .tone-warning {
-  color: #815916;
+  color: var(--warning-ink);
 }
 .tone-danger {
-  color: #a63032;
+  color: var(--danger-ink);
 }
 .tone-info {
-  color: #4e6173;
+  color: var(--ink-3);
 }
 </style>

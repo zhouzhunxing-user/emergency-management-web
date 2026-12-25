@@ -15,6 +15,8 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import type { EvalGradeOption, EvalIndicator, EvalIndicatorSystem } from '@/types/evaluation'
 
 const authStore = useAuthStore()
@@ -447,32 +449,32 @@ defineExpose({ load })
 
 <template>
   <div class="indicator-panel">
-    <div class="filter-bar">
-      <el-select v-model="evalType" placeholder="全部评估类型" clearable style="width: 150px">
+    <AppFilterBar actions-end>
+      <el-select v-model="evalType" placeholder="全部评估类型" clearable>
         <el-option v-for="(label, value) in EVAL_TYPES" :key="value" :label="label" :value="value" />
       </el-select>
-      <el-select v-model="status" placeholder="全部状态" clearable style="width: 130px">
+      <el-select v-model="status" placeholder="全部状态" clearable>
         <el-option label="草稿" value="DRAFT" />
         <el-option label="已发布" value="PUBLISHED" />
         <el-option label="已停用" value="DISABLED" />
       </el-select>
       <el-input
         v-model="keyword"
+        class="app-filter-keyword"
         placeholder="体系名称 / 说明"
         clearable
-        style="width: 220px"
         @keyup.enter="load"
       />
-      <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-      <el-button @click="reset">重置</el-button>
-      <div class="filter-right">
+      <template #actions>
+        <el-button type="primary" :icon="Search" @click="load">查询</el-button>
+        <el-button @click="reset">重置</el-button>
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="openCreate"
           >新增指标体系</el-button
         >
-      </div>
-    </div>
+      </template>
+    </AppFilterBar>
 
-    <el-table v-loading="loading" :data="pagedSystems" size="small" row-key="systemId" empty-text="暂无指标体系">
+    <el-table v-loading="loading" :data="pagedSystems" size="small" row-key="systemId">
       <el-table-column label="评估类型" width="130">
         <template #default="{ row }">{{ typeLabel(row.evalType) }}</template>
       </el-table-column>
@@ -491,7 +493,7 @@ defineExpose({ load })
       <el-table-column label="来源" width="80" align="center">
         <template #default="{ row }">{{ isLocal(row) ? '本单位' : '全局' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="190" fixed="right" align="right">
+      <el-table-column label="操作" width="190" fixed="right" align="center">
         <template #default="{ row }">
           <el-button link type="primary" @click="openRow(row, 'view')">查看</el-button>
           <el-button
@@ -502,7 +504,7 @@ defineExpose({ load })
             >编辑</el-button
           >
           <el-dropdown v-if="canEdit" trigger="click">
-            <el-button link type="primary">更多<el-icon><ArrowDown /></el-icon></el-button>
+            <el-button link type="primary">更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
@@ -527,6 +529,9 @@ defineExpose({ load })
           </el-dropdown>
         </template>
       </el-table-column>
+      <template #empty>
+        <AppEmptyState compact description="暂无指标体系" />
+      </template>
     </el-table>
 
     <AppPagination v-model:page="page" v-model:page-size="pageSize" :total="systems.length" />
@@ -734,7 +739,7 @@ defineExpose({ load })
               </el-form-item>
             </el-form>
           </template>
-          <el-empty v-else description="请选择左侧维度或指标" :image-size="80" />
+          <AppEmptyState v-else description="请选择左侧维度或指标" />
         </section>
       </div>
 
@@ -760,17 +765,7 @@ defineExpose({ load })
 }
 
 .filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
   margin-bottom: 12px;
-}
-.filter-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
 }
 .drawer-head {
   padding-bottom: 8px;

@@ -4,8 +4,10 @@ import { computed, onMounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import type { EChartsOption } from 'echarts'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
@@ -69,6 +71,8 @@ const canImportHistory = computed(
     authStore.hasPermission('emg:config:integration:import'),
 )
 const isEmpty = computed(() => !loading.value && (summary.value?.eventCount ?? 0) === 0)
+/** 首次加载且尚无汇总数据时展示骨架屏；筛选刷新保留旧图表，仅表格走 loading */
+const showSkeleton = computed(() => loading.value && !summary.value)
 
 const kpiItems = computed(() => {
   const data = summary.value
@@ -370,11 +374,26 @@ function goImport() {
   <section class="visual-page app-page--scroll">
     <AppPageHeader title="综合态势">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
+        <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="load" />
         <el-button v-if="canExport" :loading="exporting" @click="handleExport">导出</el-button>
       </template>
     </AppPageHeader>
 
+    <template v-if="showSkeleton">
+      <AppSkeleton variant="kpi" :rows="5" />
+      <div class="chart-grid">
+        <AppSkeleton variant="card" :rows="4" />
+        <AppSkeleton variant="card" :rows="4" />
+      </div>
+      <div class="chart-grid chart-grid--three">
+        <AppSkeleton variant="card" :rows="3" />
+        <AppSkeleton variant="card" :rows="3" />
+        <AppSkeleton variant="card" :rows="3" />
+      </div>
+      <AppSkeleton variant="table" :rows="5" />
+    </template>
+
+    <template v-else>
     <section class="page-card overview-board">
       <div class="overview-board__filter">
         <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset" />
@@ -407,13 +426,13 @@ function goImport() {
     </section>
 
     <div v-if="isEmpty" class="page-card">
-      <el-empty description="当前筛选条件下没有事件数据">
+      <AppEmptyState description="当前筛选条件下没有事件数据">
         <div class="empty-actions">
           <el-button @click="reset">清除筛选</el-button>
           <el-button v-if="canImportHistory" type="primary" @click="goImport">导入历史事件</el-button>
         </div>
         <p class="empty-hint">可能的原因：统计期间内没有事件，或所选类别、等级、区域没有匹配记录。</p>
-      </el-empty>
+      </AppEmptyState>
     </div>
 
     <template v-else>
@@ -464,7 +483,7 @@ function goImport() {
               <div class="major-list__meta">{{ row.category }} · {{ row.region || '未填写区域' }}</div>
             </li>
           </ul>
-          <el-empty v-else description="期间内没有较大及以上事件" :image-size="60" />
+          <AppEmptyState v-else compact description="期间内没有较大及以上事件" />
         </div>
       </div>
 
@@ -482,6 +501,9 @@ function goImport() {
           <span class="muted">点击“事件数”查看该区域事件</span>
         </div>
         <el-table v-loading="loading" :data="regions" size="small">
+          <template #empty>
+            <AppEmptyState compact description="暂无区域风险数据" />
+          </template>
           <el-table-column prop="region" label="区域" min-width="120" />
           <el-table-column prop="eventCount" label="事件数" width="100">
             <template #default="{ row }">
@@ -501,6 +523,7 @@ function goImport() {
           <el-table-column prop="topCategory" label="首要类别" width="130" />
         </el-table>
       </div>
+    </template>
     </template>
 
     <EventListDrawer v-model="drawerVisible" :query="drillQuery" />
@@ -522,6 +545,11 @@ function goImport() {
 .overview-board__filter {
   padding: 8px 14px;
   border-bottom: 1px solid var(--line-3);
+}
+
+/* 查询 / 重置作为一组整体右对齐，避免重置按钮单独掉行到左侧 */
+.overview-board__filter :deep(.app-filter-bar__actions) {
+  margin-left: auto;
 }
 
 .overview-kpi-strip {

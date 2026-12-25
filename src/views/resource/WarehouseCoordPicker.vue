@@ -129,7 +129,7 @@ defineExpose({ confirmPick })
       />
     </div>
     <div class="wcp-hint">
-      <el-icon><Location /></el-icon>
+      <el-icon aria-hidden="true"><Location /></el-icon>
       <span v-if="hasPreview" class="wcp-coord">
         经度 / 纬度 {{ formatWarehouseCoord(previewLng, previewLat) }}
       </span>
@@ -182,13 +182,13 @@ defineExpose({ confirmPick })
   width: 26px;
   height: 26px;
   place-items: center;
-  border: 2px solid #0f9d76;
+  border: 2px solid var(--success-ink);
   border-radius: 50%;
   background: rgb(255 255 255 / 96%);
   box-shadow:
     0 2px 8px rgb(15 23 42 / 20%),
     0 0 0 4px rgb(255 255 255 / 55%);
-  color: #0f9d76;
+  color: var(--success-ink);
   font-size: 11px;
   font-weight: 700;
 }

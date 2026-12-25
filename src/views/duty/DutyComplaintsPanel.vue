@@ -4,6 +4,9 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import {
   actOnComplaint,
   complaintActions,
@@ -631,69 +634,68 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
         </el-radio-button>
       </el-radio-group>
     </div>
-    <div class="filters">
+    <AppFilterBar
+      class="filters"
+      actions-end
+      :loading="loading"
+    >
       <el-input
         v-model="keywordInput"
+        class="app-filter-keyword"
         aria-label="工单关键词"
         placeholder="工单号 / 原工单号 / 事项"
         clearable
         maxlength="100"
-        style="width: 240px"
         @keyup.enter="search"
         @clear="search"
       />
       <el-checkbox v-model="mine" @change="search">仅看我承办</el-checkbox>
-      <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-      <el-button @click="resetFilters">重置</el-button>
-      <el-button
-        class="filter-refresh"
-        :icon="Refresh"
-        :loading="loading"
-        circle
-        title="刷新"
-        @click="load()"
-      />
-    </div>
+      <template #actions>
+        <el-button type="primary" :icon="Search" :loading="loading" @click="search">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+        <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load" />
+      </template>
+    </AppFilterBar>
     <div class="complaint-table">
       <el-table
         v-loading="loading"
         :data="rows"
         row-key="complaintId"
         height="100%"
-        empty-text="没有符合条件的投诉工单"
       >
-        <el-table-column label="投诉事项" min-width="200" show-overflow-tooltip>
+        <template #empty>
+          <AppEmptyState compact description="没有符合条件的投诉工单" />
+        </template>
+        <el-table-column label="投诉事项" min-width="180" show-overflow-tooltip>
           <template #default="{ row }"
             ><strong>{{ row.title }}</strong>
             <div class="subtle">{{ row.complaintNo }}</div></template
           >
         </el-table-column>
-        <el-table-column v-if="auth.includeChildren" label="所属机构" min-width="130">
+        <el-table-column v-if="auth.includeChildren" label="所属机构" width="100" show-overflow-tooltip>
           <template #default="{ row }">{{
             auth.userInfo?.orgOptions.find((org) => org.orgId === row.orgId)?.orgName ?? '—'
           }}</template>
         </el-table-column>
-        <el-table-column label="受理时间" width="148"
+        <el-table-column label="受理时间" width="126"
           ><template #default="{ row }">{{
             formatDateTime(row.complaintTime)
           }}</template></el-table-column
         >
-        <el-table-column label="办理时限" width="112">
+        <el-table-column label="办理时限" width="96" align="center">
           <template #default="{ row }">
-            <el-tag size="small" effect="light" :type="slaOf(row).tone">{{
-              slaOf(row).label
-            }}</el-tag>
+            <AppStatusTag :status="slaOf(row).label" :type="slaOf(row).tone" />
           </template>
         </el-table-column>
-        <el-table-column label="来源" width="112">
+        <el-table-column label="来源" width="86" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ sourceLabel(row) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="当前进度" width="100">
-          <template #default="{ row }"
-            ><el-tag
-              effect="light"
+        <el-table-column label="当前进度" width="86" align="center">
+          <template #default="{ row }">
+            <AppStatusTag
+              :status="complaintStatuses[row.status as keyof typeof complaintStatuses]"
               :type="
                 row.status === 'CLOSED'
                   ? 'success'
@@ -701,32 +703,29 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
                     ? 'warning'
                     : 'info'
               "
-              >{{ complaintStatuses[row.status as keyof typeof complaintStatuses] }}</el-tag
-            ></template
-          >
+            />
+          </template>
         </el-table-column>
-        <el-table-column label="客服回写" width="118">
+        <el-table-column label="客服回写" width="96" align="center">
           <template #default="{ row }">
-            <el-tag
+            <AppStatusTag
               v-if="row.callbackStatus && row.callbackStatus !== 'NONE'"
-              size="small"
-              effect="light"
+              :status="callbackLabel(row)"
               :type="callbackTagType(row)"
-              >{{ callbackLabel(row) }}</el-tag
-            >
+            />
             <span v-else class="subtle">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="满意度" width="96">
+        <el-table-column label="满意度" width="78">
           <template #default="{ row }">
             <span v-if="row.satisfactionScore" class="satisfaction">{{ satisfactionText(row) }}</span>
             <span v-else class="subtle">{{ satisfactionText(row) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="承办人" width="104"
+        <el-table-column label="承办人" width="80" show-overflow-tooltip
           ><template #default="{ row }">{{ row.assigneeName || '—' }}</template></el-table-column
         >
-        <el-table-column label="操作" width="190" fixed="right" align="right">
+        <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" @click="open(row)">查看</el-button>
             <el-button
@@ -1035,7 +1034,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
             </div>
           </section>
         </template>
-        <el-empty v-else-if="!detailLoading" description="无法读取工单" />
+        <AppEmptyState v-else-if="!detailLoading" description="无法读取工单" />
       </div>
       <template v-if="detail" #footer>
         <div class="drawer-footer-side">
@@ -1091,7 +1090,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
 }
 .subtle {
   margin: 3px 0 0;
-  color: #64748b;
+  color: var(--neutral);
   font-size: 12.5px;
 }
 .filters,
@@ -1104,9 +1103,6 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
 .filters :deep(.el-button + .el-button),
 .ticket-actions :deep(.el-button + .el-button) {
   margin-left: 0;
-}
-.filter-refresh {
-  margin-left: auto;
 }
 .stat-strip {
   display: flex;
@@ -1138,18 +1134,18 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #10b981;
+  background: var(--success);
   box-shadow: 0 0 0 4px rgb(16 185 129 / 16%);
 }
 .receipt-count {
   margin-left: auto;
-  color: #b45309;
+  color: var(--warning-ink);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
 .receipt-no {
   margin-top: 8px;
-  color: #64748b;
+  color: var(--neutral);
   font-family: 'JetBrains Mono', Consolas, monospace;
   font-size: 12px;
 }
@@ -1213,7 +1209,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
   padding: 14px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 .callback-box,
 .revisit-box {

@@ -10,6 +10,7 @@ import DutyActiveCalls from './components/DutyActiveCalls.vue'
 import DutyIncomingPopup from './components/DutyIncomingPopup.vue'
 import DutyVoiceDetailDrawer from './components/DutyVoiceDetailDrawer.vue'
 import { clampPersonName } from './components/voiceUi'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, DataAnalysis, Phone, Plus, Refresh, Search, View } from '@element-plus/icons-vue'
 import {
@@ -42,7 +43,9 @@ import {
 import type { DutyCallCategory } from '@/types/duty'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
@@ -1008,6 +1011,30 @@ function directionTagType(row: DutyCall) {
       return undefined
   }
 }
+
+function callStatusLabel(row: DutyCall) {
+  if (row.callStatus === 'WAITING') return '待登记'
+  if (row.callStatus === 'IGNORED') return '已忽略'
+  return isUnrecordedDispatcherCall(row) ? '已通话（未入账）' : '已登记'
+}
+
+function callStatusTagType(row: DutyCall): 'danger' | 'info' | 'success' {
+  if (row.callStatus === 'WAITING') return 'danger'
+  if (row.callStatus === 'IGNORED' || isUnrecordedDispatcherCall(row)) return 'info'
+  return 'success'
+}
+
+function callCategoryLabel(row: DutyCall) {
+  return row.eventCategory ? dutyCallCategories[row.eventCategory as DutyCallCategory] : '未分类'
+}
+
+function intakeModeLabel(row: DutyCall) {
+  if (row.intakeMode === 'MANUAL') return '手工补录'
+  if (row.intakeMode === 'DEMO') return '系统预置'
+  if (row.intakeMode === 'SIMULATED') return '语音接入'
+  if (row.intakeMode === 'EXTERNAL' || row.intakeMode === 'IMPORT') return '外部接入'
+  return '语音记录'
+}
 </script>
 
 <template>
@@ -1023,7 +1050,6 @@ function directionTagType(row: DutyCall) {
       </template>
       <template #actions>
         <template v-if="tab === 'VOICE'">
-          <el-button :icon="DataAnalysis" @click="statsVisible = true">语音统计</el-button>
           <el-button
             v-if="canRegister"
             type="primary"
@@ -1035,7 +1061,7 @@ function directionTagType(row: DutyCall) {
         <template v-else-if="tab === 'COMPLAINTS'">
           <el-dropdown trigger="click">
             <el-button>
-              更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon>
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -1099,7 +1125,13 @@ function directionTagType(row: DutyCall) {
 
       <AppWorkspaceCard :padded="false">
         <template v-if="isCallTab" #toolbar>
-          <div class="call-filters">
+          <AppFilterBar
+            class="comm-filter"
+            :loading="loading"
+            actions-end
+            @search="search"
+            @reset="resetFilters"
+          >
             <el-date-picker
               v-model="range"
               class="date-filter"
@@ -1108,6 +1140,7 @@ function directionTagType(row: DutyCall) {
               start-placeholder="开始日期"
               end-placeholder="结束日期"
               :clearable="false"
+              aria-label="呼叫日期区间"
               @change="resetPage"
             />
             <el-select
@@ -1115,7 +1148,6 @@ function directionTagType(row: DutyCall) {
               clearable
               placeholder="全部渠道"
               aria-label="来源渠道"
-              style="width: 132px"
               @change="resetPage"
             >
               <el-option label="语音电话" value="VOICE" />
@@ -1132,7 +1164,6 @@ function directionTagType(row: DutyCall) {
               clearable
               placeholder="全部登记状态"
               aria-label="登记状态"
-              style="width: 140px"
               @change="resetPage"
             >
               <el-option label="待登记" value="WAITING" /><el-option
@@ -1142,16 +1173,14 @@ function directionTagType(row: DutyCall) {
             </el-select>
             <el-input
               v-model="keywordInput"
+              class="app-filter-keyword"
               clearable
               maxlength="100"
               placeholder="号码 / 工单 / 来电方"
               aria-label="通信检索关键词"
-              style="width: 205px"
               @clear="search"
               @keyup.enter="search"
             />
-            <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-            <el-button @click="resetFilters">重置</el-button>
             <el-tag v-if="shiftOnly" closable @close="toggleThisShift">本班次</el-tag>
             <el-tag v-if="numberDrilldown" closable @close="search">
               {{
@@ -1160,15 +1189,22 @@ function directionTagType(row: DutyCall) {
                   : `精确号码：${numberDrilldown.contactNumber}`
               }}
             </el-tag>
-            <el-button
-              class="filter-refresh"
-              :icon="Refresh"
-              :loading="loading"
-              circle
-              title="刷新"
-              @click="loadCalls()"
-            />
-          </div>
+            <template #actions>
+              <el-button :icon="DataAnalysis" @click="statsVisible = true">语音统计</el-button>
+              <el-button type="primary" :icon="Search" :loading="loading" @click="search"
+                >查询</el-button
+              >
+              <el-button @click="resetFilters">重置</el-button>
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="loadCalls()"
+              />
+            </template>
+          </AppFilterBar>
         </template>
 
         <DutyComplaintsPanel
@@ -1189,25 +1225,22 @@ function directionTagType(row: DutyCall) {
           @call="handleDirectoryCall"
           @bulk="handleDirectoryBulk"
         />
-        <template v-else-if="isCallTab"
-          ><div class="table-body">
+        <template v-else-if="isCallTab">
+          <div class="table-body">
             <el-table v-loading="loading" :data="calls" row-key="callId" height="100%">
-              <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
+              <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="100">
                 <template #default="{ row }">{{
                   authStore.userInfo?.orgOptions.find((org) => org.orgId === row.orgId)?.orgName ??
                   '—'
                 }}</template>
               </el-table-column>
-              <el-table-column v-if="!compact" label="呼入时间" width="145">
-                <template #default="{ row }">{{ formatDateTime(row.callTime) }}</template>
-              </el-table-column>
-              <el-table-column label="所属班次" width="118">
+              <el-table-column label="所属班次" width="96">
                 <template #default="{ row }">
                   <span class="shift-capsule">{{ row.shiftName || '未匹配班次' }}</span>
                   <small v-if="row.shiftDate" class="shift-date">{{ row.shiftDate }}</small>
                 </template>
               </el-table-column>
-              <el-table-column label="来电方 / 号码" min-width="190">
+              <el-table-column label="来电方 / 号码" min-width="150">
                 <template #default="{ row }">
                   <div class="call-party">
                     <strong>{{ row.callerName || '-' }}</strong>
@@ -1219,141 +1252,123 @@ function directionTagType(row: DutyCall) {
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column label="方向 / 类型" width="112">
+              <el-table-column label="类型 / 来源" width="110">
                 <template #default="{ row }">
                   <el-tag size="small" effect="plain" :type="directionTagType(row)">{{
                     directionLabel(row)
                   }}</el-tag>
+                  <small class="category-line"
+                    >{{ callCategoryLabel(row) }} · {{ intakeModeLabel(row) }}</small
+                  >
                 </template>
               </el-table-column>
-              <el-table-column label="分类 / 来源" width="118">
+              <el-table-column label="摘要" min-width="180" show-overflow-tooltip>
                 <template #default="{ row }">
-                  <div>
-                    {{
-                      row.eventCategory
-                        ? dutyCallCategories[row.eventCategory as DutyCallCategory]
-                        : '未分类'
-                    }}
-                  </div>
-                  <small>{{
-                    row.intakeMode === 'MANUAL'
-                      ? '手工补录'
-                      : row.intakeMode === 'DEMO'
-                        ? '系统预置'
-                        : row.intakeMode === 'SIMULATED'
-                          ? '语音接入'
-                          : row.intakeMode === 'EXTERNAL' || row.intakeMode === 'IMPORT'
-                            ? '外部接入'
-                            : '语音记录'
-                  }}</small>
-                </template>
-              </el-table-column>
-              <el-table-column label="摘要" min-width="190" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <div>{{ row.callSummary || '-' }}</div>
+                  <span>{{ row.callSummary || '-' }}</span>
                   <small v-if="row.channel === 'VOICE'" class="media-flags">
                     <span v-if="row.recordingRef" class="flag">录音</span>
                     <span v-if="row.aiSummary" class="flag">已转写</span>
                   </small>
                 </template>
               </el-table-column>
-              <el-table-column v-if="!compact" label="受理人" width="85">
-                <template #default="{ row }">{{ row.receiverName || '-' }}</template>
-              </el-table-column>
-              <el-table-column v-if="!compact" label="时长" width="80" align="center">
-                <template #default="{ row }">{{
-                  row.durationSeconds ? formatDuration(row.durationSeconds) : '—'
-                }}</template>
-              </el-table-column>
-              <el-table-column label="状态" width="122" align="center">
+              <el-table-column v-if="!compact" label="受理 / 时间" width="206">
                 <template #default="{ row }">
-                  <el-tag
-                    :type="
-                      row.callStatus === 'WAITING'
-                        ? 'danger'
-                        : row.callStatus === 'IGNORED' || isUnrecordedDispatcherCall(row)
-                          ? 'info'
-                          : 'success'
-                    "
-                    effect="light"
-                  >
-                    {{
-                      row.callStatus === 'WAITING'
-                        ? '待登记'
-                        : row.callStatus === 'IGNORED'
-                          ? '已忽略'
-                          : isUnrecordedDispatcherCall(row)
-                            ? '已通话（未入账）'
-                            : '已登记'
-                    }}
-                  </el-tag>
+                  <div class="call-meta">
+                    <span>{{ row.receiverName || '-' }}</span>
+                    <small>{{ formatDateTime(row.callTime) }}</small>
+                    <small v-if="row.durationSeconds">{{
+                      formatDuration(row.durationSeconds)
+                    }}</small>
+                  </div>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="240" fixed="right" align="right">
+              <el-table-column label="状态" width="96" align="center">
                 <template #default="{ row }">
-                  <template v-if="row.callStatus === 'WAITING' && canRegister">
+                  <AppStatusTag
+                    :status="callStatusLabel(row)"
+                    :type="callStatusTagType(row)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="186" fixed="right" align="center">
+                <template #default="{ row }">
+                  <div class="row-actions">
+                    <template v-if="row.callStatus === 'WAITING' && canRegister">
+                      <el-button
+                        link
+                        type="primary"
+                        size="small"
+                        :icon="Phone"
+                        @click="openRegister(row)"
+                        >登记值守记录</el-button
+                      >
+                      <el-dropdown trigger="click">
+                        <el-button link type="primary" size="small"
+                          >分流<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button
+                        >
+                        <template #dropdown>
+                          <el-dropdown-menu>
+                            <el-dropdown-item @click="transferToComplaint(row)"
+                              >转投诉工单</el-dropdown-item
+                            >
+                            <el-dropdown-item
+                              v-if="authStore.hasPermission('emg:duty:transfer:dispatch')"
+                              @click="transferToTransfer(row)"
+                              >转接咨诉</el-dropdown-item
+                            >
+                            <el-dropdown-item divided @click="ignoreCall(row)">忽略</el-dropdown-item>
+                          </el-dropdown-menu>
+                        </template>
+                      </el-dropdown>
+                    </template>
                     <el-button
+                      v-else-if="row.recordId && authStore.hasPermission('emg:duty:record:list')"
+                      link
+                      type="primary"
+                      size="small"
+                      :icon="View"
+                      @click="viewRecord(row.recordId)"
+                      >查看记录</el-button
+                    >
+                    <el-button
+                      v-else-if="canSupplementCallRow(row)"
                       link
                       type="primary"
                       size="small"
                       :icon="Phone"
                       @click="openRegister(row)"
-                      >登记值守记录</el-button
+                      >补登记录</el-button
                     >
-                    <el-dropdown trigger="click">
-                      <el-button link type="primary" size="small">分流<el-icon><ArrowDown /></el-icon></el-button>
+                    <span v-else-if="row.callStatus === 'IGNORED'" class="muted">已忽略</span>
+                    <el-dropdown
+                      v-if="row.channel === 'VOICE' || canDeleteCallRow(row)"
+                      trigger="click"
+                    >
+                      <el-button link type="primary" size="small"
+                        >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button
+                      >
                       <template #dropdown>
                         <el-dropdown-menu>
-                          <el-dropdown-item @click="transferToComplaint(row)"
-                            >转投诉工单</el-dropdown-item
+                          <el-dropdown-item
+                            v-if="row.channel === 'VOICE'"
+                            @click="openVoiceDetail(row.callId)"
+                            >详情 / 录音</el-dropdown-item
                           >
                           <el-dropdown-item
-                            v-if="authStore.hasPermission('emg:duty:transfer:dispatch')"
-                            @click="transferToTransfer(row)"
-                            >转接咨诉</el-dropdown-item
+                            v-if="canDeleteCallRow(row)"
+                            divided
+                            @click="removeCall(row)"
+                            >删除</el-dropdown-item
                           >
-                          <el-dropdown-item divided @click="ignoreCall(row)">忽略</el-dropdown-item>
                         </el-dropdown-menu>
                       </template>
                     </el-dropdown>
-                  </template>
-                  <el-button
-                    v-else-if="row.recordId && authStore.hasPermission('emg:duty:record:list')"
-                    link
-                    type="primary"
-                    size="small"
-                    :icon="View"
-                    @click="viewRecord(row.recordId)"
-                    >查看记录</el-button
-                  >
-                  <el-button
-                    v-else-if="canSupplementCallRow(row)"
-                    link
-                    type="primary"
-                    size="small"
-                    :icon="Phone"
-                    @click="openRegister(row)"
-                    >补登记录</el-button
-                  >
-                  <span v-else-if="row.callStatus === 'IGNORED'" class="muted">已忽略</span>
-                  <el-button
-                    v-if="row.channel === 'VOICE'"
-                    link
-                    type="primary"
-                    size="small"
-                    @click="openVoiceDetail(row.callId)"
-                    >详情 / 录音</el-button
-                  >
-                  <el-button
-                    v-if="canDeleteCallRow(row)"
-                    link
-                    type="danger"
-                    size="small"
-                    @click="removeCall(row)"
-                    >删除</el-button
-                  >
+                  </div>
                 </template>
               </el-table-column>
+              <template #empty>
+                <AppEmptyState compact description="暂无通话记录" />
+              </template>
             </el-table>
           </div>
         </template>
@@ -1542,24 +1557,76 @@ function directionTagType(row: DutyCall) {
   gap: var(--space-2);
 }
 
-.call-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .comm-page {
   gap: var(--space-3);
 }
 
+.call-table-toolbar {
+  padding: 10px 16px 0;
+  margin-bottom: 8px;
+}
+
 .date-filter {
-  width: 250px;
+  width: 220px;
+}
+
+.comm-filter :deep(.el-date-editor--daterange) {
+  width: 220px;
+}
+
+.comm-filter :deep(.el-select) {
+  width: 120px;
+}
+
+.comm-filter :deep(.el-input.app-filter-keyword) {
+  width: 160px;
 }
 
 .table-body {
   flex: 1;
   min-height: 0;
   padding: 0 16px;
+}
+
+.call-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.call-meta span {
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.call-meta small {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.category-line {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .call-party {
@@ -1584,7 +1651,7 @@ function directionTagType(row: DutyCall) {
   align-items: center;
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
   color: var(--brand);
   font-size: 12px;
   white-space: nowrap;
@@ -1597,20 +1664,17 @@ function directionTagType(row: DutyCall) {
   font-size: 11px;
 }
 
-.filter-refresh {
-  margin-left: auto;
-}
-
 .media-flags {
   display: inline-flex;
   gap: 6px;
-  margin-top: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
 }
 
 .media-flags .flag {
   padding: 0 4px;
   border-radius: 3px;
-  background: var(--brand-soft, #eef6ff);
+  background: var(--brand-soft, var(--primary-soft-2));
   color: var(--brand);
   font-size: 11px;
 }
@@ -1631,7 +1695,7 @@ function directionTagType(row: DutyCall) {
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: 7px;
-  background: #f7fafb;
+  background: var(--surface-tint);
 }
 
 .call-card div {

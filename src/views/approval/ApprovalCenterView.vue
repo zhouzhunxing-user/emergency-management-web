@@ -5,6 +5,9 @@ import { Refresh, Search, Setting } from '@element-plus/icons-vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import {
@@ -221,7 +224,6 @@ onMounted(async () => {
         </el-radio-group>
       </template>
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load(false)" />
         <el-button v-if="canConfigFlows" :icon="Setting" @click="goFlowConfig">流程配置</el-button>
       </template>
     </AppPageHeader>
@@ -231,12 +233,12 @@ onMounted(async () => {
     <div class="app-page__body">
       <AppWorkspaceCard :padded="false">
         <template #toolbar>
-          <div class="toolbar">
+          <AppFilterBar actions-end>
             <el-input
               v-model="query.keyword"
+              class="app-filter-keyword"
               placeholder="搜索单号、标题或发起人"
               clearable
-              style="width: 240px"
               @keyup.enter="load(true)"
               @clear="load(true)"
             />
@@ -244,7 +246,6 @@ onMounted(async () => {
               v-model="query.bizType"
               placeholder="业务类型"
               clearable
-              style="width: 170px"
               @change="load(true)"
             >
               <el-option v-for="item in BIZ_TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
@@ -254,23 +255,26 @@ onMounted(async () => {
               v-model="query.status"
               placeholder="审批状态"
               clearable
-              style="width: 140px"
               @change="load(true)"
             >
               <el-option v-for="item in STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
-            <el-button type="primary" :icon="Search" @click="load(true)">查询</el-button>
-            <el-button @click="resetFilters">重置</el-button>
-          </div>
+            <template #actions>
+              <el-button type="primary" :icon="Search" :loading="loading" @click="load(true)">查询</el-button>
+              <el-button @click="resetFilters">重置</el-button>
+              <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="loading" @click="load(false)" />
+            </template>
+          </AppFilterBar>
         </template>
 
+        <div class="table-wrap">
+        <div class="table-body">
         <el-table
           v-loading="loading"
           :data="rows"
           size="small"
           row-key="instanceId"
           height="100%"
-          empty-text="暂无审批记录"
           class="approval-table"
           @row-click="openDetail"
         >
@@ -278,20 +282,20 @@ onMounted(async () => {
             v-if="readOnly"
             prop="orgName"
             label="所属机构"
-            width="140"
+            width="110"
             show-overflow-tooltip
           >
             <template #default="{ row }">{{ row.orgName || '—' }}</template>
           </el-table-column>
-          <el-table-column prop="bizTypeName" label="业务类型" width="136" show-overflow-tooltip />
-          <el-table-column prop="bizNo" label="单号" width="185" show-overflow-tooltip>
+          <el-table-column prop="bizTypeName" label="业务类型" width="110" show-overflow-tooltip />
+          <el-table-column prop="bizNo" label="单号" width="135" show-overflow-tooltip>
             <template #default="{ row }">{{ row.bizNo || '—' }}</template>
           </el-table-column>
-          <el-table-column prop="bizTitle" label="审批事项" min-width="220" show-overflow-tooltip />
-          <el-table-column prop="applicantName" label="发起人" width="104" show-overflow-tooltip>
+          <el-table-column prop="bizTitle" label="审批事项" min-width="140" show-overflow-tooltip />
+          <el-table-column prop="applicantName" label="发起人" width="80" show-overflow-tooltip>
             <template #default="{ row }">{{ row.applicantName || '—' }}</template>
           </el-table-column>
-          <el-table-column label="当前进度" width="170" show-overflow-tooltip>
+          <el-table-column label="当前进度" width="130" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.totalSteps > 0">
                 {{ row.currentNodeName || '审批中' }}（{{ Math.min(row.currentStep || 1, row.totalSteps) }}/{{ row.totalSteps }}）
@@ -299,17 +303,18 @@ onMounted(async () => {
               <span v-else>{{ row.currentNodeName || '免审直通' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="96" align="center">
+          <el-table-column label="状态" width="80" align="center">
             <template #default="{ row }">
-              <el-tag size="small" effect="light" :type="approvalStatusTone(row.status)">
-                {{ statusText(row.status) }}
-              </el-tag>
+              <AppStatusTag
+                :status="statusText(row.status)"
+                :type="approvalStatusTone(row.status)"
+              />
             </template>
           </el-table-column>
-          <el-table-column prop="createTime" label="发起时间" width="164">
+          <el-table-column prop="createTime" label="发起时间" width="135">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="140" fixed="right" align="right">
+          <el-table-column label="操作" width="110" fixed="right" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click.stop="openDetail(row)">
                 {{ row.canApprove ? '去办理' : '查看详情' }}
@@ -324,7 +329,12 @@ onMounted(async () => {
               </el-button>
             </template>
           </el-table-column>
+          <template #empty>
+            <AppEmptyState compact description="暂无审批记录" />
+          </template>
         </el-table>
+        </div>
+        </div>
 
         <template #footer>
           <AppPagination
@@ -347,9 +357,10 @@ onMounted(async () => {
         <el-descriptions :column="2" border size="small" class="drawer-meta">
           <el-descriptions-item label="业务类型">{{ currentRow.bizTypeName }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag size="small" effect="light" :type="approvalStatusTone(currentRow.status)">
-              {{ statusText(currentRow.status) }}
-            </el-tag>
+            <AppStatusTag
+              :status="statusText(currentRow.status)"
+              :type="approvalStatusTone(currentRow.status)"
+            />
           </el-descriptions-item>
           <el-descriptions-item label="业务单号">{{ currentRow.bizNo || '—' }}</el-descriptions-item>
           <el-descriptions-item label="发起人">{{ currentRow.applicantName || '—' }}</el-descriptions-item>
@@ -402,19 +413,17 @@ onMounted(async () => {
   gap: var(--space-3);
 }
 
-.toolbar {
+.table-wrap {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 16px;
 }
 
-.toolbar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.table-body {
+  flex: 1;
+  min-height: 0;
 }
 
 .approval-table :deep(.el-table__row) {

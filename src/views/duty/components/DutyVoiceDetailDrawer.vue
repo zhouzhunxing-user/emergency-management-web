@@ -19,6 +19,7 @@ import {
 } from '@/api/dutyVoice'
 import { formatDateTime } from '@/utils/format'
 import { recordingView } from './voiceUi'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -441,10 +442,10 @@ defineExpose({ transcribe, togglePlay, progress })
               <div v-if="action.remark" class="subtle long-text">{{ action.remark }}</div>
             </el-timeline-item>
           </el-timeline>
-          <p v-else class="empty-note">暂无调度指令记录。</p>
+          <AppEmptyState v-else description="暂无调度指令记录。" />
         </section>
       </template>
-      <el-empty v-else-if="!loading" description="无法读取通话详情" />
+      <AppEmptyState v-else-if="!loading" description="无法读取通话详情" />
     </div>
   </el-drawer>
 </template>
@@ -489,7 +490,7 @@ defineExpose({ transcribe, togglePlay, progress })
   padding: 14px 16px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 
 .play-btn {
@@ -517,7 +518,7 @@ defineExpose({ transcribe, togglePlay, progress })
   flex: 1;
   min-width: 1.5px;
   border-radius: 2px;
-  background: #cbd5e1;
+  background: var(--line);
   cursor: pointer;
   transition: background 0.12s ease;
 }
@@ -527,7 +528,7 @@ defineExpose({ transcribe, togglePlay, progress })
 }
 
 .wave-bar:hover {
-  background: #93c5fd;
+  background: var(--primary-line);
 }
 
 .wave-meta {
@@ -556,7 +557,7 @@ defineExpose({ transcribe, togglePlay, progress })
   padding: var(--space-3);
   border: 1px solid var(--line-2);
   border-radius: var(--r-sm);
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 
 .recorder-body {
@@ -569,7 +570,7 @@ defineExpose({ transcribe, togglePlay, progress })
   display: grid;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid #cfe0f5;
+  border: 1px solid var(--primary-line);
   border-radius: 10px;
   background: linear-gradient(135deg, #f2f8ff 0%, #e8f2ff 100%);
 }
@@ -604,7 +605,7 @@ defineExpose({ transcribe, togglePlay, progress })
   padding: 10px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: #fdfefe;
+  background: var(--surface-subtle);
 }
 
 .dialogue-row {
@@ -628,15 +629,15 @@ defineExpose({ transcribe, togglePlay, progress })
 }
 
 .dialogue-row.speaker-b .dialogue-speaker {
-  background: #eef2f7;
-  color: #475569;
+  background: var(--neutral-bg);
+  color: var(--ink-3);
 }
 
 .dialogue-text {
   margin: 0;
   padding: 6px 10px;
   border-radius: 8px;
-  background: #f6f9fc;
+  background: var(--thead);
   color: var(--ink-2);
   font-size: 12.5px;
   line-height: 1.6;

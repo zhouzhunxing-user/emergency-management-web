@@ -3,6 +3,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppFilterBar from '@/components/common/AppFilterBar.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
@@ -502,7 +506,6 @@ function text(value?: string | number | null) {
   <section class="plan-page app-page--fixed">
     <AppPageHeader title="演练与培训">
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button v-if="canDrillEdit" type="primary" :icon="Plus" @click="openDrill()"
           >新增演练 / 培训</el-button
         >
@@ -512,21 +515,26 @@ function text(value?: string | number | null) {
     <ReadOnlyAlert v-if="readOnly" />
 
     <div class="app-page__body">
-      <div class="page-card">
+      <AppWorkspaceCard :padded="false">
         <div class="tab-pane pane-flex">
-          <div class="toolbar">
+          <AppFilterBar
+            class="pane-filter"
+            actions-end
+            :loading="drillLoading"
+            @search="loadDrills"
+            @reset="resetDrills"
+          >
             <el-input
               v-model="drillKeyword"
+              class="app-filter-keyword"
               placeholder="名称 / 组织单位 / 参演人员"
               clearable
-              style="width: 210px"
               @keyup.enter="loadDrills"
             />
             <el-select
               v-model="drillTypeFilter"
               placeholder="类型"
               clearable
-              style="width: 105px"
               @change="loadDrills"
             >
               <el-option label="演练" value="DRILL" />
@@ -536,7 +544,6 @@ function text(value?: string | number | null) {
               v-model="drillStatus"
               placeholder="状态"
               clearable
-              style="width: 110px"
               @change="loadDrills"
             >
               <el-option label="待开展" value="PLANNED" />
@@ -547,7 +554,6 @@ function text(value?: string | number | null) {
               v-model="drillRectifyFilter"
               placeholder="整改状态"
               clearable
-              style="width: 115px"
               @change="loadDrills"
             >
               <el-option label="无需整改" value="NONE" />
@@ -560,75 +566,80 @@ function text(value?: string | number | null) {
               value-format="YYYY-MM-DD"
               start-placeholder="计划起"
               end-placeholder="计划止"
-              style="width: 230px"
               @change="loadDrills"
             />
-            <el-button type="primary" :icon="Search" @click="loadDrills">查询</el-button>
-            <el-button @click="resetDrills">重置</el-button>
-            <div class="toolbar-right">
-              <el-button v-if="canDrillExport" :icon="Download" @click="exportDrills">导出</el-button>
-            </div>
-          </div>
+            <template #actions>
+              <el-button v-if="canDrillExport" :icon="Download" @click="exportDrills"
+                >导出</el-button
+              >
+              <el-button type="primary" :icon="Search" :loading="drillLoading" @click="loadDrills"
+                >查询</el-button
+              >
+              <el-button @click="resetDrills">重置</el-button>
+              <el-button
+                :icon="Refresh"
+                circle
+                title="刷新"
+                aria-label="刷新"
+                :loading="loading"
+                @click="reload"
+              />
+            </template>
+          </AppFilterBar>
           <div class="pane-table">
             <el-table
               v-loading="drillLoading"
               :data="drills"
               size="small"
               row-key="drillId"
-              empty-text="暂无演练与培训计划"
               height="100%"
             >
-              <el-table-column prop="drillName" label="名称" min-width="210" show-overflow-tooltip />
-              <el-table-column label="类型" width="75" align="center">
+              <el-table-column label="名称" min-width="150" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div>{{ row.drillName }}</div>
+                  <span class="muted">{{ text(row.organizer) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="类型 / 方式" width="96" align="center">
                 <template #default="{ row }">
                   <el-tag :type="row.drillType === 'TRAINING' ? 'info' : 'primary'" size="small">{{
                     drillTypeLabel(row.drillType)
                   }}</el-tag>
+                  <div class="muted">{{ drillModeLabel(row.drillMode) }}</div>
                 </template>
               </el-table-column>
-              <el-table-column label="方式" width="95" align="center">
-                <template #default="{ row }">
-                  <el-tag
-                    :type="row.drillMode === 'DESKTOP' ? 'warning' : 'info'"
-                    size="small"
-                    effect="plain"
-                    >{{ drillModeLabel(row.drillMode) }}</el-tag
-                  >
-                </template>
-              </el-table-column>
-              <el-table-column label="关联预案" min-width="180" show-overflow-tooltip>
+              <el-table-column label="关联预案" min-width="110" show-overflow-tooltip>
                 <template #default="{ row }">{{ text(row.planName) }}</template>
               </el-table-column>
-              <el-table-column label="计划日期" width="105" align="center">
-                <template #default="{ row }">{{ text(row.plannedDate) }}</template>
+              <el-table-column label="计划 / 实际日期" width="110" align="center">
+                <template #default="{ row }">
+                  <div>{{ text(row.plannedDate) }}</div>
+                  <span class="muted">{{ text(row.actualDate) }}</span>
+                </template>
               </el-table-column>
-              <el-table-column label="实际日期" width="105" align="center">
-                <template #default="{ row }">{{ text(row.actualDate) }}</template>
-              </el-table-column>
-              <el-table-column label="组织单位" width="140" show-overflow-tooltip>
-                <template #default="{ row }">{{ text(row.organizer) }}</template>
-              </el-table-column>
-              <el-table-column label="参加人员" width="150" show-overflow-tooltip>
+              <el-table-column label="参加人员" width="104" show-overflow-tooltip>
                 <template #default="{ row }">{{ text(row.participants) }}</template>
               </el-table-column>
-              <el-table-column label="状态" width="85" align="center">
+              <el-table-column label="状态" width="72" align="center">
                 <template #default="{ row }">
-                  <el-tag :type="drillStatusTag(row.status)" size="small">{{
-                    drillStatusLabel(row.status)
-                  }}</el-tag>
+                  <AppStatusTag
+                    :status="drillStatusLabel(row.status)"
+                    :type="drillStatusTag(row.status)"
+                  />
                 </template>
               </el-table-column>
-              <el-table-column label="整改状态" width="90" align="center">
+              <el-table-column label="整改状态" width="76" align="center">
                 <template #default="{ row }">
-                  <el-tag :type="rectifyStatusTag(row.rectifyStatus)" size="small">{{
-                    rectifyStatusLabel(row.rectifyStatus)
-                  }}</el-tag>
+                  <AppStatusTag
+                    :status="rectifyStatusLabel(row.rectifyStatus)"
+                    :type="rectifyStatusTag(row.rectifyStatus)"
+                  />
                 </template>
               </el-table-column>
-              <el-table-column label="结果 / 问题" min-width="190" show-overflow-tooltip>
+              <el-table-column label="结果 / 问题" min-width="110" show-overflow-tooltip>
                 <template #default="{ row }">{{ text(row.result || row.issues) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="220" fixed="right" align="right">
+              <el-table-column label="操作" width="176" fixed="right" align="center">
                 <template #default="{ row }">
                   <div class="cell-actions">
                     <el-button
@@ -666,7 +677,7 @@ function text(value?: string | number | null) {
                     >
                     <el-dropdown trigger="click">
                       <el-button link type="primary"
-                        >更多<el-icon><ArrowDown /></el-icon></el-button
+                        >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button
                       >
                       <template #dropdown>
                         <el-dropdown-menu>
@@ -709,10 +720,13 @@ function text(value?: string | number | null) {
                   </div>
                 </template>
               </el-table-column>
+              <template #empty>
+                <AppEmptyState compact description="暂无演练与培训计划" />
+              </template>
             </el-table>
           </div>
         </div>
-      </div>
+      </AppWorkspaceCard>
     </div>
 
     <!-- 演练表单 -->
@@ -1020,9 +1034,10 @@ function text(value?: string | number | null) {
             text(drillDetailRow.issues)
           }}</el-descriptions-item>
           <el-descriptions-item label="整改状态">
-            <el-tag :type="rectifyStatusTag(drillDetailRow.rectifyStatus)" size="small">{{
-              rectifyStatusLabel(drillDetailRow.rectifyStatus)
-            }}</el-tag>
+            <AppStatusTag
+              :status="rectifyStatusLabel(drillDetailRow.rectifyStatus)"
+              :type="rectifyStatusTag(drillDetailRow.rectifyStatus)"
+            />
           </el-descriptions-item>
           <el-descriptions-item label="整改责任人 / 期限">
             {{ text(drillDetailRow.rectifyOwner) }} / {{ text(drillDetailRow.rectifyDueDate) }}
@@ -1054,9 +1069,10 @@ function text(value?: string | number | null) {
             <el-table-column prop="owner" label="责任岗位" width="110" />
             <el-table-column label="结论" width="90" align="center">
               <template #default="{ row }">
-                <el-tag :type="simStatusTag(row.status)" size="small">{{
-                  simStatusLabel(row.status)
-                }}</el-tag>
+                <AppStatusTag
+                  :status="simStatusLabel(row.status)"
+                  :type="simStatusTag(row.status)"
+                />
               </template>
             </el-table-column>
             <el-table-column label="实耗(分)" width="80" align="right">
@@ -1124,6 +1140,10 @@ function text(value?: string | number | null) {
 .tab-pane > .toolbar {
   flex: 0 0 auto;
   margin-bottom: 10px;
+}
+.pane-filter {
+  flex: 0 0 auto;
+  margin-bottom: 4px;
 }
 .pane-table {
   display: flex;
