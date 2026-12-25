@@ -10,9 +10,11 @@ import 'element-plus/es/components/loading/style/css'
 import './styles/theme.css'
 import './style.css'
 import { vPermission } from '@/directives/permission'
+import { installGlobalErrorHandlers } from '@/utils/runtimeError'
 import router from './router'
 
 const app = createApp(App)
 app.use(createPinia()).use(router)
 app.directive('permission', vPermission)
+installGlobalErrorHandlers(app, router)
 app.mount('#app')

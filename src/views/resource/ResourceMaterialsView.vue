@@ -40,8 +40,10 @@ import type {
 import { downloadBlob } from '@/utils/download'
 import { useResourceMaterialsPermissions } from '@/composables/useResourceMaterialsPermissions'
 import { useResourceMaterialsData } from '@/composables/useResourceMaterialsData'
+import { provideResourceMaterialsRowLock } from '@/composables/useResourceMaterialsRowLock'
 
 const route = useRoute()
+const { resetRowLocks } = provideResourceMaterialsRowLock()
 const {
   authStore,
   readOnly,
@@ -236,6 +238,7 @@ watch(
 watch(
   () => authStore.scopeVersion,
   () => {
+    resetRowLocks()
     clearDataForScopeChange()
     // 切机构后清空所有打开中的弹窗，避免带着上一机构的上下文继续操作
     materialDialog.value = false
