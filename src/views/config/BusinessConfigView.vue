@@ -954,13 +954,12 @@ function dateTypeLabel(type: string) {
           v-loading="shiftLoading"
           :data="shifts"
           row-key="shiftId"
-          stripe
           size="small"
           height="100%"
           empty-text="暂无班次"
         >
-          <el-table-column prop="shiftName" label="班次名称" min-width="160" align="center" />
-          <el-table-column label="时间" min-width="170" align="center">
+          <el-table-column prop="shiftName" label="班次名称" min-width="160" />
+          <el-table-column label="时间" min-width="170">
             <template #default="{ row }">
               <span class="time-cell">
                 <el-icon><Clock /></el-icon>
@@ -1122,7 +1121,6 @@ function dateTypeLabel(type: string) {
           v-loading="dateLoading"
           :data="specialDates"
           row-key="specialDateId"
-          stripe
           size="small"
           height="100%"
           empty-text="暂无特殊日期"
@@ -1135,7 +1133,7 @@ function dateTypeLabel(type: string) {
               </span>
             </template>
           </el-table-column>
-          <el-table-column prop="dateName" label="名称" min-width="180" align="center" />
+          <el-table-column prop="dateName" label="名称" min-width="180" />
           <el-table-column label="类型" width="100" align="center">
             <template #default="{ row }">
               <el-tag :type="row.dateType === 'REST' ? 'info' : 'success'" effect="plain">
@@ -1143,7 +1141,7 @@ function dateTypeLabel(type: string) {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="remark" label="备注" min-width="180" align="center">
+          <el-table-column prop="remark" label="备注" min-width="180">
             <template #default="{ row }">{{ row.remark || '-' }}</template>
           </el-table-column>
           <el-table-column label="状态" width="96" align="center">
@@ -1191,16 +1189,15 @@ function dateTypeLabel(type: string) {
           v-loading="groupLoading"
           :data="groups"
           row-key="groupId"
-          stripe
           size="small"
           height="100%"
           empty-text="暂无班组"
         >
-          <el-table-column prop="groupName" label="班组名称" min-width="150" align="center" />
-          <el-table-column label="组长" min-width="130" align="center">
+          <el-table-column prop="groupName" label="班组名称" min-width="150" />
+          <el-table-column label="组长" min-width="130">
             <template #default="{ row }">{{ row.leaderName || '未设置' }}</template>
           </el-table-column>
-          <el-table-column label="组员" min-width="260" align="center" show-overflow-tooltip>
+          <el-table-column label="组员" min-width="260" show-overflow-tooltip>
             <template #default="{ row }">{{ memberNames(row) }}</template>
           </el-table-column>
           <el-table-column prop="sortOrder" label="排序" width="80" align="center" />
@@ -1611,36 +1608,6 @@ function dateTypeLabel(type: string) {
   font-weight: 600;
 }
 
-.config-tabs {
-  min-width: 0;
-  flex: 1;
-}
-
-.config-tabs :deep(.el-tabs__header) {
-  margin: 0;
-}
-
-.config-tabs :deep(.el-tabs__nav-wrap::after) {
-  display: none;
-}
-
-.config-tabs :deep(.el-tabs__item) {
-  height: 56px;
-  padding: 0 18px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.config-tabs :deep(.el-tabs__item.is-active) {
-  color: var(--brand);
-  font-weight: 600;
-}
-
-.config-tabs :deep(.el-tabs__active-bar) {
-  height: 2px;
-  background-color: var(--brand);
-}
-
 .card-actions {
   display: flex;
   flex: 0 0 auto;
@@ -1673,26 +1640,7 @@ function dateTypeLabel(type: string) {
 }
 
 .card-body :deep(.el-table) {
-  --el-table-border-color: var(--line-2);
-  --el-table-header-bg-color: var(--hover);
-  --el-table-row-hover-bg-color: #f6f9fe;
   height: 100%;
-}
-
-.card-body :deep(.el-table th.el-table__cell) {
-  height: 42px;
-  color: var(--ink-3);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.card-body :deep(.el-table td.el-table__cell) {
-  height: 44px;
-}
-
-.card-body :deep(.el-table .cell) {
-  padding: 0 16px;
-  font-size: 13px;
 }
 
 .card-body :deep(.operation-cell .cell) {
@@ -1777,7 +1725,7 @@ function dateTypeLabel(type: string) {
 
 .form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 16px;
 }
 
@@ -1787,6 +1735,12 @@ function dateTypeLabel(type: string) {
 
 .drawer-form {
   padding: 4px 2px;
+}
+
+.drawer-form :deep(.el-date-editor.el-input__wrapper.full-width) {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 @media (max-width: 900px) {
@@ -1801,10 +1755,6 @@ function dateTypeLabel(type: string) {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
-  }
-
-  .config-tabs {
-    width: 100%;
   }
 
   .card-actions {

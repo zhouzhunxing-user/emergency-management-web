@@ -1562,12 +1562,6 @@ function directionTagType(row: DutyCall) {
   padding: 0 16px;
 }
 
-.table-body :deep(.el-table th.el-table__cell) {
-  height: 42px;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
 .call-party {
   display: flex;
   flex-direction: column;

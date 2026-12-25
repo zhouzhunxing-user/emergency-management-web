@@ -651,7 +651,6 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
         :data="rows"
         row-key="complaintId"
         height="100%"
-        stripe
         empty-text="没有符合条件的投诉工单"
       >
         <el-table-column label="投诉事项" min-width="200" show-overflow-tooltip>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { resolveIcon } from '@/config/icons'
+import { resolveMenuIcon } from '@/config/icons'
 import { approvalTodoCount } from '@/composables/useApprovalBadge'
 import type { MenuNode } from '@/types/system'
 
@@ -14,13 +14,13 @@ function showApprovalBadge(item: MenuNode) {
   <template v-for="item in items" :key="item.menuId">
     <el-sub-menu v-if="item.children?.length" :index="item.route || `dir-${item.menuId}`">
       <template #title>
-        <el-icon><component :is="resolveIcon(item.icon)" /></el-icon>
+        <el-icon><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
         <span>{{ item.menuName }}</span>
       </template>
       <MenuTree :items="item.children" />
     </el-sub-menu>
     <el-menu-item v-else-if="item.menuType === 'D'" :index="`dir-${item.menuId}`" disabled>
-      <el-icon><component :is="resolveIcon(item.icon)" /></el-icon>
+      <el-icon><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
       <template #title>
         <span class="empty-dir-title">
           {{ item.menuName }}
@@ -29,7 +29,7 @@ function showApprovalBadge(item: MenuNode) {
       </template>
     </el-menu-item>
     <el-menu-item v-else :index="item.route || undefined">
-      <el-icon><component :is="resolveIcon(item.icon)" /></el-icon>
+      <el-icon><component :is="resolveMenuIcon(item.icon, item.route)" /></el-icon>
       <template #title>
         <span class="menu-item-title">
           <span>{{ item.menuName }}</span>

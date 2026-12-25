@@ -443,16 +443,6 @@ async function confirmArchive() {
   padding: 0 16px;
 }
 
-.table-body :deep(.el-table th.el-table__cell) {
-  height: 42px;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
-.table-body :deep(.el-table td.el-table__cell) {
-  height: 50px;
-}
-
 .person-cell {
   display: flex;
   flex-direction: column;

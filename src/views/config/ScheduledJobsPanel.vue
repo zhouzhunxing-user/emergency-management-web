@@ -352,7 +352,6 @@ defineExpose({ load })
         v-loading="loading"
         :data="filteredJobs"
         row-key="jobCode"
-        stripe
         size="small"
         height="100%"
         empty-text="暂无定时任务"
@@ -536,7 +535,6 @@ defineExpose({ load })
             v-loading="runsLoading"
             :data="runs"
             row-key="runId"
-            stripe
             size="small"
             height="100%"
             empty-text="暂无执行记录"

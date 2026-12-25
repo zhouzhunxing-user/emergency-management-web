@@ -873,25 +873,6 @@ watch(
   font-weight: 600;
 }
 
-.side-menu :deep(.el-menu-item.is-active),
-.side-menu :deep(.el-sub-menu .el-menu-item.is-active) {
-  background: #ffffff;
-  color: #1668e3;
-  font-weight: 600;
-  box-shadow: 0 3px 10px rgb(10 44 108 / 18%);
-}
-
-.side-menu :deep(.el-menu-item.is-active)::before {
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: #93c5fd;
-  content: '';
-}
-
 .side-menu :deep(.el-sub-menu .el-menu) {
   margin: 2px 0 6px;
   padding: 4px 6px;
@@ -918,9 +899,33 @@ watch(
   color: rgb(255 255 255 / 90%);
 }
 
-.side-menu :deep(.el-menu-item.is-active .el-icon),
-.side-menu :deep(.el-sub-menu .el-menu-item.is-active .el-icon) {
+/* 当前选中态置于 hover 规则之后，确保悬停已选中项时仍保持纯白胶囊 + 主蓝字清晰对比 */
+.side-menu :deep(.el-menu-item.is-active),
+.side-menu :deep(.el-menu-item.is-active:hover),
+.side-menu :deep(.el-sub-menu .el-menu-item.is-active),
+.side-menu :deep(.el-sub-menu .el-menu-item.is-active:hover) {
+  background: #ffffff;
   color: #1668e3;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgb(10 44 108 / 18%);
+}
+
+.side-menu :deep(.el-menu-item.is-active .el-icon),
+.side-menu :deep(.el-menu-item.is-active:hover .el-icon),
+.side-menu :deep(.el-sub-menu .el-menu-item.is-active .el-icon),
+.side-menu :deep(.el-sub-menu .el-menu-item.is-active:hover .el-icon) {
+  color: #1668e3;
+}
+
+.side-menu :deep(.el-menu-item.is-active)::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #93c5fd;
+  content: '';
 }
 
 .side-menu :deep(.el-menu-item.is-disabled) {

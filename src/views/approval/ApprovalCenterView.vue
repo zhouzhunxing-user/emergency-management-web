@@ -282,7 +282,7 @@ onMounted(async () => {
             <template #default="{ row }">{{ row.orgName || '—' }}</template>
           </el-table-column>
           <el-table-column prop="bizTypeName" label="业务类型" width="136" show-overflow-tooltip />
-          <el-table-column prop="bizNo" label="单号" width="150" show-overflow-tooltip>
+          <el-table-column prop="bizNo" label="单号" width="185" show-overflow-tooltip>
             <template #default="{ row }">{{ row.bizNo || '—' }}</template>
           </el-table-column>
           <el-table-column prop="bizTitle" label="审批事项" min-width="220" show-overflow-tooltip />

@@ -166,7 +166,7 @@ function printNow() {
 .print-page {
   min-height: 100vh;
   padding: 24px;
-  background: #eef1f6;
+  background: #eff3f8;
 }
 
 .print-toolbar {
@@ -222,7 +222,7 @@ function printNow() {
 .info-table th,
 .info-table td {
   padding: 6px 8px;
-  border: 1px solid #d8dfea;
+  border: 1px solid #d7e0ec;
   font-size: 12px;
   text-align: left;
 }

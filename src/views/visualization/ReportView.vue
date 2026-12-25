@@ -967,8 +967,6 @@ function changePageSize(value: number) {
             <el-table
               v-loading="reportLoading"
               :data="reports"
-              border
-              stripe
               style="width: 100%; cursor: pointer"
               @row-click="openReportDetail"
             >

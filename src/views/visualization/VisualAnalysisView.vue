@@ -8,6 +8,7 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import { ElMessage } from 'element-plus'
+import { THEME_COLORS, primaryRgba } from '@/config/theme'
 import { analyzeVisual } from '@/api/visualization'
 import {
   changeText,
@@ -73,13 +74,13 @@ const compareOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'category',
       data: rows.map((row) => row.group),
-      axisLine: { lineStyle: { color: '#d8dfea' } },
-      axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: rows.length > 4 ? 20 : 0 },
+      axisLine: { lineStyle: { color: '#d7e0ec' } },
+      axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: rows.length > 6 ? 20 : 0 },
     },
     yAxis: {
       type: 'value',
       name: '起',
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      splitLine: { lineStyle: { color: '#eff3f8' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     series: [
@@ -88,7 +89,7 @@ const compareOption = computed<EChartsOption>(() => {
         type: 'bar',
         barMaxWidth: 26,
         data: rows.map((row) => row.currentCount),
-        itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: '#1668e3', borderRadius: [4, 4, 0, 0] },
       },
       {
         name: '基准期',
@@ -121,8 +122,8 @@ const trendOption = computed<EChartsOption>(() => {
       smooth: true,
       symbolSize: 5,
       data: rows.map((row) => row.actual),
-      itemStyle: { color: '#1677ff' },
-      areaStyle: { color: 'rgba(22,119,255,0.08)' },
+      itemStyle: { color: THEME_COLORS.primary },
+      areaStyle: { color: primaryRgba(0.08) },
     },
     {
       name: '预测值',
@@ -174,13 +175,13 @@ const trendOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'category',
       data: rows.map((row) => row.period),
-      axisLine: { lineStyle: { color: '#d8dfea' } },
+      axisLine: { lineStyle: { color: '#d7e0ec' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     yAxis: {
       type: 'value',
       name: '起',
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      splitLine: { lineStyle: { color: '#eff3f8' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     series,

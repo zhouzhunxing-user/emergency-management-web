@@ -98,7 +98,7 @@ const PALETTE = {
     neighborStroke: '#f8fafc',
     neighborLabel: '#a3aebe',
     provinceLine: '#6d8fb8',
-    provinceHalo: '#1677ff',
+    provinceHalo: '#1668e3',
     river: '#a6c7e2',
     lakeFill: '#c7e0f3',
     lakeStroke: '#a6c7e2',
@@ -106,7 +106,7 @@ const PALETTE = {
     roadFill: '#ffffff',
     countyStroke: '#cbd7e5',
     label: '#5f6f85',
-    labelActive: '#1677ff',
+    labelActive: '#1668e3',
     reliefOpacity: 0.42,
   },
   dark: {
@@ -664,7 +664,7 @@ function renderMarkers() {
     const lng = Number(marker.lng)
     const lat = Number(marker.lat)
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue
-    const color = marker.color || '#1677ff'
+    const color = marker.color || '#1668e3'
     if (marker.shape === 'pin') {
       const icon = leaflet.divIcon({
         className: 'base-map-pin',
@@ -897,7 +897,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .map-canvas.is-light .map-canvas__viewport {
   background:
-    radial-gradient(120% 90% at 50% 38%, #f7f9fc 0%, #e9eef5 72%, #e2e8f1 100%);
+    radial-gradient(120% 90% at 50% 38%, #f6f9fd 0%, #e9eef5 72%, #e2e8f1 100%);
 }
 
 .map-canvas.is-dark .map-canvas__viewport {
@@ -926,7 +926,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   flex-direction: column;
   gap: 2px;
   padding: 4px;
-  border: 1px solid var(--line-2, #e5eaf2);
+  border: 1px solid var(--line-2, #e5ebf3);
   border-radius: 10px;
   background: rgb(255 255 255 / 92%);
   box-shadow: 0 10px 28px -16px rgb(15 23 42 / 38%);
@@ -951,13 +951,13 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .map-canvas__controls button:hover {
   background: var(--primary-soft, #eef5ff);
-  color: var(--primary, #1677ff);
+  color: var(--primary, #1668e3);
 }
 
 .map-canvas__sep {
   height: 1px;
   margin: 2px 4px;
-  background: var(--line-2, #e5eaf2);
+  background: var(--line-2, #e5ebf3);
 }
 
 .map-canvas.is-dark .map-canvas__controls {
@@ -1078,7 +1078,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 }
 
 .atlas-city-label.is-active span {
-  color: #1677ff;
+  color: #1668e3;
   font-weight: 600;
 }
 
@@ -1231,7 +1231,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   background: var(--c);
   box-shadow:
     0 5px 16px -4px rgb(15 23 42 / 35%),
-    0 0 0 5px rgb(22 119 255 / 18%);
+    0 0 0 5px rgb(var(--primary-rgb, 22 104 227) / 18%);
   color: #fff;
 }
 
@@ -1303,7 +1303,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .leaflet-tooltip.bm-tip {
   padding: 9px 12px;
-  border: 1px solid var(--line-2, #e5eaf2);
+  border: 1px solid var(--line-2, #e5ebf3);
   border-radius: 10px;
   background: rgb(255 255 255 / 96%);
   box-shadow: 0 14px 34px -16px rgb(15 23 42 / 45%);
@@ -1349,7 +1349,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .bm-tip__meta {
   margin-top: 5px;
-  color: var(--primary, #1677ff);
+  color: var(--primary, #1668e3);
   font-size: 11px;
   line-height: 1.4;
 }

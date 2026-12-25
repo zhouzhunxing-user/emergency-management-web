@@ -71,6 +71,27 @@ const ICONS: Record<string, Component> = {
   Warning,
 }
 
+const ROUTE_ICON_FALLBACKS: Record<string, Component> = {
+  '/system/users': User,
+  '/system/orgs': OfficeBuilding,
+  '/system/depts': Connection,
+  '/system/roles': Stamp,
+  '/system/menus': List,
+  '/system/dicts': Collection,
+  '/system/audit-logs': Tickets,
+  '/config': Tools,
+  '/approval': Stamp,
+}
+
 export function resolveIcon(name: string | null | undefined): Component {
   return (name && ICONS[name]) || Grid
+}
+
+export function resolveMenuIcon(
+  name: string | null | undefined,
+  route?: string | null,
+): Component {
+  if (name && ICONS[name]) return ICONS[name]
+  if (route && ROUTE_ICON_FALLBACKS[route]) return ROUTE_ICON_FALLBACKS[route]
+  return Grid
 }

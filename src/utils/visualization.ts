@@ -1,3 +1,4 @@
+import { THEME_COLORS } from '@/config/theme'
 import { downloadBlob } from './download'
 import type {
   EventStatQuery,
@@ -237,7 +238,7 @@ export function levelTone(level: string | null): 'danger' | 'warning' | 'primary
 export function levelColor(level: string | null): string {
   if (level === 'Ⅰ级') return '#dc2626'
   if (level === 'Ⅱ级') return '#d97706'
-  if (level === 'Ⅲ级') return '#1677ff'
+  if (level === 'Ⅲ级') return THEME_COLORS.primary
   return '#94a3b8'
 }
 

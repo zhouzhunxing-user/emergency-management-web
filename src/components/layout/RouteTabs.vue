@@ -252,7 +252,7 @@ function handleCommand(command: string, tab: RouteTab) {
 }
 
 .route-tab__close:hover {
-  background: rgb(22 119 255 / 14%);
+  background: rgb(var(--primary-rgb) / 14%);
   color: var(--primary);
 }
 

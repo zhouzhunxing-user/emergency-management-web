@@ -752,7 +752,6 @@ function canUploadAttachment(task: DutyAssuranceTask) {
         :data="rows"
         row-key="taskId"
         height="100%"
-        stripe
         empty-text="暂无保障任务"
         @selection-change="handleSelection"
       >

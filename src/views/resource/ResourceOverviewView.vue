@@ -852,7 +852,7 @@ function iotTag(status: string) {
   font-weight: 700;
 }
 .res-layer-dot--all {
-  background: linear-gradient(135deg, #1677ff, #7c5cfc);
+  background: linear-gradient(135deg, #1668e3, #7c5cfc);
 }
 .res-layer-name {
   flex: 1;
@@ -993,18 +993,6 @@ function iotTag(status: string) {
 }
 .w-drawer__profile {
   margin-bottom: 6px;
-}
-.w-drawer__tabs :deep(.el-tabs__header) {
-  margin: 0 0 8px;
-}
-.w-drawer__tabs :deep(.el-tabs__item) {
-  height: 34px;
-  padding: 0 12px;
-  font-size: 12.5px;
-  line-height: 34px;
-}
-.w-drawer__tabs :deep(.el-tabs__nav-wrap::after) {
-  height: 1px;
 }
 .w-drawer__foot {
   display: flex;

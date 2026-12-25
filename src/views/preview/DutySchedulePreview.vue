@@ -474,7 +474,7 @@ function groupShiftLabel(day: ScheduleDay, groupId: string) {
           :percentage="coveragePercent"
           :show-text="false"
           :stroke-width="5"
-          color="#1487FE"
+          color="#1668e3"
         />
       </div>
       <div class="summary-item">

@@ -521,7 +521,7 @@ async function handleDelete(menu: MenuNode) {
           height="100%"
           empty-text="暂无菜单"
         >
-          <el-table-column prop="menuName" label="菜单名称" min-width="200" show-overflow-tooltip>
+          <el-table-column prop="menuName" label="菜单名称" min-width="138" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="menu-name-cell" :class="`is-type-${row.menuType?.toLowerCase()}`">
                 <span class="menu-name-text">{{ row.menuName }}</span>
@@ -531,43 +531,43 @@ async function handleDelete(menu: MenuNode) {
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="类型" width="90">
+          <el-table-column label="类型" width="72" align="center">
             <template #default="{ row }">
               <el-tag :type="typeTagType(row.menuType)" effect="light">{{
                 typeLabel(row.menuType)
               }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="route" label="路由" min-width="180" show-overflow-tooltip>
+          <el-table-column prop="route" label="路由" min-width="108" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="mono-cell">{{ row.route || '-' }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="component" label="组件" min-width="190" show-overflow-tooltip>
+          <el-table-column prop="component" label="组件" min-width="120" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="mono-cell">{{ row.component || '-' }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="perms" label="权限标识" min-width="200" show-overflow-tooltip>
+          <el-table-column prop="perms" label="权限标识" min-width="120" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="mono-cell">{{ row.perms || '-' }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="sortOrder" label="排序" width="85" />
-          <el-table-column label="显示" width="85"
+          <el-table-column prop="sortOrder" label="排序" width="52" align="right" />
+          <el-table-column label="显示" width="68" align="center"
             ><template #default="{ row }"
               ><el-tag :type="row.visible === 1 ? 'success' : 'info'" effect="plain">{{
                 row.visible === 1 ? '显示' : '隐藏'
               }}</el-tag></template
             ></el-table-column
           >
-          <el-table-column label="状态" width="90" align="center"><template #default="{ row }"
+          <el-table-column label="状态" width="64" align="center"><template #default="{ row }"
               ><el-tag :type="statusTagType(row.status)" effect="light">{{
                 statusLabel(row.status)
               }}</el-tag></template
             ></el-table-column
           >
-          <el-table-column label="操作" width="290" fixed="right" align="right">
+          <el-table-column label="操作" width="155" fixed="right" align="right">
             <template #default="{ row }">
               <el-button
                 v-if="isPlatformMode && row.menuType !== 'F'"
@@ -803,7 +803,7 @@ async function handleDelete(menu: MenuNode) {
 .menu-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 230px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   gap: var(--space-3);

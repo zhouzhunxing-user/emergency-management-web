@@ -157,8 +157,8 @@ async function handleLogin() {
   padding: 28px;
   place-items: center;
   background:
-    radial-gradient(52% 46% at 12% 8%, rgb(20 135 254 / 16%), transparent 70%),
-    radial-gradient(46% 42% at 92% 96%, rgb(20 135 254 / 12%), transparent 70%),
+    radial-gradient(52% 46% at 12% 8%, rgb(var(--primary-rgb) / 16%), transparent 70%),
+    radial-gradient(46% 42% at 92% 96%, rgb(var(--primary-rgb) / 12%), transparent 70%),
     linear-gradient(135deg, #eef4ff 0%, #f7faff 52%, #eaf2fe 100%);
 }
 
@@ -180,7 +180,7 @@ async function handleLogin() {
   flex-direction: column;
   padding: 38px 38px 30px;
   overflow: hidden;
-  background: linear-gradient(150deg, #0e6fe6 0%, #1487fe 46%, #0b5ecb 100%);
+  background: linear-gradient(150deg, #1357c6 0%, #1668e3 48%, #1f76f2 100%);
   color: #fff;
 }
 
@@ -365,7 +365,7 @@ async function handleLogin() {
   min-height: 44px;
   padding: 0 12px;
   border-radius: 8px;
-  background: #f7f9fc;
+  background: #f6f9fd;
   box-shadow: 0 0 0 1px #e3e9f2 inset;
 }
 
@@ -377,7 +377,7 @@ async function handleLogin() {
   background: #fff;
   box-shadow:
     0 0 0 1px var(--primary) inset,
-    0 0 0 4px rgb(22 119 255 / 12%) !important;
+    0 0 0 4px rgb(var(--primary-rgb) / 12%) !important;
 }
 
 .login-form :deep(.el-input__inner) {
@@ -396,7 +396,7 @@ async function handleLogin() {
 .demo-accounts {
   margin-top: 24px;
   padding: 12px 14px;
-  border: 1px dashed var(--line);
+  border: 1px solid var(--line-2);
   border-radius: 10px;
   background: #fafbfd;
 }

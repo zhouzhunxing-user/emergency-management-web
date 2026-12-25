@@ -1,0 +1,527 @@
+/* ==========================================================================
+   页面骨架与通用业务样式层（layout.css）
+   - 包含基础排版、滚动条、无障碍焦点环、双画布视口与通用业务模式
+   - 与 tokens.css / element-overrides.css 保持零重复选择器
+   ========================================================================== */
+
+/* ---------------- 1. 基础排版、滚动条与可达性 ---------------- */
+html,
+body {
+  background: var(--bg);
+  color: var(--ink-2);
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 滚动条：6px 纤细圆角 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(148 163 184 / 38%);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(100 116 139 / 65%);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 键盘可达性：统一焦点环 */
+:where(button, a, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--primary-rgb) / 55%);
+  outline-offset: 2px;
+}
+
+/* 数值统一等宽，日期/编号不跳动 */
+.tabular-nums,
+.el-table .cell,
+.el-pagination,
+.summary-item strong,
+.metric-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- 2. 全站页面骨架 ---------------- */
+.page-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.page-header h2,
+.page-head h1 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.page-header p,
+.page-head p {
+  margin: 0;
+  color: var(--ink-4);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.header-actions,
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-card,
+.white-card {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+}
+
+.page-card {
+  padding: 10px 14px;
+}
+
+.module-page,
+.resource-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 筛选栏：固定控件宽度，避免日期框拉满半屏 */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-bar .el-input,
+.filter-bar .el-select {
+  width: 150px;
+}
+
+.filter-bar .el-input.filter-keyword {
+  width: 220px;
+}
+
+.filter-bar .el-date-editor--daterange {
+  width: 250px;
+}
+
+/* 表格工具条：左侧视图切换，右侧刷新与操作 */
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.table-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ---------------- 3. 双画布视口骨架 ---------------- */
+.app-page--fixed {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow: hidden;
+}
+
+.app-page--fixed .app-page__body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-page--scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+}
+
+@media (max-width: 900px) {
+  .app-page--fixed {
+    height: auto;
+    overflow: visible;
+  }
+
+  .app-page--fixed .app-page__body {
+    overflow: visible;
+  }
+}
+
+/* ---------------- 4. 页头一级页签 & 胶囊分段切换 ---------------- */
+/* 全站统一精致分段胶囊：凹槽浅灰蓝 + 选中纯白高亮块，与左侧栏白胶囊呼应 */
+.app-page-header__tabs .el-radio-group:has(.el-radio-button) {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--segment-track);
+}
+
+.app-page-header__tabs .el-radio-group:has(.el-radio-button) .el-radio-button__inner {
+  position: relative;
+  height: 26px;
+  padding: 0 12px;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 26px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.app-page-header__tabs .el-radio-group:has(.el-radio-button) .el-radio-button__inner:hover {
+  color: var(--ink);
+}
+
+.app-page-header__tabs
+  .el-radio-group:has(.el-radio-button)
+  .el-radio-button.is-active
+  .el-radio-button__inner,
+.app-page-header__tabs
+  .el-radio-group:has(.el-radio-button)
+  .el-radio-button__original-radio:checked
+  + .el-radio-button__inner {
+  background: #ffffff !important;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%) !important;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.app-pill-tabs {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--segment-track);
+}
+
+.app-pill-tabs.el-radio-group {
+  vertical-align: middle;
+}
+
+.app-pill-tabs .el-radio-button__inner {
+  height: 26px;
+  padding: 0 12px;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 26px;
+}
+
+.app-pill-tabs .el-radio-button__inner:hover {
+  color: var(--ink);
+}
+
+.app-pill-tabs .el-radio-button.is-active .el-radio-button__inner,
+.app-pill-tabs .el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%) !important;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* ---------------- 5. 单行轻提示条 ---------------- */
+.app-inline-banner {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--primary-soft);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 32px;
+  white-space: nowrap;
+}
+
+.app-inline-banner--warning {
+  border-color: #fde68a;
+  background: var(--warning-bg);
+  color: #92400e;
+}
+
+.app-inline-banner--success {
+  border-color: #bbf7d0;
+  background: var(--success-bg);
+  color: #15803d;
+}
+
+/* ---------------- 6. 详情抽屉子区块 / 空态 / 附件条 / 时间轴 ---------------- */
+.app-drawer-section {
+  margin-top: 14px;
+}
+
+.app-drawer-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.app-drawer-section__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.app-drawer-section__title::before {
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--primary);
+  content: '';
+}
+
+/* 单行精致空态：取代抽屉子区块的巨型 el-empty（36px 高） */
+.app-inline-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--ink-4);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+/* 紧凑附件条：34px 高、浅灰边框、hover 浅蓝高亮 */
+.app-attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.app-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.app-attachment-chip:hover {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+}
+
+.app-attachment-chip__name {
+  overflow: hidden;
+  max-width: 280px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-attachment-chip__size {
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+/* 紧凑流转时间轴 */
+.app-compact-timeline .el-timeline {
+  padding-left: 2px;
+}
+
+.app-compact-timeline .el-timeline-item {
+  padding-bottom: 10px;
+}
+
+.app-compact-timeline .el-timeline-item:last-child {
+  padding-bottom: 0;
+}
+
+.app-compact-timeline .el-timeline-item__timestamp {
+  margin-bottom: 2px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+.app-compact-timeline .el-timeline-item__content {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.app-compact-timeline .log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-compact-timeline .log-time {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.app-compact-timeline .log-remark {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* ---------------- 7. 双列表单统一网格 ---------------- */
+.app-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+@media (max-width: 640px) {
+  .app-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------- 8. 配置类面板统一 ---------------- */
+.setting-block {
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background:
+    radial-gradient(60% 120% at 0% 0%, rgb(var(--primary-rgb) / 4%) 0%, transparent 62%),
+    var(--surface-subtle);
+}
+
+.setting-block + .setting-block {
+  margin-top: 12px;
+}
+
+.setting-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.setting-block__title {
+  position: relative;
+  padding-left: 9px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.setting-block__title::before {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #7db9ff);
+  content: '';
+}
+
+.setting-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 16px;
+}
+
+.setting-form .el-form-item {
+  margin-bottom: 0;
+}
+
+@media (max-width: 768px) {
+  .setting-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px 0;
+  }
+}
+
+.setting-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.setting-hint .el-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--primary);
+}
+
+.setting-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}

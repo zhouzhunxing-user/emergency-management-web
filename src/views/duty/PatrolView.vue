@@ -2089,12 +2089,6 @@ async function removeTask(task: DutyPatrolTask) {
   padding: 0 16px;
 }
 
-.table-body :deep(.el-table th.el-table__cell) {
-  height: 42px;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
 .muted {
   color: #9aa6ae;
   font-size: 13px;

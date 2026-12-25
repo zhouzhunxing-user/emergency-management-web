@@ -387,7 +387,7 @@ function reset() {
             />
           </template>
         </el-table-column>
-        <el-table-column label="灾害损失核定" width="130">
+        <el-table-column label="灾害损失核定" width="148">
           <template #default="{ row }">
             <AppStatusTag
               :status="VERIFY_STATUS_LABELS[row.relatedLossStatus] || '未建账'"
@@ -402,6 +402,7 @@ function reset() {
         </el-table-column>
       </el-table>
       <AppPagination
+        v-if="coveragePage.total > 0"
         v-model:page="coveragePage.page"
         v-model:page-size="coveragePage.pageSize"
         :total="coveragePage.total"

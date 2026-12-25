@@ -206,7 +206,7 @@ kbd {
   padding: 0 5px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: #f7f9fc;
+  background: #f6f9fd;
   color: var(--ink-4);
   font-family: var(--num-font);
   font-size: 10.5px;

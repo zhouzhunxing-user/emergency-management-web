@@ -165,7 +165,6 @@ function periodLabel(period: string) {
       v-loading="loading"
       :data="rows"
       :empty-text="failed ? '查询失败，请检查范围后重试' : '所选范围无语音记录'"
-      stripe
     >
       <el-table-column label="时段" min-width="100"
         ><template #default="{ row }">{{ periodLabel(row.periodStart) }}</template></el-table-column

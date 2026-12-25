@@ -193,7 +193,7 @@ const costChartOption = computed<EChartsOption>(() => {
         type: 'bar',
         data: entries.map((item) => item.value),
         barMaxWidth: 40,
-        itemStyle: { color: '#1677FF', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: '#1668e3', borderRadius: [4, 4, 0, 0] },
       },
     ],
   }

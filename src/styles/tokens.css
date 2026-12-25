@@ -1,0 +1,125 @@
+/* ==========================================================================
+   设计令牌层（tokens.css）—— 全站唯一数据源
+   - 主题：稍亮 · 明快天青蓝（顶栏与全蓝侧栏统一色系）
+   - 仅包含单一 :root 声明块，严禁在此文件编写组件样式
+   ========================================================================== */
+
+:root {
+  /* ---------------- 1. 平台 Design Tokens ---------------- */
+  /* 品牌色（顶栏与全蓝侧栏） */
+  --brand: #1668e3;
+  --brand-active: #1f76f2;
+  --brand-deep: #1357c6;
+
+  /* 交互主色（内容区统一使用） */
+  --primary: #1668e3;
+  --primary-hover: #1254ba;
+  --primary-soft: #eef5ff;
+  --primary-line: #c6ddff;
+  --primary-rgb: 22 104 227;
+
+  /* 文本层级 */
+  --ink: #1d2129;
+  --ink-2: #333b48;
+  --ink-3: #5c687a;
+  --ink-4: #8c96a6;
+  --ink-5: #bcc4d0;
+
+  /* 线与面 */
+  --line: #d7e0ec;
+  --line-2: #e5ebf3;
+  --line-3: #eff3f8;
+  --bg: #f4f7fb;
+  --panel: #fff;
+  --thead: #f6f9fd;
+  --hover: #f2f6fd;
+  --surface-subtle: #fafbfd;
+  --segment-track: #e4ecf7;
+
+  /* 语义状态 */
+  --success: #16a34a;
+  --success-bg: #ecfdf3;
+  --warning: #d97706;
+  --warning-bg: #fffbeb;
+  --danger: #dc2626;
+  --danger-bg: #fef2f2;
+  --info: #1668e3;
+  --info-bg: #eef5ff;
+  --neutral: #64748b;
+  --neutral-bg: #f1f5f9;
+
+  /* 尺寸与圆角 */
+  --top-h: 48px;
+  --side-w: 220px;
+  --side-w-collapsed: 64px;
+  --ctl-h: 32px;
+  --r-sm: 6px;
+  --r: 6px;
+  --r-card: 10px;
+  --r-dialog: 12px;
+  --r-drawer: 14px;
+  --tabs-h: 34px;
+  --focus-ring: 0 0 0 3px rgb(var(--primary-rgb) / 14%);
+
+  /* 间距体系 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  /* 抽屉三档宽度：紧凑表单 / 标准业务详情 / 复杂单据 */
+  --drawer-sm: min(460px, 92vw);
+  --drawer-md: min(580px, 94vw);
+  --drawer-lg: min(760px, 96vw);
+
+  /* 阴影与数字字体 */
+  --shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 20px -18px rgb(15 23 42 / 28%);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 20px -18px rgb(15 23 42 / 28%);
+  --shadow-pop: 0 20px 48px -16px rgb(15 23 42 / 28%);
+  --num-font: 'Bahnschrift', 'DIN Alternate', 'SF Pro Display', consolas, sans-serif;
+
+  /* ---------------- 2. 旧变量兼容别名 ---------------- */
+  --brand-color: var(--brand);
+  --border-color: var(--line);
+  --text-primary: var(--ink);
+  --text-regular: var(--ink-2);
+  --text-secondary: var(--ink-3);
+  --text-muted: var(--ink-4);
+  --text-disabled: var(--ink-5);
+  --bg-page: var(--bg);
+  --bg-card: var(--panel);
+  --bg-subtle: var(--thead);
+  --bg-hover: var(--hover);
+  --border-base: var(--line);
+  --border-light: var(--line-2);
+  --border-divider: var(--line-3);
+
+  /* ---------------- 3. Element Plus 变量映射 ---------------- */
+  --el-color-primary: #1668e3;
+  --el-color-primary-light-3: #4789ed;
+  --el-color-primary-light-5: #78aaf5;
+  --el-color-primary-light-7: #a9cbfa;
+  --el-color-primary-light-8: #c6ddff;
+  --el-color-primary-light-9: #eef5ff;
+  --el-color-primary-dark-2: #1254ba;
+  --el-color-success: #16a34a;
+  --el-color-success-light-9: #ecfdf3;
+  --el-color-warning: #d97706;
+  --el-color-warning-light-9: #fffbeb;
+  --el-color-danger: #dc2626;
+  --el-color-danger-light-9: #fef2f2;
+  --el-font-size-base: 14px;
+  --el-text-color-primary: #1d2129;
+  --el-text-color-regular: #333b48;
+  --el-text-color-secondary: #8c96a6;
+  --el-border-color: #d7e0ec;
+  --el-border-color-light: #e5ebf3;
+  --el-border-color-lighter: #eff3f8;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-component-size: 32px;
+  --el-component-size-large: 36px;
+  --el-component-size-small: 28px;
+  --el-box-shadow-light: 0 6px 24px -10px rgb(15 23 42 / 18%);
+  --el-bg-color-page: #f4f7fb;
+}

@@ -173,7 +173,6 @@ defineExpose({ load })
       v-loading="loading"
       :data="rules"
       row-key="sceneCode"
-      stripe
       size="small"
       height="100%"
       empty-text="暂无通知场景"

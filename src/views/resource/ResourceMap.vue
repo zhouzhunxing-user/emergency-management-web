@@ -164,7 +164,7 @@ defineExpose({ fit, focus })
   background: var(--rm-color);
   box-shadow:
     0 4px 12px rgb(15 23 42 / 28%),
-    0 0 0 5px rgb(22 119 255 / 16%);
+    0 0 0 5px rgb(var(--primary-rgb) / 16%);
   color: #fff;
 }
 

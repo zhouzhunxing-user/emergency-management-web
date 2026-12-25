@@ -10,6 +10,7 @@ import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
 import StatFilterBar from '@/components/visualization/StatFilterBar.vue'
+import { THEME_COLORS, primaryRgba } from '@/config/theme'
 import {
   exportStatExcel,
   getRegionRisk,
@@ -100,13 +101,13 @@ const trendOption = computed<EChartsOption>(() => ({
   xAxis: {
     type: 'category',
     data: trend.value.map((item) => item.period),
-    axisLine: { lineStyle: { color: '#d8dfea' } },
+    axisLine: { lineStyle: { color: '#d7e0ec' } },
     axisLabel: { color: '#5c687a', fontSize: 11 },
   },
   yAxis: {
     type: 'value',
     name: '起',
-    splitLine: { lineStyle: { color: '#eef1f6' } },
+    splitLine: { lineStyle: { color: '#eff3f8' } },
     axisLabel: { color: '#5c687a', fontSize: 11 },
   },
   series: [
@@ -116,8 +117,8 @@ const trendOption = computed<EChartsOption>(() => ({
       smooth: true,
       symbolSize: 6,
       data: trend.value.map((item) => item.eventCount),
-      itemStyle: { color: '#1677ff' },
-      areaStyle: { color: 'rgba(22,119,255,0.10)' },
+      itemStyle: { color: THEME_COLORS.primary },
+      areaStyle: { color: primaryRgba(0.1) },
     },
     {
       name: '较大及以上',
@@ -163,13 +164,13 @@ const regionOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'value',
       max: 100,
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      splitLine: { lineStyle: { color: '#eff3f8' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     yAxis: {
       type: 'category',
       data: rows.map((item) => item.region),
-      axisLine: { lineStyle: { color: '#d8dfea' } },
+      axisLine: { lineStyle: { color: '#d7e0ec' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     series: [
@@ -203,13 +204,13 @@ const levelOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'category',
       data: rows.map((item) => item.level),
-      axisLine: { lineStyle: { color: '#d8dfea' } },
+      axisLine: { lineStyle: { color: '#d7e0ec' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     yAxis: {
       type: 'value',
       name: '起',
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      splitLine: { lineStyle: { color: '#eff3f8' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     series: [
@@ -225,7 +226,7 @@ const levelOption = computed<EChartsOption>(() => {
                 : item.level === 'Ⅱ级'
                   ? '#d97706'
                   : item.level === 'Ⅲ级'
-                    ? '#1677ff'
+                    ? '#1668e3'
                     : '#94a3b8',
             borderRadius: [4, 4, 0, 0],
           },
@@ -248,13 +249,13 @@ const efficiencyOption = computed<EChartsOption>(() => ({
   xAxis: {
     type: 'category',
     data: trend.value.map((item) => item.period),
-    axisLine: { lineStyle: { color: '#d8dfea' } },
+    axisLine: { lineStyle: { color: '#d7e0ec' } },
     axisLabel: { color: '#5c687a', fontSize: 11 },
   },
   yAxis: {
     type: 'value',
     name: '分钟',
-    splitLine: { lineStyle: { color: '#eef1f6' } },
+    splitLine: { lineStyle: { color: '#eff3f8' } },
     axisLabel: { color: '#5c687a', fontSize: 11 },
   },
   series: [

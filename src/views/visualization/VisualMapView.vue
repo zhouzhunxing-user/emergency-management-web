@@ -1066,7 +1066,7 @@ function escapeHtml(value: string) {
 .atlas-filters :deep(.el-select__wrapper) {
   min-height: 30px;
   border-radius: 7px;
-  background: #f6f8fb;
+  background: #f6f9fd;
   box-shadow: 0 0 0 1px #e7ecf3 inset;
 }
 
@@ -1448,10 +1448,10 @@ function escapeHtml(value: string) {
 .side-card {
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 46%;
-  padding: 12px 14px;
+  max-height: 50%;
+  padding: 10px 12px;
   overflow-y: auto;
-  border: 1px solid rgb(229 234 242 / 90%);
+  border: 1px solid rgb(229 235 243 / 90%);
   border-radius: 12px;
   background: rgb(255 255 255 / 93%);
   box-shadow: 0 18px 44px -26px rgb(15 23 42 / 45%);
@@ -1591,7 +1591,7 @@ function escapeHtml(value: string) {
   gap: 1px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #f7f9fc;
+  background: #f6f9fd;
 }
 
 .detail-grid b {

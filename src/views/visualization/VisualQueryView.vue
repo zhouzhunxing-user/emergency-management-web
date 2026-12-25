@@ -7,6 +7,7 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import ChartPanel from '@/components/common/ChartPanel.vue'
 import EventListDrawer from '@/components/visualization/EventListDrawer.vue'
 import StatFilterBar from '@/components/visualization/StatFilterBar.vue'
+import { THEME_COLORS, primaryRgba } from '@/config/theme'
 import {
   exportStatExcel,
   getStatGroup,
@@ -80,12 +81,12 @@ const chartOption = computed<EChartsOption>(() => {
   if (chartType.value === 'pie') {
     return {
       tooltip: { trigger: 'item', formatter: '{b}：{c} 起（{d}%）' },
-      legend: { orient: 'vertical', right: 0, top: 'center', textStyle: { fontSize: 12 } },
+      legend: { orient: 'vertical', right: '6%', top: 'center', textStyle: { fontSize: 12 } },
       series: [
         {
           type: 'pie',
           radius: ['42%', '68%'],
-          center: ['36%', '50%'],
+          center: ['42%', '50%'],
           label: { show: false },
           itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 4 },
           data: aggregatedRows.value.map((row) => ({ name: row.group, value: row.eventCount })),
@@ -100,13 +101,13 @@ const chartOption = computed<EChartsOption>(() => {
       xAxis: {
         type: 'category',
         data: aggregatedRows.value.map((row) => row.group),
-        axisLine: { lineStyle: { color: '#d8dfea' } },
+        axisLine: { lineStyle: { color: '#d7e0ec' } },
         axisLabel: { color: '#5c687a', fontSize: 11 },
       },
       yAxis: {
         type: 'value',
         name: '起',
-        splitLine: { lineStyle: { color: '#eef1f6' } },
+        splitLine: { lineStyle: { color: '#eff3f8' } },
         axisLabel: { color: '#5c687a', fontSize: 11 },
       },
       series: [
@@ -115,8 +116,8 @@ const chartOption = computed<EChartsOption>(() => {
           smooth: true,
           symbolSize: 6,
           data: aggregatedRows.value.map((row) => row.eventCount),
-          itemStyle: { color: '#1677ff' },
-          areaStyle: { color: 'rgba(22,119,255,0.10)' },
+          itemStyle: { color: THEME_COLORS.primary },
+          areaStyle: { color: primaryRgba(0.1) },
         },
       ],
     }
@@ -128,13 +129,13 @@ const chartOption = computed<EChartsOption>(() => {
       xAxis: {
         type: 'category',
         data: aggregatedRows.value.map((row) => row.group),
-        axisLine: { lineStyle: { color: '#d8dfea' } },
+        axisLine: { lineStyle: { color: '#d7e0ec' } },
         axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: rows.value.length > 8 ? 30 : 0 },
       },
       yAxis: {
         type: 'value',
         name: '起',
-        splitLine: { lineStyle: { color: '#eef1f6' } },
+        splitLine: { lineStyle: { color: '#eff3f8' } },
         axisLabel: { color: '#5c687a', fontSize: 11 },
       },
       series: [
@@ -142,7 +143,7 @@ const chartOption = computed<EChartsOption>(() => {
           type: 'bar',
           barMaxWidth: 26,
           data: aggregatedRows.value.map((row) => row.eventCount),
-          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#1668e3', borderRadius: [4, 4, 0, 0] },
         },
       ],
     }
@@ -156,13 +157,13 @@ const chartOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'category',
       data: groups,
-      axisLine: { lineStyle: { color: '#d8dfea' } },
+      axisLine: { lineStyle: { color: '#d7e0ec' } },
       axisLabel: { color: '#5c687a', fontSize: 11, interval: 0, rotate: groups.length > 8 ? 30 : 0 },
     },
     yAxis: {
       type: 'value',
       name: '起',
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      splitLine: { lineStyle: { color: '#eff3f8' } },
       axisLabel: { color: '#5c687a', fontSize: 11 },
     },
     series: subGroups.map((subGroup) => ({

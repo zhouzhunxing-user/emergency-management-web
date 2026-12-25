@@ -1319,7 +1319,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
         </el-table-column>
         <el-table-column prop="category" label="类型" width="120" align="center" />
         <el-table-column prop="eventType" label="事件类别" width="110" align="center" />
-        <el-table-column label="适用级别" width="150">
+        <el-table-column label="适用级别" width="175">
           <template #default="{ row }">{{ joinText(row.levels) }}</template>
         </el-table-column>
         <el-table-column label="影响程度" width="150">

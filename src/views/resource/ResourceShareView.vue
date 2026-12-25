@@ -771,7 +771,7 @@ async function submitTarget() {
   border: 1px solid var(--line-2);
   border-radius: 10px;
   background:
-    radial-gradient(60% 120% at 0% 0%, rgb(22 119 255 / 5%) 0%, transparent 62%),
+    radial-gradient(60% 120% at 0% 0%, rgb(var(--primary-rgb) / 5%) 0%, transparent 62%),
     #fafbfd;
 }
 

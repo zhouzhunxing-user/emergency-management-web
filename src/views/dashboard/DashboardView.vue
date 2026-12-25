@@ -521,7 +521,7 @@ async function readAllNotices() {
   border: 1px solid var(--line-2);
   border-radius: 10px;
   background:
-    radial-gradient(60% 120% at 0% 50%, rgb(22 119 255 / 7%) 0%, transparent 62%),
+    radial-gradient(60% 120% at 0% 50%, rgb(var(--primary-rgb) / 7%) 0%, transparent 62%),
     linear-gradient(100deg, #f7fbff 0%, var(--panel) 42%, var(--panel) 100%);
   box-shadow: 0 8px 22px -18px rgb(15 23 42 / 38%);
 }
@@ -823,6 +823,7 @@ async function readAllNotices() {
 .wb-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.75fr);
+  align-items: start;
   gap: 16px;
 }
 
@@ -1100,7 +1101,8 @@ async function readAllNotices() {
 .plan-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 6px 14px;
+  padding: 0 16px 14px;
 }
 
 .plan-actions .el-button {

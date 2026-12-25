@@ -596,16 +596,16 @@ function roleNames(ids: number[]) {
         height="100%"
         empty-text="暂无符合条件的用户"
       >
-        <el-table-column prop="username" label="账号" min-width="130" show-overflow-tooltip />
+        <el-table-column prop="username" label="账号" min-width="92" show-overflow-tooltip />
         <el-table-column
           prop="externalEmployeeNo"
           label="外部工号"
-          min-width="120"
+          min-width="98"
           show-overflow-tooltip
         >
           <template #default="{ row }">{{ row.externalEmployeeNo || '-' }}</template>
         </el-table-column>
-        <el-table-column prop="nickName" label="姓名" min-width="110" show-overflow-tooltip>
+        <el-table-column prop="nickName" label="姓名" min-width="90" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.nickName }}
             <el-tag v-if="isCurrentUser(row)" type="warning" effect="plain" size="small"
@@ -613,27 +613,27 @@ function roleNames(ids: number[]) {
             >
           </template>
         </el-table-column>
-        <el-table-column prop="orgName" label="机构" min-width="150" show-overflow-tooltip />
-        <el-table-column label="部门" min-width="130" show-overflow-tooltip>
+        <el-table-column prop="orgName" label="机构" min-width="88" show-overflow-tooltip />
+        <el-table-column label="部门" min-width="92" show-overflow-tooltip>
           <template #default="{ row }">{{ row.deptName || '-' }}</template>
         </el-table-column>
-        <el-table-column label="角色" min-width="150" show-overflow-tooltip>
+        <el-table-column label="角色" min-width="112" show-overflow-tooltip>
           <template #default="{ row }">{{
             row.roleNames?.length ? row.roleNames.join('、') : roleNames(row.roleIds) || '-'
           }}</template>
         </el-table-column>
-        <el-table-column prop="phone" label="手机号" width="130">
+        <el-table-column prop="phone" label="手机号" width="110">
           <template #default="{ row }">{{ row.phone || '-' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90" align="center">
+        <el-table-column label="状态" width="64" align="center">
           <template #default="{ row }">
             <AppStatusTag :status="row.status === 1 ? '启用' : '停用'" />
           </template>
         </el-table-column>
-        <el-table-column label="创建时间" width="175">
+        <el-table-column label="创建时间" width="138">
           <template #default="{ row }">{{ formatSystemDateTime(row.createTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right" align="right">
+        <el-table-column label="操作" width="256" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-tooltip

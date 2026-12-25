@@ -618,8 +618,6 @@ onMounted(async () => {
     <el-table
       v-loading="loading"
       :data="rows"
-      border
-      stripe
       class="doc-table"
       @row-click="(row: DutyDocument) => openDetail(row.documentId)"
     >
@@ -828,7 +826,6 @@ onMounted(async () => {
             <el-table
               v-if="active.orgDispatches?.length"
               :data="active.orgDispatches"
-              border
               size="small"
             >
               <el-table-column prop="toOrgName" label="接收机构" min-width="150" />
@@ -874,7 +871,6 @@ onMounted(async () => {
               <el-table
                 v-if="active.recipients?.length"
                 :data="active.recipients"
-                border
                 size="small"
               >
                 <el-table-column prop="userName" label="接收人" width="110" />
@@ -912,7 +908,6 @@ onMounted(async () => {
               <el-table
                 v-if="active.attachments?.length"
                 :data="active.attachments"
-                border
                 size="small"
               >
                 <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
@@ -939,7 +934,6 @@ onMounted(async () => {
                 <el-table
                   v-if="active.versions?.length"
                   :data="active.versions"
-                  border
                   size="small"
                 >
                   <el-table-column prop="version" label="版本" width="66" align="center" />

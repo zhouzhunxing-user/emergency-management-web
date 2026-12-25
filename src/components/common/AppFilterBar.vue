@@ -1,19 +1,42 @@
 <script setup lang="ts">
+import { Search } from '@element-plus/icons-vue'
+
 withDefaults(
   defineProps<{
     compact?: boolean
+    /** 开启内置标准化「查询 / 重置」按钮组（若外部传入 #actions 插槽则以插槽为准） */
+    showActions?: boolean
+    loading?: boolean
+    searchText?: string
+    resetText?: string
+    showReset?: boolean
   }>(),
   {
     compact: false,
+    showActions: false,
+    loading: false,
+    searchText: '查询',
+    resetText: '重置',
+    showReset: true,
   },
 )
+
+const emit = defineEmits<{
+  search: []
+  reset: []
+}>()
 </script>
 
 <template>
   <div class="app-filter-bar" :class="{ 'is-compact': compact }">
     <slot />
-    <div v-if="$slots.actions" class="app-filter-bar__actions">
-      <slot name="actions" />
+    <div v-if="$slots.actions || showActions" class="app-filter-bar__actions">
+      <slot name="actions">
+        <el-button type="primary" :icon="Search" :loading="loading" @click="emit('search')">
+          {{ searchText }}
+        </el-button>
+        <el-button v-if="showReset" @click="emit('reset')">{{ resetText }}</el-button>
+      </slot>
     </div>
   </div>
 </template>
