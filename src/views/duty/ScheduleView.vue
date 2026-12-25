@@ -2166,15 +2166,16 @@ function groupMemberCount(groupId: number) {
                     {{ group.memberNames.length }} 人 ·
                     {{ group.memberNames.join('、') || '暂无组员' }}
                   </small>
-                  <button
+                  <el-button
                     v-permission="'emg:duty:schedule:leader'"
-                    type="button"
-                    class="leader-link"
+                    link
+                    type="primary"
+                    size="small"
+                    :icon="Setting"
                     @click.stop="openLeader(group)"
                   >
-                    <el-icon><Setting /></el-icon>
                     组长 {{ group.leaderName || '未设置' }}
-                  </button>
+                  </el-button>
                 </div>
                 <el-icon v-if="generateForm.groupIds.includes(group.groupId)" class="check-icon">
                   <CircleCheck />
@@ -3422,19 +3423,6 @@ function groupMemberCount(groupId: number) {
   white-space: nowrap;
 }
 
-.leader-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0;
-  margin-top: 1px;
-  border: 0;
-  background: transparent;
-  color: var(--primary);
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-}
 
 .check-icon {
   flex: 0 0 auto;

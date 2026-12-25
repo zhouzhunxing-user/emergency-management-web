@@ -258,6 +258,47 @@ function addCheck(name, violations) {
   addCheck('Rule 8: 页头 #meta 禁止放置交互按钮或自绘胶囊', violations)
 }
 
+/* Rule 9: 表格操作列禁止手写原生 <button> */
+{
+  const violations = []
+  for (const file of walk(VIEWS_DIR, ['.vue'])) {
+    if (isPreview(file)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    for (const colMatch of text.matchAll(
+      /<el-table-column\b[^>]*\blabel\s*=\s*["']操作["'][^>]*>([\s\S]*?)<\/el-table-column>/g,
+    )) {
+      const inner = colMatch[1]
+      if (/<button\b/.test(inner)) {
+        violations.push(
+          `${rel(file)}:${lineOf(text, colMatch.index ?? 0)} 表格「操作」列禁止手写原生 <button>，请使用 <el-button link>`,
+        )
+      }
+    }
+  }
+  addCheck('Rule 9: 表格操作列禁止手写原生 <button>', violations)
+}
+
+/* Rule 10: 业务视图禁止使用原生表单输入标签（file 输入除外） */
+{
+  const violations = []
+  for (const file of walk(VIEWS_DIR, ['.vue'])) {
+    if (isPreview(file)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    const tplMatch = text.match(/<template>([\s\S]*?)<\/template>/)
+    if (!tplMatch) continue
+    const tpl = tplMatch[1]
+    const tplOffset = tplMatch.index ?? 0
+    for (const m of tpl.matchAll(/<(input|select|textarea)\b[^>]*>/g)) {
+      const tag = m[0]
+      if (m[1] === 'input' && /type\s*=\s*["']file["']/.test(tag)) continue
+      violations.push(
+        `${rel(file)}:${lineOf(text, tplOffset + (m.index ?? 0))} 禁止使用原生 <${m[1]}>，请统一使用 Element Plus 表单组件`,
+      )
+    }
+  }
+  addCheck('Rule 10: 业务视图禁止使用原生表单输入标签', violations)
+}
+
 let failed = 0
 for (const c of checks) {
   if (c.violations.length === 0) {

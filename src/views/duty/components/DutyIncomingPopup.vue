@@ -158,59 +158,59 @@ function close() {
       </div>
 
       <div v-if="call.voiceState === 'RINGING'" class="answer-keys">
-        <button
+        <el-button
           v-if="canCall && writable"
-          type="button"
-          class="key key-answer"
+          type="success"
+          :icon="PhoneFilled"
           @click="emit('answer', call.callId)"
         >
-          <el-icon><PhoneFilled /></el-icon>立即接听
-        </button>
-        <button
+          立即接听
+        </el-button>
+        <el-button
           v-if="canCall && writable"
-          type="button"
-          class="key key-reject"
+          type="danger"
           @click="emit('hangup', call.callId)"
         >
           拒接 / 挂断
-        </button>
+        </el-button>
       </div>
       <div v-else class="call-keys">
-        <button
+        <el-button
           v-if="writable"
-          type="button"
-          class="key key-ghost"
-          :class="{ on: muted }"
+          size="small"
+          :type="muted ? 'primary' : 'default'"
+          :plain="muted"
           @click="muted = !muted"
         >
           {{ muted ? '取消静音' : '静音' }}
-        </button>
-        <button
+        </el-button>
+        <el-button
           v-if="writable"
-          type="button"
-          class="key key-ghost"
-          :class="{ on: held }"
+          size="small"
+          :type="held ? 'primary' : 'default'"
+          :plain="held"
           @click="held = !held"
         >
           {{ held ? '恢复' : '保持' }}
-        </button>
-        <button
+        </el-button>
+        <el-button
           v-if="writable"
-          type="button"
-          class="key key-ghost"
-          :disabled="transcribing || !canCall"
+          size="small"
+          :icon="Microphone"
+          :loading="transcribing"
+          :disabled="!canCall"
           @click="emit('transcribe', call.callId)"
         >
-          <el-icon><Microphone /></el-icon>{{ transcribing ? '转写中…' : 'AI 语音转写归纳' }}
-        </button>
-        <button
+          {{ transcribing ? '转写中…' : 'AI 语音转写归纳' }}
+        </el-button>
+        <el-button
           v-if="call.voiceState === 'ACTIVE' && canCall && writable"
-          type="button"
-          class="key key-hangup"
+          size="small"
+          type="danger"
           @click="emit('hangup', call.callId)"
         >
           挂断
-        </button>
+        </el-button>
       </div>
 
       <div v-if="canRegisterNow" class="quick-register">
@@ -401,12 +401,16 @@ function close() {
   gap: 10px;
 }
 
-.answer-keys .key {
+.answer-keys :deep(.el-button) {
   flex: 1;
-  justify-content: center;
-  padding: 12px 0;
+  height: 38px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.answer-keys :deep(.el-button + .el-button),
+.call-keys :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .call-keys {
@@ -415,57 +419,8 @@ function close() {
   gap: 6px;
 }
 
-.call-keys .key {
+.call-keys :deep(.el-button) {
   flex: 1;
-  justify-content: center;
-  padding: 8px 6px;
-  font-size: 12px;
-}
-
-.key {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: #f8fafc;
-  color: var(--ink-2);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.key:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.key.on {
-  border-color: #f59e0b;
-  background: #fffbeb;
-  color: #b45309;
-}
-
-.key-answer {
-  border: 0;
-  background: #10b981;
-  color: #fff;
-  box-shadow: 0 6px 14px rgb(16 185 129 / 30%);
-}
-
-.key-answer:hover {
-  background: #0ea371;
-}
-
-.key-reject,
-.key-hangup {
-  border: 0;
-  background: #f87171;
-  color: #fff;
-}
-
-.key-reject:hover,
-.key-hangup:hover {
-  background: #ef6464;
 }
 
 .quick-register {

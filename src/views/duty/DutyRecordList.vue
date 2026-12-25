@@ -1363,36 +1363,38 @@ function formatFileSize(size: number) {
                 </div>
               </div>
               <div class="ev-ops" @click.stop>
-                <button type="button" class="link" @click="openDetail(record.recordId)">查看</button>
-                <button
+                <el-button link type="primary" size="small" @click="openDetail(record.recordId)">查看</el-button>
+                <el-button
                   v-if="canGoExternalHandle(record)"
-                  type="button"
-                  class="link warn"
+                  link
+                  type="warning"
+                  size="small"
                   @click="openSource(record)"
                 >
                   前往办理
-                </button>
-                <button
+                </el-button>
+                <el-button
                   v-if="record.eventId"
-                  type="button"
-                  class="link"
+                  link
+                  type="primary"
+                  size="small"
                   @click="goPlanGenerate(record.eventId)"
                 >
                   预案推送
-                </button>
-                <button v-if="canEdit(record)" type="button" class="link" @click="openEdit(record)">编辑</button>
-                <button v-if="canProcess(record)" type="button" class="link warn" @click="openProcess(record)">
+                </el-button>
+                <el-button v-if="canEdit(record)" link type="primary" size="small" @click="openEdit(record)">编辑</el-button>
+                <el-button v-if="canProcess(record)" link type="warning" size="small" @click="openProcess(record)">
                   处理
-                </button>
-                <button v-if="canAssign(record)" type="button" class="link warn" @click="openAssign(record)">
+                </el-button>
+                <el-button v-if="canAssign(record)" link type="warning" size="small" @click="openAssign(record)">
                   转派
-                </button>
-                <button v-if="canReview(record)" type="button" class="link warn" @click="openReview(record)">
+                </el-button>
+                <el-button v-if="canReview(record)" link type="warning" size="small" @click="openReview(record)">
                   复核
-                </button>
-                <button v-if="canDelete(record)" type="button" class="link danger" @click="handleDelete(record)">
+                </el-button>
+                <el-button v-if="canDelete(record)" link type="danger" size="small" @click="handleDelete(record)">
                   删除
-                </button>
+                </el-button>
               </div>
             </article>
           </div>
@@ -2753,21 +2755,8 @@ function formatFileSize(size: number) {
   gap: 10px;
 }
 
-.ev-ops .link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--brand);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ev-ops .link.warn {
-  color: #b97a12;
-}
-
-.ev-ops .link.danger {
-  color: #b23a3a;
+.ev-ops :deep(.el-button + .el-button) {
+  margin-left: 10px;
 }
 
 

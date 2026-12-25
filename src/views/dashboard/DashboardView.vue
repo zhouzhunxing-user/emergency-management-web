@@ -455,29 +455,28 @@ async function readAllNotices() {
     </div>
 
     <section class="quick-row">
-      <button v-if="canViewRecords" type="button" class="quick" @click="go('/duty/records')">
-        <el-icon><Document /></el-icon><span>信息记录</span>
-      </button>
-      <button v-if="canViewComm" type="button" class="quick" @click="go('/duty/communications')">
-        <el-icon><Phone /></el-icon><span>通信受理</span>
-      </button>
-      <button v-if="canViewPatrol" type="button" class="quick" @click="go('/duty/patrols')">
-        <el-icon><View /></el-icon><span>日常巡查</span>
-      </button>
-      <button
-        type="button"
+      <el-button v-if="canViewRecords" class="quick" :icon="Document" @click="go('/duty/records')">
+        信息记录
+      </el-button>
+      <el-button v-if="canViewComm" class="quick" :icon="Phone" @click="go('/duty/communications')">
+        通信受理
+      </el-button>
+      <el-button v-if="canViewPatrol" class="quick" :icon="View" @click="go('/duty/patrols')">
+        日常巡查
+      </el-button>
+      <el-button
         class="quick"
+        :icon="Calendar"
         @click="go(canViewScheduleList ? '/duty/schedule' : '/duty/schedule?tab=my')"
       >
-        <el-icon><Calendar /></el-icon
-        ><span>{{ canViewScheduleList ? '值班安排' : '我的值班' }}</span>
-      </button>
-      <button v-if="canViewAttendance" type="button" class="quick" @click="go('/duty/attendance')">
-        <el-icon><Clock /></el-icon><span>考勤管理</span>
-      </button>
-      <button v-if="canViewHandover" type="button" class="quick" @click="go('/duty/handovers')">
-        <el-icon><Connection /></el-icon><span>交接班</span>
-      </button>
+        {{ canViewScheduleList ? '值班安排' : '我的值班' }}
+      </el-button>
+      <el-button v-if="canViewAttendance" class="quick" :icon="Clock" @click="go('/duty/attendance')">
+        考勤管理
+      </el-button>
+      <el-button v-if="canViewHandover" class="quick" :icon="Connection" @click="go('/duty/handovers')">
+        交接班
+      </el-button>
       <span class="quick-tip">
         <el-icon><Warning /></el-icon>
         办理结果自动同步至信息记录，无需重复登记
@@ -1118,23 +1117,12 @@ async function readAllNotices() {
 }
 
 .quick {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--panel);
+  margin-left: 0;
   color: var(--ink-3);
-  font-size: 12px;
-  cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    color 0.15s ease;
+  font-size: 12.5px;
 }
 
-.quick .el-icon {
+.quick :deep(.el-icon) {
   color: var(--primary);
   font-size: 14px;
 }

@@ -312,9 +312,14 @@ function onDispatchConfirm(payload: {
                 <span v-if="item.sub">{{ item.sub }}</span>
               </button>
             </div>
-            <button type="button" class="dial-primary" @click="dialNow">
-              <el-icon><PhoneFilled /></el-icon>立即呼叫
-            </button>
+            <el-button
+              type="primary"
+              :icon="PhoneFilled"
+              class="dial-primary"
+              @click="dialNow"
+            >
+              立即呼叫
+            </el-button>
             <el-button class="redial" size="small" @click="redialLast">
               重拨上次{{ lastDial ? ` · ${lastDial.phone}` : '' }}
             </el-button>
@@ -605,24 +610,11 @@ function onDispatchConfirm(payload: {
 }
 
 .dial-primary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+  width: 100%;
+  height: 36px;
   margin-top: 2px;
-  padding: 10px 0;
-  border: 0;
-  border-radius: 10px;
-  background: #10b981;
-  color: #fff;
-  font-size: 14px;
+  margin-left: 0;
   font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 6px 14px rgb(16 185 129 / 35%);
-}
-
-.dial-primary:hover {
-  background: #0ea371;
 }
 
 .redial {

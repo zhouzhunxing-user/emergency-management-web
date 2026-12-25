@@ -320,14 +320,14 @@ defineExpose({ transcribe, togglePlay, progress })
         <section class="block">
           <h4>录音回放</h4>
           <div v-if="recording.kind === 'SIMULATED'" class="wave-player">
-            <button
-              type="button"
+            <el-button
+              type="primary"
+              circle
               class="play-btn"
+              :icon="playing ? VideoPause : VideoPlay"
               :aria-label="playing ? '暂停演练音轨' : '播放演练音轨'"
               @click="togglePlay"
-            >
-              <el-icon><VideoPause v-if="playing" /><VideoPlay v-else /></el-icon>
-            </button>
+            />
             <div class="wave-body">
               <div class="wave-bars">
                 <span
@@ -493,19 +493,10 @@ defineExpose({ transcribe, togglePlay, progress })
 }
 
 .play-btn {
-  display: inline-flex;
-  width: 44px;
-  height: 44px;
-  align-items: center;
-  justify-content: center;
+  width: 40px;
+  height: 40px;
   flex: 0 0 auto;
-  border: 0;
-  border-radius: 50%;
-  background: var(--brand);
-  color: #fff;
   font-size: 18px;
-  cursor: pointer;
-  box-shadow: 0 6px 14px rgb(37 99 235 / 28%);
 }
 
 .wave-body {

@@ -419,9 +419,9 @@ function stopPlay() {
   }
 }
 
-function onScrub(event: globalThis.Event) {
+function onSliderChange(value: number | number[]) {
   stopPlay()
-  cursorIndex.value = Number((event.target as globalThis.HTMLInputElement).value)
+  cursorIndex.value = Array.isArray(value) ? value[0] : value
 }
 
 function toggleLayer(key: keyof typeof layers) {
@@ -670,32 +670,30 @@ function escapeHtml(value: string) {
             </div>
 
             <div v-if="months.length > 1" class="atlas-timeline">
-              <button
-                type="button"
+              <el-button
+                type="primary"
+                circle
+                size="small"
                 class="timeline-play"
+                :icon="playing ? VideoPause : VideoPlay"
                 :title="playing ? '暂停回放' : '按发生时间回放'"
                 :aria-label="playing ? '暂停回放' : '按发生时间回放'"
                 @click="togglePlay"
-              >
-                <el-icon>
-                  <VideoPause v-if="playing" />
-                  <VideoPlay v-else />
-                </el-icon>
-              </button>
+              />
               <div class="timeline-main">
                 <div class="timeline-head">
                   <span>事件回放</span>
                   <b>{{ cursorMonth }}</b>
                 </div>
-                <input
+                <el-slider
+                  :model-value="cursorIndex"
+                  :min="0"
+                  :max="Math.max(0, months.length - 1)"
+                  :step="1"
+                  :show-tooltip="false"
                   class="timeline-range"
-                  type="range"
-                  min="0"
-                  :max="months.length - 1"
-                  step="1"
-                  :value="cursorIndex"
                   aria-label="事件回放时间"
-                  @input="onScrub"
+                  @update:model-value="onSliderChange"
                 />
               </div>
             </div>
@@ -1326,22 +1324,7 @@ function escapeHtml(value: string) {
 }
 
 .timeline-play {
-  display: grid;
-  width: 30px;
-  height: 30px;
   flex: none;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: var(--primary);
-  color: #fff;
-  font-size: 15px;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.timeline-play:hover {
-  background: var(--primary-hover);
 }
 
 .timeline-main {
@@ -1369,10 +1352,8 @@ function escapeHtml(value: string) {
 
 .timeline-range {
   width: 100%;
-  height: 4px;
-  margin: 2px 0;
-  accent-color: var(--primary);
-  cursor: pointer;
+  --el-slider-height: 4px;
+  --el-slider-button-size: 12px;
 }
 
 .atlas-empty {

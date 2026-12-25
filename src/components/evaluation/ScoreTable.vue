@@ -364,7 +364,7 @@ function openEvidence(indicator: EvalIndicatorNode) {
                         <span v-if="row.score?.autoValueText" class="auto-hint">
                           {{ row.score.autoValueText }}
                         </span>
-                        <button type="button" class="text-btn" @click="toManual(row)">改人工</button>
+                        <el-button link type="primary" size="small" @click="toManual(row)">改人工</el-button>
                       </template>
                       <template v-else>
                         <el-input-number
@@ -377,7 +377,7 @@ function openEvidence(indicator: EvalIndicatorNode) {
                           class="score-input"
                           @update:model-value="(value: number | undefined) => setScore(row, value)"
                         />
-                        <button type="button" class="text-btn" @click="toAuto(row)">恢复自动</button>
+                        <el-button link type="primary" size="small" @click="toAuto(row)">恢复自动</el-button>
                       </template>
                     </template>
                     <template v-else>
@@ -765,19 +765,6 @@ function openEvidence(indicator: EvalIndicatorNode) {
   background: var(--warning-bg);
   color: var(--warning);
   font-size: 11.5px;
-}
-
-.text-btn {
-  padding: 0 2px;
-  border: none;
-  background: transparent;
-  color: var(--primary);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.text-btn:hover {
-  text-decoration: underline;
 }
 
 .score-badge {

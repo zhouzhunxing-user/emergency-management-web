@@ -209,75 +209,75 @@ function roomElapsed() {
 
         <div class="card-keys">
           <template v-if="call.voiceState === 'RINGING'">
-            <button v-if="canOperate" type="button" class="key key-listen" @click="emit('answer', call.callId)">
-              <el-icon><PhoneFilled /></el-icon>接听
-            </button>
-            <button v-if="canOperate" type="button" class="key key-reject" @click="emit('hangup', call.callId)">
+            <el-button
+              v-if="canOperate"
+              size="small"
+              type="success"
+              :icon="PhoneFilled"
+              @click="emit('answer', call.callId)"
+            >
+              接听
+            </el-button>
+            <el-button
+              v-if="canOperate"
+              size="small"
+              type="danger"
+              @click="emit('hangup', call.callId)"
+            >
               拒接
-            </button>
-            <button type="button" class="key key-ghost" @click="emit('popup', call)">
-              <el-icon><View /></el-icon>弹屏
-            </button>
+            </el-button>
+            <el-button size="small" :icon="View" @click="emit('popup', call)">弹屏</el-button>
           </template>
           <template v-else-if="call.voiceState === 'ACTIVE'">
-            <button
+            <el-button
               v-if="canOperate"
-              type="button"
-              class="key key-ghost"
-              :class="{ on: isMuted(call.callId) }"
+              size="small"
+              :type="isMuted(call.callId) ? 'primary' : 'default'"
+              :plain="isMuted(call.callId)"
               @click="toggleLocal('muted', call.callId)"
             >
               {{ isMuted(call.callId) ? '取消静音' : '静音' }}
-            </button>
-            <button
+            </el-button>
+            <el-button
               v-if="canOperate"
-              type="button"
-              class="key key-ghost"
-              :class="{ on: isHeld(call.callId) }"
+              size="small"
+              :type="isHeld(call.callId) ? 'primary' : 'default'"
+              :plain="isHeld(call.callId)"
               @click="toggleLocal('held', call.callId)"
             >
               {{ isHeld(call.callId) ? '恢复' : '保持' }}
-            </button>
-            <button
-              v-if="isGroup(call)"
-              type="button"
-              class="key key-ghost"
-              @click="openControlRoom(call)"
-            >
+            </el-button>
+            <el-button v-if="isGroup(call)" size="small" @click="openControlRoom(call)">
               控制室
-            </button>
-            <button v-else type="button" class="key key-ghost" @click="emit('popup', call)">
-              <el-icon><View /></el-icon>弹屏
-            </button>
-            <button
+            </el-button>
+            <el-button v-else size="small" :icon="View" @click="emit('popup', call)">弹屏</el-button>
+            <el-button
               v-if="canOperate"
-              type="button"
-              class="key key-hangup"
+              size="small"
+              type="danger"
               @click="emit('hangup', call.callId)"
             >
               挂断
-            </button>
+            </el-button>
           </template>
 
           <span v-if="showMonitor(call)" class="monitor-divider" aria-hidden="true" />
           <template v-if="showMonitor(call)">
-            <button
-              type="button"
-              class="key key-ghost"
+            <el-button
+              size="small"
               @click="emit('control', { callId: call.callId, action: 'MONITOR' })"
             >
               监听
-            </button>
-            <button
-              type="button"
-              class="key key-ghost"
+            </el-button>
+            <el-button
+              size="small"
               @click="emit('control', { callId: call.callId, action: 'BARGE_IN' })"
             >
               强插
-            </button>
-            <button type="button" class="key key-danger-ghost" @click="openForce(call)">
-              <el-icon><VideoPause /></el-icon>强拆
-            </button>
+            </el-button>
+            <el-button size="small" type="danger" plain :icon="VideoPause" @click="openForce(call)">
+              强拆
+            </el-button>
           </template>
         </div>
       </article>
@@ -512,60 +512,8 @@ function roomElapsed() {
   flex: 0 0 auto;
 }
 
-.key {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 7px;
-  background: #fff;
-  color: var(--ink-2);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.key:hover {
-  border-color: #b9c6d6;
-  background: #f6f9fc;
-}
-
-.key.on {
-  border-color: #f59e0b;
-  background: #fffbeb;
-  color: #b45309;
-}
-
-.key-listen {
-  border: 0;
-  background: #10b981;
-  color: #fff;
-}
-
-.key-listen:hover {
-  background: #0ea371;
-}
-
-.key-reject,
-.key-hangup {
-  border: 0;
-  background: #f87171;
-  color: #fff;
-}
-
-.key-reject:hover,
-.key-hangup:hover {
-  background: #ef6464;
-}
-
-.key-danger-ghost {
-  border-color: #fca5a5;
-  color: #dc2626;
-}
-
-.key-ghost {
-  background: #f8fafc;
+.card-keys :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .monitor-divider {
