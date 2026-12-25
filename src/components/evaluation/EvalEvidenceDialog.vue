@@ -119,7 +119,7 @@ function sizeText(size: number) {
       </el-table-column>
       <el-table-column prop="uploadUserName" label="上传人" width="90" />
       <el-table-column prop="createTime" label="上传时间" width="160" />
-      <el-table-column label="操作" width="130">
+      <el-table-column label="操作" width="130" align="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
           <el-button v-if="editable" link type="danger" @click="remove(row)">删除</el-button>

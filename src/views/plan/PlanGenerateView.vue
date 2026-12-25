@@ -1211,7 +1211,7 @@ function goTrace() {
               size="small"
               @keyup.enter="loadEvents"
             />
-            <el-button size="small" :icon="Search" @click="loadEvents">查询</el-button>
+            <el-button type="primary" size="small" :icon="Search" @click="loadEvents">查询</el-button>
             <el-button size="small" :icon="Refresh" @click="resetFilters">重置</el-button>
           </div>
         </div>
@@ -1758,7 +1758,7 @@ function goTrace() {
                       min-width="220"
                       show-overflow-tooltip
                     />
-                    <el-table-column label="操作" width="100" align="center">
+                    <el-table-column label="操作" width="100" align="right">
                       <template #default="{ row }">
                         <el-button
                           v-if="row.payloadJson"
@@ -2231,7 +2231,7 @@ function goTrace() {
                 ><el-input v-model="row.standard" size="small"
               /></template>
             </el-table-column>
-            <el-table-column label="操作" width="70" align="center">
+            <el-table-column label="操作" width="70" align="right">
               <template #default="{ $index }">
                 <el-button link type="danger" @click="adjustDraft.nodes.splice($index, 1)"
                   >删除</el-button
@@ -2292,7 +2292,7 @@ function goTrace() {
                 ><el-input v-model="row.standard" size="small"
               /></template>
             </el-table-column>
-            <el-table-column label="操作" width="70" align="center">
+            <el-table-column label="操作" width="70" align="right">
               <template #default="{ $index }">
                 <el-button link type="danger" @click="adjustDraft.tasks.splice($index, 1)"
                   >删除</el-button
@@ -2352,7 +2352,7 @@ function goTrace() {
             <el-table-column label="说明" min-width="150">
               <template #default="{ row }"><el-input v-model="row.note" size="small" /></template>
             </el-table-column>
-            <el-table-column label="操作" width="70" align="center">
+            <el-table-column label="操作" width="70" align="right">
               <template #default="{ $index }">
                 <el-button link type="danger" @click="adjustDraft.resources.splice($index, 1)"
                   >删除</el-button
@@ -2415,7 +2415,7 @@ function goTrace() {
                 ><el-input v-model="row.phone" size="small" placeholder="留空按台账带入"
               /></template>
             </el-table-column>
-            <el-table-column label="操作" width="70" align="center">
+            <el-table-column label="操作" width="70" align="right">
               <template #default="{ $index }">
                 <el-button link type="danger" @click="adjustDraft.staff.splice($index, 1)"
                   >删除</el-button

@@ -524,7 +524,7 @@ h2 {
 }
 
 .tree-panel :deep(.el-tree-node.is-current > .el-tree-node__content .tree-count-badge) {
-  background: #dbeafe;
+  background: var(--primary-soft);
   color: var(--primary);
   font-weight: 600;
 }

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Download, Plus, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   addEvalTask,
   calculateEvalTask,
@@ -622,7 +622,7 @@ function switchTab(name: string | number | boolean | undefined) {
             @keyup.enter="searchTasks"
           />
           <template #actions>
-            <el-button type="primary" @click="searchTasks">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="searchTasks">查询</el-button>
             <el-button
               @click="
                 filter.period = '';
@@ -854,7 +854,7 @@ function switchTab(name: string | number | boolean | undefined) {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  padding: 10px 16px 14px;
+  padding: 0;
 }
 
 .task-detail {
@@ -868,19 +868,16 @@ function switchTab(name: string | number | boolean | undefined) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid #e2e8f0;
-  border-left: 4px solid #2563eb;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #f5f9ff 0%, #fff 65%);
+  gap: 12px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-3);
 }
 
 .summary-title {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 16px;
   font-weight: 600;
 }
@@ -889,52 +886,80 @@ function switchTab(name: string | number | boolean | undefined) {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin-top: 6px;
-  color: var(--text-muted);
+  margin-top: 4px;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .summary-score {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
 }
 
 .summary-score div {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  min-width: 66px;
-  padding: 5px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
-  gap: 1px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 14px;
+}
+
+.summary-score div:last-child {
+  padding-right: 0;
+}
+
+.summary-score div + div {
+  border-left: 1px solid var(--line-2);
 }
 
 .summary-score span {
-  color: #64748b;
-  font-size: 11px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .summary-score strong {
-  color: #0f172a;
-  font-size: 16px;
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 
 .task-item {
+  position: relative;
+  margin-bottom: 4px;
   padding: 10px 12px;
-  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  border-radius: 8px;
   cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .task-item:hover {
-  background: var(--bg-hover);
+  border-color: var(--line-2);
+  background: #fff;
 }
 
 .task-item.is-active {
-  background: var(--primary-soft);
+  border-color: var(--primary-line);
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 5%);
+}
+
+.task-item.is-active::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+  content: '';
 }
 
 .task-item__title {
@@ -942,9 +967,9 @@ function switchTab(name: string | number | boolean | undefined) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .task-item__meta {
@@ -952,7 +977,7 @@ function switchTab(name: string | number | boolean | undefined) {
   justify-content: space-between;
   gap: 8px;
   margin-top: 4px;
-  color: var(--text-muted);
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -962,8 +987,8 @@ function switchTab(name: string | number | boolean | undefined) {
 
 .conclusion {
   padding: 12px 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
   background: #fff;
 }
 

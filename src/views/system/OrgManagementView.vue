@@ -327,7 +327,7 @@ async function handleDelete(org: Org) {
                 orgLevelLabel(currentOrg.orgLevel + 1)
               }}</el-table-column>
               <el-table-column prop="sortOrder" label="排序" width="100" />
-              <el-table-column label="状态" width="100">
+              <el-table-column label="状态" width="100" align="center">
                 <template #default="{ row }"
                   ><el-tag :type="statusTagType(row.status)" effect="light">{{
                     statusLabel(row.status)
@@ -339,7 +339,7 @@ async function handleDelete(org: Org) {
                   formatSystemDateTime(row.createTime)
                 }}</template></el-table-column
               >
-              <el-table-column label="操作" width="190" fixed="right">
+              <el-table-column label="操作" width="190" fixed="right" align="right">
                 <template #default="{ row }">
                   <el-button
                     v-if="!systemReadOnly"
@@ -390,7 +390,6 @@ async function handleDelete(org: Org) {
         ref="formRef"
         :model="formData"
         :rules="rules"
-        label-width="100px"
         label-position="top"
         class="drawer-form"
       >

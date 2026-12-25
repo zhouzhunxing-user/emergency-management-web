@@ -312,13 +312,11 @@ async function update(decision: 'APPROVED' | 'REJECTED' | 'WITHDRAWN') {
       <el-table-column label="提交时间" width="156"
         ><template #default="{ row }">{{ time(row.createTime) }}</template></el-table-column
       >
-      <el-table-column label="状态" width="94"
-        ><template #default="{ row }">{{
+      <el-table-column label="状态" width="94" align="center"><template #default="{ row }">{{
           statusLabels[row.status as AttendanceApplicationStatus]
         }}</template></el-table-column
       >
-      <el-table-column label="操作" width="78"
-        ><template #default="{ row }"
+      <el-table-column label="操作" width="78" align="right"><template #default="{ row }"
           ><el-button link type="primary" @click="openDetail(row)">{{
             mayReview(row) ? '审批' : '查看'
           }}</el-button></template

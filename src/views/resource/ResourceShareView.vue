@@ -599,8 +599,7 @@ async function submitTarget() {
               v-if="recordDirection === 'INBOUND'"
               label="操作"
               width="170"
-              fixed="right"
-            >
+              fixed="right" align="right">
               <template #default="{ row }">
                 <el-button
                   v-if="canAckRecord(row)"
@@ -651,7 +650,7 @@ async function submitTarget() {
               </template>
             </el-table-column>
             <el-table-column prop="note" label="说明" min-width="200" show-overflow-tooltip />
-            <el-table-column v-if="canManageTarget" label="操作" width="180" fixed="right">
+            <el-table-column v-if="canManageTarget" label="操作" width="180" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openRuleDialog(row)">编辑</el-button>
                 <el-button link :type="row.enabled ? 'warning' : 'success'" @click="toggleRule(row)">{{

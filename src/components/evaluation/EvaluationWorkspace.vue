@@ -9,7 +9,7 @@ withDefaults(
   {
     asideTitle: '评估对象',
     loading: false,
-    width: '300px',
+    width: '252px',
     flat: false,
   },
 )
@@ -59,8 +59,8 @@ withDefaults(
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  border-right: 1px solid var(--border-divider);
-  background: var(--bg-card);
+  border-right: 1px solid var(--line-2);
+  background: #f8fafd;
 }
 
 .eval-workspace__aside-head {
@@ -68,13 +68,13 @@ withDefaults(
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border-divider);
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line-3);
 }
 
 .eval-workspace__aside-title {
-  color: var(--text-primary);
-  font-size: 14px;
+  color: var(--ink);
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -91,9 +91,10 @@ withDefaults(
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   overflow: auto;
-  padding: 12px 16px;
+  padding: 14px 18px 18px;
+  background: #fff;
 }
 
 .eval-workspace__footer {

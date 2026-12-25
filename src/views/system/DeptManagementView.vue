@@ -496,8 +496,7 @@ async function handleDelete(dept: Dept) {
                 row.roleNames?.join('、') || '-'
               }}</template></el-table-column
             >
-            <el-table-column label="状态" width="95"
-              ><template #default="{ row }"
+            <el-table-column label="状态" width="95" align="center"><template #default="{ row }"
                 ><el-tag :type="statusTagType(row.status)" effect="light">{{
                   statusLabel(row.status)
                 }}</el-tag></template
@@ -521,7 +520,6 @@ async function handleDelete(dept: Dept) {
         ref="formRef"
         :model="formData"
         :rules="rules"
-        label-width="100px"
         label-position="top"
         class="drawer-form"
       >

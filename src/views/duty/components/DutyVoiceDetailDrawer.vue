@@ -411,7 +411,7 @@ defineExpose({ transcribe, togglePlay, progress })
 
         <section v-if="participants.length" class="block">
           <h4>{{ isGroup ? '参会人 / 群呼清单' : '参会人' }}</h4>
-          <el-table :data="participants" size="small" stripe>
+          <el-table :data="participants" size="small">
             <el-table-column prop="name" label="姓名" min-width="110" />
             <el-table-column prop="phone" label="号码" min-width="140" />
             <el-table-column label="单位 / 角色" min-width="130">
@@ -654,7 +654,7 @@ defineExpose({ transcribe, togglePlay, progress })
 }
 
 .dialogue-row.speaker-b .dialogue-text {
-  background: #f1f5f9;
+  background: var(--neutral-bg);
 }
 
 .transcript {

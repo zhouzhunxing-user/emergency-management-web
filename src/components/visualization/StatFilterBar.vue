@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import { getVisualStatOptions } from '@/api/visualization'
 import { RANGE_OPTIONS } from '@/utils/visualization'
@@ -91,7 +92,7 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
     </el-select>
     <slot name="extra" />
     <template #actions>
-      <el-button type="primary" :loading="loading" @click="emit('search')">查询</el-button>
+      <el-button type="primary" :icon="Search" :loading="loading" @click="emit('search')">查询</el-button>
       <el-button @click="emit('reset')">重置</el-button>
     </template>
   </AppFilterBar>

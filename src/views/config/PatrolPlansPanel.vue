@@ -153,15 +153,13 @@ async function save() {
           <el-tag v-if="!row.ownerAvailable" type="warning" size="small">已失效</el-tag></template
         >
       </el-table-column>
-      <el-table-column label="状态" width="92"
-        ><template #default="{ row }"
+      <el-table-column label="状态" width="92" align="center"><template #default="{ row }"
           ><el-tag :type="row.plan.enabled ? 'success' : 'info'" size="small">{{
             row.plan.enabled ? '启用' : '停用'
           }}</el-tag></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="86"
-        ><template #default="{ row }"
+      <el-table-column v-if="canEdit" label="操作" width="86" align="right"><template #default="{ row }"
           ><el-button link type="primary" @click="edit(row)">编辑</el-button></template
         ></el-table-column
       >

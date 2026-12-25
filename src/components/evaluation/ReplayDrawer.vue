@@ -720,7 +720,7 @@ function sizeText(size: number) {
         </el-table-column>
         <el-table-column prop="uploadUserName" label="上传人" width="90" />
         <el-table-column prop="createTime" label="上传时间" width="160" />
-        <el-table-column label="操作" width="170">
+        <el-table-column label="操作" width="170" align="right">
           <template #default="{ row }">
             <el-button
               v-if="canPreviewMedia()"

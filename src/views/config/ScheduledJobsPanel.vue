@@ -424,7 +424,7 @@ defineExpose({ load })
           label="操作"
           width="252"
           fixed="right"
-          align="center"
+          align="right"
           class-name="operation-cell"
         >
           <template #default="{ row }">

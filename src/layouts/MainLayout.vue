@@ -492,10 +492,10 @@ watch(
   display: flex;
   height: var(--top-h);
   align-items: stretch;
-  background: linear-gradient(90deg, #0e6fe6 0%, #1487fe 48%, #1b90ff 100%);
+  background: linear-gradient(90deg, #1357c6 0%, #1668e3 52%, #1f76f2 100%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 12%),
-    0 2px 12px rgb(9 61 128 / 22%);
+    0 2px 10px rgb(10 44 108 / 16%);
   color: #fff;
 }
 
@@ -507,6 +507,7 @@ watch(
   gap: 9px;
   padding: 0 14px;
   overflow: hidden;
+  background: linear-gradient(90deg, #1252bd 0%, #1357c6 100%);
   border-right: 1px solid rgb(255 255 255 / 16%);
   transition: width 0.2s ease;
 }
@@ -519,14 +520,14 @@ watch(
 
 .brand-mark {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex: none;
   place-items: center;
   border-radius: 8px;
-  background: linear-gradient(150deg, #fff 0%, #e8f2ff 100%);
-  box-shadow: 0 4px 12px rgb(3 44 95 / 22%);
-  color: var(--brand-deep);
+  background: #ffffff;
+  box-shadow: 0 3px 10px rgb(10 44 108 / 22%);
+  color: #1668e3;
 }
 
 .brand-text {
@@ -660,6 +661,15 @@ watch(
 
 .notice-badge {
   display: inline-flex;
+}
+
+.notice-badge :deep(.el-badge__content) {
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
+  border: 1.5px solid #196de8;
+  font-size: 10.5px;
+  line-height: 13px;
 }
 
 .notice-button {
@@ -805,8 +815,8 @@ watch(
   width: var(--sidebar-width);
   flex-direction: column;
   overflow: hidden;
-  background: linear-gradient(180deg, #1178ee 0%, #0d66d6 52%, #0b58bd 100%);
-  box-shadow: inset -1px 0 0 rgb(255 255 255 / 8%);
+  background: linear-gradient(180deg, #1a6ce8 0%, #1459c9 100%);
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 10%);
   color: #fff;
   transition:
     width 0.2s ease,
@@ -840,70 +850,77 @@ watch(
 .side-menu :deep(.el-menu-item),
 .side-menu :deep(.el-sub-menu__title) {
   position: relative;
-  height: 38px;
-  margin: 1px 0;
-  border-radius: 8px;
-  color: rgb(255 255 255 / 86%);
+  height: 36px;
+  margin: 2px 0;
+  border-radius: 7px;
+  color: rgb(255 255 255 / 90%);
   font-size: 13px;
   transition:
     background-color 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .side-menu :deep(.el-menu-item:hover),
 .side-menu :deep(.el-sub-menu__title:hover) {
-  background: rgb(255 255 255 / 10%);
+  background: rgb(255 255 255 / 14%);
   color: #fff;
 }
 
-.side-menu :deep(.el-menu-item.is-active),
 .side-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
-  background: rgb(255 255 255 / 18%);
+  background: rgb(255 255 255 / 12%);
   color: #fff;
   font-weight: 600;
 }
 
+.side-menu :deep(.el-menu-item.is-active),
+.side-menu :deep(.el-sub-menu .el-menu-item.is-active) {
+  background: #ffffff;
+  color: #1668e3;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgb(10 44 108 / 18%);
+}
+
 .side-menu :deep(.el-menu-item.is-active)::before {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
+  top: 8px;
+  bottom: 8px;
   left: 0;
   width: 3px;
-  border-radius: 2px;
-  background: #fff;
+  border-radius: 0 3px 3px 0;
+  background: #93c5fd;
   content: '';
 }
 
 .side-menu :deep(.el-sub-menu .el-menu) {
   margin: 2px 0 6px;
-  padding: 3px 0 4px;
+  padding: 4px 6px;
   border-radius: 8px;
-  background: rgb(0 0 0 / 12%);
+  background: rgb(10 44 108 / 14%);
 }
 
 .side-menu :deep(.el-sub-menu .el-menu-item) {
-  height: 34px;
+  height: 33px;
   margin: 1px 0;
-  padding-left: 38px !important;
-  border-radius: 6px;
-  color: rgb(255 255 255 / 80%);
+  padding-left: 34px !important;
+  border-radius: 7px;
+  color: rgb(255 255 255 / 88%);
   font-size: 12.5px;
 }
 
 .side-menu :deep(.el-sub-menu .el-menu-item:hover) {
-  background: rgb(255 255 255 / 9%);
+  background: rgb(255 255 255 / 14%);
   color: #fff;
-}
-
-.side-menu :deep(.el-sub-menu .el-menu-item.is-active) {
-  background: rgb(255 255 255 / 16%);
-  color: #fff;
-  font-weight: 500;
 }
 
 .side-menu :deep(.el-menu-item .el-icon),
 .side-menu :deep(.el-sub-menu__title .el-icon) {
-  color: rgb(255 255 255 / 86%);
+  color: rgb(255 255 255 / 90%);
+}
+
+.side-menu :deep(.el-menu-item.is-active .el-icon),
+.side-menu :deep(.el-sub-menu .el-menu-item.is-active .el-icon) {
+  color: #1668e3;
 }
 
 .side-menu :deep(.el-menu-item.is-disabled) {
@@ -913,7 +930,7 @@ watch(
 }
 
 .side-menu :deep(.el-sub-menu__icon-arrow) {
-  color: rgb(255 255 255 / 60%);
+  color: rgb(255 255 255 / 72%);
 }
 
 .sidebar-footer {
@@ -921,9 +938,9 @@ watch(
   flex-direction: column;
   gap: 3px;
   padding: 11px 14px 12px;
-  border-top: 1px solid rgb(255 255 255 / 14%);
-  background: rgb(0 0 0 / 8%);
-  color: rgb(255 255 255 / 62%);
+  border-top: 1px solid rgb(255 255 255 / 16%);
+  background: rgb(10 44 108 / 14%);
+  color: rgb(255 255 255 / 82%);
   font-size: 11px;
   white-space: nowrap;
 }

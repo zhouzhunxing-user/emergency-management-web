@@ -3,7 +3,7 @@ import type * as echarts from 'echarts/core'
 export const CHART_THEME_NAME = 'emergency'
 
 export const CHART_COLORS = [
-  '#1677ff',
+  '#1668e3',
   '#13a8a8',
   '#f59e0b',
   '#7c5cfc',

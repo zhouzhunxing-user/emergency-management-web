@@ -373,8 +373,7 @@ function viewUsers(role: Role) {
         >
         <el-table-column prop="userCount" label="用户数" width="90" />
         <el-table-column prop="menuCount" label="权限数" width="90" />
-        <el-table-column label="状态" width="95"
-          ><template #default="{ row }"
+        <el-table-column label="状态" width="95" align="center"><template #default="{ row }"
             ><AppStatusTag :status="row.status === 1 ? '启用' : '停用'" /></template
           ></el-table-column
         >
@@ -383,7 +382,7 @@ function viewUsers(role: Role) {
             formatSystemDateTime(row.createTime)
           }}</template></el-table-column
         >
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right" align="right">
           <template #default="{ row }">
             <template v-if="!systemReadOnly">
               <el-button
@@ -457,7 +456,6 @@ function viewUsers(role: Role) {
         ref="formRef"
         :model="formData"
         :rules="rules"
-        label-width="100px"
         label-position="top"
         class="drawer-form"
       >

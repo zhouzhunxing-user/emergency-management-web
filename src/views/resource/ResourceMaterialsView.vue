@@ -1534,7 +1534,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               <el-option label="已过期" value="EXPIRED" />
             </el-select>
             <el-checkbox v-model="materialWarnOnly">只看预警</el-checkbox>
-            <el-button type="primary" plain :icon="Search" @click="loadMaterials">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadMaterials">查询</el-button>
             <el-button @click="resetMaterials">重置</el-button>
           </div>
           <div class="pane-table">
@@ -1607,7 +1607,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="ownerName" label="负责人" width="100" />
-            <el-table-column label="操作" width="260" fixed="right">
+            <el-table-column label="操作" width="260" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button v-if="canMaterialEdit" link type="primary" @click="openMaterial(row)"
                   >编辑</el-button
@@ -1679,7 +1679,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               style="width: 180px"
               @keyup.enter="loadMoves"
             />
-            <el-button :icon="Search" @click="loadMoves">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadMoves">查询</el-button>
             <div class="toolbar-right">
               <el-button v-if="canStockIn" type="success" plain @click="openMove('IN')"
                 >物资入库</el-button
@@ -1732,7 +1732,7 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="200" fixed="right">
+            <el-table-column label="操作" width="200" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -1797,7 +1797,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               style="width: 200px"
               @keyup.enter="loadTransfers"
             />
-            <el-button :icon="Search" @click="loadTransfers">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadTransfers">查询</el-button>
           </div>
           <div class="pane-table">
             <el-table
@@ -1849,7 +1849,7 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="300" fixed="right">
+            <el-table-column label="操作" width="300" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openProgress(row)">进度</el-button>
                 <template v-if="canTransferApprove && row.status === 'PENDING' && isFromOrg(row)">
@@ -1912,7 +1912,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               <el-option label="已调整" value="ADJUSTED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button :icon="Search" @click="loadChecks">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadChecks">查询</el-button>
           </div>
           <div class="pane-table">
             <el-table
@@ -1946,7 +1946,7 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="260" fixed="right">
+            <el-table-column label="操作" width="260" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openCheckDetail(row)">详情与差异</el-button>
                 <el-button
@@ -2014,7 +2014,7 @@ function canCancelTransfer(row: ResourceTransfer) {
               </template>
             </el-table-column>
             <el-table-column prop="manager" label="负责人" width="100" />
-            <el-table-column v-if="canWarehouseManage" label="操作" width="130" fixed="right">
+            <el-table-column v-if="canWarehouseManage" label="操作" width="130" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openWarehouse(row)">编辑</el-button>
                 <el-button link type="danger" @click="removeWarehouse(row)">删除</el-button>
@@ -2054,7 +2054,7 @@ function canCancelTransfer(row: ResourceTransfer) {
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="canCategoryManage" label="操作" width="170" fixed="right">
+            <el-table-column v-if="canCategoryManage" label="操作" width="170" fixed="right" align="right">
               <template #default="{ row }">
                 <template v-if="row.orgId !== 0">
                   <el-button link type="primary" @click="openCategory(row)">编辑</el-button>

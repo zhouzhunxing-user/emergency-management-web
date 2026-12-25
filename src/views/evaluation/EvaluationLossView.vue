@@ -1269,7 +1269,7 @@ function handleLossMore(command: string) {
               <el-button :icon="Download" @click="exportCostCsv">导出成本</el-button>
               <el-button @click="showLossLogs('COST')">核定日志</el-button>
             </div>
-            <el-table :data="costRows" size="small" border>
+            <el-table :data="costRows" size="small">
               <el-table-column label="类别" width="110">
                 <template #default="{ row }">
                   <el-select v-if="costEditable" v-model="row.category" size="small">
@@ -1325,7 +1325,7 @@ function handleLossMore(command: string) {
                   <el-input v-model="row.note" size="small" :disabled="!costEditable" />
                 </template>
               </el-table-column>
-              <el-table-column v-if="costEditable" label="操作" width="70" fixed="right">
+              <el-table-column v-if="costEditable" label="操作" width="70" fixed="right" align="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" :icon="Delete" @click="removeCostRow($index)" />
                 </template>
@@ -1370,7 +1370,7 @@ function handleLossMore(command: string) {
               <el-button :icon="Download" @click="exportLossCsv">导出损失</el-button>
               <el-button @click="showLossLogs('LOSS')">核定日志</el-button>
             </div>
-            <el-table :data="lossRows" size="small" border>
+            <el-table :data="lossRows" size="small">
               <el-table-column label="类别" width="130">
                 <template #default="{ row }">
                   <el-select v-if="lossEditable" v-model="row.category" size="small">
@@ -1427,7 +1427,7 @@ function handleLossMore(command: string) {
                   <el-input v-model="row.note" size="small" :disabled="!lossEditable" />
                 </template>
               </el-table-column>
-              <el-table-column v-if="lossEditable" label="操作" width="70" fixed="right">
+              <el-table-column v-if="lossEditable" label="操作" width="70" fixed="right" align="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" :icon="Delete" @click="removeLossRow($index)" />
                 </template>
@@ -1818,7 +1818,7 @@ function handleLossMore(command: string) {
           <template #default="{ row }">{{ LOSS_LOG_ACTION_LABELS[row.action] || row.action }}</template>
         </el-table-column>
         <el-table-column prop="operator" label="操作人" width="100" />
-        <el-table-column label="状态变化" width="170">
+        <el-table-column label="状态变化" width="170" align="center">
           <template #default="{ row }">
             {{ VERIFY_STATUS_LABELS[row.statusFrom] || row.statusFrom || '—' }} →
             {{ VERIFY_STATUS_LABELS[row.statusTo] || row.statusTo || '—' }}
@@ -1839,7 +1839,7 @@ function handleLossMore(command: string) {
         <el-table-column label="动作" width="100">
           <template #default="{ row }">{{ REWARD_LOG_ACTION_LABELS[row.action] || row.action }}</template>
         </el-table-column>
-        <el-table-column label="状态变化" width="170">
+        <el-table-column label="状态变化" width="170" align="center">
           <template #default="{ row }">
             {{ REWARD_STATUS_LABELS[row.statusFrom] || row.statusFrom || '—' }} →
             {{ REWARD_STATUS_LABELS[row.statusTo] || row.statusTo || '—' }}
@@ -1930,19 +1930,26 @@ function handleLossMore(command: string) {
 }
 
 .kpi-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
+  display: flex;
+  min-height: 38px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: #fff;
 }
 
 .kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-subtle);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 14px;
+}
+
+.kpi + .kpi {
+  border-left: 1px solid var(--line-2);
 }
 
 .kpi span {

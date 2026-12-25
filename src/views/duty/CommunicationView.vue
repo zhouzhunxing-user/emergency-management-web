@@ -1150,7 +1150,7 @@ function directionTagType(row: DutyCall) {
               @clear="search"
               @keyup.enter="search"
             />
-            <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="search">查询</el-button>
             <el-button @click="resetFilters">重置</el-button>
             <el-tag v-if="shiftOnly" closable @close="toggleThisShift">本班次</el-tag>
             <el-tag v-if="numberDrilldown" closable @close="search">
@@ -1191,7 +1191,7 @@ function directionTagType(row: DutyCall) {
         />
         <template v-else-if="isCallTab"
           ><div class="table-body">
-            <el-table v-loading="loading" :data="calls" row-key="callId" height="100%" stripe>
+            <el-table v-loading="loading" :data="calls" row-key="callId" height="100%">
               <el-table-column v-if="authStore.includeChildren" label="所属机构" min-width="130">
                 <template #default="{ row }">{{
                   authStore.userInfo?.orgOptions.find((org) => org.orgId === row.orgId)?.orgName ??
@@ -1265,7 +1265,7 @@ function directionTagType(row: DutyCall) {
                   row.durationSeconds ? formatDuration(row.durationSeconds) : '—'
                 }}</template>
               </el-table-column>
-              <el-table-column label="状态" width="122">
+              <el-table-column label="状态" width="122" align="center">
                 <template #default="{ row }">
                   <el-tag
                     :type="
@@ -1289,7 +1289,7 @@ function directionTagType(row: DutyCall) {
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="240" fixed="right" align="center">
+              <el-table-column label="操作" width="240" fixed="right" align="right">
                 <template #default="{ row }">
                   <template v-if="row.callStatus === 'WAITING' && canRegister">
                     <el-button

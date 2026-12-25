@@ -109,7 +109,7 @@ function changeSize(value: number) {
             <span v-else class="muted">系统</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="80" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click.stop="detail = row">查看</el-button>
           </template>

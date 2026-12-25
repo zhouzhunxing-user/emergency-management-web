@@ -155,6 +155,21 @@ const canStartNewPeriod = computed(
   () => Boolean(selectedPlanId.value) && !planTasks.value.some((item) => item.status === 'DRAFT'),
 )
 
+function scoreToneColor(val?: number | null) {
+  if (val === null || val === undefined) return '#94a3b8'
+  const num = Number(val)
+  if (num >= 90) return '#16a34a'
+  if (num >= 75) return 'var(--primary)'
+  if (num >= 50) return '#d97706'
+  if (num > 0) return '#dc2626'
+  return '#94a3b8'
+}
+
+function progressWidth(val?: number | null) {
+  if (val === null || val === undefined) return '0%'
+  return `${Math.max(0, Math.min(100, Number(val)))}%`
+}
+
 const PLAN_EVAL_STATUS_LABELS: Record<string, string> = {
   DRAFT: '评估草稿',
   CONFIRMED: '已评估',
@@ -608,8 +623,21 @@ async function recalculate() {
             <template v-if="detail">
               <div class="dimension-cards">
                 <div v-for="dimension in dimensions" :key="dimension.indicatorId" class="dimension-card">
-                  <span>{{ dimension.indicatorName }}</span>
-                  <strong>{{ scoreText(dimensionScore(dimension)) }}</strong>
+                  <div class="dimension-card__top">
+                    <span>{{ dimension.indicatorName }}</span>
+                    <strong :style="{ color: scoreToneColor(dimensionScore(dimension)) }">
+                      {{ scoreText(dimensionScore(dimension)) }}
+                    </strong>
+                  </div>
+                  <div class="dimension-card__track">
+                    <div
+                      class="dimension-card__fill"
+                      :style="{
+                        width: progressWidth(dimensionScore(dimension)),
+                        background: scoreToneColor(dimensionScore(dimension)),
+                      }"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -692,7 +720,7 @@ async function recalculate() {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  padding: 10px 16px 14px;
+  padding: 0;
 }
 
 .plan-detail {
@@ -706,16 +734,13 @@ async function recalculate() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid #e2e8f0;
-  border-left: 4px solid #2563eb;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #f5f9ff 0%, #fff 65%);
+  gap: 12px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-3);
 }
 
 .summary-title {
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 16px;
   font-weight: 600;
 }
@@ -724,8 +749,8 @@ async function recalculate() {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin-top: 6px;
-  color: var(--text-muted);
+  margin-top: 4px;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
@@ -737,51 +762,79 @@ async function recalculate() {
 }
 
 .summary-period__label {
-  color: var(--text-muted);
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .summary-score {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
 }
 
 .summary-score div {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  min-width: 66px;
-  padding: 5px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
-  gap: 1px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 14px;
+}
+
+.summary-score div:last-child {
+  padding-right: 0;
+}
+
+.summary-score div + div {
+  border-left: 1px solid var(--line-2);
 }
 
 .summary-score span {
-  color: #64748b;
-  font-size: 11px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .summary-score strong {
-  color: #0f172a;
-  font-size: 16px;
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 
 .plan-item {
+  position: relative;
+  margin-bottom: 4px;
   padding: 10px 12px;
-  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  border-radius: 8px;
   cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .plan-item:hover {
-  background: var(--bg-hover);
+  border-color: var(--line-2);
+  background: #fff;
 }
 
 .plan-item.is-active {
-  background: var(--primary-soft);
+  border-color: var(--primary-line);
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 5%);
+}
+
+.plan-item.is-active::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+  content: '';
 }
 
 .plan-item__title {
@@ -789,9 +842,9 @@ async function recalculate() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .plan-item__meta {
@@ -799,40 +852,65 @@ async function recalculate() {
   justify-content: space-between;
   gap: 8px;
   margin-top: 4px;
-  color: var(--text-muted);
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .dimension-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
 }
 
 .dimension-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
+  padding: 11px 13px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fcfdfe;
 }
 
-.dimension-card span {
-  color: var(--text-secondary);
-  font-size: 12px;
+.dimension-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.dimension-card strong {
-  color: var(--primary);
-  font-size: 22px;
+.dimension-card__top span {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dimension-card__top strong {
+  font-family: var(--num-font);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
+}
+
+.dimension-card__track {
+  width: 100%;
+  height: 5px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf1f6;
+}
+
+.dimension-card__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
 }
 
 .conclusion {
   padding: 12px 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
   background: #fff;
 }
 

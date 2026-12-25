@@ -938,7 +938,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.standard" placeholder="执行标准" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="150" align="center">
+                <el-table-column label="操作" width="150" align="right">
                   <template #default="{ $index }">
                     <el-button link type="primary" @click="moveNode($index, -1)">上移</el-button>
                     <el-button link type="primary" @click="moveNode($index, 1)">下移</el-button>
@@ -1000,7 +1000,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.standard" placeholder="执行标准" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="center">
+                <el-table-column label="操作" width="80" align="right">
                   <template #default="{ $index }">
                     <el-button link type="danger" @click="removeRow(form.tasks, $index)">删除</el-button>
                   </template>
@@ -1054,7 +1054,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.note" placeholder="用途或补充说明" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="center">
+                <el-table-column label="操作" width="80" align="right">
                   <template #default="{ $index }">
                     <el-button link type="danger" @click="removeRow(form.resources, $index)"
                       >删除</el-button
@@ -1134,7 +1134,7 @@ const summaryRows = computed(() => [
                     <el-input v-model="row.note" placeholder="队伍或职责说明" />
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="center">
+                <el-table-column label="操作" width="80" align="right">
                   <template #default="{ $index }">
                     <el-button link type="danger" @click="removeRow(form.staff, $index)">删除</el-button>
                   </template>

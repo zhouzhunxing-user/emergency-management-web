@@ -2,7 +2,7 @@
 /* global File, FormData */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Refresh } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
@@ -885,7 +885,7 @@ function changePageSize(value: number) {
                   <el-option v-for="item in DIMENSION_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
                 </el-select>
                 <template #actions>
-                  <el-button type="primary" :loading="statLoading" @click="loadPreview">查询</el-button>
+                  <el-button type="primary" :icon="Search" :loading="statLoading" @click="loadPreview">查询</el-button>
                 </template>
               </AppFilterBar>
 
@@ -953,7 +953,7 @@ function changePageSize(value: number) {
                 <el-option label="已归档" value="ARCHIVED" />
               </el-select>
               <template #actions>
-                <el-button type="primary" :loading="reportLoading" @click="searchReports">查询</el-button>
+                <el-button type="primary" :icon="Search" :loading="reportLoading" @click="searchReports">查询</el-button>
                 <el-button @click="resetReportFilter">重置</el-button>
               </template>
             </AppFilterBar>
@@ -988,7 +988,7 @@ function changePageSize(value: number) {
               <el-table-column label="更新时间" width="164">
                 <template #default="{ row }">{{ formatDateTime(row.updateTime || row.createTime) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="100" fixed="right">
+              <el-table-column label="操作" width="100" fixed="right" align="right">
                 <template #default="{ row }">
                   <el-button link type="primary" @click.stop="openReportDetail(row)">查看详情</el-button>
                 </template>

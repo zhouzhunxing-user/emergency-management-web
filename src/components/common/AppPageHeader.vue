@@ -30,16 +30,16 @@ const resolvedTitle = computed(() =>
 </script>
 
 <template>
-  <header class="app-page-header">
+  <header class="app-page-header" :class="{ 'has-tabs': Boolean($slots.tabs) }">
     <div class="app-page-header__left">
       <div v-if="eyebrow" class="app-page-header__eyebrow">{{ eyebrow }}</div>
       <h1 class="app-page-header__title">{{ resolvedTitle }}</h1>
       <p v-if="description" class="app-page-header__desc">{{ description }}</p>
-      <div v-if="$slots.meta" class="app-page-header__meta">
-        <slot name="meta" />
-      </div>
       <div v-if="$slots.tabs" class="app-page-header__tabs">
         <slot name="tabs" />
+      </div>
+      <div v-if="$slots.meta" class="app-page-header__meta">
+        <slot name="meta" />
       </div>
     </div>
     <div v-if="$slots.actions" class="app-page-header__actions">
@@ -49,7 +49,7 @@ const resolvedTitle = computed(() =>
 </template>
 
 <style scoped>
-/* 单行紧凑页头：标题 16px/600 + 同行 meta / tabs，右侧操作同行右对齐 */
+/* 全站唯一标准页头：单行紧凑标题 + 同行精致分段胶囊（固定紧贴标题右侧） + meta + 右侧操作 */
 .app-page-header {
   display: flex;
   flex: 0 0 auto;
@@ -63,7 +63,7 @@ const resolvedTitle = computed(() =>
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .app-page-header__eyebrow {
@@ -105,51 +105,12 @@ const resolvedTitle = computed(() =>
   white-space: nowrap;
 }
 
+/* 一级页签统一紧跟标题右侧；具体胶囊视觉由 theme.css 全局唯一标准驱动 */
 .app-page-header__tabs {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-}
-
-/* 页签以轻量分段胶囊紧贴标题右侧，不另起整行 */
-.app-page-header__tabs :deep(.el-radio-group) {
-  display: inline-flex;
-  height: 28px;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 14px;
-  background: var(--bg-subtle);
-}
-
-.app-page-header__tabs :deep(.el-radio-button__inner) {
-  height: 24px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 12px !important;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  line-height: 24px;
-}
-
-.app-page-header__tabs :deep(.el-radio-button__inner:hover) {
-  color: var(--primary);
-}
-
-.app-page-header__tabs :deep(.el-radio-button.is-active .el-radio-button__inner) {
-  background: var(--panel);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
-  color: var(--primary);
-  font-weight: 600;
-}
-
-.app-page-header__tabs :deep(.el-tabs__header) {
-  margin: 0;
-}
-
-.app-page-header__tabs :deep(.el-tabs__nav-wrap::after) {
-  display: none;
+  margin-left: 2px;
 }
 
 .app-page-header__actions {

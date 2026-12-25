@@ -588,8 +588,7 @@ function exportCurrent() {
             >{{ clock(row.checkInTime) }} / {{ clock(row.checkOutTime) }}</template
           ></el-table-column
         >
-        <el-table-column label="状态" width="95"
-          ><template #default="{ row }"
+        <el-table-column label="状态" width="95" align="center"><template #default="{ row }"
             ><el-tag :type="statusType(row)" size="small">{{
               businessStatusLabel(row)
             }}</el-tag></template
@@ -715,14 +714,12 @@ function exportCurrent() {
         <el-table-column label="签退" min-width="145"
           ><template #default="{ row }">{{ dateTime(row.checkOutTime) }}</template></el-table-column
         >
-        <el-table-column label="状态" width="90"
-          ><template #default="{ row }">{{ businessStatusLabel(row) }}</template></el-table-column
+        <el-table-column label="状态" width="90" align="center"><template #default="{ row }">{{ businessStatusLabel(row) }}</template></el-table-column
         >
         <el-table-column label="来源" width="92">
           <template #default="{ row }">{{ sourceLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="操作" min-width="100" fixed="right"
-          ><template #default="{ row }">
+        <el-table-column label="操作" min-width="100" fixed="right" align="right"><template #default="{ row }">
             <el-button
               v-if="canHandle && row.exceptionHandled !== 1 && isAttendanceException(row)"
               link

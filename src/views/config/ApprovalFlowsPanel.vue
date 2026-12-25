@@ -249,7 +249,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="flows" border stripe>
+    <el-table v-loading="loading" :data="flows">
       <el-table-column prop="moduleName" label="所属模块" width="116" />
       <el-table-column prop="flowName" label="审批流程" width="168" show-overflow-tooltip />
       <el-table-column label="模式" width="108">
@@ -284,7 +284,7 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" width="160" fixed="right" align="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Edit" :disabled="!canEdit" @click="openEdit(row)">
             配置流程

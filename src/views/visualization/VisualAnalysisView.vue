@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
@@ -310,32 +310,33 @@ function exportAnalysis() {
       </template>
     </AppPageHeader>
 
-    <div class="page-card">
-      <AppFilterBar>
-        <el-date-picker
-          v-model="period"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-          start-placeholder="当期开始"
-          end-placeholder="当期结束"
-          style="width: 260px"
-        />
-        <el-select v-model="baselineMode" style="width: 190px" @change="load">
-          <el-option label="上一个同长度期间" value="PREVIOUS" />
-          <el-option label="上一年度同期" value="YEAR_AGO" />
-        </el-select>
-        <el-select v-model="dimension" style="width: 140px" @change="load">
-          <el-option v-for="item in dimensionOptions" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
-        <template #actions>
-          <el-button type="primary" :loading="loading" @click="load">查询</el-button>
-          <el-button @click="reset">重置</el-button>
-        </template>
-      </AppFilterBar>
-    </div>
-
-    <AppKpiStrip v-if="result" :items="kpiItems" />
+    <section class="page-card overview-board">
+      <div class="overview-board__filter">
+        <AppFilterBar>
+          <el-date-picker
+            v-model="period"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+            start-placeholder="当期开始"
+            end-placeholder="当期结束"
+            style="width: 260px"
+          />
+          <el-select v-model="baselineMode" style="width: 190px" @change="load">
+            <el-option label="上一个同长度期间" value="PREVIOUS" />
+            <el-option label="上一年度同期" value="YEAR_AGO" />
+          </el-select>
+          <el-select v-model="dimension" style="width: 140px" @change="load">
+            <el-option v-for="item in dimensionOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+          <template #actions>
+            <el-button type="primary" :icon="Search" :loading="loading" @click="load">查询</el-button>
+            <el-button @click="reset">重置</el-button>
+          </template>
+        </AppFilterBar>
+      </div>
+      <AppKpiStrip v-if="result" compact :items="kpiItems" class="overview-kpi-strip" />
+    </section>
 
     <div class="page-card">
       <div class="section-head">
@@ -438,6 +439,22 @@ function exportAnalysis() {
   gap: 12px;
 }
 
+.overview-board {
+  padding: 0;
+  overflow: hidden;
+}
+
+.overview-board__filter {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-3);
+}
+
+.overview-kpi-strip {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .two-column {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -471,7 +488,7 @@ function exportAnalysis() {
 }
 
 .conclusion-card {
-  border-left: 3px solid var(--primary);
+  background: #fcfdfe;
 }
 
 .conclusion-list {

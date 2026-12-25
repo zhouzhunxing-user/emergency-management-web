@@ -125,7 +125,7 @@ function sizeText(size: number) {
       <el-table-column label="上传时间" width="160">
         <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="130" fixed="right">
+      <el-table-column label="操作" width="130" fixed="right" align="right">
         <template #default="{ row }">
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
           <el-button v-if="row.canDelete && !authStore.readOnly" link type="danger" @click="remove(row)">删除</el-button>

@@ -609,7 +609,7 @@ onMounted(async () => {
         <el-option v-for="(label, val) in statusLabels" :key="val" :label="label" :value="val" />
       </el-select>
       <el-checkbox v-model="query.ack" @change="load(true)">只看待我签收</el-checkbox>
-      <el-button type="primary" plain :icon="Search" @click="load(true)">查询</el-button>
+      <el-button type="primary" :icon="Search" @click="load(true)">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
       <el-button v-if="canExportDoc" :icon="Download" :disabled="!rows.length" @click="handleExport">导出</el-button>
     </div>
@@ -664,7 +664,7 @@ onMounted(async () => {
       <el-table-column label="登记时间" width="156">
         <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column label="操作" width="200" fixed="right" align="right">
         <template #default="{ row }">
           <el-button link type="primary" @click.stop="openDetail(row.documentId)">详情</el-button>
           <el-button v-if="canEditDoc(row)" link type="primary" @click.stop="openEdit(row)">编辑</el-button>
@@ -922,7 +922,7 @@ onMounted(async () => {
                 <el-table-column label="上传时间" width="156">
                   <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
                 </el-table-column>
-                <el-table-column label="操作" width="80" align="center">
+                <el-table-column label="操作" width="80" align="right">
                   <template #default="{ row }">
                     <el-button link type="primary" @click="handleDownload(row.attachmentId, row.fileName)">
                       下载

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppKpiStrip from '@/components/common/AppKpiStrip.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -236,59 +236,70 @@ function reset() {
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <div class="page-card">
-      <AppFilterBar>
-        <el-select v-model="filter.period" placeholder="评估期间" style="width: 160px">
-          <el-option label="全部期间" value="" />
-          <el-option
-            v-for="item in periodOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-        <el-checkbox v-model="onlyOverdue">仅看逾期任务</el-checkbox>
-        <el-select v-model="filter.evalType" placeholder="评估类型" clearable style="width: 180px">
-          <el-option
-            v-for="type in typeOrder"
-            :key="type"
-            :label="EVAL_TYPE_LABELS[type]"
-            :value="type"
-          />
-        </el-select>
-        <template #actions>
-          <el-button type="primary" :loading="loading" @click="onQuery">查询</el-button>
-          <el-button @click="reset">重置</el-button>
-        </template>
-      </AppFilterBar>
-    </div>
-
-    <AppKpiStrip :items="kpiItems" />
-
-    <div class="type-cards">
-      <div
-        v-for="type in filter.evalType ? [filter.evalType] : typeOrder"
-        :key="type"
-        class="type-card"
-        :class="{ 'is-disabled': !canOpenType(type) }"
-        @click="canOpenType(type) && router.push(taskPathForType(type))"
-      >
-        <div class="type-card__name">{{ EVAL_TYPE_LABELS[type] }}</div>
-        <div class="type-card__value">
-          <template v-if="type === 'LOSS'">
-            {{ lossSummary.confirmed }}<small> 条已核定</small>
+    <section class="page-card overview-board">
+      <div class="overview-board__filter">
+        <AppFilterBar>
+          <el-select v-model="filter.period" placeholder="评估期间" style="width: 160px">
+            <el-option label="全部期间" value="" />
+            <el-option
+              v-for="item in periodOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+          <el-checkbox v-model="onlyOverdue">仅看逾期任务</el-checkbox>
+          <el-select v-model="filter.evalType" placeholder="评估类型" clearable style="width: 180px">
+            <el-option
+              v-for="type in typeOrder"
+              :key="type"
+              :label="EVAL_TYPE_LABELS[type]"
+              :value="type"
+            />
+          </el-select>
+          <template #actions>
+            <el-button type="primary" :icon="Search" :loading="loading" @click="onQuery">查询</el-button>
+            <el-button @click="reset">重置</el-button>
           </template>
-          <template v-else>{{ scoreText(overview?.byTypeAvg?.[type]) }}</template>
-        </div>
-        <div class="type-card__meta">
-          <template v-if="type === 'LOSS'">
-            损失总额
-            {{ lossSummary.total == null ? '暂无核定' : `${lossSummary.total.toFixed(2)} 万元` }}
-          </template>
-          <template v-else>已评估 {{ overview?.byType?.[type] ?? 0 }} 条</template>
+        </AppFilterBar>
+      </div>
+
+      <AppKpiStrip compact :items="kpiItems" class="overview-kpi-strip" />
+
+      <div class="type-cards">
+        <div
+          v-for="type in filter.evalType ? [filter.evalType] : typeOrder"
+          :key="type"
+          class="type-card"
+          :class="{ 'is-disabled': !canOpenType(type) }"
+          @click="canOpenType(type) && router.push(taskPathForType(type))"
+        >
+          <div class="type-card__info">
+            <div class="type-card__name">{{ EVAL_TYPE_LABELS[type] }}</div>
+            <div class="type-card__meta">
+              <template v-if="type === 'LOSS'">
+                损失 {{ lossSummary.total == null ? '暂无核定' : `${lossSummary.total.toFixed(2)} 万` }}
+              </template>
+              <template v-else>已评估 {{ overview?.byType?.[type] ?? 0 }} 条</template>
+            </div>
+          </div>
+          <div
+            class="type-card__value"
+            :class="{
+              'is-muted':
+                type === 'LOSS'
+                  ? lossSummary.confirmed === 0
+                  : scoreText(overview?.byTypeAvg?.[type]) === '—',
+            }"
+          >
+            <template v-if="type === 'LOSS'">
+              {{ lossSummary.confirmed }}<small> 条</small>
+            </template>
+            <template v-else>{{ scoreText(overview?.byTypeAvg?.[type]) }}</template>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
 
     <div v-if="(overview?.orgRankings?.length || 0) > 1" class="page-card">
       <div class="section-head">
@@ -330,7 +341,7 @@ function reset() {
         <el-table-column label="类型" width="140">
           <template #default="{ row }">{{ EVAL_TYPE_LABELS[row.evalType] || row.evalType }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
             <AppStatusTag
               :status="EVAL_STATUS_LABELS[row.status] || row.status"
@@ -338,7 +349,7 @@ function reset() {
             />
           </template>
         </el-table-column>
-        <el-table-column label="待办原因" width="130">
+        <el-table-column label="待办原因" width="120" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="row.reason === '已逾期' ? 'danger' : 'warning'">
               {{ row.reason }}
@@ -346,7 +357,7 @@ function reset() {
           </template>
         </el-table-column>
         <el-table-column prop="deadline" label="截止时间" width="160" />
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="80" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openTask(row)">办理</el-button>
           </template>
@@ -368,7 +379,7 @@ function reset() {
         <el-table-column label="处置效果得分" width="130" align="right">
           <template #default="{ row }">{{ scoreText(row.totalScore) }}</template>
         </el-table-column>
-        <el-table-column label="处置效果状态" width="120">
+        <el-table-column label="处置效果状态" width="120" align="center">
           <template #default="{ row }">
             <AppStatusTag
               :status="EVAL_STATUS_LABELS[row.status] || row.status"
@@ -384,7 +395,7 @@ function reset() {
             />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="90" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openTask(row)">查看</el-button>
           </template>
@@ -414,7 +425,7 @@ function reset() {
         <el-table-column label="类型" width="170">
           <template #default="{ row }">{{ reportTypeLabel(row.reportType) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="120">
+        <el-table-column label="状态" width="120" align="center">
           <template #default="{ row }">
             <AppStatusTag :status="reportStatusLabel(row.status)" :type="statusTone(row.status)" />
           </template>
@@ -422,7 +433,7 @@ function reset() {
         <el-table-column label="更新时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="80" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openReport(row)">查看</el-button>
           </template>
@@ -440,10 +451,28 @@ function reset() {
   gap: 12px;
 }
 
+.overview-board {
+  padding: 0;
+  overflow: hidden;
+}
+
+.overview-board__filter {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-3);
+}
+
+.overview-kpi-strip {
+  border: 0;
+  border-bottom: 1px solid var(--line-3);
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .type-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 1px;
+  background: var(--line-3);
 }
 
 .type-card.is-disabled {
@@ -452,33 +481,49 @@ function reset() {
 }
 
 .type-card {
-  padding: 14px 16px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
+  display: flex;
+  min-height: 50px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #fff;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
 .type-card:hover {
-  border-color: var(--primary-line);
+  background: var(--hover);
+}
+
+.type-card__info {
+  min-width: 0;
 }
 
 .type-card__name {
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
 }
 
 .type-card__value {
-  margin-top: 6px;
-  color: var(--text-primary);
-  font-size: 24px;
+  flex: none;
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 18px;
   font-weight: 700;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 
+.type-card__value.is-muted {
+  color: var(--ink-4);
+  font-weight: 600;
+}
+
 .type-card__value small {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -488,9 +533,9 @@ function reset() {
 }
 
 .type-card__meta {
-  margin-top: 2px;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .section-head {

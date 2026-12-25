@@ -184,7 +184,7 @@ const STATUS_LABELS: Record<string, string> = {
         <el-table-column prop="suggestionText" label="改进建议" min-width="240" show-overflow-tooltip />
         <el-table-column prop="assuranceTaskNo" label="保障任务编号" width="150" />
         <el-table-column prop="assuranceOwnerName" label="责任人" width="100" />
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             {{ STATUS_LABELS[row.assuranceTaskStatus] || row.assuranceTaskStatus || '—' }}
           </template>

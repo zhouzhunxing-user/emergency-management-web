@@ -145,7 +145,7 @@ defineExpose({ load })
       <el-select v-model="type" placeholder="全部类型" clearable style="width: 180px" @change="load">
         <el-option v-for="item in typeOptions" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
-      <el-button type="primary" plain :icon="Search" @click="load">查询</el-button>
+      <el-button type="primary" :icon="Search" @click="load">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
       <div class="toolbar-right">
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="open()">新增模板</el-button>
@@ -168,7 +168,7 @@ defineExpose({ load })
       <el-table-column label="启用" width="70" align="center">
         <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="190" fixed="right">
+      <el-table-column label="操作" width="190" fixed="right" align="right">
         <template #default="{ row }">
           <template v-if="row.orgId === 0">
             <el-button link type="primary" @click="view(row)">查看</el-button>

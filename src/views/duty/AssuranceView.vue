@@ -741,7 +741,7 @@ function canUploadAttachment(task: DutyAssuranceTask) {
         </el-select>
         <el-checkbox v-model="query.mine" @change="onMineChange">只看我承办</el-checkbox>
         <el-checkbox v-model="query.todo" @change="onTodoChange">只看待我办理</el-checkbox>
-        <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+        <el-button type="primary" :icon="Search" @click="search">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
         </div>
       </template>
@@ -783,12 +783,12 @@ function canUploadAttachment(task: DutyAssuranceTask) {
             <el-progress :percentage="row.progress" :stroke-width="8" />
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="statusTypes[row.status as DutyAssuranceStatus]" effect="light">{{ statusLabels[row.status as DutyAssuranceStatus] }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="300" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
             <template v-if="row.status === 'ASSIGNED'">

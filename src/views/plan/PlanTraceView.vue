@@ -923,7 +923,7 @@ function templateName(id?: number) {
                 <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
               </el-select>
             </div>
-            <el-button size="small" :icon="Search" @click="loadEvents">查询</el-button>
+            <el-button type="primary" size="small" :icon="Search" @click="loadEvents">查询</el-button>
             <p class="muted">默认展示已推送、处置中与已闭环事件。</p>
           </div>
           <div v-loading="eventsLoading" class="event-items">
@@ -1620,7 +1620,7 @@ function templateName(id?: number) {
             >
               <el-option v-for="item in EVENT_TYPES" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="searchCases">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="searchCases">查询</el-button>
             <el-button @click="resetCases">重置</el-button>
             <div class="toolbar-right">
               <el-button v-if="canCaseExport" :icon="Download" @click="exportCases"
@@ -1658,7 +1658,7 @@ function templateName(id?: number) {
           <el-table-column label="处置时长" width="110" align="center">
             <template #default="{ row }">{{ text(row.duration) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="130" fixed="right">
+          <el-table-column label="操作" width="130" fixed="right" align="right">
             <template #default="{ row }">
               <el-button v-if="canCaseEdit" link type="primary" @click="openCase(row)"
                 >编辑</el-button
@@ -1785,7 +1785,7 @@ function templateName(id?: number) {
               <el-input v-model="row.action" size="small" maxlength="200" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="80" align="center">
+          <el-table-column label="操作" width="80" align="right">
             <template #default="{ $index }">
               <el-button link type="danger" @click="removeCaseStep($index)">删除</el-button>
             </template>
@@ -1958,12 +1958,12 @@ function templateName(id?: number) {
   background: #fff;
 }
 .compare-hero--plan {
-  border-left: 4px solid #2563eb;
-  background: linear-gradient(135deg, #f5f9ff 0%, #fff 60%);
+  border-color: var(--primary-line);
+  background: #f9fbfe;
 }
 .compare-hero--case {
-  border-left: 4px solid #0d9488;
-  background: linear-gradient(135deg, #f2fbf9 0%, #fff 60%);
+  border-color: #99f6e4;
+  background: #f7fdfc;
 }
 .compare-hero__top {
   display: flex;
@@ -1980,8 +1980,8 @@ function templateName(id?: number) {
   font-weight: 600;
 }
 .compare-badge--plan {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--primary-soft);
+  color: var(--primary-hover);
 }
 .compare-badge--case {
   background: #ccfbf1;
@@ -2064,12 +2064,12 @@ function templateName(id?: number) {
   line-height: 1.5;
 }
 .compare-chip--plan {
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
+  border: 1px solid var(--primary-line);
+  background: var(--primary-soft);
   color: #1e40af;
 }
 .compare-chip--staff {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--line-2);
   background: #f8fafc;
   color: #334155;
 }
@@ -2103,8 +2103,8 @@ function templateName(id?: number) {
   height: 20px;
   margin-top: 1px;
   border-radius: 50%;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--primary-soft);
+  color: var(--primary-hover);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2126,7 +2126,7 @@ function templateName(id?: number) {
   flex: none;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #e2e8f0;
+  background: var(--line-2);
   color: #475569;
   font-size: 11px;
   font-weight: 500;
@@ -2157,9 +2157,9 @@ function templateName(id?: number) {
 }
 .evaluation-callout {
   padding: 10px 12px;
-  border-left: 3px solid #0d9488;
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: #f8fafc;
+  background: var(--thead);
   color: var(--el-text-color-regular);
   font-size: 13px;
   line-height: 1.7;

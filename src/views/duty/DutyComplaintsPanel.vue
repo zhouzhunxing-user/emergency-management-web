@@ -634,7 +634,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
         @clear="search"
       />
       <el-checkbox v-model="mine" @change="search">仅看我承办</el-checkbox>
-      <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+      <el-button type="primary" :icon="Search" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
       <el-button
         class="filter-refresh"
@@ -718,7 +718,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
         <el-table-column label="承办人" width="104"
           ><template #default="{ row }">{{ row.assigneeName || '—' }}</template></el-table-column
         >
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="open(row)">查看</el-button>
             <el-button
@@ -1154,7 +1154,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
   z-index: 2200;
   width: min(340px, calc(100vw - 32px));
   padding: 14px 16px;
-  border: 1px solid #bfdbfe;
+  border: 1px solid var(--primary-line);
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 18px 42px rgb(15 33 59 / 18%);
@@ -1243,7 +1243,7 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
 .callback-box,
 .revisit-box {
   padding: 14px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-card);
   background: #f8fafc;
 }

@@ -892,7 +892,7 @@ async function readAllNotices() {
   align-items: center;
   margin: 0 -10px;
   padding: 11px 10px;
-  border-bottom: 1px dashed var(--line-3);
+  border-bottom: 1px solid var(--line-3);
   border-radius: 8px;
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -1006,7 +1006,7 @@ async function readAllNotices() {
   margin: 0 -8px;
   padding: 9px 8px;
   border: 0;
-  border-bottom: 1px dashed var(--line-3);
+  border-bottom: 1px solid var(--line-3);
   border-radius: 8px;
   background: transparent;
   text-align: left;

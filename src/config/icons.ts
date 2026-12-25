@@ -15,15 +15,24 @@ import {
   Files,
   Grid,
   HomeFilled,
+  List,
+  Location,
   Lock,
   MagicStick,
+  Money,
   OfficeBuilding,
   Phone,
   PieChart,
   Reading,
   Setting,
+  Share,
   Stamp,
+  Tickets,
+  Tools,
+  TrendCharts,
   User,
+  VideoPlay,
+  Warning,
 } from '@element-plus/icons-vue'
 
 const ICONS: Record<string, Component> = {
@@ -51,6 +60,15 @@ const ICONS: Record<string, Component> = {
   OfficeBuilding,
   Reading,
   Stamp,
+  Location,
+  Money,
+  Share,
+  Tickets,
+  Tools,
+  TrendCharts,
+  List,
+  VideoPlay,
+  Warning,
 }
 
 export function resolveIcon(name: string | null | undefined): Component {

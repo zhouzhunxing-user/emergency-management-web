@@ -252,7 +252,7 @@ async function confirmArchive() {
       </template>
 
       <div class="table-body">
-        <el-table v-loading="loading" :data="logs" row-key="logId" height="100%" stripe>
+        <el-table v-loading="loading" :data="logs" row-key="logId" height="100%">
           <el-table-column label="操作时间" width="152">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
@@ -285,7 +285,7 @@ async function confirmArchive() {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="74" fixed="right" align="center">
+          <el-table-column label="操作" width="74" fixed="right" align="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openDetail(row)">查看</el-button>
             </template>

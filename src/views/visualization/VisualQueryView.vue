@@ -275,22 +275,23 @@ async function handleExport() {
       </template>
     </AppPageHeader>
 
-    <div class="page-card">
-      <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset">
-        <template #extra>
-          <el-select v-model="dimensionIndex" style="width: 170px" placeholder="统计维度" @change="onDimensionChange">
-            <el-option
-              v-for="(item, index) in GROUP_BY_OPTIONS"
-              :key="`${item.value}-${item.granularity || ''}`"
-              :label="item.label"
-              :value="index"
-            />
-          </el-select>
-        </template>
-      </StatFilterBar>
-    </div>
-
-    <AppKpiStrip :items="kpiItems" />
+    <section class="page-card overview-board">
+      <div class="overview-board__filter">
+        <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset">
+          <template #extra>
+            <el-select v-model="dimensionIndex" style="width: 170px" placeholder="统计维度" @change="onDimensionChange">
+              <el-option
+                v-for="(item, index) in GROUP_BY_OPTIONS"
+                :key="`${item.value}-${item.granularity || ''}`"
+                :label="item.label"
+                :value="index"
+              />
+            </el-select>
+          </template>
+        </StatFilterBar>
+      </div>
+      <AppKpiStrip compact :items="kpiItems" class="overview-kpi-strip" />
+    </section>
 
     <div v-if="isEmpty" class="page-card">
       <el-empty description="当前统计维度下没有数据">
@@ -360,6 +361,22 @@ async function handleExport() {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.overview-board {
+  padding: 0;
+  overflow: hidden;
+}
+
+.overview-board__filter {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-3);
+}
+
+.overview-kpi-strip {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .section-head {

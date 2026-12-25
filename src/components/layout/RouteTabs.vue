@@ -163,8 +163,7 @@ function handleCommand(command: string, tab: RouteTab) {
   gap: 6px;
   padding: 0 8px 0 10px;
   border-bottom: 1px solid var(--line-2);
-  background: rgb(255 255 255 / 94%);
-  backdrop-filter: blur(8px);
+  background: #f8fafd;
   transition: left 0.2s ease;
 }
 
@@ -210,7 +209,7 @@ function handleCommand(command: string, tab: RouteTab) {
 }
 
 .route-tab:hover {
-  background: #f2f6fb;
+  background: #eef4fc;
   color: var(--ink);
 }
 
@@ -232,7 +231,7 @@ function handleCommand(command: string, tab: RouteTab) {
 
 .route-tab.is-active .route-tab__dot {
   background: var(--primary);
-  box-shadow: 0 0 0 2px rgb(22 119 255 / 15%);
+  box-shadow: 0 0 0 2px rgb(22 104 227 / 15%);
 }
 
 .route-tab__label {

@@ -625,7 +625,7 @@ function roleNames(ids: number[]) {
         <el-table-column prop="phone" label="手机号" width="130">
           <template #default="{ row }">{{ row.phone || '-' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
             <AppStatusTag :status="row.status === 1 ? '启用' : '停用'" />
           </template>
@@ -633,7 +633,7 @@ function roleNames(ids: number[]) {
         <el-table-column label="创建时间" width="175">
           <template #default="{ row }">{{ formatSystemDateTime(row.createTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-tooltip
@@ -735,7 +735,6 @@ function roleNames(ids: number[]) {
           ref="formRef"
           :model="formData"
           :rules="rules"
-          label-width="100px"
           label-position="top"
           :disabled="departmentLoading"
         >

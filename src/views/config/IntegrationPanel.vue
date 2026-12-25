@@ -245,7 +245,6 @@ defineExpose({ load })
         v-loading="loading"
         :data="rows"
         row-key="capability"
-        stripe
         size="small"
         height="100%"
         empty-text="暂无外部能力"
@@ -285,7 +284,7 @@ defineExpose({ load })
             <span v-else class="muted">{{ resultText(row.lastResult) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="250" align="center" class-name="operation-cell">
+        <el-table-column label="操作" width="250" align="right" class-name="operation-cell">
           <template #default="{ row }">
             <div class="cell-actions">
               <el-button
@@ -318,7 +317,6 @@ defineExpose({ load })
         v-loading="logLoading"
         :data="logs"
         row-key="logId"
-        stripe
         size="small"
         height="100%"
         empty-text="暂无同步记录"
@@ -358,7 +356,6 @@ defineExpose({ load })
         v-loading="outboundLoading"
         :data="outboundLogs"
         row-key="logId"
-        stripe
         size="small"
         height="100%"
         empty-text="暂无调用记录"
@@ -419,7 +416,7 @@ defineExpose({ load })
             <span>失败明细（{{ importFailures.length }} 行）</span>
             <el-button link type="primary" size="small" @click="copyFailures()">复制明细</el-button>
           </div>
-          <el-table :data="importFailures" size="small" stripe max-height="220">
+          <el-table :data="importFailures" size="small" max-height="220">
             <el-table-column label="行号" width="80" align="center">
               <template #default="{ row }">{{ failureRow(row) }}</template>
             </el-table-column>

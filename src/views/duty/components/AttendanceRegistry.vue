@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from '@element-plus/icons-vue'
 import AppPagination from '@/components/common/AppPagination.vue'
 /* global File, Event, HTMLInputElement */
 import { computed, ref, watch } from 'vue'
@@ -330,7 +331,7 @@ async function save() {
             :value="value"
         /></template>
       </el-select>
-      <el-button @click="search">查询</el-button>
+      <el-button type="primary" :icon="Search" @click="search">查询</el-button>
       <div class="registry-actions">
         <el-button v-if="!isPeople && canEdit" @click="openImport">批量导入</el-button>
         <el-button v-if="!isPeople && canExport" :loading="exporting" @click="exportCsv()"
@@ -367,15 +368,13 @@ async function save() {
           row.jobType ? jobTypes[row.jobType] : '未分类'
         }}</template></el-table-column
       >
-      <el-table-column label="状态" width="85"
-        ><template #default="{ row }"
+      <el-table-column label="状态" width="85" align="center"><template #default="{ row }"
           ><el-tag :type="row.enabled ? 'success' : 'info'">{{
             row.enabled ? '启用' : '停用'
           }}</el-tag></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="100"
-        ><template #default="{ row }"
+      <el-table-column v-if="canEdit" label="操作" width="100" align="right"><template #default="{ row }"
           ><el-button link type="primary" @click="editPerson(row)">{{
             row.personType === 'FORMAL' ? '设置岗位' : '编辑'
           }}</el-button></template
@@ -414,15 +413,13 @@ async function save() {
       <el-table-column label="责任人" width="100"
         ><template #default="{ row }">{{ row.ownerName || '—' }}</template></el-table-column
       >
-      <el-table-column label="状态" min-width="96"
-        ><template #default="{ row }"
+      <el-table-column label="状态" min-width="96" align="center"><template #default="{ row }"
           ><el-tag :type="row.enabled ? 'success' : 'info'">{{
             row.enabled ? '启用' : '停用'
           }}</el-tag></template
         ></el-table-column
       >
-      <el-table-column v-if="canEdit" label="操作" width="70"
-        ><template #default="{ row }"
+      <el-table-column v-if="canEdit" label="操作" width="70" align="right"><template #default="{ row }"
           ><el-button link type="primary" @click="editDevice(row)">编辑</el-button></template
         ></el-table-column
       >

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Download, Plus, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import type { EChartsOption } from 'echarts'
 import {
   addEvalTask,
@@ -155,29 +155,81 @@ function previousDimensionScore(dimension: EvalIndicatorNode) {
   )
 }
 
+function scoreToneColor(val?: number | null) {
+  if (val === null || val === undefined) return '#94a3b8'
+  const num = Number(val)
+  if (num >= 90) return '#16a34a'
+  if (num >= 75) return 'var(--primary)'
+  if (num >= 50) return '#d97706'
+  if (num > 0) return '#dc2626'
+  return '#94a3b8'
+}
+
+function gradeTagType(grade?: string | null): 'success' | 'primary' | 'warning' | 'danger' | 'info' {
+  if (!grade) return 'info'
+  if (['优秀', '良好'].includes(grade)) return 'success'
+  if (['合格', '达标'].includes(grade)) return 'primary'
+  if (['待提升', '基本合格'].includes(grade)) return 'warning'
+  return 'danger'
+}
+
+function progressWidth(val?: number | null) {
+  if (val === null || val === undefined) return '0%'
+  return `${Math.max(0, Math.min(100, Number(val)))}%`
+}
+
 const hasRadarData = computed(() =>
   dimensions.value.some((item) => scoreText(dimensionScore(item)) !== '—'),
 )
 
 const radarOption = computed<EChartsOption>(() => {
-  const series: Array<{ value: number[]; name: string; areaStyle?: object }> = [
+  const series: Array<{
+    value: number[]
+    name: string
+    symbolSize?: number
+    lineStyle?: object
+    itemStyle?: object
+    areaStyle?: object
+  }> = [
     {
-      value: dimensions.value.map((item) => Number(scoreText(dimensionScore(item)) === '—' ? 0 : dimensionScore(item))),
+      value: dimensions.value.map((item) =>
+        Number(scoreText(dimensionScore(item)) === '—' ? 0 : dimensionScore(item)),
+      ),
       name: '本期',
-      areaStyle: {},
+      symbolSize: 6,
+      lineStyle: { color: '#1668e3', width: 2 },
+      itemStyle: { color: '#1668e3' },
+      areaStyle: { color: 'rgba(22, 104, 227, 0.16)' },
     },
   ]
   if (previousTask.value) {
     series.push({
       value: dimensions.value.map((item) => Number(previousDimensionScore(item).toFixed(1))),
       name: '上期',
+      symbolSize: 4,
+      lineStyle: { color: '#94a3b8', width: 1.5, type: 'dashed' },
+      itemStyle: { color: '#94a3b8' },
+      areaStyle: { color: 'rgba(148, 163, 184, 0.08)' },
     })
   }
   return {
-    tooltip: {},
-    legend: { data: previousTask.value ? ['本期', '上期'] : ['本期'] },
+    tooltip: { confine: true },
+    legend: {
+      show: Boolean(previousTask.value),
+      top: 0,
+      right: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      data: previousTask.value ? ['本期', '上期'] : ['本期'],
+    },
     radar: {
-      radius: '65%',
+      center: ['50%', '54%'],
+      radius: '62%',
+      axisNameGap: 10,
+      axisName: { color: '#4b5563', fontSize: 12 },
+      splitLine: { lineStyle: { color: '#e5ebf3' } },
+      splitArea: { areaStyle: { color: ['transparent'] } },
+      axisLine: { lineStyle: { color: '#e5ebf3' } },
       indicator: dimensions.value.map((item) => ({ name: item.indicatorName, max: 100 })),
     },
     series: [{ type: 'radar', data: series }],
@@ -561,7 +613,7 @@ function handleMore(command: string) {
             @keyup.enter="searchTasks"
           />
           <template #actions>
-            <el-button type="primary" @click="searchTasks">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="searchTasks">查询</el-button>
             <el-button
               @click="
                 filter.period = '';
@@ -629,26 +681,80 @@ function handleMore(command: string) {
                 </div>
               </div>
               <div class="summary-score">
-                <div><span>总分</span><strong>{{ scoreText(detail.task.totalScore) }}</strong></div>
-                <div><span>等级</span><strong>{{ detail.task.grade || '—' }}</strong></div>
-                <div><span>上期</span><strong>{{ previousTask ? scoreText(previousTask.totalScore) : '—' }}</strong></div>
-                <div><span>变化</span><strong>{{ changeText }}</strong></div>
+                <div>
+                  <span>总分</span>
+                  <strong class="summary-total" :style="{ color: scoreToneColor(detail.task.totalScore) }">
+                    {{ scoreText(detail.task.totalScore) }}
+                  </strong>
+                </div>
+                <div>
+                  <span>等级</span>
+                  <AppStatusTag
+                    v-if="detail.task.grade"
+                    :status="detail.task.grade"
+                    :type="gradeTagType(detail.task.grade)"
+                  />
+                  <strong v-else class="is-muted">—</strong>
+                </div>
+                <div>
+                  <span>上期</span>
+                  <strong :class="{ 'is-muted': !previousTask || previousTask.totalScore == null }">
+                    {{ previousTask ? scoreText(previousTask.totalScore) : '—' }}
+                  </strong>
+                </div>
+                <div>
+                  <span>变化</span>
+                  <strong
+                    :class="{
+                      'is-muted': changeText === '—',
+                      'text-success': changeText.startsWith('+'),
+                      'text-danger': changeText.startsWith('-'),
+                    }"
+                  >
+                    {{ changeText }}
+                  </strong>
+                </div>
               </div>
             </div>
 
-            <div class="dimension-cards">
-              <div v-for="dimension in dimensions" :key="dimension.indicatorId" class="dimension-card">
-                <span>{{ dimension.indicatorName }}</span>
-                <strong>{{ scoreText(dimensionScore(dimension)) }}</strong>
-                <small>
-                  上期
-                  {{ previousTask ? previousDimensionScore(dimension).toFixed(1) : '—' }}
-                </small>
+            <div class="capability-overview">
+              <div class="dimension-cards">
+                <button
+                  v-for="dimension in dimensions"
+                  :key="dimension.indicatorId"
+                  type="button"
+                  class="dimension-card"
+                  :class="{ 'is-active': activeDimensionId === dimension.indicatorId }"
+                  @click="activeDimensionId = dimension.indicatorId"
+                >
+                  <div class="dimension-card__top">
+                    <span>{{ dimension.indicatorName }}</span>
+                    <strong :style="{ color: scoreToneColor(dimensionScore(dimension)) }">
+                      {{ scoreText(dimensionScore(dimension)) }}
+                    </strong>
+                  </div>
+                  <div class="dimension-card__track">
+                    <div
+                      class="dimension-card__fill"
+                      :style="{
+                        width: progressWidth(dimensionScore(dimension)),
+                        background: scoreToneColor(dimensionScore(dimension)),
+                      }"
+                    />
+                  </div>
+                  <div class="dimension-card__meta">
+                    <span>权重 {{ dimension.weight ?? 0 }}%</span>
+                    <small>
+                      上期 {{ previousTask ? previousDimensionScore(dimension).toFixed(1) : '—' }}
+                    </small>
+                  </div>
+                </button>
+              </div>
+              <div class="radar-panel">
+                <ChartPanel v-if="hasRadarData" :option="radarOption" height="196px" />
+                <div v-else class="app-inline-empty">暂未评分，完成任意维度评分后将自动生成能力画像雷达图</div>
               </div>
             </div>
-
-            <ChartPanel v-if="hasRadarData" :option="radarOption" height="300px" />
-            <div v-else class="app-inline-empty">暂未评分，完成任意维度评分后将自动生成能力画像雷达图</div>
 
             <el-tabs
               :model-value="String(activeDimensionId ?? '')"
@@ -752,7 +858,7 @@ function handleMore(command: string) {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  padding: 10px 16px 14px;
+  padding: 0;
 }
 
 .task-detail {
@@ -766,19 +872,16 @@ function handleMore(command: string) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid #e2e8f0;
-  border-left: 4px solid #2563eb;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #f5f9ff 0%, #fff 65%);
+  gap: 12px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-3);
 }
 
 .summary-title {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 16px;
   font-weight: 600;
 }
@@ -787,84 +890,203 @@ function handleMore(command: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin-top: 6px;
-  color: var(--text-muted);
+  margin-top: 4px;
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .summary-score {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
 }
 
 .summary-score div {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  min-width: 66px;
-  padding: 5px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
-  gap: 1px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 14px;
+}
+
+.summary-score div:last-child {
+  padding-right: 0;
+}
+
+.summary-score div + div {
+  border-left: 1px solid var(--line-2);
 }
 
 .summary-score span {
-  color: #64748b;
-  font-size: 11px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .summary-score strong {
-  color: #0f172a;
-  font-size: 16px;
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
+}
+
+.summary-score .summary-total {
+  font-size: 20px;
+}
+
+.summary-score strong.is-muted {
+  color: var(--ink-4);
+  font-weight: 600;
+}
+
+.text-success {
+  color: var(--success) !important;
+}
+
+.capability-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: #fcfdfe;
 }
 
 .dimension-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .dimension-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
+  gap: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--line-3);
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
-.dimension-card span {
-  color: var(--text-secondary);
-  font-size: 12px;
+.dimension-card:hover {
+  border-color: var(--primary-line);
 }
 
-.dimension-card strong {
-  color: var(--primary);
-  font-size: 22px;
+.dimension-card.is-active {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+}
+
+.dimension-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dimension-card__top span {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dimension-card__top strong {
+  font-family: var(--num-font);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
-.dimension-card small {
-  color: var(--text-muted);
-  font-size: 12px;
+.dimension-card__track {
+  width: 100%;
+  height: 5px;
+  margin: 7px 0 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf1f6;
+}
+
+.dimension-card__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.dimension-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+.dimension-card__meta small {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.radar-panel {
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 1px dashed var(--line-2);
+}
+
+@media (max-width: 1080px) {
+  .capability-overview {
+    grid-template-columns: 1fr;
+  }
+
+  .radar-panel {
+    padding-top: 12px;
+    padding-left: 0;
+    border-top: 1px dashed var(--line-2);
+    border-left: 0;
+  }
 }
 
 .task-item {
+  position: relative;
+  margin-bottom: 4px;
   padding: 10px 12px;
-  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  border-radius: 8px;
   cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .task-item:hover {
-  background: var(--bg-hover);
+  border-color: var(--line-2);
+  background: #fff;
 }
 
 .task-item.is-active {
-  background: var(--primary-soft);
+  border-color: var(--primary-line);
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 5%);
+}
+
+.task-item.is-active::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+  content: '';
 }
 
 .task-item__title {
@@ -872,9 +1094,9 @@ function handleMore(command: string) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .task-item__meta {
@@ -882,18 +1104,18 @@ function handleMore(command: string) {
   justify-content: space-between;
   gap: 8px;
   margin-top: 4px;
-  color: var(--text-muted);
+  color: var(--ink-3);
   font-size: 12px;
 }
 
 .text-danger {
-  color: var(--danger);
+  color: var(--danger) !important;
 }
 
 .conclusion {
   padding: 12px 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
   background: #fff;
 }
 

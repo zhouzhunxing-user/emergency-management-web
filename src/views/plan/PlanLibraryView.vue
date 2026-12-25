@@ -883,7 +883,7 @@ function text(value?: string | number | null) {
               <el-option label="已发布" value="PUBLISHED" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadDocs">查询</el-button>
             <el-button @click="resetDocs">重置</el-button>
           </div>
           <div class="pane-table">
@@ -931,7 +931,7 @@ function text(value?: string | number | null) {
                 <span class="muted">{{ formatDateTime(row.updateTime) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="240" fixed="right">
+            <el-table-column label="操作" width="240" fixed="right" align="right">
               <template #default="{ row }">
                 <div class="cell-actions" @click.stop>
                   <el-button link type="primary" @click="openDetail(row)">查看</el-button>
@@ -1011,7 +1011,7 @@ function text(value?: string | number | null) {
               <el-option label="现行" value="CURRENT" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="loadRefDocs">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadRefDocs">查询</el-button>
           </div>
           <div class="pane-table">
             <el-table
@@ -1045,7 +1045,7 @@ function text(value?: string | number | null) {
             <el-table-column label="附件" min-width="180" show-overflow-tooltip>
               <template #default="{ row }">{{ text(row.fileName) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="200" fixed="right">
+            <el-table-column label="操作" width="200" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -1525,7 +1525,7 @@ function text(value?: string | number | null) {
 .guidance-item {
   padding: 8px 10px;
   border: 1px solid var(--line-2);
-  border-left: 3px solid var(--brand);
+  border-left: 1px solid var(--primary-line);
   border-radius: var(--r-card);
   background: var(--panel);
 }

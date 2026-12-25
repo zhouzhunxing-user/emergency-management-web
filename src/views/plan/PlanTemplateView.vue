@@ -1238,6 +1238,14 @@ defineExpose({ RULE_TYPE_OPTIONS })
 <template>
   <section class="plan-page app-page--fixed">
     <AppPageHeader title="预案模板">
+      <template #tabs>
+        <el-radio-group v-model="activeViewTab" aria-label="预案模板视图">
+          <el-radio-button value="templates">模板库</el-radio-button>
+          <el-radio-button value="apply">使用申请</el-radio-button>
+          <el-radio-button value="rules">校验规则</el-radio-button>
+          <el-radio-button value="backups">备份管理</el-radio-button>
+        </el-radio-group>
+      </template>
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="reload" />
         <el-button
@@ -1265,13 +1273,6 @@ defineExpose({ RULE_TYPE_OPTIONS })
       title="当前为含下级监管视图，模板维护为只读，如需新增或修改请切换到本级。"
     />
 
-    <el-tabs v-model="activeViewTab" class="view-tabs">
-      <el-tab-pane label="模板库" name="templates" />
-      <el-tab-pane label="使用申请" name="apply" />
-      <el-tab-pane label="校验规则" name="rules" />
-      <el-tab-pane label="备份管理" name="backups" />
-    </el-tabs>
-
     <div v-if="activeViewTab === 'templates'" class="app-page__body">
     <AppWorkspaceCard :padded="false">
       <template #toolbar>
@@ -1297,7 +1298,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             :value="value"
           />
         </el-select>
-        <el-button type="primary" plain :icon="Search" @click="searchTemplates">查询</el-button>
+        <el-button type="primary" :icon="Search" @click="searchTemplates">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
       </div>
       </template>
@@ -1316,8 +1317,8 @@ defineExpose({ RULE_TYPE_OPTIONS })
             <span class="muted">{{ row.templateCode || '—' }}｜{{ row.orgName || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="category" label="类型" width="120" />
-        <el-table-column prop="eventType" label="事件类别" width="110" />
+        <el-table-column prop="category" label="类型" width="120" align="center" />
+        <el-table-column prop="eventType" label="事件类别" width="110" align="center" />
         <el-table-column label="适用级别" width="150">
           <template #default="{ row }">{{ joinText(row.levels) }}</template>
         </el-table-column>
@@ -1330,7 +1331,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             <span class="muted">{{ row.region || '—' }}｜{{ row.direction || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="version" label="版本" width="80" />
+        <el-table-column prop="version" label="版本" width="80" align="right" />
         <el-table-column label="使用授权" width="160" align="center">
           <template #default="{ row }">
             <el-tag v-if="row.status === 'PUBLISHED'" :type="authStatusTag(row)" size="small">{{
@@ -1356,7 +1357,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
         <el-table-column label="更新时间" width="165">
           <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openView(row)">查看</el-button>
             <el-button
@@ -1488,7 +1489,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                 :value="value"
               />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="loadApplies">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadApplies">查询</el-button>
             <el-button
               @click="
                 () => {
@@ -1536,7 +1537,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-table-column label="提交时间" width="160">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right">
+          <el-table-column label="操作" width="200" fixed="right" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openApplyDetail(row)">详情 / 审批</el-button>
               <el-button
@@ -1616,7 +1617,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
             </template>
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
-          <el-table-column label="操作" width="160" fixed="right">
+          <el-table-column label="操作" width="160" fixed="right" align="right">
             <template #default="{ row }">
               <el-button v-if="canManageRules" link type="primary" @click="openRuleDialog(row)"
                 >编辑</el-button
@@ -1720,7 +1721,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
           <el-table-column label="备份时间" width="165">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="160" fixed="right">
+          <el-table-column label="操作" width="160" fixed="right" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="doDownloadBackup(row)">导出备份</el-button>
               <el-button
@@ -1914,7 +1915,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.standard" placeholder="判定或执行标准" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="150" align="center">
+              <el-table-column label="操作" width="150" align="right">
                 <template #default="{ $index }">
                   <el-button link type="primary" @click="moveNode($index, -1)">上移</el-button>
                   <el-button link type="primary" @click="moveNode($index, 1)">下移</el-button>
@@ -1978,7 +1979,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.standard" placeholder="执行标准" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="center">
+              <el-table-column label="操作" width="80" align="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.tasks, $index)">删除</el-button>
                 </template>
@@ -2031,7 +2032,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.note" placeholder="用途或补充说明" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="center">
+              <el-table-column label="操作" width="80" align="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.resources, $index)"
                     >删除</el-button
@@ -2111,7 +2112,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.note" placeholder="队伍或职责说明" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="center">
+              <el-table-column label="操作" width="80" align="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.staff, $index)">删除</el-button>
                 </template>
@@ -2140,7 +2141,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
                   <el-input v-model="row.value" placeholder="如 G4 K45—K230" />
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="center">
+              <el-table-column label="操作" width="80" align="right">
                 <template #default="{ $index }">
                   <el-button link type="danger" @click="removeRow(form.variables, $index)"
                     >删除</el-button
@@ -2611,36 +2612,41 @@ defineExpose({ RULE_TYPE_OPTIONS })
   justify-content: flex-end;
   margin-bottom: 0;
 }
-.view-tabs :deep(.el-tabs__header) {
-  margin: 0;
-}
 .gov-stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 .kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-2);
-}
-.kpi-card {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
+  min-height: 38px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-card);
-  background: var(--surface);
+  background: #fff;
+}
+.kpi-card {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 14px;
+}
+.kpi-card + .kpi-card {
+  border-left: 1px solid var(--line-2);
 }
 .kpi-label {
   font-size: 12px;
-  color: var(--ink-4);
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 .kpi-val {
-  font-size: 20px;
+  font-family: var(--num-font);
+  font-size: 16px;
   font-weight: 700;
-  color: var(--ink-1);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 .kpi-val--warn {
   color: var(--el-color-warning);
@@ -2649,7 +2655,7 @@ defineExpose({ RULE_TYPE_OPTIONS })
   color: var(--el-color-success);
 }
 .kpi-val--sm {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 .top-templates-bar {

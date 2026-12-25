@@ -60,26 +60,26 @@ function isMuted(value: string | number) {
 
 .app-kpi-strip__item {
   display: flex;
-  min-height: 68px;
+  min-height: 50px;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 10px 16px;
+  gap: 1px;
+  padding: 7px 14px;
   background: var(--bg-card);
 }
 
 .app-kpi-strip__label {
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .app-kpi-strip__value {
   color: var(--text-primary);
   font-family: var(--num-font);
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 700;
-  line-height: 28px;
+  line-height: 23px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -106,14 +106,14 @@ function isMuted(value: string | number) {
 
 .app-kpi-strip__hint {
   color: var(--text-muted);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
-/* 紧凑模式：单行 44px 横向胶囊带，标签与数值同行、项间用轻分隔线 */
+/* 紧凑模式：单行 38px 横向胶囊带，标签与数值同行、项间用轻分隔线 */
 .app-kpi-strip.is-compact {
   display: flex;
-  height: 44px;
+  height: 38px;
   align-items: center;
   gap: 0;
   padding: 0 4px;
@@ -140,14 +140,14 @@ function isMuted(value: string | number) {
 
 .app-kpi-strip.is-compact .app-kpi-strip__label {
   font-size: 12px;
-  line-height: 20px;
+  line-height: 18px;
   white-space: nowrap;
 }
 
 .app-kpi-strip.is-compact .app-kpi-strip__value {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
-  line-height: 20px;
+  line-height: 18px;
   white-space: nowrap;
 }
 </style>

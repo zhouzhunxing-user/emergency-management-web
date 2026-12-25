@@ -1808,7 +1808,7 @@ function groupMemberCount(groupId: number) {
         </div>
         <el-table :data="ledger?.months || []" class="ledger-table">
           <el-table-column prop="scheduleMonth" label="月份" width="100" />
-          <el-table-column label="状态" width="90">
+          <el-table-column label="状态" width="90" align="center">
             <template #default="{ row }">
               <el-tag :type="row.status === 'PUBLISHED' ? 'success' : 'info'" effect="plain">
                 {{ row.status === 'PUBLISHED' ? '已发布' : '编制中' }}
@@ -1833,7 +1833,7 @@ function groupMemberCount(groupId: number) {
             <template #default="{ row }">{{ row.attendanceNormalRate == null ? '—' : `${row.attendanceNormalRate}%` }}</template>
           </el-table-column>
           <el-table-column prop="handoverConfirmedCount" label="已确认交接" width="100" />
-          <el-table-column label="操作" width="170" fixed="right">
+          <el-table-column label="操作" width="170" fixed="right" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openMonthFromLedger(row.scheduleMonth)">查看月度</el-button>
               <el-button link type="primary" @click="openLogs(row.scheduleId)">变更记录</el-button>

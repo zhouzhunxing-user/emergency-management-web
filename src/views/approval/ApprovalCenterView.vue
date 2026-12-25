@@ -257,7 +257,7 @@ onMounted(async () => {
             >
               <el-option v-for="item in STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="load(true)">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="load(true)">查询</el-button>
             <el-button @click="resetFilters">重置</el-button>
           </div>
         </template>
@@ -307,7 +307,7 @@ onMounted(async () => {
           <el-table-column prop="createTime" label="发起时间" width="164">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="140" fixed="right">
+          <el-table-column label="操作" width="140" fixed="right" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click.stop="openDetail(row)">
                 {{ row.canApprove ? '去办理' : '查看详情' }}

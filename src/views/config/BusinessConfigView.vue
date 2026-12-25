@@ -987,7 +987,7 @@ function dateTypeLabel(type: string) {
             label="操作"
             width="150"
             fixed="right"
-            align="center"
+            align="right"
             class-name="operation-cell"
           >
             <template #default="{ row }">
@@ -1158,7 +1158,7 @@ function dateTypeLabel(type: string) {
             label="操作"
             width="150"
             fixed="right"
-            align="center"
+            align="right"
             class-name="operation-cell"
           >
             <template #default="{ row }">
@@ -1216,7 +1216,7 @@ function dateTypeLabel(type: string) {
             label="操作"
             width="150"
             fixed="right"
-            align="center"
+            align="right"
             class-name="operation-cell"
           >
             <template #default="{ row }">

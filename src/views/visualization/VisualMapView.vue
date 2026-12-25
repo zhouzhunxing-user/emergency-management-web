@@ -269,7 +269,7 @@ const legendRisk = [
 const legendLevels = [
   { label: 'Ⅰ', color: '#dc2626' },
   { label: 'Ⅱ', color: '#ea580c' },
-  { label: 'Ⅲ', color: '#2563eb' },
+  { label: 'Ⅲ', color: '#1668e3' },
   { label: 'Ⅳ', color: '#64748b' },
 ]
 
@@ -881,7 +881,7 @@ function escapeHtml(value: string) {
         <el-table-column label="所属" width="90">
           <template #default="{ row }">{{ row.orgId === 0 ? '全省' : '本机构' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="120" fixed="right" align="right">
           <template #default="{ row }">
             <template v-if="row.orgId !== 0">
               <el-button link type="primary" @click="openRegionForm(row)">编辑</el-button>
@@ -1215,7 +1215,7 @@ function escapeHtml(value: string) {
 
 .layer-swatch--event {
   border-radius: 50%;
-  background: #2563eb;
+  background: var(--primary);
   box-shadow: 0 0 0 2px rgb(37 99 235 / 18%);
 }
 

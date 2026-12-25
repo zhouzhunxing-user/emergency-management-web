@@ -1579,7 +1579,7 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已审核" value="APPROVED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button type="primary" plain :icon="Search" @click="loadOrgs">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadOrgs">查询</el-button>
             <el-button @click="resetOrgs">重置</el-button>
           </div>
           <el-table v-loading="loading" :data="pagedOrgs" size="small" row-key="emergencyOrgId" empty-text="暂无机构">
@@ -1611,7 +1611,7 @@ function vehicleStatusLabel(status: string) {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="200" fixed="right">
+            <el-table-column label="操作" width="200" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button v-if="canOrgEdit" link type="primary" @click="openOrgEdit(row)">编辑</el-button>
                 <el-button
@@ -1659,7 +1659,7 @@ function vehicleStatusLabel(status: string) {
             </el-table-column>
             <el-table-column prop="triggerCondition" label="触发条件" min-width="180" />
             <el-table-column prop="actionDesc" label="协同动作" min-width="240" show-overflow-tooltip />
-            <el-table-column label="操作" width="150" fixed="right">
+            <el-table-column label="操作" width="150" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button v-if="canOrgLink" link type="primary" @click="openLink(row)">编辑</el-button>
                 <el-button v-if="canOrgLink" link type="danger" @click="removeLink(row)">删除</el-button>
@@ -1685,7 +1685,7 @@ function vehicleStatusLabel(status: string) {
                   <el-option label="已审核" value="APPROVED" />
                   <el-option label="已驳回" value="REJECTED" />
                 </el-select>
-                <el-button :icon="Search" @click="loadTeams">查询</el-button>
+                <el-button type="primary" :icon="Search" @click="loadTeams">查询</el-button>
               </div>
               <el-table :data="teams" size="small" row-key="teamId" empty-text="暂无队伍">
                 <el-table-column prop="teamName" label="队伍名称" min-width="220" />
@@ -1718,7 +1718,7 @@ function vehicleStatusLabel(status: string) {
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="210" fixed="right">
+                <el-table-column label="操作" width="210" fixed="right" align="right">
                   <template #default="{ row }">
                     <el-button v-if="canTeamEdit" link type="primary" @click="openTeam(row)">编辑</el-button>
                     <el-button
@@ -1762,7 +1762,7 @@ function vehicleStatusLabel(status: string) {
                   <el-option label="已审核" value="APPROVED" />
                   <el-option label="已驳回" value="REJECTED" />
                 </el-select>
-                <el-button :icon="Search" @click="loadStaff">查询</el-button>
+                <el-button type="primary" :icon="Search" @click="loadStaff">查询</el-button>
               </div>
               <el-table :data="staff" size="small" row-key="staffId" empty-text="暂无人员">
                 <el-table-column prop="staffName" label="姓名" width="110" />
@@ -1818,7 +1818,7 @@ function vehicleStatusLabel(status: string) {
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="200" fixed="right">
+                <el-table-column label="操作" width="200" fixed="right" align="right">
                   <template #default="{ row }">
                     <el-button v-if="canStaffEdit" link type="primary" @click="openStaff(row)">编辑</el-button>
                     <el-button link type="primary" @click="openCerts(row)">资质</el-button>
@@ -1871,7 +1871,7 @@ function vehicleStatusLabel(status: string) {
                     <span v-else class="muted">手工派发</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="160" fixed="right">
+                <el-table-column label="操作" width="160" fixed="right" align="right">
                   <template #default="{ row }">
                     <el-button
                       v-if="canStaffTask && row.taskStatus === 'PENDING'"
@@ -1918,7 +1918,7 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已审核" value="APPROVED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button :icon="Search" @click="loadExperts()">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadExperts()">查询</el-button>
           </div>
           <el-table :data="experts" size="small" row-key="expertId" empty-text="暂无专家">
             <el-table-column prop="expertName" label="姓名" width="100" />
@@ -1943,7 +1943,7 @@ function vehicleStatusLabel(status: string) {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="210" fixed="right">
+            <el-table-column label="操作" width="210" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button v-if="canExpertEdit" link type="primary" @click="openExpert(row)">编辑</el-button>
                 <el-button
@@ -1987,7 +1987,7 @@ function vehicleStatusLabel(status: string) {
               <el-option label="已审核" value="APPROVED" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
-            <el-button :icon="Search" @click="loadTransport">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadTransport">查询</el-button>
           </div>
           <el-tabs v-model="transportTab">
             <el-tab-pane label="运输企业" name="company">
@@ -2013,7 +2013,7 @@ function vehicleStatusLabel(status: string) {
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="210" fixed="right">
+                <el-table-column label="操作" width="210" fixed="right" align="right">
                   <template #default="{ row }">
                     <el-button v-if="canTransportEdit" link type="primary" @click="openCompany(row)"
                       >编辑</el-button
@@ -2069,7 +2069,7 @@ function vehicleStatusLabel(status: string) {
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="210" fixed="right">
+                <el-table-column label="操作" width="210" fixed="right" align="right">
                   <template #default="{ row }">
                     <el-button v-if="canTransportEdit" link type="primary" @click="openVehicle(row)"
                       >编辑</el-button
@@ -2120,7 +2120,7 @@ function vehicleStatusLabel(status: string) {
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="210" fixed="right">
+                <el-table-column label="操作" width="210" fixed="right" align="right">
                   <template #default="{ row }">
                     <el-button v-if="canTransportEdit" link type="primary" @click="openDriver(row)"
                       >编辑</el-button
@@ -2497,7 +2497,7 @@ function vehicleStatusLabel(status: string) {
             <el-tag :type="certTag(row.state)" size="small">{{ certLabel(row.state) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="120" fixed="right" align="right">
           <template #default="{ row }">
             <el-button v-if="canStaffCert" link type="primary" @click="openCertForm(row)">编辑</el-button>
             <el-button v-if="canStaffCert" link type="danger" @click="removeCert(row)">删除</el-button>

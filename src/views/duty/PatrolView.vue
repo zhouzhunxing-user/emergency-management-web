@@ -954,7 +954,7 @@ async function removeTask(task: DutyPatrolTask) {
           >新增视频点位</el-button
         >
       </template>
-      <el-table :data="cameras" row-key="cameraId" height="100%" empty-text="当前范围尚无视频点位" stripe>
+      <el-table :data="cameras" row-key="cameraId" height="100%" empty-text="当前范围尚无视频点位">
         <el-table-column v-if="authStore.includeChildren" label="机构" width="130"
           ><template #default="{ row }">{{ orgName(row.orgId) }}</template></el-table-column
         >
@@ -967,7 +967,7 @@ async function removeTask(task: DutyPatrolTask) {
         <el-table-column label="坐标" width="170">
           <template #default="{ row }">{{ coordinateText(row.longitude, row.latitude) }}</template>
         </el-table-column>
-        <el-table-column label="来源 / 状态" min-width="170">
+        <el-table-column label="来源 / 状态" min-width="170" align="center">
           <template #default="{ row }"
             ><el-tag :type="row.videoSource === 'DEMO' ? 'info' : 'success'" effect="light">{{
               row.videoSource === 'DEMO' ? '站内视频' : '外部接入'
@@ -975,7 +975,7 @@ async function removeTask(task: DutyPatrolTask) {
             >&nbsp;{{ cameraState(row) }}</template
           >
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right" align="right">
           <template #default="{ row }">
             <el-button
               link
@@ -1072,7 +1072,6 @@ async function removeTask(task: DutyPatrolTask) {
           :data="pagedTasks"
           row-key="taskId"
           height="100%"
-          stripe
           @selection-change="handleSelection"
         >
           <el-table-column
@@ -1120,7 +1119,7 @@ async function removeTask(task: DutyPatrolTask) {
               >
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="105">
+          <el-table-column label="状态" width="105" align="center">
             <template #default="{ row }">
               <el-tag :type="displayStatus(row).type" effect="light">
                 {{ displayStatus(row).label }}
@@ -1141,7 +1140,7 @@ async function removeTask(task: DutyPatrolTask) {
           <el-table-column v-if="!compact" label="关联记录" width="140">
             <template #default="{ row }">{{ row.recordNo || '-' }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="210" fixed="right" align="center">
+          <el-table-column label="操作" width="210" fixed="right" align="right">
             <template #default="{ row }">
               <el-button
                 v-if="
@@ -1978,7 +1977,7 @@ async function removeTask(task: DutyPatrolTask) {
   display: block;
   width: 100%;
   max-height: 240px;
-  background: #0f172a;
+  background: var(--ink);
   border-radius: 8px;
   object-fit: contain;
 }

@@ -374,34 +374,36 @@ function goImport() {
       </template>
     </AppPageHeader>
 
-    <div class="page-card">
-      <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset" />
-    </div>
+    <section class="page-card overview-board">
+      <div class="overview-board__filter">
+        <StatFilterBar v-model="filter" :loading="loading" @search="search" @reset="reset" />
+      </div>
 
-    <div class="panorama-strip">
-      <div class="panorama-strip__title">当前资源与体系全景（实时）</div>
-      <div class="panorama-item">
-        <span>物资预警</span>
-        <b class="is-warning">{{ panorama.materialWarningCount ?? 0 }}<small> 项</small></b>
+      <div class="panorama-strip">
+        <div class="panorama-strip__title">实时全景</div>
+        <div class="panorama-item">
+          <span>物资预警</span>
+          <b class="is-warning">{{ panorama.materialWarningCount ?? 0 }}<small> 项</small></b>
+        </div>
+        <div class="panorama-item">
+          <span>已审救援队伍</span>
+          <b>{{ panorama.approvedTeamCount ?? 0 }}<small> 支</small></b>
+        </div>
+        <div class="panorama-item">
+          <span>已发布预案</span>
+          <b>{{ panorama.publishedPlanCount ?? 0 }}<small> 份</small></b>
+        </div>
+        <div class="panorama-item">
+          <span>本年评估均分</span>
+          <b :class="{ 'is-muted': panorama.yearAvgScore == null }">{{
+            panorama.yearAvgScore == null ? '暂无' : Number(panorama.yearAvgScore).toFixed(1)
+          }}</b>
+          <small class="panorama-item__hint">{{ panorama.yearEvalCount ?? 0 }} 个任务</small>
+        </div>
       </div>
-      <div class="panorama-item">
-        <span>已审救援队伍</span>
-        <b>{{ panorama.approvedTeamCount ?? 0 }}<small> 支</small></b>
-      </div>
-      <div class="panorama-item">
-        <span>已发布预案</span>
-        <b>{{ panorama.publishedPlanCount ?? 0 }}<small> 份</small></b>
-      </div>
-      <div class="panorama-item">
-        <span>本年评估均分</span>
-        <b :class="{ 'is-muted': panorama.yearAvgScore == null }">{{
-          panorama.yearAvgScore == null ? '暂无' : Number(panorama.yearAvgScore).toFixed(1)
-        }}</b>
-        <small class="panorama-item__hint">{{ panorama.yearEvalCount ?? 0 }} 个任务</small>
-      </div>
-    </div>
 
-    <AppKpiStrip :items="kpiItems" />
+      <AppKpiStrip compact :items="kpiItems" class="overview-kpi-strip" />
+    </section>
 
     <div v-if="isEmpty" class="page-card">
       <el-empty description="当前筛选条件下没有事件数据">
@@ -511,24 +513,39 @@ function goImport() {
   gap: 12px;
 }
 
+.overview-board {
+  padding: 0;
+  overflow: hidden;
+}
+
+.overview-board__filter {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-3);
+}
+
+.overview-kpi-strip {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .panorama-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
+  gap: 0;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line-3);
+  background: #f9fbfe;
 }
 
 .panorama-strip__title {
-  padding-right: 6px;
-  color: var(--text-secondary);
+  padding-right: 10px;
+  color: var(--ink-3);
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
+  white-space: nowrap;
 }
 
 .panorama-item {
@@ -537,19 +554,20 @@ function goImport() {
   flex: 1 1 0;
   align-items: baseline;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 3px 12px;
   border-left: 1px solid var(--line-2);
 }
 
 .panorama-item span {
-  color: var(--text-muted);
+  color: var(--ink-3);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .panorama-item b {
-  color: var(--text-primary);
-  font-size: 18px;
+  color: var(--ink);
+  font-family: var(--num-font);
+  font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -611,7 +629,7 @@ function goImport() {
 
 .major-list li {
   padding: 8px 0;
-  border-bottom: 1px dashed var(--border-divider);
+  border-bottom: 1px solid var(--line-3);
   cursor: pointer;
 }
 

@@ -322,7 +322,7 @@ function iotTag(status: string) {
 
     <ReadOnlyAlert v-if="readOnly" />
 
-    <AppKpiStrip v-loading="loading" :items="kpiItems" />
+    <AppKpiStrip v-loading="loading" compact :items="kpiItems" />
 
     <section class="page-card map-panel">
       <div class="res-map-stage">

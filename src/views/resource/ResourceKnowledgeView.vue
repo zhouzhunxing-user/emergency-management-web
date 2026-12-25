@@ -419,7 +419,7 @@ function docStatusLabel(status: string) {
           <el-option label="已发布" value="PUBLISHED" />
           <el-option label="已驳回" value="REJECTED" />
         </el-select>
-        <el-button type="primary" plain :icon="Search" @click="loadDocs">查询</el-button>
+        <el-button type="primary" :icon="Search" @click="loadDocs">查询</el-button>
         <el-button @click="resetDocs">重置</el-button>
       </div>
       </template>
@@ -458,7 +458,7 @@ function docStatusLabel(status: string) {
         </el-table-column>
         <el-table-column prop="ownerName" label="上传人" width="90" />
         <el-table-column prop="downloads" label="查看" width="70" align="center" />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="220" fixed="right" align="right">
           <template #default="{ row }">
             <el-button
               v-if="
@@ -632,7 +632,7 @@ function docStatusLabel(status: string) {
             <template #default="{ row }">{{ formatSize(row.fileSize) }}</template>
           </el-table-column>
           <el-table-column prop="uploadUserName" label="上传人" width="90" />
-          <el-table-column label="操作" width="140" align="center">
+          <el-table-column label="操作" width="140" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="downloadAttachment(row)">下载</el-button>
               <el-button v-if="canWriteAttachment" link type="danger" @click="removeAttachment(row)"

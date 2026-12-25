@@ -314,20 +314,20 @@ defineExpose({ openCreate, refresh: load })
         <el-select v-model="status" clearable placeholder="全部状态" @change="page = 1; load()">
           <el-option v-for="(label, key) in statusLabels" :key="key" :label="label" :value="key" />
         </el-select>
-        <el-button type="primary" plain :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
+        <el-button type="primary" :icon="Search" @click="search">查询</el-button><el-button @click="resetFilters">重置</el-button>
         <el-checkbox v-model="mine" @change="page = 1; load()">只看我办理</el-checkbox>
       </div>
       <el-button v-if="canDispatch" type="primary" :icon="Plus" @click="openCreate">新建转办</el-button>
     </div>
     <div class="hint"><el-icon><WarningFilled /></el-icon> 转办任务需审批后进入办理；逾期状态根据截止时间自动识别，完成回访后归档。</div>
-    <el-table v-loading="loading" :data="tasks" row-key="taskId" stripe @row-click="openDetail">
+    <el-table v-loading="loading" :data="tasks" row-key="taskId" @row-click="openDetail">
       <el-table-column label="任务信息" min-width="250">
         <template #default="{ row }"><div class="task-title"><strong>{{ row.title }}</strong><el-tag size="small" effect="plain">{{ typeLabels[row.taskType] || row.taskType }}</el-tag></div><div class="subtext">{{ row.taskNo }} · {{ row.assigneeName }}</div></template>
       </el-table-column>
       <el-table-column label="优先级" width="100"><template #default="{ row }"><el-tag :type="row.priority === 'URGENT' ? 'danger' : row.priority === 'HIGH' ? 'warning' : 'info'" effect="light">{{ priorityLabels[row.priority] }}</el-tag></template></el-table-column>
       <el-table-column label="截止时间" width="160"><template #default="{ row }"><span :class="{ overdue: overdue(row) }"><el-icon v-if="overdue(row)"><Clock /></el-icon>{{ formatTime(row.dueAt) }}<small v-if="overdue(row)"> 已逾期</small></span></template></el-table-column>
-      <el-table-column label="流程状态" width="120"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="220" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="row.recordId && canViewRecord" link type="primary" @click.stop="openRecord(row.recordId)">查看记录</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button><el-button v-if="canDeleteTask(row)" link type="danger" @click.stop="removeTask(row)">删除</el-button></template></el-table-column>
+      <el-table-column label="流程状态" width="120" align="center"><template #default="{ row }"><el-tag :type="statusType[row.status] as any" effect="light">{{ statusText(row.status) }}</el-tag></template></el-table-column>
+      <el-table-column label="操作" width="220" fixed="right" align="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">查看</el-button><el-button v-if="row.recordId && canViewRecord" link type="primary" @click.stop="openRecord(row.recordId)">查看记录</el-button><el-button v-if="!auth.readOnly && ['PENDING_APPROVAL','RETURNED','ASSIGNED','IN_PROGRESS'].includes(row.status) && (isRequester(row) || canApprove)" link type="danger" @click.stop="cancelTask(row)">取消</el-button><el-button v-if="canDeleteTask(row)" link type="danger" @click.stop="removeTask(row)">删除</el-button></template></el-table-column>
       <template #empty><el-empty description="暂无转接任务，可从此处新建咨询或协调事项" :image-size="88" /></template>
     </el-table>
     <AppPagination v-model:page="page" v-model:page-size="size" :total="total" @change="load">
@@ -454,7 +454,7 @@ defineExpose({ openCreate, refresh: load })
 .detail-head h2{margin:5px 0 0;color:#203847;font-size:18px;line-height:26px}
 .eyebrow{color:var(--ink-4);font-size:12px;letter-spacing:.04em}
 .long-text{white-space:pre-wrap}
-.note-box{padding:10px 12px;border-left:3px solid var(--primary-line);border-radius:0 6px 6px 0;background:#f7faff}
+.note-box{padding:8px 12px;border:1px solid var(--primary-line);border-radius:6px;background:var(--primary-soft)}
 .note-box p{margin:0;color:var(--ink-2);font-size:12.5px;line-height:1.6;white-space:pre-wrap}
 .footer-left,.footer-right{display:flex;align-items:center;gap:8px}
 .footer-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}

@@ -463,7 +463,7 @@ defineExpose({ load })
         style="width: 220px"
         @keyup.enter="load"
       />
-      <el-button type="primary" plain :icon="Search" @click="load">查询</el-button>
+      <el-button type="primary" :icon="Search" @click="load">查询</el-button>
       <el-button @click="reset">重置</el-button>
       <div class="filter-right">
         <el-button v-if="canEdit" type="primary" :icon="Plus" @click="openCreate"
@@ -491,7 +491,7 @@ defineExpose({ load })
       <el-table-column label="来源" width="80" align="center">
         <template #default="{ row }">{{ isLocal(row) ? '本单位' : '全局' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="190" fixed="right">
+      <el-table-column label="操作" width="190" fixed="right" align="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openRow(row, 'view')">查看</el-button>
           <el-button

@@ -563,7 +563,7 @@ function text(value?: string | number | null) {
               style="width: 230px"
               @change="loadDrills"
             />
-            <el-button type="primary" plain :icon="Search" @click="loadDrills">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadDrills">查询</el-button>
             <el-button @click="resetDrills">重置</el-button>
             <div class="toolbar-right">
               <el-button v-if="canDrillExport" :icon="Download" @click="exportDrills">导出</el-button>
@@ -628,7 +628,7 @@ function text(value?: string | number | null) {
               <el-table-column label="结果 / 问题" min-width="190" show-overflow-tooltip>
                 <template #default="{ row }">{{ text(row.result || row.issues) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="220" fixed="right">
+              <el-table-column label="操作" width="220" fixed="right" align="right">
                 <template #default="{ row }">
                   <div class="cell-actions">
                     <el-button

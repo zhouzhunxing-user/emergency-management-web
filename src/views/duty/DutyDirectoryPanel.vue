@@ -462,7 +462,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
           :value="filter.category"
         />
       </el-select>
-      <el-button type="primary" plain :icon="Search" @click="search">查询</el-button>
+      <el-button type="primary" :icon="Search" @click="search">查询</el-button>
       <el-button @click="resetDirectory">重置</el-button>
       <el-button v-if="personal && canEdit" link type="primary" @click="downloadTemplate"
         >下载导入模板</el-button
@@ -481,7 +481,6 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
       v-loading="loading"
       :data="employees"
       row-key="userId"
-      stripe
       :empty-text="loadFailed ? '未加载' : '未找到符合条件的人员'"
       @selection-change="onSelectionChange"
     >
@@ -509,8 +508,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
           ><span v-else>{{ row.phone || '—' }}</span></template
         ></el-table-column
       >
-      <el-table-column v-if="canCall || canEdit" label="操作" width="168"
-        ><template #default="{ row }">
+      <el-table-column v-if="canCall || canEdit" label="操作" width="168" align="right"><template #default="{ row }">
           <el-button
             v-if="canCall && row.phone"
             type="primary"
@@ -535,7 +533,6 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
       v-loading="loading"
       :data="contacts"
       row-key="contactId"
-      stripe
       :empty-text="loadFailed ? '未加载' : '没有符合条件的个人联系人，可新增或从企业通讯录保存。'"
     >
       <el-table-column prop="displayName" label="姓名" min-width="120" />
@@ -551,8 +548,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
       <el-table-column label="备注" min-width="210" show-overflow-tooltip
         ><template #default="{ row }">{{ row.remark || '—' }}</template></el-table-column
       >
-      <el-table-column v-if="canEdit || canCall" label="操作" width="190"
-        ><template #default="{ row }">
+      <el-table-column v-if="canEdit || canCall" label="操作" width="190" align="right"><template #default="{ row }">
           <el-button
             v-if="canCall && row.phone"
             type="primary"
@@ -650,7 +646,7 @@ defineExpose({ refresh: () => (personal.value ? refreshPersonal(false) : load())
       destroy-on-close
     >
       <p>共 {{ importRows.length }} 条。发现重复号码或无效数据时整批不入库，不覆盖已有联系人。</p>
-      <el-table :data="importRows" max-height="360" stripe>
+      <el-table :data="importRows" max-height="360">
         <el-table-column type="index" width="50" />
         <el-table-column prop="displayName" label="姓名" min-width="110" />
         <el-table-column prop="phone" label="联系电话" min-width="155" />

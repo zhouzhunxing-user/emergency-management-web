@@ -558,7 +558,7 @@ async function deleteData(item: DictData) {
               placeholder="数据键值"
               @keyup.enter="loadData"
             />
-            <el-button type="primary" plain :icon="Search" @click="loadData">查询</el-button>
+            <el-button type="primary" :icon="Search" @click="loadData">查询</el-button>
             <el-button @click="resetDataQuery">重置</el-button>
             <el-button
               v-if="!isTenantReadOnly"
@@ -598,14 +598,13 @@ async function deleteData(item: DictData) {
               </template>
             </el-table-column>
             <el-table-column prop="sortOrder" label="排序" width="100" />
-            <el-table-column label="状态" width="100"
-              ><template #default="{ row }"
+            <el-table-column label="状态" width="100" align="center"><template #default="{ row }"
                 ><el-tag :type="statusTagType(row.status)" effect="light">{{
                   statusLabel(row.status)
                 }}</el-tag></template
               ></el-table-column
             >
-            <el-table-column label="操作" width="250" fixed="right">
+            <el-table-column label="操作" width="250" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button
                   v-if="!isTenantReadOnly"
@@ -667,7 +666,6 @@ async function deleteData(item: DictData) {
         ref="typeFormRef"
         :model="typeForm"
         :rules="typeRules"
-        label-width="100px"
         label-position="top"
         class="drawer-form"
       >
@@ -712,7 +710,6 @@ async function deleteData(item: DictData) {
         ref="dataFormRef"
         :model="dataForm"
         :rules="dataRules"
-        label-width="100px"
         label-position="top"
         class="drawer-form"
       >

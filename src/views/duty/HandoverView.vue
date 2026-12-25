@@ -1581,7 +1581,7 @@ function formatFileSize(size: number) {
                 <el-option label="已闭环" value="closed" />
                 <el-option label="全部" value="all" />
               </el-select>
-              <el-button type="primary" plain :icon="Search" @click="searchTracking">查询</el-button>
+              <el-button type="primary" :icon="Search" @click="searchTracking">查询</el-button>
               <el-button @click="resetTracking">重置</el-button>
             </div>
           </div>
@@ -1637,7 +1637,7 @@ function formatFileSize(size: number) {
                 >
               </template>
             </el-table-column>
-            <el-table-column label="当前状态" width="110">
+            <el-table-column label="当前状态" width="110" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.closed ? 'success' : 'warning'" effect="light">
                   {{ row.closed ? '已闭环' : getStatusLabel(row.currentStatus || row.snapshotStatus) }}
@@ -1647,7 +1647,7 @@ function formatFileSize(size: number) {
             <el-table-column label="签字时间" width="160">
               <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="110" fixed="right">
+            <el-table-column label="操作" width="110" fixed="right" align="right">
               <template #default="{ row }">
                 <el-button
                   v-if="trackHasSourceJump(row)"
@@ -1708,7 +1708,7 @@ function formatFileSize(size: number) {
             {{ row.itemTotal }} 项 / 关注 {{ row.focusTotal }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag
               :type="statusMeta[row.handoverStatus as DutyHandoverStatus].type"
@@ -1721,7 +1721,7 @@ function formatFileSize(size: number) {
         <el-table-column label="签字时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="108" fixed="right">
+        <el-table-column label="操作" width="108" fixed="right" align="right">
           <template #default="{ row }">
             <el-button
               v-if="
@@ -2024,7 +2024,7 @@ function formatFileSize(size: number) {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="交接时 状态 / 责任人" min-width="145">
+            <el-table-column label="交接时 状态 / 责任人" min-width="145" align="center">
               <template #default="{ row }"
                 >{{ itemStatusLabel(row) }} /
                 {{ row.assigneeName || '未指派' }}</template
@@ -2033,8 +2033,7 @@ function formatFileSize(size: number) {
             <el-table-column
               v-if="detailData.handoverStatus === 'CONFIRMED'"
               label="当前 状态 / 责任人"
-              min-width="162"
-            >
+              min-width="162" align="center">
               <template #default="{ row }">
                 <div>
                   {{ currentStatusText(row)
