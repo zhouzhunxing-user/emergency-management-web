@@ -211,7 +211,9 @@ onMounted(async () => {
       <template #tabs>
         <el-radio-group v-model="activeScope" aria-label="审批视图">
           <el-radio-button value="TODO">
-            待我审批<span v-if="!readOnly && todoCount > 0" class="tab-count">{{ todoCount }}</span>
+            待我审批<span v-if="!readOnly && todoCount > 0" class="app-tab-count is-danger">{{
+              todoCount
+            }}</span>
           </el-radio-button>
           <el-radio-button value="MINE">我发起的</el-radio-button>
           <el-radio-button value="DONE">我已审批</el-radio-button>
@@ -413,22 +415,6 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  margin-left: 5px;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--el-color-danger);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
 }
 
 .approval-table :deep(.el-table__row) {

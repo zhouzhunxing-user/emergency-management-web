@@ -128,11 +128,11 @@ const canDelete = computed(() => !auth.readOnly && auth.hasPermission('emg:duty:
 const canExport = computed(() => auth.hasPermission('emg:duty:assurance:export'))
 const myId = computed(() => auth.userInfo?.user.userId)
 const summary = ref({ todo: 0, accept: 0, completed: 0 })
-const activeBadge = computed<'' | 'todo' | 'accept' | 'completed'>(() => {
+const activeView = computed<'all' | 'todo' | 'accept' | 'completed'>(() => {
   if (query.todo) return 'todo'
   if (query.status === 'PENDING_ACCEPT') return 'accept'
   if (query.status === 'COMPLETED') return 'completed'
-  return ''
+  return 'all'
 })
 const conflictStatuses: DutyAssuranceStatus[] = ['COMPLETED', 'CANCELLED', 'PENDING_ACCEPT']
 
@@ -242,20 +242,20 @@ function resetFilters() {
   search()
 }
 
-/** 顶部统计徽章快捷筛选：我的待办首次点击清空状态筛选并只看本人待办，再次点击取消；其余徽章再次点击取消 */
-function toggleBadge(badge: 'todo' | 'accept' | 'completed') {
-  if (badge === 'todo') {
-    if (activeBadge.value === 'todo') {
-      query.todo = false
-    } else {
-      query.status = ''
-      query.todo = true
-    }
-  } else if (activeBadge.value === badge) {
-    query.status = ''
-  } else {
-    query.status = badge === 'accept' ? 'PENDING_ACCEPT' : 'COMPLETED'
+/** 页头分段页签快捷切换：全部任务 / 我的待办 / 待验收 / 已完成 */
+function switchView(view: 'all' | 'todo' | 'accept' | 'completed') {
+  if (view === 'all') {
     query.todo = false
+    query.status = ''
+  } else if (view === 'todo') {
+    query.status = ''
+    query.todo = true
+  } else if (view === 'accept') {
+    query.todo = false
+    query.status = 'PENDING_ACCEPT'
+  } else {
+    query.todo = false
+    query.status = 'COMPLETED'
   }
   page.value = 1
   void load()
@@ -686,31 +686,33 @@ function canUploadAttachment(task: DutyAssuranceTask) {
 <template>
   <section class="assurance-page app-page--fixed">
     <AppPageHeader title="保障任务">
-      <template #meta>
-        <button
-          type="button"
-          class="summary-badge"
-          :class="{ 'is-active': activeBadge === 'todo' }"
-          @click="toggleBadge('todo')"
+      <template #tabs>
+        <el-radio-group
+          :model-value="activeView"
+          aria-label="保障任务视图"
+          @update:model-value="(val: unknown) => switchView(val as 'all' | 'todo' | 'accept' | 'completed')"
         >
-          我的待办 {{ summary.todo }}
-        </button>
-        <button
-          type="button"
-          class="summary-badge summary-badge--warning"
-          :class="{ 'is-active': activeBadge === 'accept' }"
-          @click="toggleBadge('accept')"
-        >
-          待验收 {{ summary.accept }}
-        </button>
-        <button
-          type="button"
-          class="summary-badge summary-badge--success"
-          :class="{ 'is-active': activeBadge === 'completed' }"
-          @click="toggleBadge('completed')"
-        >
-          已完成 {{ summary.completed }}
-        </button>
+          <el-radio-button value="all">全部任务</el-radio-button>
+          <el-radio-button value="todo">
+            我的待办<span class="app-tab-count" :class="{ 'is-zero': !summary.todo }">{{
+              summary.todo
+            }}</span>
+          </el-radio-button>
+          <el-radio-button value="accept">
+            待验收<span
+              class="app-tab-count"
+              :class="summary.accept ? 'is-warning' : 'is-zero'"
+              >{{ summary.accept }}</span
+            >
+          </el-radio-button>
+          <el-radio-button value="completed">
+            已完成<span
+              class="app-tab-count"
+              :class="summary.completed ? 'is-success' : 'is-zero'"
+              >{{ summary.completed }}</span
+            >
+          </el-radio-button>
+        </el-radio-group>
       </template>
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" @click="load" />
@@ -1178,43 +1180,6 @@ function canUploadAttachment(task: DutyAssuranceTask) {
   gap: 8px;
 }
 .footer-right { margin-left: auto; }
-
-/* 顶部统计徽章：可点击快捷筛选 */
-.summary-badge {
-  height: 22px;
-  padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 11px;
-  background: #f4f7fa;
-  color: var(--ink-3);
-  font-size: 12px;
-  line-height: 20px;
-  cursor: pointer;
-  transition:
-    color 0.15s,
-    border-color 0.15s,
-    background-color 0.15s;
-}
-.summary-badge:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-.summary-badge.is-active {
-  border-color: var(--primary);
-  background: #e8f1ff;
-  color: var(--primary);
-  font-weight: 600;
-}
-.summary-badge--warning.is-active {
-  border-color: #d39a35;
-  background: #fdf4e3;
-  color: #a9771f;
-}
-.summary-badge--success.is-active {
-  border-color: #4f9d69;
-  background: #eaf6ee;
-  color: #2f7d4b;
-}
 
 /* 新建/编辑弹窗双列紧凑排版 */
 .action-hint {

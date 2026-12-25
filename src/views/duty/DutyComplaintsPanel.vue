@@ -173,6 +173,14 @@ const statItems = computed(() => [
   { key: 'CLOSED' as StatKey, label: '已办结', count: summary.value.closed },
 ])
 
+function statCountClass(item: { key: StatKey; count: number }) {
+  if (item.count === 0) return 'is-zero'
+  if (item.key === 'OVERDUE') return 'is-danger'
+  if (item.key === 'SOON') return 'is-warning'
+  if (item.key === 'CLOSED') return 'is-success'
+  return ''
+}
+
 function applyStat(key: StatKey) {
   statFilter.value = key
   slaFilter.value = ''
@@ -609,18 +617,19 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
 
 <template>
   <section class="complaints-panel">
-    <div class="stat-strip" role="group" aria-label="客服工单状态统计">
-      <button
-        v-for="item in statItems"
-        :key="item.key"
-        type="button"
-        class="stat-chip"
-        :class="[`stat-${item.key.toLowerCase()}`, { active: statFilter === item.key }]"
-        @click="applyStat(item.key)"
+    <div class="stat-strip">
+      <el-radio-group
+        :model-value="statFilter"
+        class="app-pill-tabs"
+        aria-label="客服工单状态统计"
+        @update:model-value="(val: unknown) => applyStat(val as StatKey)"
       >
-        <span>{{ item.label }}</span>
-        <strong>{{ item.count }}</strong>
-      </button>
+        <el-radio-button v-for="item in statItems" :key="item.key" :value="item.key">
+          {{ item.label }}<span class="app-tab-count" :class="statCountClass(item)">{{
+            item.count
+          }}</span>
+        </el-radio-button>
+      </el-radio-group>
     </div>
     <div class="filters">
       <el-input
@@ -1102,49 +1111,9 @@ defineExpose({ open, openDirect, openById, refresh: load, simulatePush, openInte
 .stat-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 16px 4px;
-}
-.stat-chip {
-  display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-.stat-chip strong {
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.stat-chip:hover {
-  border-color: #93c5fd;
-}
-.stat-chip.active {
-  border-color: var(--brand);
-  background: var(--primary-soft, #eef5ff);
-  color: var(--brand);
-}
-.stat-chip.active strong {
-  color: var(--brand);
-}
-.stat-chip.stat-soon {
-  border-color: #fcd34d;
-  background: #fffbeb;
-}
-.stat-chip.stat-overdue {
-  border-color: #fca5a5;
-  background: #fef2f2;
-}
-.stat-chip.stat-overdue strong,
-.stat-chip.stat-overdue span {
-  color: #b91c1c;
+  padding: 12px 16px 4px;
 }
 .receipt-card {
   position: fixed;

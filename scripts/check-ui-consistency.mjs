@@ -236,6 +236,28 @@ function addCheck(name, violations) {
   addCheck('Rule 7: AppKpiStrip 统一启用 compact', violations)
 }
 
+/* Rule 8: 禁止在 AppPageHeader #meta 中放置交互按钮或自绘胶囊 */
+{
+  const violations = []
+  for (const file of walk(VIEWS_DIR, ['.vue'])) {
+    if (isPreview(file)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    for (const headerMatch of text.matchAll(/<AppPageHeader\b[\s\S]*?<\/AppPageHeader>/g)) {
+      const header = headerMatch[0]
+      const metaMatch = header.match(/<template\s+#meta>([\s\S]*?)<\/template>/)
+      if (!metaMatch) continue
+      const metaContent = metaMatch[1]
+      const absPos = (headerMatch.index ?? 0) + (metaMatch.index ?? 0)
+      if (/<(el-)?button\b/.test(metaContent)) {
+        violations.push(
+          `${rel(file)}:${lineOf(text, absPos)} AppPageHeader #meta 禁止放置交互按钮/自绘胶囊，请统一迁入 #tabs 使用 <el-radio-group>`,
+        )
+      }
+    }
+  }
+  addCheck('Rule 8: 页头 #meta 禁止放置交互按钮或自绘胶囊', violations)
+}
+
 let failed = 0
 for (const c of checks) {
   if (c.violations.length === 0) {
