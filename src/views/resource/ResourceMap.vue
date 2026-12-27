@@ -89,6 +89,7 @@ defineExpose({ fit, focus })
     :markers="markers"
     height="100%"
     :fit-padding="[76, 350, 36, 206]"
+    fit-on-render
     @select="onSelect"
   />
 </template>

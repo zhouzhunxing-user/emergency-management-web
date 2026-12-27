@@ -1,6 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export {}
 
+export interface HebeiGeoGeometry {
+  type: 'Polygon' | 'MultiPolygon'
+  coordinates: number[][][] | number[][][][]
+}
+
 export interface HebeiGeoFeature {
   type: 'Feature'
   properties?: {
@@ -8,16 +13,13 @@ export interface HebeiGeoFeature {
     adcode?: number
     center?: [number, number]
   }
-  geometry?: {
-    type: 'Polygon' | 'MultiPolygon'
-    coordinates: number[][][] | number[][][][]
-  }
+  geometry?: HebeiGeoGeometry
 }
 
 export interface HebeiGeoCollection {
   type: 'FeatureCollection'
   features: HebeiGeoFeature[]
-  province?: HebeiGeoFeature | HebeiGeoCollection
+  province?: HebeiGeoGeometry | HebeiGeoFeature | HebeiGeoCollection
 }
 
 declare global {

@@ -66,21 +66,23 @@ const markers = computed<BaseMapMarker[]>(() => {
   ]
 })
 
+function focusCurrentCoord() {
+  if (!hasPreview.value) {
+    mapRef.value?.fit()
+    return
+  }
+  mapRef.value?.flyTo(previewLng.value as number, previewLat.value as number, 10)
+}
+
 watch(
   () => props.modelValue,
   (open) => {
     if (!open) return
     previewLng.value = normalizeCoord(props.lng)
     previewLat.value = normalizeCoord(props.lat)
-    // 底图脚本异步加载，稍后把视野落到当前坐标
+    // 兼容已加载完成时的再次打开（首次加载由 MapCanvas @ready 精准触发定位）
     if (focusTimer) window.clearTimeout(focusTimer)
-    focusTimer = window.setTimeout(() => {
-      if (!hasPreview.value) {
-        mapRef.value?.fit()
-        return
-      }
-      mapRef.value?.flyTo(previewLng.value as number, previewLat.value as number, 10)
-    }, 320)
+    focusTimer = window.setTimeout(focusCurrentCoord, 200)
   },
 )
 
@@ -128,6 +130,7 @@ defineExpose({ confirmPick })
         :markers="markers"
         :fit-padding="[24, 24, 24, 24]"
         pick-coordinate
+        @ready="focusCurrentCoord"
         @pick="onPick"
       />
     </div>

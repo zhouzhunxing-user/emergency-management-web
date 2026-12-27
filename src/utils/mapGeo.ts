@@ -1,4 +1,4 @@
-import type { HebeiGeoFeature } from '@/types/amap3d'
+import type { HebeiGeoFeature, HebeiGeoGeometry } from '@/types/amap3d'
 
 export type LngLatTuple = [number, number]
 
@@ -67,18 +67,24 @@ export function extractGeoPolygonParts(geometry?: HebeiGeoFeature['geometry']): 
   return parts
 }
 
-/** 提取省界全部外环折线坐标（自动闭合首尾点） */
+/** 提取省界全部外环折线坐标（自动闭合首尾点；兼容裸 Geometry / Feature / FeatureCollection） */
 export function extractOutlineRings(
-  source?: HebeiGeoFeature | { type?: string; features?: HebeiGeoFeature[] },
+  source?: HebeiGeoGeometry | HebeiGeoFeature | { type?: string; features?: HebeiGeoFeature[] },
 ): LngLatTuple[][] {
   if (!source) return []
-  const features: HebeiGeoFeature[] =
-    'features' in source && Array.isArray(source.features)
-      ? source.features
-      : [source as HebeiGeoFeature]
+  const geometries: Array<HebeiGeoGeometry | undefined> = []
+  if ('features' in source && Array.isArray(source.features)) {
+    for (const feature of source.features) {
+      geometries.push(feature?.geometry)
+    }
+  } else if ('geometry' in source) {
+    geometries.push(source.geometry)
+  } else if ('coordinates' in source && (source.type === 'Polygon' || source.type === 'MultiPolygon')) {
+    geometries.push(source as HebeiGeoGeometry)
+  }
   const rings: LngLatTuple[][] = []
-  for (const feature of features) {
-    for (const part of extractGeoPolygonParts(feature?.geometry)) {
+  for (const geometry of geometries) {
+    for (const part of extractGeoPolygonParts(geometry)) {
       const ring = part.outer.slice()
       const first = ring[0]
       const last = ring[ring.length - 1]

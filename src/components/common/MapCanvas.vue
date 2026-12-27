@@ -29,10 +29,14 @@ const DEFAULT_AMAP3D_CDN_BASE = 'https://a.amap.com/yunjing/static/web/amap3d/v1
 const DEFAULT_CENTER: [number, number] = [115.7, 39.1]
 const DEFAULT_ZOOM = 6.8
 const DEFAULT_3D_PITCH = -60
+const MIN_ZOOM = 5
+const MAX_ZOOM = 17
+const MIN_ZOOM_DISTANCE = 600
+const MAX_ZOOM_DISTANCE = 3_500_000
 const AMAP_TILE_SUBDOMAINS = ['1', '2', '3', '4']
-/** 高德标准浅色大字版电子地图（style=7&scl=1：高分屏下兼顾清晰度与舒适字号，显式 HTTPS） */
+/** 高德桌面端标准浅色电子地图（style=8&scale=1：字号比例精致克制，适配政企桌面大屏，显式 HTTPS） */
 const AMAP_RASTER_URL =
-  'https://wprd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&style=7&scl=1&x={x}&y={y}&z={z}'
+  'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}'
 /** 高德卫星影像底图 */
 const AMAP_SATELLITE_URL =
   'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
@@ -88,6 +92,7 @@ const emit = defineEmits<{
   select: [marker: BaseMapMarker]
   'select-city': [city: string]
   pick: [coords: { lng: number; lat: number }]
+  ready: []
 }>()
 
 const stage = ref<HTMLDivElement | null>(null)
@@ -181,6 +186,7 @@ onMounted(async () => {
     syncCityPolygons()
     renderMarkers()
     renderHeat()
+    emit('ready')
     el.addEventListener('mousedown', markInteract)
     el.addEventListener('wheel', markInteract, { passive: true })
     el.addEventListener('touchstart', markInteract, { passive: true })
@@ -376,11 +382,15 @@ function applySceneBackdrop() {
   const bg = Color.fromCssColorString(isDarkScene ? '#0b192c' : '#e9eef5')
   if (scene.globe) {
     scene.globe.baseColor = bg
+    scene.globe.enableLighting = false
     if ('showGroundAtmosphere' in scene.globe) {
       scene.globe.showGroundAtmosphere = isDarkScene
     }
   }
   scene.backgroundColor = bg
+  if (scene.skyBox) {
+    scene.skyBox.show = false
+  }
   if (scene.skyAtmosphere) {
     scene.skyAtmosphere.show = isDarkScene
   }
@@ -389,8 +399,7 @@ function applySceneBackdrop() {
 function applyRenderSharpness() {
   const viewer = map?.getViewer?.()
   if (!viewer) return
-  // Cesium 默认 useBrowserRecommendedResolution=true 会锁定 pixelRatio=1，在 Windows 高分屏/缩放下会发虚；
-  // 保持该项为 true 并用 resolutionScale 精确对齐设备 DPR（上限 2x），既清晰又不浪费显存
+  // 对齐设备高分屏 DPR（上限 2x），避免 WebGL 画布被浏览器拉伸发虚
   const dpr = Math.min(Math.max(Number(window.devicePixelRatio) || 1, 1), 2)
   if ('useBrowserRecommendedResolution' in viewer) {
     viewer.useBrowserRecommendedResolution = true
@@ -400,13 +409,56 @@ function applyRenderSharpness() {
   }
   const scene = viewer.scene
   if (scene?.globe) {
-    // 搭配大字版 style=7 瓦片与 1.35 * dpr 误差阈值：既维持超采样清晰度，又保持标准高德地图的舒适字号
-    scene.globe.maximumScreenSpaceError = Number((1.35 * dpr).toFixed(2))
+    // 搭配桌面标准版 style=8 与 1.65 * dpr 误差阈值：兼顾字号比例自然与瓦片清晰度
+    scene.globe.maximumScreenSpaceError = Number((1.65 * dpr).toFixed(2))
     scene.globe.tileCacheSize = 200
+    scene.globe.preloadAncestors = true
+    scene.globe.preloadSiblings = true
   }
   if (scene?.postProcessStages?.fxaa) {
     // 关闭 FXAA 后处理，避免把地图上的细小中文标注抹糊（矢量边界由原生 MSAA 抗锯齿）
     scene.postProcessStages.fxaa.enabled = false
+  }
+}
+
+function applyStandardCameraInteraction() {
+  const viewer = map?.getViewer?.()
+  const Cesium = amap3d?.Cesium
+  const controller = viewer?.scene?.screenSpaceCameraController
+  if (controller) {
+    // 限制合理缩放距离：最深到街道/立交级，最远到全国范围（不会滚进马赛克或飞进外太空）
+    controller.minimumZoomDistance = MIN_ZOOM_DISTANCE
+    controller.maximumZoomDistance = MAX_ZOOM_DISTANCE
+    // 调优拖拽与缩放阻尼，贴近高德 Web 地图干脆利落的手感
+    controller.inertiaTranslate = 0.72
+    controller.inertiaSpin = 0.72
+    controller.inertiaZoom = 0.55
+    controller.zoomFactor = 3.5
+    controller.enableLook = false
+    controller.enableCollisionDetection = true
+    if (Cesium?.CameraEventType) {
+      const { WHEEL, PINCH, RIGHT_DRAG, MIDDLE_DRAG, LEFT_DRAG } = Cesium.CameraEventType
+      controller.zoomEventTypes = [WHEEL, PINCH]
+      if (Cesium.KeyboardEventModifier) {
+        controller.tiltEventTypes = [
+          RIGHT_DRAG,
+          MIDDLE_DRAG,
+          PINCH,
+          { eventType: LEFT_DRAG, modifier: Cesium.KeyboardEventModifier.CTRL },
+        ]
+      }
+    }
+  }
+  // 禁用 Cesium 默认双击锁定 Entity 跟踪视角（否则双击地市会导致地图被锁死拖不动），改为高德标准双击放大
+  const handler = viewer?.cesiumWidget?.screenSpaceEventHandler
+  const dblClickType = Cesium?.ScreenSpaceEventType?.LEFT_DOUBLE_CLICK
+  if (handler && dblClickType !== undefined) {
+    handler.removeInputAction?.(dblClickType)
+    handler.setInputAction?.(() => {
+      if (props.pickCoordinate) return
+      userInteracted = true
+      zoomIn()
+    }, dblClickType)
   }
 }
 
@@ -438,6 +490,7 @@ function initMap(el: HTMLDivElement) {
 
   applyRenderSharpness()
   applySceneBackdrop()
+  applyStandardCameraInteraction()
 
   if (amap3d.control?.Scale) {
     scaleControl = new amap3d.control.Scale()
@@ -553,8 +606,9 @@ function renderProvinceOutline() {
       positions: ring,
       style: {
         color,
-        width: 1.8,
+        width: 2,
         clampToGround: true,
+        zIndex: 10,
       },
     })
     polyline.addTo(map)
@@ -566,7 +620,7 @@ function restyleProvinceOutline() {
   if (!provinceOverlays.length) return
   const color = PROVINCE_STROKE[currentBaseMap.value]
   for (const line of provinceOverlays) {
-    line?.setStyle?.({ color, width: 1.8, clampToGround: true })
+    line?.setStyle?.({ color, width: 2, clampToGround: true, zIndex: 10 })
   }
 }
 
@@ -588,6 +642,7 @@ function cityStyleFor(name: string, hovered = false) {
       outline: true,
       outlineColor: paletteKey === 'dark' ? '#7fd4ff' : '#3b82f6',
       outlineWidth: 1.5,
+      zIndex: 5,
     }
   }
   const opacity = dim ? Number((risk.alpha * 0.55).toFixed(2)) : risk.alpha
@@ -598,6 +653,7 @@ function cityStyleFor(name: string, hovered = false) {
     outline: true,
     outlineColor: active ? (paletteKey === 'dark' ? '#7fd4ff' : '#2563eb') : risk.stroke,
     outlineWidth: active ? 2 : 1,
+    zIndex: active ? 6 : 2,
   }
 }
 
@@ -910,8 +966,26 @@ function fit() {
 
 function flyTo(lng: number, lat: number, zoom = 10) {
   if (!map || !Number.isFinite(lng) || !Number.isFinite(lat)) return
+  const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom))
+  const viewer = map.getViewer?.()
+  const Cesium = amap3d?.Cesium
+  if (
+    viewer?.camera?.flyTo &&
+    Cesium?.Cartesian3?.fromDegrees &&
+    Cesium?.Math?.toRadians &&
+    typeof map._zoomToHeight === 'function'
+  ) {
+    const pitch = currentViewMode.value === '2D' ? -Math.PI / 2 : Cesium.Math.toRadians(DEFAULT_3D_PITCH)
+    const height = map._zoomToHeight(clampedZoom, Cesium.Math.toRadians(lat), pitch)
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(lng, lat, height),
+      orientation: { heading: 0, pitch, roll: 0 },
+      duration: 0.65,
+    })
+    return
+  }
   map.setCenter?.([lng, lat])
-  map.setZoom?.(zoom)
+  map.setZoom?.(clampedZoom)
 }
 
 function focusCity(name: string, zoom = 8.8) {
@@ -929,25 +1003,29 @@ function focusCity(name: string, zoom = 8.8) {
 
 function resetView() {
   if (!map) return
+  // 复位时同步归正正北方向，避免 3D 旋转后视野歪斜
+  const camera = map.getViewer?.()?.camera
+  if (camera && typeof camera.setView === 'function' && camera.heading) {
+    camera.setView({ orientation: { heading: 0, pitch: camera.pitch, roll: 0 } })
+  }
   const avoid = toAmapAvoidPadding(props.fitPadding)
   if (provinceOverlays.length) {
     map.setFitView?.(provinceOverlays, false, avoid, 7.2)
     return
   }
-  map.setCenter?.(DEFAULT_CENTER)
-  map.setZoom?.(DEFAULT_ZOOM)
+  flyTo(DEFAULT_CENTER[0], DEFAULT_CENTER[1], DEFAULT_ZOOM)
 }
 
 function zoomIn() {
   if (!map) return
   const current = Number(map.getZoom?.()) || DEFAULT_ZOOM
-  map.setZoom?.(Math.min(18, current + 1))
+  map.setZoom?.(Math.min(MAX_ZOOM, current + 1))
 }
 
 function zoomOut() {
   if (!map) return
   const current = Number(map.getZoom?.()) || DEFAULT_ZOOM
-  map.setZoom?.(Math.max(4, current - 1))
+  map.setZoom?.(Math.max(MIN_ZOOM, current - 1))
 }
 
 function toggleFullscreen() {
@@ -987,7 +1065,7 @@ defineExpose({
     class="map-canvas"
     :class="[`is-${theme}`, { 'is-fullscreen': fullscreen, 'is-picking': pickCoordinate }]"
   >
-    <div ref="container" class="map-canvas__viewport" :style="{ height }" />
+    <div ref="container" class="map-canvas__viewport" :style="{ height }" @contextmenu.prevent />
     <div v-if="customControls && ready" class="map-canvas__controls">
       <button type="button" title="放大" aria-label="放大" @click="zoomIn">
         <el-icon><Plus /></el-icon>
