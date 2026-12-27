@@ -1008,8 +1008,10 @@ function escapeHtml(value: string) {
   right: 372px;
 }
 
-.atlas-stage :deep(.leaflet-bottom.leaflet-right) {
-  right: 366px;
+.atlas-stage :deep(.amap3d-control-scale) {
+  right: 368px !important;
+  bottom: 14px !important;
+  left: auto !important;
 }
 
 .atlas-topbar {

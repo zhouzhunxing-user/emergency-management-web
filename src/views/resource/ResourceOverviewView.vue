@@ -735,8 +735,10 @@ function iotTag(status: string) {
   top: 70px;
   right: 344px;
 }
-.res-map-stage :deep(.leaflet-bottom.leaflet-right) {
-  right: 338px;
+.res-map-stage :deep(.amap3d-control-scale) {
+  right: 344px !important;
+  bottom: 14px !important;
+  left: auto !important;
 }
 .res-topbar {
   position: absolute;
@@ -1048,8 +1050,10 @@ function iotTag(status: string) {
   .res-map-stage :deep(.map-canvas__controls) {
     right: 284px;
   }
-  .res-map-stage :deep(.leaflet-bottom.leaflet-right) {
-    right: 278px;
+  .res-map-stage :deep(.amap3d-control-scale) {
+    right: 284px !important;
+    bottom: 14px !important;
+    left: auto !important;
   }
 }
 .content-grid {

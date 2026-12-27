@@ -1,7 +1,15 @@
 <script setup lang="ts">
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Aim, FullScreen, Minus, Plus } from '@element-plus/icons-vue'
+import {
+  extractOutlineRings,
+  findCityByLngLat,
+  indexCityGeometries,
+  parseAmapLngLat,
+  toAmapAvoidPadding,
+  type IndexedCityGeometry,
+} from '@/utils/mapGeo'
 import type { BaseMapMarker } from '@/types/visualization'
 
 export interface MapCityInfo {
@@ -16,6 +24,11 @@ export interface MapHeatPoint {
   value: number
   level?: string
 }
+
+const DEFAULT_AMAP3D_CDN_BASE = 'https://a.amap.com/yunjing/static/web/amap3d/v1.0.0'
+const DEFAULT_CENTER: [number, number] = [115.7, 39.1]
+const DEFAULT_ZOOM = 7
+const DEFAULT_3D_PITCH = -65
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +47,12 @@ const props = withDefaults(
     fitPadding?: [number, number, number, number]
     /** 选点模式：十字准星并回调点击坐标 */
     pickCoordinate?: boolean
+    /** 默认视图模式 */
+    defaultViewMode?: '2D' | '3D'
+    /** 默认底图样式：标准电子地图 | 卫星影像+路网 */
+    defaultBaseMap?: 'raster' | 'satellite'
+    /** 是否显示 2D/3D 与 电子/卫星 切换控件 */
+    showModeControls?: boolean
   }>(),
   {
     markers: () => [],
@@ -49,6 +68,9 @@ const props = withDefaults(
     customControls: true,
     fitPadding: () => [24, 24, 24, 24],
     pickCoordinate: false,
+    defaultViewMode: '3D',
+    defaultBaseMap: 'raster',
+    showModeControls: true,
   },
 )
 
@@ -63,10 +85,30 @@ const container = ref<HTMLDivElement | null>(null)
 const error = ref('')
 const ready = ref(false)
 const fullscreen = ref(false)
+const currentViewMode = ref<'2D' | '3D'>(props.defaultViewMode)
+const currentBaseMap = ref<'raster' | 'satellite'>(props.defaultBaseMap)
+
+const hoverTip = ref<{
+  visible: boolean
+  source: '' | 'marker' | 'city'
+  html: string
+  x: number
+  y: number
+}>({
+  visible: false,
+  source: '',
+  html: '',
+  x: 0,
+  y: 0,
+})
+
+const hoverTipStyle = computed(() => ({
+  left: `${hoverTip.value.x}px`,
+  top: `${hoverTip.value.y}px`,
+}))
 
 let map: any = null
-let leaflet: any = null
-let provinceBounds: any = null
+let amap3d: any = null
 let resizeObserver: ResizeObserver | null = null
 let userInteracted = false
 /** 组件卸载守卫：异步加载完成后不再初始化地图，避免对已销毁实例操作 */
@@ -75,131 +117,58 @@ let disposed = false
 let viewportEl: HTMLDivElement | null = null
 let fitTimer: number | undefined
 let fullscreenTimer: number | undefined
+let morphTimer: number | undefined
 
-let neighborsLayer: any = null
-let countyLayer: any = null
-let cityLayer: any = null
-let provinceHaloLayer: any = null
-let provinceLineLayer: any = null
-let riverLayer: any = null
-let lakeLayer: any = null
-let roadCasingLayer: any = null
-let roadFillLayer: any = null
-let reliefLayer: any = null
-let labelLayer: any = null
-let markerLayer: any = null
+let baseLayers: any[] = []
+let provinceOverlays: any[] = []
+let markerInstances: any[] = []
 let heatLayer: any = null
+let scaleControl: any = null
+const cityOverlayMap = new Map<string, any[]>()
+let indexedCities: IndexedCityGeometry[] = []
+let hoveredCity = ''
+let hoveringMarker = false
 
-const cityLayers = new Map<string, any>()
-
-const PALETTE = {
+const RISK_STYLE = {
   light: {
-    neighborFill: '#e5ebf3',
-    neighborStroke: '#f8fafc',
-    neighborLabel: '#a3aebe',
-    provinceLine: '#6d8fb8',
-    provinceHalo: '#1668e3',
-    river: '#a6c7e2',
-    lakeFill: '#c7e0f3',
-    lakeStroke: '#a6c7e2',
-    roadCasing: '#cfdae7',
-    roadFill: '#ffffff',
-    countyStroke: '#cbd7e5',
-    label: '#5f6f85',
-    labelActive: '#1668e3',
-    reliefOpacity: 0.42,
+    high: { fill: 'rgba(229, 72, 77, 0.30)', stroke: '#dc5a52' },
+    mid: { fill: 'rgba(245, 158, 11, 0.28)', stroke: '#d98b2b' },
+    low: { fill: 'rgba(47, 158, 122, 0.24)', stroke: '#2f9e7a' },
+    none: { fill: 'rgba(148, 163, 184, 0.10)', stroke: '#94a3b8' },
   },
   dark: {
-    neighborFill: '#0e2337',
-    neighborStroke: '#16334c',
-    neighborLabel: '#3f607c',
-    provinceLine: '#4a86b4',
-    provinceHalo: '#38bdf8',
-    river: '#1e4f72',
-    lakeFill: '#17415f',
-    lakeStroke: '#1e4f72',
-    roadCasing: '#183a54',
-    roadFill: '#2a5a7a',
-    countyStroke: '#1b3e59',
-    label: '#8fb6d4',
-    labelActive: '#7fd4ff',
-    reliefOpacity: 0.07,
+    high: { fill: 'rgba(229, 72, 77, 0.40)', stroke: '#f87171' },
+    mid: { fill: 'rgba(245, 158, 11, 0.36)', stroke: '#fbbf24' },
+    low: { fill: 'rgba(47, 158, 122, 0.34)', stroke: '#34d399' },
+    none: { fill: 'rgba(56, 189, 248, 0.10)', stroke: '#38bdf8' },
   },
 }
 
-const RISK_FILL = {
-  light: {
-    high: { fill: '#f9dfda', stroke: '#dfa39a' },
-    mid: { fill: '#fbefdb', stroke: '#e0c28d' },
-    low: { fill: '#e4f1eb', stroke: '#a3cbb8' },
-    none: { fill: '#f8fafc', stroke: '#c8d4e3' },
-  },
-  dark: {
-    high: { fill: '#472625', stroke: '#a65951' },
-    mid: { fill: '#44351f', stroke: '#9a7a44' },
-    low: { fill: '#163a33', stroke: '#3f7c6a' },
-    none: { fill: '#0f2a40', stroke: '#28506c' },
-  },
+const PROVINCE_STROKE = {
+  raster: '#1668e3',
+  satellite: '#7fd4ff',
 }
 
-const NEIGHBOR_LABELS: Array<{ name: string; lng: number; lat: number }> = [
-  { name: '内蒙古', lng: 113.9, lat: 42.35 },
-  { name: '辽宁', lng: 119.35, lat: 41.95 },
-  { name: '山西', lng: 112.9, lat: 38.85 },
-  { name: '山东', lng: 118.3, lat: 36.55 },
-  { name: '河南', lng: 114.25, lat: 35.85 },
-]
-
-/** 周边城市参考点：让河北之外的区域不显得空白 */
-const NEIGHBOR_CITIES: Array<{ name: string; lng: number; lat: number; strong?: boolean }> = [
-  { name: '北京', lng: 116.4, lat: 39.92, strong: true },
-  { name: '天津', lng: 117.2, lat: 39.13, strong: true },
-  { name: '太原', lng: 112.55, lat: 37.87 },
-  { name: '大同', lng: 113.3, lat: 40.08 },
-  { name: '长治', lng: 113.12, lat: 36.2 },
-  { name: '晋城', lng: 112.85, lat: 35.5 },
-  { name: '济南', lng: 117.0, lat: 36.65, strong: true },
-  { name: '德州', lng: 116.36, lat: 37.44 },
-  { name: '滨州', lng: 118.02, lat: 37.38 },
-  { name: '东营', lng: 118.67, lat: 37.43 },
-  { name: '郑州', lng: 113.63, lat: 34.75, strong: true },
-  { name: '安阳', lng: 114.35, lat: 36.1 },
-  { name: '新乡', lng: 113.93, lat: 35.3 },
-  { name: '濮阳', lng: 115.03, lat: 35.76 },
-  { name: '呼和浩特', lng: 111.75, lat: 40.84, strong: true },
-  { name: '乌兰察布', lng: 113.13, lat: 41.03 },
-  { name: '赤峰', lng: 118.89, lat: 42.26 },
-  { name: '朝阳', lng: 120.45, lat: 41.57 },
-  { name: '锦州', lng: 121.13, lat: 41.1 },
-]
-
-/** 个别城市中心与区域气泡重叠时，把市名挪到市内较空的一侧 */
-const CITY_LABEL_POINTS: Record<string, [number, number]> = {
-  石家庄市: [114.02, 38.24],
-}
-
-const HEAT_COLOR: Record<string, string> = {
-  high: '#e5484d',
-  mid: '#f59e0b',
-  low: '#2f9e7a',
-  none: '#94a3b8',
+function getCdnBase(): string {
+  const custom = (import.meta.env.VITE_AMAP3D_CDN_BASE || '').trim().replace(/\/+$/, '')
+  return custom || DEFAULT_AMAP3D_CDN_BASE
 }
 
 onMounted(async () => {
   try {
     await loadAssets()
     if (disposed) return
-    leaflet = window.L
+    amap3d = window.AMap3D
     const el = container.value
-    if (!leaflet || !window.HEBEI_GEO || !el) {
-      error.value = '地图资源未加载'
+    if (!amap3d?.Map || !el) {
+      error.value = '地图引擎未就绪，请刷新重试'
       return
     }
     initMap(el)
     viewportEl = el
     ready.value = true
-    restyleAll()
-    renderLabels()
+    renderProvinceOutline()
+    syncCityPolygons()
     renderMarkers()
     renderHeat()
     el.addEventListener('mousedown', markInteract)
@@ -208,7 +177,7 @@ onMounted(async () => {
     document.addEventListener('fullscreenchange', onFullscreenChange)
     if (window.ResizeObserver) {
       resizeObserver = new globalThis.ResizeObserver(() => {
-        map?.invalidateSize({ animate: false })
+        map?.getViewer()?.resize?.()
         if (!userInteracted) fit()
       })
       resizeObserver.observe(el)
@@ -216,12 +185,13 @@ onMounted(async () => {
     if (props.fitOnRender) {
       fit()
       fitTimer = window.setTimeout(() => {
-        map?.invalidateSize({ animate: false })
-        fit()
-      }, 60)
+        if (disposed) return
+        map?.getViewer()?.resize?.()
+        if (!userInteracted) fit()
+      }, 120)
     }
   } catch {
-    if (!disposed) error.value = '地图资源加载失败'
+    if (!disposed) error.value = '地图服务加载失败，请检查网络后刷新重试'
   }
 })
 
@@ -230,31 +200,32 @@ watch(
   () => renderMarkers(),
   { deep: true },
 )
+
 watch(
   () => props.cityInfo,
-  () => {
-    restyleAll()
-    // 市名标签的 has-data 避让偏移依赖 cityInfo，异步取数后要重绘标签才会生效
-    renderLabels()
-    updateCityTooltips()
-  },
+  () => syncCityPolygons(),
   { deep: true },
 )
+
 watch(
   () => props.activeCity,
-  () => {
-    restyleAll()
-    renderLabels()
-  },
+  () => restyleCityPolygons(),
 )
+
 watch(
   () => props.activeMarkerId,
   () => renderMarkers(),
 )
+
 watch(
   () => [props.showHeat, props.heatPoints],
   () => renderHeat(),
   { deep: true },
+)
+
+watch(
+  () => props.theme,
+  () => restyleCityPolygons(),
 )
 
 onBeforeUnmount(() => {
@@ -262,6 +233,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   if (fitTimer) window.clearTimeout(fitTimer)
   if (fullscreenTimer) window.clearTimeout(fullscreenTimer)
+  if (morphTimer) window.clearTimeout(morphTimer)
   if (viewportEl) {
     viewportEl.removeEventListener('mousedown', markInteract)
     viewportEl.removeEventListener('wheel', markInteract)
@@ -270,50 +242,70 @@ onBeforeUnmount(() => {
   }
   resizeObserver?.disconnect()
   resizeObserver = null
-  map?.off('click', onMapPick)
-  map?.remove()
+  hideTooltip()
+  if (map) {
+    map.off?.('click', onMapClick)
+    map.off?.('mousemove', onMapMouseMove)
+    map.off?.('camerachange', onCameraChange)
+  }
+  clearMarkers()
+  clearCityPolygons()
+  clearProvinceOutline()
+  clearHeat()
+  clearBaseLayers()
+  scaleControl?.remove?.()
+  scaleControl = null
+  map?.destroy?.()
   map = null
-  cityLayers.clear()
+  amap3d = null
+  indexedCities = []
 })
-
-function palette() {
-  return props.theme === 'dark' ? PALETTE.dark : PALETTE.light
-}
 
 function markInteract() {
   userInteracted = true
 }
 
 function loadAssets() {
-  if (!globalThis.document.querySelector('link[data-atlas-map]')) {
+  const cdnBase = getCdnBase()
+  const cssHref = `${cdnBase}/dist/Widgets/widgets.css`
+  const sdkSrc = `${cdnBase}/dist/amap3d.js`
+
+  if (!globalThis.document.querySelector('link[data-amap3d-css]')) {
     const link = globalThis.document.createElement('link')
     link.rel = 'stylesheet'
-    link.href = '/map/leaflet.css'
-    link.dataset.atlasMap = '1'
+    link.href = cssHref
+    link.dataset.amap3dCss = '1'
     globalThis.document.head.appendChild(link)
   }
-  return Promise.all([
-    window.L ? Promise.resolve() : loadScript('/map/leaflet.js'),
-    window.HEBEI_GEO ? Promise.resolve() : loadScript('/map/hebei-geo.js'),
-    window.HEBEI_CONTEXT ? Promise.resolve() : loadScript('/map/hebei-context.js'),
-  ]).then(() => undefined)
+
+  const sdkPromise = window.AMap3D ? Promise.resolve() : loadScript(sdkSrc, 'amap3dSdk', () => Boolean(window.AMap3D))
+  // 河北行政区划仅作为可选叠层：加载失败不阻断地图初始化
+  const geoPromise = window.HEBEI_GEO
+    ? Promise.resolve()
+    : loadScript('/map/hebei-geo.js', 'hebeiGeo', () => Boolean(window.HEBEI_GEO)).catch(() => undefined)
+
+  return Promise.all([sdkPromise, geoPromise]).then(() => undefined)
 }
 
-function loadScript(src: string) {
+function loadScript(src: string, dataKey: string, isLoaded: () => boolean) {
   return new Promise<void>((resolve, reject) => {
+    if (isLoaded()) {
+      resolve()
+      return
+    }
     const existing = globalThis.document.querySelector<globalThis.HTMLScriptElement>(
       `script[src="${src}"]`,
     )
     if (existing) {
       existing.addEventListener('load', () => resolve(), { once: true })
-      if (src.includes('leaflet') ? window.L : src.includes('context') ? window.HEBEI_CONTEXT : window.HEBEI_GEO) {
-        resolve()
-      }
+      existing.addEventListener('error', () => reject(new Error(`加载失败：${src}`)), { once: true })
+      if (isLoaded()) resolve()
       return
     }
     const script = globalThis.document.createElement('script')
     script.src = src
     script.async = true
+    script.dataset[dataKey] = '1'
     script.onload = () => resolve()
     script.onerror = () => reject(new Error(`加载失败：${src}`))
     globalThis.document.head.appendChild(script)
@@ -321,223 +313,429 @@ function loadScript(src: string) {
 }
 
 function initMap(el: HTMLDivElement) {
-  const ctx = window.HEBEI_CONTEXT
-  map = leaflet.map(el, {
-    center: [39.1, 115.7],
-    zoom: 7,
-    minZoom: 5.5,
-    maxZoom: 12,
-    zoomControl: false,
-    attributionControl: false,
-    zoomSnap: 0.25,
-    zoomDelta: 0.5,
-    wheelPxPerZoomLevel: 110,
-    preferCanvas: false,
-    maxBounds: [
-      [32.5, 109.5],
-      [47.5, 123.5],
-    ],
-    maxBoundsViscosity: 0.85,
+  const is2D = currentViewMode.value === '2D'
+  map = new amap3d.Map(el, {
+    center: DEFAULT_CENTER,
+    zoom: DEFAULT_ZOOM,
+    viewMode: currentViewMode.value,
+    pitch: is2D ? -90 : DEFAULT_3D_PITCH,
+    terrain: null,
+    baseLayer: false,
+    viewerOptions: {
+      requestRenderMode: false,
+      maximumRenderTimeChange: 0,
+    },
   })
 
-  createPane('atlas-relief', 450, 'atlas-relief-pane')
-  createPane('atlas-heat', 460, 'atlas-heat-pane')
-  createPane('atlas-label', 590, 'atlas-label-pane')
+  applyBaseMap(currentBaseMap.value)
 
-  if (ctx?.neighbors) {
-    neighborsLayer = leaflet
-      .geoJSON(ctx.neighbors, {
-        interactive: false,
-        style: () => neighborStyle(),
-      })
-      .addTo(map)
+  if (amap3d.control?.Scale) {
+    scaleControl = new amap3d.control.Scale()
+    map.addControl?.(scaleControl)
   }
 
-  if (ctx?.counties) {
-    countyLayer = leaflet
-      .geoJSON(ctx.counties, {
-        interactive: false,
-        style: () => countyStyle(),
-      })
-      .addTo(map)
+  if (window.HEBEI_GEO?.features?.length) {
+    indexedCities = indexCityGeometries(window.HEBEI_GEO.features)
   }
 
-  cityLayer = leaflet
-    .geoJSON(window.HEBEI_GEO, {
-      style: (feature: any) => cityStyleFor(feature?.properties?.name || ''),
-      onEachFeature: bindCity,
+  map.on?.('click', onMapClick)
+  map.on?.('mousemove', onMapMouseMove)
+  map.on?.('camerachange', onCameraChange)
+}
+
+function clearBaseLayers() {
+  for (const layer of baseLayers) {
+    layer?.remove?.()
+  }
+  baseLayers = []
+}
+
+function applyBaseMap(type: 'raster' | 'satellite') {
+  if (!map || !amap3d?.layer) return
+  clearBaseLayers()
+  if (type === 'satellite') {
+    const sat = new amap3d.layer.AMapSatelliteLayer()
+    sat.addTo(map)
+    baseLayers.push(sat)
+    if (amap3d.layer.AMapRoadNet) {
+      const roadNet = new amap3d.layer.AMapRoadNet()
+      roadNet.addTo(map)
+      baseLayers.push(roadNet)
+    }
+  } else {
+    const raster = new amap3d.layer.AMapRasterLayer()
+    raster.addTo(map)
+    baseLayers.push(raster)
+  }
+  currentBaseMap.value = type
+  restyleProvinceOutline()
+  restyleCityPolygons()
+  map.getViewer?.()?.scene?.requestRender?.()
+}
+
+function setBaseMap(type: 'raster' | 'satellite') {
+  if (type === currentBaseMap.value) return
+  applyBaseMap(type)
+}
+
+function toggleBaseMap() {
+  setBaseMap(currentBaseMap.value === 'raster' ? 'satellite' : 'raster')
+}
+
+function setViewMode(mode: '2D' | '3D') {
+  if (mode === currentViewMode.value || !map || !amap3d) return
+  const viewer = map.getViewer?.()
+  const scene = viewer?.scene
+  const Cesium = amap3d.Cesium
+  if (scene && Cesium?.SceneMode && scene.mode === Cesium.SceneMode.MORPHING) return
+
+  currentViewMode.value = mode
+  hideTooltip()
+
+  if (mode === '2D') {
+    scene?.morphTo2D?.(0.45)
+  } else {
+    scene?.morphTo3D?.(0.45)
+    if (morphTimer) window.clearTimeout(morphTimer)
+    morphTimer = window.setTimeout(() => {
+      if (disposed || !map || currentViewMode.value !== '3D') return
+      const curViewer = map.getViewer?.()
+      const center = map.getCenter?.()
+      const zoom = map.getZoom?.()
+      if (curViewer?.camera && Cesium?.Math && Array.isArray(center)) {
+        // 切回 3D 后恢复温和俯仰角，保留当前中心与缩放
+        const heading = curViewer.camera.heading || 0
+        const pitchRad = Cesium.Math.toRadians(DEFAULT_3D_PITCH)
+        if (typeof map._zoomToHeight === 'function' && typeof map._lookAtTarget === 'function') {
+          const height = map._zoomToHeight(zoom || DEFAULT_ZOOM, Cesium.Math.toRadians(center[1]), pitchRad)
+          map._lookAtTarget(center, height, heading, pitchRad)
+        }
+      }
+    }, 520)
+  }
+
+  if (heatLayer) {
+    heatLayer.setHeightScale?.(mode === '3D' ? 18000 : 0)
+    heatLayer.setLighting?.(mode === '3D')
+  }
+}
+
+function toggleViewMode() {
+  setViewMode(currentViewMode.value === '3D' ? '2D' : '3D')
+}
+
+function clearProvinceOutline() {
+  for (const line of provinceOverlays) {
+    line?.remove?.()
+  }
+  provinceOverlays = []
+}
+
+function renderProvinceOutline() {
+  clearProvinceOutline()
+  if (!map || !amap3d?.overlay?.Polyline || !window.HEBEI_GEO?.province) return
+  const rings = extractOutlineRings(window.HEBEI_GEO.province)
+  const color = PROVINCE_STROKE[currentBaseMap.value]
+  for (const ring of rings) {
+    const polyline = new amap3d.overlay.Polyline({
+      positions: ring,
+      style: {
+        color,
+        width: 2.2,
+        clampToGround: true,
+      },
     })
-    .addTo(map)
-  cityLayer.eachLayer((layer: any) => {
-    const name = layer.feature?.properties?.name
-    if (name) cityLayers.set(name, layer)
-  })
-  provinceBounds = cityLayer.getBounds()
-
-  if (window.HEBEI_GEO.province) {
-    provinceHaloLayer = leaflet
-      .geoJSON(window.HEBEI_GEO.province, {
-        interactive: false,
-        style: { fill: false, color: palette().provinceHalo, weight: 8, opacity: 0.08 },
-      })
-      .addTo(map)
-    provinceLineLayer = leaflet
-      .geoJSON(window.HEBEI_GEO.province, {
-        interactive: false,
-        style: { fill: false, color: palette().provinceLine, weight: 1.25, opacity: 0.95 },
-      })
-      .addTo(map)
-  }
-
-  if (ctx?.rivers) {
-    riverLayer = leaflet
-      .geoJSON(ctx.rivers, {
-        interactive: false,
-        style: { color: palette().river, weight: 1.1, opacity: 0.85 },
-      })
-      .addTo(map)
-  }
-  if (ctx?.lakes) {
-    lakeLayer = leaflet
-      .geoJSON(ctx.lakes, {
-        interactive: false,
-        style: {
-          color: palette().lakeStroke,
-          weight: 0.8,
-          fillColor: palette().lakeFill,
-          fillOpacity: 0.9,
-        },
-      })
-      .addTo(map)
-  }
-  if (ctx?.roads) {
-    roadCasingLayer = leaflet
-      .geoJSON(ctx.roads, {
-        interactive: false,
-        style: (feature: any) => ({
-          color: palette().roadCasing,
-          weight: feature?.properties?.kind === 'highway' ? 2.2 : 1.5,
-          opacity: 0.55,
-        }),
-      })
-      .addTo(map)
-    roadFillLayer = leaflet
-      .geoJSON(ctx.roads, {
-        interactive: false,
-        style: (feature: any) => ({
-          color: palette().roadFill,
-          weight: feature?.properties?.kind === 'highway' ? 1.2 : 0.8,
-          opacity: 0.95,
-        }),
-      })
-      .addTo(map)
-  }
-
-  if (ctx?.relief && props.theme === 'light') {
-    reliefLayer = leaflet
-      .imageOverlay(ctx.relief.image, ctx.relief.bounds, {
-        pane: 'atlas-relief',
-        interactive: false,
-        opacity: palette().reliefOpacity,
-        className: 'atlas-relief-img',
-      })
-      .addTo(map)
-  }
-
-  labelLayer = leaflet.layerGroup().addTo(map)
-  heatLayer = leaflet.layerGroup().addTo(map)
-  markerLayer = leaflet.layerGroup().addTo(map)
-
-  leaflet.control.scale({ position: 'bottomright', metric: true, imperial: false }).addTo(map)
-
-  // 选点模式：点击地图回传坐标，光标由 is-picking 样式统一为十字准星
-  map.on('click', onMapPick)
-  map.on('zoomend', updateCountyVisibility)
-  updateCountyVisibility()
-}
-
-/** 地图点击选点回调：经纬度保留 6 位小数 */
-function onMapPick(event: any) {
-  if (!props.pickCoordinate || !event?.latlng) return
-  emit('pick', {
-    lng: Number(Number(event.latlng.lng).toFixed(6)),
-    lat: Number(Number(event.latlng.lat).toFixed(6)),
-  })
-}
-
-function createPane(name: string, zIndex: number, className: string) {
-  const pane = map.createPane(name)
-  pane.style.zIndex = String(zIndex)
-  pane.style.pointerEvents = 'none'
-  pane.classList.add(className)
-}
-
-function updateCountyVisibility() {
-  if (!countyLayer || !map) return
-  const zoom = map.getZoom()
-  if (zoom >= 8.2) {
-    if (!map.hasLayer(countyLayer)) countyLayer.addTo(map)
-  } else if (map.hasLayer(countyLayer)) {
-    map.removeLayer(countyLayer)
+    polyline.addTo(map)
+    provinceOverlays.push(polyline)
   }
 }
 
-function neighborStyle() {
-  return {
-    color: palette().neighborStroke,
-    weight: 1.2,
-    opacity: 1,
-    fillColor: palette().neighborFill,
-    fillOpacity: 1,
+function restyleProvinceOutline() {
+  if (!provinceOverlays.length) return
+  const color = PROVINCE_STROKE[currentBaseMap.value]
+  for (const line of provinceOverlays) {
+    line?.setStyle?.({ color, width: 2.2, clampToGround: true })
   }
 }
 
-function countyStyle() {
-  return {
-    color: palette().countyStroke,
-    weight: 0.7,
-    opacity: 0.85,
-    fill: false,
-  }
+function hasCityOverlay(): boolean {
+  return Object.keys(props.cityInfo || {}).length > 0
 }
 
-function cityStyleFor(name: string) {
+function cityStyleFor(name: string, hovered = false) {
   const level = props.cityInfo?.[name]?.level || 'none'
-  const risk = RISK_FILL[props.theme][level] || RISK_FILL[props.theme].none
+  const paletteKey = currentBaseMap.value === 'satellite' || props.theme === 'dark' ? 'dark' : 'light'
+  const risk = RISK_STYLE[paletteKey][level] || RISK_STYLE[paletteKey].none
   const active = props.activeCity === name
   const dim = Boolean(props.activeCity) && !active
+  if (hovered && !active) {
+    return {
+      fill: true,
+      material: paletteKey === 'dark' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(22, 104, 227, 0.22)',
+      opacity: 1,
+      outline: true,
+      outlineColor: paletteKey === 'dark' ? '#7fd4ff' : '#1668e3',
+      outlineWidth: 2,
+    }
+  }
   return {
-    color: active ? palette().labelActive : risk.stroke,
-    weight: active ? 2 : 1,
-    opacity: dim ? 0.55 : 0.95,
-    fillColor: risk.fill,
-    fillOpacity: dim ? 0.5 : 1,
-    lineJoin: 'round',
+    fill: true,
+    material: risk.fill,
+    opacity: dim ? 0.45 : 1,
+    outline: true,
+    outlineColor: active ? (paletteKey === 'dark' ? '#7fd4ff' : '#1668e3') : risk.stroke,
+    outlineWidth: active ? 2.5 : 1.2,
   }
 }
 
-function bindCity(feature: any, layer: any) {
-  const name = feature?.properties?.name || ''
-  layer.bindTooltip(cityTooltip(name), {
-    sticky: true,
-    direction: 'top',
-    offset: [0, -8],
-    className: props.theme === 'dark' ? 'bm-tip bm-tip--dark atlas-tip' : 'bm-tip atlas-tip',
-    opacity: 1,
+function clearCityPolygons() {
+  cityOverlayMap.forEach((polys) => {
+    for (const poly of polys) poly?.remove?.()
   })
-  layer.on({
-    mouseover: () => {
-      if (props.activeCity === name) return
-      layer.setStyle({
-        fillColor: props.theme === 'dark' ? '#163a58' : '#edf4ff',
-        color: props.theme === 'dark' ? '#5aa8d8' : '#7fb0f2',
-        weight: 1.3,
-        fillOpacity: props.activeCity ? 0.75 : 1,
-      })
+  cityOverlayMap.clear()
+  hoveredCity = ''
+  hideTooltip('city')
+}
+
+function syncCityPolygons() {
+  if (!ready.value || !map || !amap3d?.overlay?.Polygon) return
+  if (!hasCityOverlay()) {
+    clearCityPolygons()
+    return
+  }
+  if (!cityOverlayMap.size && indexedCities.length) {
+    for (const city of indexedCities) {
+      const overlays: any[] = []
+      const style = cityStyleFor(city.name)
+      for (const part of city.parts) {
+        const polygon = new amap3d.overlay.Polygon({
+          positions: part.outer,
+          holes: part.holes,
+          style,
+        })
+        polygon.addTo(map)
+        overlays.push(polygon)
+      }
+      cityOverlayMap.set(city.name, overlays)
+    }
+    return
+  }
+  restyleCityPolygons()
+}
+
+function restyleCityPolygons() {
+  if (!cityOverlayMap.size) return
+  cityOverlayMap.forEach((polys, name) => {
+    const style = cityStyleFor(name, name === hoveredCity)
+    for (const poly of polys) {
+      poly?.setStyle?.(style)
+    }
+  })
+}
+
+function setCityHover(name: string) {
+  if (hoveredCity === name) return
+  const prev = hoveredCity
+  hoveredCity = name
+  if (prev) {
+    const prevPolys = cityOverlayMap.get(prev)
+    if (prevPolys) {
+      const style = cityStyleFor(prev, false)
+      for (const poly of prevPolys) poly?.setStyle?.(style)
+    }
+  }
+  if (name) {
+    const nextPolys = cityOverlayMap.get(name)
+    if (nextPolys) {
+      const style = cityStyleFor(name, true)
+      for (const poly of nextPolys) poly?.setStyle?.(style)
+    }
+  }
+}
+
+function onMapClick(event: any) {
+  const pos = parseAmapLngLat(event?.lnglat)
+  if (!pos) return
+  if (props.pickCoordinate) {
+    emit('pick', {
+      lng: Number(pos.lng.toFixed(6)),
+      lat: Number(pos.lat.toFixed(6)),
+    })
+    return
+  }
+  if (!hasCityOverlay() || !indexedCities.length) return
+  const hitCity = findCityByLngLat(indexedCities, pos.lng, pos.lat)
+  if (hitCity) {
+    emit('select-city', hitCity)
+  }
+}
+
+function onMapMouseMove(event: any) {
+  if (props.pickCoordinate || hoveringMarker || !hasCityOverlay() || !indexedCities.length) {
+    if (hoveredCity) {
+      setCityHover('')
+      hideTooltip('city')
+    }
+    return
+  }
+  const pos = parseAmapLngLat(event?.lnglat)
+  if (!pos) {
+    if (hoveredCity) {
+      setCityHover('')
+      hideTooltip('city')
+    }
+    return
+  }
+  const hitCity = findCityByLngLat(indexedCities, pos.lng, pos.lat)
+  if (!hitCity) {
+    if (hoveredCity) {
+      setCityHover('')
+      hideTooltip('city')
+    }
+    return
+  }
+  setCityHover(hitCity)
+  const px = event?.pixel
+  if (px && Number.isFinite(px.x) && Number.isFinite(px.y)) {
+    showTooltipAt('city', cityTooltip(hitCity), Number(px.x), Number(px.y) - 14)
+  }
+}
+
+function onCameraChange() {
+  hideTooltip()
+}
+
+function clearMarkers() {
+  for (const instance of markerInstances) {
+    instance?.remove?.()
+  }
+  markerInstances = []
+  hoveringMarker = false
+  hideTooltip('marker')
+}
+
+function renderMarkers() {
+  if (!ready.value || !map || !amap3d?.overlay?.Marker) return
+  clearMarkers()
+  for (const marker of props.markers) {
+    const lng = Number(marker.lng)
+    const lat = Number(marker.lat)
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue
+    const color = marker.color || '#1668e3'
+    let html: string
+    if (marker.shape === 'pin') {
+      html = marker.html || defaultPin(marker, color)
+    } else if (marker.shape === 'bubble') {
+      const size = marker.size || 30
+      const active =
+        Boolean(props.activeMarkerId) && String(marker.id) === String(props.activeMarkerId)
+      html =
+        `<span class="atlas-bubble${active ? ' is-active' : ''}" style="--c:${color};width:${size}px;height:${size}px">` +
+        `<b>${escapeHtml(marker.label || '')}</b></span>`
+    } else {
+      html =
+        `<span class="atlas-event${marker.pulse ? ' is-pulse' : ''}" style="--c:${color}">` +
+        '<i></i></span>'
+    }
+
+    const instance = new amap3d.overlay.Marker({
+      position: [lng, lat, 0],
+      style: {
+        html: `<div class="amap3d-marker-wrap">${html}</div>`,
+        anchor: 'center',
+      },
+    })
+    instance.on?.('click', () => emit('select', marker))
+    instance.on?.('mouseover', () => {
+      hoveringMarker = true
+      setCityHover('')
+      showMarkerTooltip(instance, marker)
+    })
+    instance.on?.('mouseout', () => {
+      hoveringMarker = false
+      hideTooltip('marker')
+    })
+    instance.addTo(map)
+    markerInstances.push(instance)
+  }
+}
+
+function clearHeat() {
+  heatLayer?.remove?.()
+  heatLayer = null
+}
+
+function renderHeat() {
+  clearHeat()
+  if (!ready.value || !map || !props.showHeat || !props.heatPoints.length) return
+  if (!amap3d?.visual?.GeoJSONSource || !amap3d?.visual?.HeatMapLayer) return
+  const features = props.heatPoints
+    .filter((p) => Number.isFinite(Number(p.lng)) && Number.isFinite(Number(p.lat)))
+    .map((p) => ({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: [Number(p.lng), Number(p.lat)],
+      },
+      properties: {
+        weight: Math.max(1, Number(p.value) || 1),
+      },
+    }))
+  if (!features.length) return
+  const source = new amap3d.visual.GeoJSONSource({
+    data: {
+      type: 'FeatureCollection',
+      features,
     },
-    mouseout: () => layer.setStyle(cityStyleFor(name)),
-    click: () => emit('select-city', name),
   })
+  heatLayer = new amap3d.visual.HeatMapLayer({
+    source,
+    weightField: 'weight',
+    style: {
+      radius: 36000,
+      resolution: 256,
+      surfaceResolution: 192,
+      max: 'auto',
+      scaleMode: 'sqrt',
+      heightScale: currentViewMode.value === '3D' ? 18000 : 0,
+      lighting: currentViewMode.value === '3D',
+      opacity: 0.78,
+    },
+  })
+  heatLayer.addTo(map)
+}
+
+function showMarkerTooltip(instance: any, marker: BaseMapMarker) {
+  const html = marker.tooltipHtml || defaultTooltip(marker)
+  if (!html) return
+  const stageEl = stage.value
+  const markerEl = instance.getHtmlElement?.() as globalThis.HTMLElement | null | undefined
+  if (stageEl && markerEl) {
+    const stageRect = stageEl.getBoundingClientRect()
+    const rect = markerEl.getBoundingClientRect()
+    const x = rect.left - stageRect.left + rect.width / 2
+    const y = rect.top - stageRect.top - 10
+    showTooltipAt('marker', html, x, y)
+  }
+}
+
+function showTooltipAt(source: 'marker' | 'city', html: string, rawX: number, rawY: number) {
+  const stageEl = stage.value
+  let x = rawX
+  let y = rawY
+  if (stageEl) {
+    const w = stageEl.clientWidth || 600
+    const h = stageEl.clientHeight || 400
+    x = Math.max(96, Math.min(w - 96, x))
+    y = Math.max(56, Math.min(h - 16, y))
+  }
+  hoverTip.value = { visible: true, source, html, x, y }
+}
+
+function hideTooltip(source?: 'marker' | 'city') {
+  if (source && hoverTip.value.source !== source) return
+  if (!hoverTip.value.visible) return
+  hoverTip.value = { visible: false, source: '', html: '', x: 0, y: 0 }
 }
 
 function cityTooltip(name: string) {
@@ -553,190 +751,6 @@ function cityTooltip(name: string) {
       ? `<div class="bm-tip__meta"><i class="atlas-dot atlas-dot--${level}"></i>${escapeHtml(info.meta)}</div>`
       : '')
   )
-}
-
-function updateCityTooltips() {
-  cityLayers.forEach((layer, name) => {
-    layer.setTooltipContent(cityTooltip(name))
-  })
-}
-
-function restyleAll() {
-  if (!ready.value || !map) return
-  const pal = palette()
-  neighborsLayer?.setStyle(neighborStyle())
-  countyLayer?.setStyle(countyStyle())
-  cityLayers.forEach((layer, name) => layer.setStyle(cityStyleFor(name)))
-  const activeLayer = props.activeCity ? cityLayers.get(props.activeCity) : null
-  activeLayer?.bringToFront()
-  provinceLineLayer?.setStyle({ fill: false, color: pal.provinceLine, weight: 1.25, opacity: 0.95 })
-  provinceHaloLayer?.setStyle({ fill: false, color: pal.provinceHalo, weight: 8, opacity: 0.08 })
-  riverLayer?.setStyle({ color: pal.river, weight: 1.1, opacity: 0.85 })
-  lakeLayer?.setStyle({
-    color: pal.lakeStroke,
-    weight: 0.8,
-    fillColor: pal.lakeFill,
-    fillOpacity: 0.9,
-  })
-  roadCasingLayer?.setStyle((feature: any) => ({
-    color: pal.roadCasing,
-    weight: feature?.properties?.kind === 'highway' ? 2.2 : 1.5,
-    opacity: 0.55,
-  }))
-  roadFillLayer?.setStyle((feature: any) => ({
-    color: pal.roadFill,
-    weight: feature?.properties?.kind === 'highway' ? 1.2 : 0.8,
-    opacity: 0.95,
-  }))
-  if (reliefLayer) {
-    reliefLayer.setOpacity(pal.reliefOpacity)
-    const pane = map.getPane('atlas-relief')
-    if (pane) {
-      pane.classList.toggle('is-dark', props.theme === 'dark')
-    }
-  }
-}
-
-function renderLabels() {
-  if (!labelLayer || !leaflet) return
-  labelLayer.clearLayers()
-  if (props.showLabels) {
-    const features = window.HEBEI_GEO?.features || []
-    for (const feature of features) {
-      const center = feature?.properties?.center
-      const name = feature?.properties?.name
-      if (!center || !name) continue
-      const active = props.activeCity === name
-      const hasData = Boolean(props.cityInfo?.[name])
-      const custom = CITY_LABEL_POINTS[name]
-      const point = custom ? [custom[0], custom[1]] : [center[0], center[1]]
-      const icon = leaflet.divIcon({
-        className: `atlas-city-label${active ? ' is-active' : ''}${hasData && !custom ? ' has-data' : ''}`,
-        html: `<span>${escapeHtml(name.replace(/市$/, ''))}</span>`,
-        iconSize: [0, 0],
-      })
-      leaflet
-        .marker([point[1], point[0]], {
-          icon,
-          interactive: false,
-          keyboard: false,
-          pane: 'atlas-label',
-        })
-        .addTo(labelLayer)
-    }
-    for (const item of NEIGHBOR_LABELS) {
-      const icon = leaflet.divIcon({
-        className: 'atlas-neighbor-label',
-        html: `<span>${escapeHtml(item.name)}</span>`,
-        iconSize: [0, 0],
-      })
-      leaflet
-        .marker([item.lat, item.lng], {
-          icon,
-          interactive: false,
-          keyboard: false,
-          pane: 'atlas-label',
-        })
-        .addTo(labelLayer)
-    }
-    for (const city of NEIGHBOR_CITIES) {
-      const icon = leaflet.divIcon({
-        className: `atlas-place-label${city.strong ? ' is-strong' : ''}`,
-        html: `<i></i><span>${escapeHtml(city.name)}</span>`,
-        iconSize: [0, 0],
-      })
-      leaflet
-        .marker([city.lat, city.lng], {
-          icon,
-          interactive: false,
-          keyboard: false,
-          pane: 'atlas-label',
-        })
-        .addTo(labelLayer)
-    }
-  }
-}
-
-function renderMarkers() {
-  if (!ready.value || !markerLayer || !leaflet) return
-  markerLayer.clearLayers()
-  for (const marker of props.markers) {
-    const lng = Number(marker.lng)
-    const lat = Number(marker.lat)
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue
-    const color = marker.color || '#1668e3'
-    if (marker.shape === 'pin') {
-      const icon = leaflet.divIcon({
-        className: 'base-map-pin',
-        html: marker.html || defaultPin(marker, color),
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-      })
-      bindMarker(leaflet.marker([lat, lng], { icon }), marker)
-    } else if (marker.shape === 'bubble') {
-      const size = marker.size || 30
-      const active = Boolean(props.activeMarkerId) && String(marker.id) === String(props.activeMarkerId)
-      const icon = leaflet.divIcon({
-        className: 'atlas-bubble-icon',
-        html:
-          `<span class="atlas-bubble${active ? ' is-active' : ''}" style="--c:${color};width:${size}px;height:${size}px">` +
-          `<b>${escapeHtml(marker.label || '')}</b></span>`,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-      })
-      bindMarker(
-        leaflet.marker([lat, lng], { icon, zIndexOffset: active ? 400 : 150 }),
-        marker,
-      )
-    } else {
-      const icon = leaflet.divIcon({
-        className: 'atlas-event-icon',
-        html:
-          `<span class="atlas-event${marker.pulse ? ' is-pulse' : ''}" style="--c:${color}">` +
-          '<i></i></span>',
-        iconSize: [12, 12],
-        iconAnchor: [6, 6],
-      })
-      bindMarker(leaflet.marker([lat, lng], { icon, zIndexOffset: 100 }), marker)
-    }
-  }
-}
-
-function renderHeat() {
-  if (!ready.value || !heatLayer || !leaflet) return
-  heatLayer.clearLayers()
-  if (!props.showHeat) return
-  for (const point of props.heatPoints) {
-    const lng = Number(point.lng)
-    const lat = Number(point.lat)
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue
-    const value = Math.max(1, Number(point.value) || 1)
-    const radius = Math.min(74, 26 + Math.sqrt(value) * 10)
-    leaflet
-      .circleMarker([lat, lng], {
-        pane: 'atlas-heat',
-        radius,
-        stroke: false,
-        fillColor: HEAT_COLOR[point.level || 'none'] || HEAT_COLOR.none,
-        fillOpacity: 0.62,
-        interactive: false,
-      })
-      .addTo(heatLayer)
-  }
-}
-
-function bindMarker(layer: any, marker: BaseMapMarker) {
-  const tooltip = marker.tooltipHtml || defaultTooltip(marker)
-  if (tooltip) {
-    layer.bindTooltip(tooltip, {
-      direction: 'top',
-      offset: [0, -12],
-      className: props.theme === 'dark' ? 'bm-tip bm-tip--dark atlas-tip' : 'bm-tip atlas-tip',
-      opacity: 1,
-    })
-  }
-  layer.on('click', () => emit('select', marker))
-  layer.addTo(markerLayer)
 }
 
 function defaultPin(marker: BaseMapMarker, color: string) {
@@ -768,51 +782,59 @@ function escapeHtml(value: string) {
 
 function fit() {
   if (!map) return
-  const [top, right, bottom, left] = props.fitPadding
-  if (provinceBounds?.isValid?.()) {
-    map.fitBounds(provinceBounds, {
-      paddingTopLeft: [left, top],
-      paddingBottomRight: [right, bottom],
-      animate: false,
-    })
+  const avoid = toAmapAvoidPadding(props.fitPadding)
+  if (provinceOverlays.length) {
+    map.setFitView?.(provinceOverlays, true, avoid, 8.5)
     return
   }
-  const points = props.markers.filter((marker) => marker.lng && marker.lat)
-  if (!points.length) return
-  const bounds = leaflet.latLngBounds(points.map((marker) => [marker.lat, marker.lng]))
-  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 9 })
+  if (markerInstances.length) {
+    map.setFitView?.(markerInstances, true, avoid, 10)
+    return
+  }
+  map.setCenter?.(DEFAULT_CENTER)
+  map.setZoom?.(DEFAULT_ZOOM)
 }
 
-function flyTo(lng: number, lat: number, zoom = 9) {
-  map?.flyTo([lat, lng], zoom, { duration: 0.7 })
+function flyTo(lng: number, lat: number, zoom = 10) {
+  if (!map || !Number.isFinite(lng) || !Number.isFinite(lat)) return
+  map.setCenter?.([lng, lat])
+  map.setZoom?.(zoom)
 }
 
-function focusCity(name: string, zoom = 8.4) {
-  const layer = cityLayers.get(name)
-  if (!layer || !map) return
-  map.flyToBounds(layer.getBounds(), {
-    padding: [48, 48],
-    maxZoom: zoom,
-    duration: 0.7,
-  })
+function focusCity(name: string, zoom = 8.8) {
+  if (!map) return
+  const polys = cityOverlayMap.get(name)
+  if (polys?.length) {
+    map.setFitView?.(polys, false, toAmapAvoidPadding(props.fitPadding), zoom)
+    return
+  }
+  const city = indexedCities.find((item) => item.name === name)
+  if (city?.center) {
+    flyTo(city.center[0], city.center[1], zoom)
+  }
 }
 
 function resetView() {
-  if (!map || !provinceBounds?.isValid?.()) return
-  const [top, right, bottom, left] = props.fitPadding
-  map.flyToBounds(provinceBounds, {
-    paddingTopLeft: [left, top],
-    paddingBottomRight: [right, bottom],
-    duration: 0.6,
-  })
+  if (!map) return
+  const avoid = toAmapAvoidPadding(props.fitPadding)
+  if (provinceOverlays.length) {
+    map.setFitView?.(provinceOverlays, false, avoid, 8.5)
+    return
+  }
+  map.setCenter?.(DEFAULT_CENTER)
+  map.setZoom?.(DEFAULT_ZOOM)
 }
 
 function zoomIn() {
-  map?.zoomIn(0.5)
+  if (!map) return
+  const current = Number(map.getZoom?.()) || DEFAULT_ZOOM
+  map.setZoom?.(Math.min(18, current + 1))
 }
 
 function zoomOut() {
-  map?.zoomOut(0.5)
+  if (!map) return
+  const current = Number(map.getZoom?.()) || DEFAULT_ZOOM
+  map.setZoom?.(Math.max(4, current - 1))
 }
 
 function toggleFullscreen() {
@@ -828,12 +850,22 @@ function toggleFullscreen() {
 function onFullscreenChange() {
   fullscreen.value = document.fullscreenElement === stage.value
   fullscreenTimer = window.setTimeout(() => {
-    map?.invalidateSize({ animate: false })
+    map?.getViewer?.()?.resize?.()
     if (!userInteracted) fit()
   }, 80)
 }
 
-defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscreen })
+defineExpose({
+  fit,
+  flyTo,
+  focusCity,
+  resetView,
+  zoomIn,
+  zoomOut,
+  toggleFullscreen,
+  setViewMode,
+  setBaseMap,
+})
 </script>
 
 <template>
@@ -862,7 +894,39 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
       >
         <el-icon><FullScreen /></el-icon>
       </button>
+      <template v-if="showModeControls">
+        <span class="map-canvas__sep" />
+        <button
+          type="button"
+          class="map-canvas__text-btn"
+          :class="{ 'is-active': currentViewMode === '3D' }"
+          :title="currentViewMode === '3D' ? '切换为 2D 平面视角' : '切换为 3D 立体视角'"
+          aria-label="切换二三维视角"
+          @click="toggleViewMode"
+        >
+          {{ currentViewMode }}
+        </button>
+        <button
+          type="button"
+          class="map-canvas__text-btn"
+          :class="{ 'is-active': currentBaseMap === 'satellite' }"
+          :title="currentBaseMap === 'raster' ? '切换为卫星影像' : '切换为标准电子地图'"
+          aria-label="切换底图图层"
+          @click="toggleBaseMap"
+        >
+          {{ currentBaseMap === 'raster' ? '卫星' : '电子' }}
+        </button>
+      </template>
     </div>
+    <!-- eslint-disable vue/no-v-html -->
+    <div
+      v-if="hoverTip.visible"
+      class="map-canvas__tooltip bm-tip"
+      :class="{ 'bm-tip--dark': theme === 'dark' || currentBaseMap === 'satellite' }"
+      :style="hoverTipStyle"
+      v-html="hoverTip.html"
+    />
+    <!-- eslint-enable vue/no-v-html -->
     <slot name="overlay" />
     <el-alert v-if="error" :title="error" type="warning" :closable="false" />
     <div v-if="!ready && !error" class="map-canvas__loading">正在加载地图…</div>
@@ -889,15 +953,14 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   min-height: 0;
 }
 
-/* 选点模式：容器与省内可交互图形（地市多边形等）统一保持十字准星 */
+/* 选点模式：容器与 Cesium 画布统一保持十字准星 */
 .map-canvas.is-picking,
-.map-canvas.is-picking :deep(.leaflet-interactive) {
+.map-canvas.is-picking :deep(canvas) {
   cursor: crosshair;
 }
 
 .map-canvas.is-light .map-canvas__viewport {
-  background:
-    radial-gradient(120% 90% at 50% 38%, var(--thead) 0%, #e9eef5 72%, #e2e8f1 100%);
+  background: radial-gradient(120% 90% at 50% 38%, var(--thead) 0%, #e9eef5 72%, #e2e8f1 100%);
 }
 
 .map-canvas.is-dark .map-canvas__viewport {
@@ -954,6 +1017,17 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   color: var(--primary, var(--primary));
 }
 
+.map-canvas__controls .map-canvas__text-btn {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.map-canvas__controls .map-canvas__text-btn.is-active {
+  background: var(--primary-soft, var(--primary-soft));
+  color: var(--primary, var(--primary));
+}
+
 .map-canvas__sep {
   height: 1px;
   margin: 2px 4px;
@@ -976,6 +1050,14 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 
 .map-canvas.is-dark .map-canvas__sep {
   background: rgb(56 189 248 / 20%);
+}
+
+.map-canvas__tooltip {
+  position: absolute;
+  z-index: 540;
+  max-width: 260px;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
 }
 
 .map-canvas__loading {
@@ -1008,146 +1090,35 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
 </style>
 
 <style>
-.map-canvas .leaflet-container {
-  background: transparent;
-  font-family: inherit;
+.map-canvas .cesium-viewer,
+.map-canvas .cesium-widget,
+.map-canvas .cesium-widget canvas {
+  width: 100%;
+  height: 100%;
   outline: none;
 }
 
-.map-canvas .atlas-relief-pane {
-  mix-blend-mode: multiply;
+.map-canvas .cesium-viewer-bottom {
+  display: none;
 }
 
-.map-canvas .atlas-relief-img {
-  -webkit-mask-image:
-    linear-gradient(to right, transparent 0%, #000 16%, #000 84%, transparent 100%),
-    linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(to right, transparent 0%, #000 16%, #000 84%, transparent 100%),
-    linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
-  mask-composite: intersect;
-}
-
-.map-canvas .atlas-relief-pane.is-dark {
-  mix-blend-mode: screen;
-}
-
-.map-canvas .atlas-heat-pane {
-  filter: blur(26px) saturate(1.05);
-  opacity: 0.82;
-}
-
-.map-canvas .leaflet-control-scale-line {
-  padding: 1px 6px;
-  border-color: rgb(120 140 165 / 45%);
-  border-radius: 3px;
-  background: rgb(255 255 255 / 72%);
-  color: #6b7a90;
-  font-size: 10px;
+.map-canvas .amap3d-control-scale {
+  border: 1px solid rgb(120 140 165 / 35%);
+  background: rgb(255 255 255 / 78%) !important;
+  color: #5f6f85 !important;
   backdrop-filter: blur(4px);
 }
 
-.map-canvas.is-dark .leaflet-control-scale-line {
-  background: rgb(6 24 40 / 62%);
-  color: rgb(190 226 250 / 85%);
+.map-canvas.is-dark .amap3d-control-scale {
+  background: rgb(6 24 40 / 72%) !important;
+  color: rgb(190 226 250 / 88%) !important;
 }
 
-.atlas-city-label,
-.atlas-neighbor-label,
-.atlas-place-label,
-.atlas-bubble-icon,
-.atlas-event-icon {
-  background: transparent;
-  border: none;
-}
-
-.atlas-city-label span {
-  display: block;
-  color: #5f6f85;
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  line-height: 1;
-  text-shadow:
-    0 1px 0 rgb(255 255 255 / 95%),
-    0 0 7px rgb(255 255 255 / 95%);
-  white-space: nowrap;
-  transform: translate(-50%, -50%);
-  transition: color 0.15s ease;
-}
-
-.atlas-city-label.is-active span {
-  color: var(--primary);
-  font-weight: 600;
-}
-
-.atlas-city-label.has-data span {
-  transform: translate(calc(-50% + 15px), calc(-50% - 23px));
-}
-
-.map-canvas.is-dark .atlas-city-label span {
-  color: rgb(160 205 235 / 82%);
-  text-shadow: 0 1px 6px rgb(2 10 20 / 90%);
-}
-
-.atlas-neighbor-label span {
-  display: block;
-  color: #a3aebe;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 4px;
-  line-height: 1;
-  text-shadow: 0 1px 0 rgb(255 255 255 / 70%);
-  white-space: nowrap;
-  transform: translate(-50%, -50%);
-}
-
-.map-canvas.is-dark .atlas-neighbor-label span {
-  color: rgb(90 130 160 / 55%);
-  text-shadow: none;
-}
-
-.atlas-place-label {
-  display: flex;
+.amap3d-marker-wrap {
+  display: inline-flex;
   align-items: center;
-  gap: 3px;
-  transform: translate(-50%, -50%);
-  white-space: nowrap;
-}
-
-.atlas-place-label i {
-  display: block;
-  width: 3px;
-  height: 3px;
-  flex: none;
-  border-radius: 50%;
-  background: #b3bfce;
-}
-
-.atlas-place-label span {
-  color: #96a3b4;
-  font-size: 10.5px;
-  line-height: 1;
-  text-shadow: 0 1px 0 rgb(255 255 255 / 70%);
-}
-
-.atlas-place-label.is-strong span {
-  color: #7c8ba1;
-  font-weight: 500;
-}
-
-.atlas-place-label.is-strong i {
-  background: #8fa0b6;
-}
-
-.map-canvas.is-dark .atlas-place-label span {
-  color: rgb(120 160 190 / 60%);
-  text-shadow: none;
-}
-
-.map-canvas.is-dark .atlas-place-label i {
-  background: rgb(100 145 180 / 60%);
+  justify-content: center;
+  cursor: pointer;
 }
 
 .bm-pin {
@@ -1223,7 +1194,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   line-height: 1;
 }
 
-.atlas-bubble-icon:hover .atlas-bubble {
+.amap3d-marker-wrap:hover .atlas-bubble {
   transform: scale(1.08);
 }
 
@@ -1301,7 +1272,7 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   background: #2f9e7a;
 }
 
-.leaflet-tooltip.bm-tip {
+.bm-tip {
   padding: 9px 12px;
   border: 1px solid var(--line-2, var(--line-2));
   border-radius: 10px;
@@ -1311,18 +1282,10 @@ defineExpose({ fit, flyTo, focusCity, resetView, zoomIn, zoomOut, toggleFullscre
   backdrop-filter: blur(6px);
 }
 
-.leaflet-tooltip-top.bm-tip::before {
-  border-top-color: rgb(255 255 255 / 96%);
-}
-
-.leaflet-tooltip.bm-tip--dark {
+.bm-tip--dark {
   border-color: rgb(95 208 255 / 35%);
   background: rgb(6 24 40 / 94%);
   color: #d9efff;
-}
-
-.leaflet-tooltip-top.bm-tip--dark::before {
-  border-top-color: rgb(6 24 40 / 94%);
 }
 
 .bm-tip__title {

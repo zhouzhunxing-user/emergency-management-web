@@ -6,7 +6,7 @@ import { formatWarehouseCoord, normalizeCoord } from '@/utils/resource'
 import type { BaseMapMarker } from '@/types/visualization'
 
 /**
- * 公共地图选点弹窗：复用离线底图，点击地图实时预览坐标，确认后回传。
+ * 公共地图选点弹窗：复用高德 AMap3D（2D 正射平面模式），点击地图实时预览坐标，确认后回传。
  * 物资仓库、区域坐标、突发事件与巡查点位共用，保证行为一致。
  */
 const props = withDefaults(
@@ -114,6 +114,7 @@ defineExpose({ confirmPick })
     :title="subjectLabel ? `${title} · ${subjectLabel}` : title"
     width="760px"
     align-center
+    destroy-on-close
     :close-on-click-modal="false"
     append-to-body
   >
@@ -122,6 +123,8 @@ defineExpose({ confirmPick })
         ref="mapRef"
         theme="light"
         height="380px"
+        default-view-mode="2D"
+        :show-mode-controls="false"
         :markers="markers"
         :fit-padding="[24, 24, 24, 24]"
         pick-coordinate

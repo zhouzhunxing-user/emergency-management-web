@@ -1,4 +1,4 @@
-/* 全站主题色常量：供 ECharts / Leaflet / 工具函数统一引用，禁止散落硬编码旧蓝 */
+/* 全站主题色常量：供 ECharts / AMap3D / 工具函数统一引用，禁止散落硬编码旧蓝 */
 export const THEME_COLORS = {
   primary: '#1668e3',
   primaryHover: '#1254ba',
