@@ -413,8 +413,9 @@ function applyRenderSharpness() {
   }
   const scene = viewer.scene
   if (scene?.globe) {
-    // 搭配桌面标准版 style=8 与 1.65 * dpr 误差阈值：兼顾字号比例自然与瓦片清晰度
-    scene.globe.maximumScreenSpaceError = Number((1.65 * dpr).toFixed(2))
+    // Cesium 内部计算屏幕误差时已执行 l /= pixelRatio（已是 CSS 像素单位），绝不能再乘 dpr；
+    // 设为 1.4（默认 2.0）可让当前视野直接加载更清一级瓦片，同时保持桌面端舒适字号
+    scene.globe.maximumScreenSpaceError = 1.4
     scene.globe.tileCacheSize = 200
     scene.globe.preloadAncestors = true
     scene.globe.preloadSiblings = true
