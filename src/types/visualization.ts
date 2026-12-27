@@ -6,6 +6,7 @@ export type StatRange =
   | 'THIS_YEAR'
   | 'YEAR'
   | 'THIS_QUARTER'
+  | 'CUSTOM'
   | 'ALL'
 
 export type StatGroupBy =
@@ -21,9 +22,11 @@ export type StatGroupBy =
 export interface StatFilter {
   range: StatRange
   year?: number
+  customRange?: [string, string] | null
   category: string
   level: string
   region: string
+  road?: string
 }
 
 export interface EventStatQuery {
@@ -108,6 +111,8 @@ export interface EventStatRow {
   recoveredAt: string | null
   closedAt: string | null
   directLoss: number | null
+  longitude?: number | null
+  latitude?: number | null
   isHistory: number
   outcomeStatus: string
 }
@@ -116,6 +121,7 @@ export interface StatOptions {
   categories: string[]
   levels: string[]
   regions: string[]
+  roads?: string[]
 }
 
 export interface PageResult<T> {
@@ -140,7 +146,7 @@ export interface AnalysisRequest {
   currentTo: string
   baselineFrom: string
   baselineTo: string
-  dimension: 'TYPE' | 'REGION' | 'LEVEL' | 'ORG' | 'LOSS'
+  dimension: 'TYPE' | 'TIME' | 'REGION' | 'LEVEL' | 'ORG' | 'LOSS'
 }
 
 export interface AnalysisGroupRow {
@@ -184,6 +190,17 @@ export interface RegionTrend {
   trend: string
 }
 
+export interface SpatialDiffusionItem {
+  region: string
+  currentCount: number
+  baselineCount: number
+  currentShare: number | null
+  baselineShare: number | null
+  shareChange: number | null
+  status: string
+  advice: string
+}
+
 export interface AnalysisResult {
   metrics: MetricCompare[]
   groupCompare: AnalysisGroupRow[]
@@ -194,6 +211,10 @@ export interface AnalysisResult {
   forecastMethod: string
   /** 线性回归趋势摘要，样本不足时为 null */
   regression?: RegressionSummary | null
+  /** 未来 1-3 个月短期高发预测 */
+  shortTermForecast?: Record<string, unknown> | null
+  /** 空间区域扩散趋势分析 */
+  spatialDiffusion?: SpatialDiffusionItem[] | null
 }
 
 export interface BaseMapMarker {
@@ -323,6 +344,10 @@ export interface StatReportRequest {
   to?: string
   dimension?: string
   metrics?: string[]
+  region?: string
+  category?: string
+  level?: string
+  format?: 'EXCEL' | 'WORD' | 'PDF'
 }
 
 export interface StatReportPreview {

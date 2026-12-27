@@ -192,17 +192,49 @@ const cityInfo = computed<Record<string, MapCityInfo>>(() => {
 const activeCity = computed(() => coordMap.value.get(selectedRegion.value)?.cityName || '')
 const activeMarkerId = computed(() => (selectedRegion.value ? `bubble-${selectedRegion.value}` : ''))
 
-const heatPoints = computed<MapHeatPoint[]>(() =>
-  mappedRegions.value.map((region) => {
-    const point = coordMap.value.get(region.region)!
-    return {
-      lng: Number(point.lng),
-      lat: Number(point.lat),
-      value: region.eventCount,
-      level: riskKey(region.riskLevel),
-    }
-  }),
+const isReplayingPartial = computed(
+  () => months.value.length > 1 && cursorIndex.value < months.value.length - 1,
 )
+
+const activeRegionCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const event of visibleEvents.value) {
+    if (!event.region) continue
+    counts.set(event.region, (counts.get(event.region) || 0) + 1)
+  }
+  return counts
+})
+
+const heatPoints = computed<MapHeatPoint[]>(() => {
+  // 优先使用事件真实经纬度，无经纬度事件聚合回区域中心点；随时间轴回放动态联动
+  const points: MapHeatPoint[] = []
+  const fallbackCounts = new Map<string, number>()
+  for (const event of visibleEvents.value) {
+    const lng = Number((event as { longitude?: number | null }).longitude)
+    const lat = Number((event as { latitude?: number | null }).latitude)
+    if (Number.isFinite(lng) && Number.isFinite(lat) && lng !== 0 && lat !== 0) {
+      points.push({ lng, lat, value: isMajor(event.level) ? 3 : 1 })
+    } else if (event.region && coordMap.value.has(event.region)) {
+      fallbackCounts.set(event.region, (fallbackCounts.get(event.region) || 0) + 1)
+    }
+  }
+  for (const [regionName, count] of fallbackCounts) {
+    const center = coordMap.value.get(regionName)!
+    points.push({ lng: Number(center.lng), lat: Number(center.lat), value: count })
+  }
+  if (!points.length && !isReplayingPartial.value) {
+    return mappedRegions.value.map((region) => {
+      const point = coordMap.value.get(region.region)!
+      return {
+        lng: Number(point.lng),
+        lat: Number(point.lat),
+        value: region.eventCount,
+        level: riskKey(region.riskLevel),
+      }
+    })
+  }
+  return points
+})
 
 const markers = computed<BaseMapMarker[]>(() => {
   const result: BaseMapMarker[] = []
@@ -210,16 +242,20 @@ const markers = computed<BaseMapMarker[]>(() => {
     for (const region of regions.value) {
       const point = coordMap.value.get(region.region)
       if (!point) continue
+      const displayCount = isReplayingPartial.value
+        ? activeRegionCounts.value.get(region.region) || 0
+        : region.eventCount
+      if (isReplayingPartial.value && displayCount === 0) continue
       result.push({
         id: `bubble-${region.region}`,
         lng: Number(point.lng),
         lat: Number(point.lat),
         shape: 'bubble',
         color: riskColor(region.riskLevel),
-        size: Math.min(44, 28 + Math.round(region.eventCount * 1.5)),
-        label: String(region.eventCount),
+        size: Math.min(44, 28 + Math.round(displayCount * 1.5)),
+        label: String(displayCount),
         tooltipHtml:
-          `<div class="bm-tip__title">${escapeHtml(region.region)} · ${region.eventCount} 起</div>` +
+          `<div class="bm-tip__title">${escapeHtml(region.region)} · ${displayCount} 起</div>` +
           `<div class="bm-tip__sub">${escapeHtml(point.cityName || '')}${point.road ? ` · ${escapeHtml(point.road)}` : ''}</div>` +
           `<div class="bm-tip__meta"><i class="atlas-dot atlas-dot--${riskKey(region.riskLevel)}"></i>${escapeHtml(region.riskLevel)} · 风险指数 ${region.riskIndex}</div>`,
         data: region.region,
@@ -229,16 +265,25 @@ const markers = computed<BaseMapMarker[]>(() => {
   if (layers.events) {
     const offsets = new Map<string, number>()
     for (const event of visibleEvents.value) {
-      const point = event.region ? coordMap.value.get(event.region) : undefined
-      if (!point) continue
-      const index = offsets.get(point.regionName) || 0
-      offsets.set(point.regionName, index + 1)
-      const angle = (index * 137.5 * Math.PI) / 180
-      const radius = 0.042 + (index % 3) * 0.02
+      const rawLng = Number((event as { longitude?: number | null }).longitude)
+      const rawLat = Number((event as { latitude?: number | null }).latitude)
+      const hasExact = Number.isFinite(rawLng) && Number.isFinite(rawLat) && rawLng !== 0 && rawLat !== 0
+      let lng = rawLng
+      let lat = rawLat
+      if (!hasExact) {
+        const point = event.region ? coordMap.value.get(event.region) : undefined
+        if (!point) continue
+        const index = offsets.get(point.regionName) || 0
+        offsets.set(point.regionName, index + 1)
+        const angle = (index * 137.5 * Math.PI) / 180
+        const radius = 0.042 + (index % 3) * 0.02
+        lng = Number(point.lng) + Math.cos(angle) * radius
+        lat = Number(point.lat) + Math.sin(angle) * radius
+      }
       result.push({
         id: `event-${event.eventId}`,
-        lng: Number(point.lng) + Math.cos(angle) * radius,
-        lat: Number(point.lat) + Math.sin(angle) * radius,
+        lng,
+        lat,
         shape: 'dot',
         color: levelColor(event.level),
         size: 12,
@@ -665,6 +710,14 @@ function escapeHtml(value: string) {
                   <span class="legend-title">事件级别</span>
                   <span v-for="item in legendLevels" :key="item.label" class="legend-item">
                     <i class="legend-dot" :style="{ background: item.color }" />{{ item.label }}
+                  </span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-title">热力密度</span>
+                  <span class="legend-heat-wrap">
+                    <span>低</span>
+                    <i class="legend-heat-bar" />
+                    <span>高</span>
                   </span>
                 </div>
                 <div class="legend-foot">按事件所属区域汇聚展示</div>
@@ -1307,6 +1360,22 @@ function escapeHtml(value: string) {
   color: var(--ink-4);
   font-size: 10px;
   letter-spacing: 0.2px;
+}
+
+.legend-heat-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+.legend-heat-bar {
+  display: inline-block;
+  width: 84px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 40%, #f97316 70%, #dc2626 100%);
 }
 
 .atlas-timeline {

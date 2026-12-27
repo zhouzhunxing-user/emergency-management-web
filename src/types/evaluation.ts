@@ -477,6 +477,7 @@ export interface EvalStrategyDiff {
   rows: EvalStrategyDiffRow[]
   hasData: boolean
   message?: string | null
+  matchMode?: string | null
 }
 
 export interface EvalImprovement {

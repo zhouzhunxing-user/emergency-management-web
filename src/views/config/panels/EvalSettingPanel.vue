@@ -2,9 +2,14 @@
 import { computed, onMounted, reactive, ref , watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Check } from '@element-plus/icons-vue'
-import { getEvalSetting, saveEvalSetting } from '@/api/evaluation'
+import {
+  getEvalSetting,
+  listEvalLossStandards,
+  saveEvalLossStandard,
+  saveEvalSetting,
+} from '@/api/evaluation'
 import { useAuthStore } from '@/stores/auth'
-import type { EvalSetting } from '@/types/evaluation'
+import type { EvalLossStandard, EvalSetting } from '@/types/evaluation'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -36,7 +41,74 @@ const arriveTargets = reactive<Record<string, number>>({
   'Ⅳ级': 60,
 })
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadStandards()
+})
+
+const standards = ref<EvalLossStandard[]>([])
+const standardsLoading = ref(false)
+const standardDialogVisible = ref(false)
+const standardSaving = ref(false)
+const standardForm = reactive<EvalLossStandard>({
+  standardId: undefined,
+  category: 'CASUALTY',
+  itemName: '',
+  unit: '',
+  unitAmount: 0,
+  basisDesc: '',
+  status: 1,
+})
+const LOSS_CAT_LABELS: Record<string, string> = {
+  CASUALTY: '人员伤亡',
+  ROAD_PROPERTY: '路产损失',
+  VEHICLE: '车辆损失',
+  TOLL: '通行费损失',
+  ENVIRONMENT: '环境影响',
+  SOCIAL: '社会影响',
+}
+
+async function loadStandards() {
+  standardsLoading.value = true
+  try {
+    standards.value = await listEvalLossStandards()
+  } catch {
+    standards.value = []
+  } finally {
+    standardsLoading.value = false
+  }
+}
+
+function openStandardEdit(row: EvalLossStandard) {
+  Object.assign(standardForm, {
+    standardId: row.standardId,
+    category: row.category,
+    itemName: row.itemName,
+    unit: row.unit || '',
+    unitAmount: row.unitAmount ?? 0,
+    basisDesc: row.basisDesc || '',
+    status: row.status ?? 1,
+  })
+  standardDialogVisible.value = true
+}
+
+async function submitStandard() {
+  if (!standardForm.itemName?.trim()) {
+    ElMessage.warning('项目名称不能为空')
+    return
+  }
+  standardSaving.value = true
+  try {
+    await saveEvalLossStandard({ ...standardForm })
+    ElMessage.success('参考标准已更新')
+    standardDialogVisible.value = false
+    await loadStandards()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    standardSaving.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -250,6 +322,59 @@ defineExpose({ load })
         </el-row>
       </el-form>
     </section>
+
+    <section class="config-card" style="margin-top: 12px">
+      <div class="config-card__title">灾害损失参考标准</div>
+      <el-table v-loading="standardsLoading" :data="standards" size="small" border>
+        <el-table-column label="损失类别" width="120">
+          <template #default="{ row }">{{ LOSS_CAT_LABELS[row.category] || row.category }}</template>
+        </el-table-column>
+        <el-table-column prop="itemName" label="标准项目" min-width="140" />
+        <el-table-column prop="unit" label="计量单位" width="90" align="center" />
+        <el-table-column label="参考单价（万元）" width="140" align="right">
+          <template #default="{ row }">{{ row.unitAmount != null ? Number(row.unitAmount).toFixed(2) : '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="basisDesc" label="核定依据" min-width="200" show-overflow-tooltip />
+        <el-table-column v-if="canEdit" label="操作" width="90" align="center">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openStandardEdit(row)">编辑</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <el-dialog v-model="standardDialogVisible" title="编辑灾害损失参考标准" width="460px" align-center>
+      <el-form label-position="top">
+        <el-form-item label="标准项目">
+          <el-input :model-value="standardForm.itemName" disabled />
+        </el-form-item>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="计量单位">
+              <el-input v-model="standardForm.unit" maxlength="20" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="参考单价（万元）">
+              <el-input-number
+                v-model="standardForm.unitAmount"
+                :min="0"
+                :precision="2"
+                :controls="false"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="核定依据">
+          <el-input v-model="standardForm.basisDesc" type="textarea" :rows="2" maxlength="200" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="standardDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="standardSaving" @click="submitStandard">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

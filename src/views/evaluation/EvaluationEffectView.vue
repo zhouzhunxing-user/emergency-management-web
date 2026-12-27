@@ -84,19 +84,6 @@ const currentReportId = computed(
 const improvementVisible = ref(false)
 const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
 
-const changeText = computed(() => {
-  if (
-    detail.value?.task.totalScore === null ||
-    detail.value?.task.totalScore === undefined ||
-    previous.value?.totalScore === null ||
-    previous.value?.totalScore === undefined
-  ) {
-    return '—'
-  }
-  const diff = Number(detail.value.task.totalScore) - Number(previous.value.totalScore)
-  return `${diff > 0 ? '+' : ''}${diff.toFixed(1)}`
-})
-
 onMounted(async () => {
   await loadTasks()
   void locateFromRoute()
@@ -595,8 +582,6 @@ async function submitCreateEventTask() {
               <div class="summary-score">
                 <div><span>总分</span><strong>{{ scoreText(detail.task.totalScore) }}</strong></div>
                 <div><span>等级</span><strong>{{ detail.task.grade || '—' }}</strong></div>
-                <div><span>上期</span><strong>{{ previous ? scoreText(previous.totalScore) : '—' }}</strong></div>
-                <div><span>变化</span><strong>{{ changeText }}</strong></div>
               </div>
             </div>
 

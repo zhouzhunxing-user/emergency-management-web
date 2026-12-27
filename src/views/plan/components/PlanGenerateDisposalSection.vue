@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { Edit } from '@element-plus/icons-vue'
+import { listPlanSynergyLinks, recordExecutionFeedback } from '@/api/plan'
 import { formatDateTime } from '@/utils/format'
 import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
@@ -10,11 +13,13 @@ import {
   moveStatusTag,
 } from '@/composables/usePlanGenerateHelpers'
 import type {
+  ExecutionFeedbackPayload,
   PlanDisposal,
   PlanEvent,
   PlanEventStockMove,
   PlanPush,
   PlanPushChannel,
+  PlanSynergyLink,
 } from '@/types/plan'
 
 const props = defineProps<{
@@ -34,13 +39,111 @@ const emit = defineEmits<{
   push: []
   'save-adjust': []
   'view-payload': [row: PlanPush]
+  'feedback-saved': []
 }>()
 
+const router = useRouter()
 const disposalNodes = computed(() => props.disposal.nodes || [])
 const disposalTasks = computed(() => props.disposal.tasks || [])
 const disposalResources = computed(() => props.disposal.resources || [])
 const disposalStaff = computed(() => props.disposal.staff || [])
 const disposalAdjustments = computed(() => props.disposal.adjustments || [])
+
+const shortageResources = computed(() =>
+  disposalResources.value.filter((item) => Number(item.gap || 0) > 0),
+)
+
+function goTransfer(row: { materialId?: number | null; name?: string; gap?: number | string }) {
+  const gap = Number(row.gap || 0)
+  if (row.materialId) {
+    void router.push({
+      path: '/resource/materials',
+      query: {
+        tab: 'transfer',
+        materialId: String(row.materialId),
+        qty: gap > 0 ? String(gap) : undefined,
+      },
+    })
+    return
+  }
+  void router.push({
+    path: '/resource/materials',
+    query: {
+      tab: 'transfer',
+      mode: 'inbound',
+      materialName: row.name || '',
+      qty: gap > 0 ? String(gap) : undefined,
+      eventId: props.event.eventId ? String(props.event.eventId) : undefined,
+    },
+  })
+}
+
+const synergyLinks = ref<PlanSynergyLink[]>([])
+watch(
+  () => props.event.eventId,
+  async (eventId) => {
+    if (!eventId) {
+      synergyLinks.value = []
+      return
+    }
+    try {
+      synergyLinks.value = await listPlanSynergyLinks(eventId)
+    } catch {
+      synergyLinks.value = []
+    }
+  },
+  { immediate: true },
+)
+
+const EXEC_STATUS_LABELS: Record<string, string> = {
+  PENDING: '待执行',
+  IN_PROGRESS: '执行中',
+  DONE: '已完成',
+  ABNORMAL: '异常',
+}
+function execStatusLabel(status?: string | null) {
+  return status ? EXEC_STATUS_LABELS[status] || status : '待执行'
+}
+function execStatusType(status?: string | null): 'info' | 'primary' | 'success' | 'danger' {
+  if (status === 'DONE') return 'success'
+  if (status === 'IN_PROGRESS') return 'primary'
+  if (status === 'ABNORMAL') return 'danger'
+  return 'info'
+}
+
+const feedbackVisible = ref(false)
+const feedbackSaving = ref(false)
+const feedbackTitle = ref('')
+const feedbackForm = reactive<ExecutionFeedbackPayload>({
+  targetType: 'NODE',
+  no: 1,
+  execStatus: 'IN_PROGRESS',
+  feedback: '',
+})
+
+function openFeedback(targetType: 'NODE' | 'TASK', row: { no: number; name?: string; task?: string; execStatus?: string; feedback?: string }) {
+  feedbackForm.targetType = targetType
+  feedbackForm.no = row.no
+  feedbackForm.execStatus = (row.execStatus as ExecutionFeedbackPayload['execStatus']) || 'IN_PROGRESS'
+  feedbackForm.feedback = row.feedback || ''
+  feedbackTitle.value = `${targetType === 'NODE' ? '节点' : '任务'} #${row.no} · ${row.name || row.task || ''}`
+  feedbackVisible.value = true
+}
+
+async function submitFeedback() {
+  if (!props.event.eventId) return
+  feedbackSaving.value = true
+  try {
+    await recordExecutionFeedback(props.event.eventId, { ...feedbackForm })
+    ElMessage.success('执行进度已更新')
+    feedbackVisible.value = false
+    emit('feedback-saved')
+  } catch {
+    /* request 层提示 */
+  } finally {
+    feedbackSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -98,7 +201,18 @@ const disposalAdjustments = computed(() => props.disposal.adjustments || [])
           <el-table-column prop="duration" label="时限" width="100" />
           <el-table-column prop="owner" label="责任岗位" width="130" />
           <el-table-column prop="output" label="输出物" width="120" />
-          <el-table-column prop="standard" label="标准" min-width="170" show-overflow-tooltip />
+          <el-table-column prop="standard" label="标准" min-width="150" show-overflow-tooltip />
+          <el-table-column label="执行状态" width="88" align="center">
+            <template #default="{ row }">
+              <AppStatusTag :status="execStatusLabel(row.execStatus)" :type="execStatusType(row.execStatus)" />
+            </template>
+          </el-table-column>
+          <el-table-column prop="feedback" label="进度反馈" min-width="130" show-overflow-tooltip />
+          <el-table-column v-if="event.status !== 'CANCELED'" label="操作" width="90" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openFeedback('NODE', row)">反馈进度</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-tab-pane>
 
@@ -108,10 +222,21 @@ const disposalAdjustments = computed(() => props.disposal.adjustments || [])
             <AppEmptyState compact description="暂无任务" />
           </template>
           <el-table-column prop="no" label="#" width="50" align="center" />
-          <el-table-column prop="task" label="任务" min-width="160" />
-          <el-table-column prop="owner" label="责任单位" width="130" />
-          <el-table-column prop="due" label="时限" width="100" />
-          <el-table-column prop="standard" label="标准" min-width="170" show-overflow-tooltip />
+          <el-table-column prop="task" label="任务" min-width="150" />
+          <el-table-column prop="owner" label="责任单位" width="120" />
+          <el-table-column prop="due" label="时限" width="90" />
+          <el-table-column prop="standard" label="标准" min-width="150" show-overflow-tooltip />
+          <el-table-column label="执行状态" width="88" align="center">
+            <template #default="{ row }">
+              <AppStatusTag :status="execStatusLabel(row.execStatus)" :type="execStatusType(row.execStatus)" />
+            </template>
+          </el-table-column>
+          <el-table-column prop="feedback" label="进度反馈" min-width="130" show-overflow-tooltip />
+          <el-table-column v-if="event.status !== 'CANCELED'" label="操作" width="90" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openFeedback('TASK', row)">反馈进度</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-tab-pane>
 
@@ -129,6 +254,22 @@ const disposalAdjustments = computed(() => props.disposal.adjustments || [])
       </el-tab-pane>
 
       <el-tab-pane label="保障物资" name="resources">
+        <el-alert
+          v-if="shortageResources.length"
+          type="warning"
+          show-icon
+          :closable="false"
+          style="margin-bottom: 10px"
+          :title="`当前有 ${shortageResources.length} 项保障物资存在库存缺口，可直接发起物资调拨补充。`"
+        >
+          <el-button
+            link
+            type="primary"
+            @click="goTransfer(shortageResources[0])"
+          >
+            一键发起调拨
+          </el-button>
+        </el-alert>
         <el-table :data="disposalResources" size="small">
           <template #empty>
             <AppEmptyState compact description="暂无联动物资" />
@@ -144,6 +285,19 @@ const disposalAdjustments = computed(() => props.disposal.adjustments || [])
                 :status="row.status || ''"
                 :type="row.status === '可满足' ? 'success' : 'warning'"
               />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                v-if="Number(row.gap || 0) > 0"
+                link
+                type="primary"
+                @click="goTransfer(row)"
+              >
+                发起调拨
+              </el-button>
+              <span v-else class="muted">—</span>
             </template>
           </el-table-column>
         </el-table>
@@ -268,6 +422,52 @@ const disposalAdjustments = computed(() => props.disposal.adjustments || [])
         </template>
       </el-tab-pane>
     </el-tabs>
+
+    <template v-if="synergyLinks.length">
+      <div class="sub-head">机构协同联动参考（{{ synergyLinks.length }} 条）</div>
+      <el-table :data="synergyLinks" size="small">
+        <el-table-column prop="linkName" label="联动关系" min-width="140" />
+        <el-table-column label="发起 → 协作单位" min-width="180">
+          <template #default="{ row }">{{ row.fromOrgName }} → {{ row.toOrgName }}</template>
+        </el-table-column>
+        <el-table-column prop="triggerCondition" label="触发条件" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="actionDesc" label="协同动作" min-width="170" show-overflow-tooltip />
+        <el-table-column label="匹配" width="76" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.matched ? 'success' : 'info'">
+              {{ row.matched ? '命中' : '参考' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
+
+    <el-dialog v-model="feedbackVisible" :title="`反馈执行进度 · ${feedbackTitle}`" width="480px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="执行状态" required>
+          <el-select v-model="feedbackForm.execStatus" style="width: 100%">
+            <el-option label="待执行" value="PENDING" />
+            <el-option label="执行中" value="IN_PROGRESS" />
+            <el-option label="已完成" value="DONE" />
+            <el-option label="异常" value="ABNORMAL" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="进度说明 / 现场反馈">
+          <el-input
+            v-model="feedbackForm.feedback"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+            placeholder="填写现场进展、完成结果或异常原因"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="feedbackVisible = false">取消</el-button>
+        <el-button type="primary" :loading="feedbackSaving" @click="submitFeedback">提交反馈</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

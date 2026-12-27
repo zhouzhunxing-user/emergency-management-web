@@ -1247,7 +1247,7 @@ function templateName(id?: number) {
 
                 <div class="section-head"><span>处置结果摘要</span></div>
                 <template v-if="eventOutcome">
-                  <el-descriptions :column="4" border size="small">
+                  <el-descriptions :column="3" border size="small">
                     <el-descriptions-item label="伤亡情况">
                       死亡 {{ eventOutcome.deathCount ?? 0 }} 人 / 受伤
                       {{ eventOutcome.injuryCount ?? 0 }} 人
@@ -1257,11 +1257,40 @@ function templateName(id?: number) {
                         eventOutcome.directLoss == null ? '—' : `${eventOutcome.directLoss} 万元`
                       }}
                     </el-descriptions-item>
+                    <el-descriptions-item label="间接经济损失">
+                      {{
+                        eventOutcome.indirectLoss == null ? '—' : `${eventOutcome.indirectLoss} 万元`
+                      }}
+                    </el-descriptions-item>
                     <el-descriptions-item label="到场时长">
                       {{ outcomeMinutes(eventOutcome.arrivedAt) }}
                     </el-descriptions-item>
                     <el-descriptions-item label="恢复时长">
                       {{ outcomeMinutes(eventOutcome.recoveredAt) }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="拥堵里程">
+                      {{ eventOutcome.congestionKm == null ? '—' : `${eventOutcome.congestionKm} km` }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="影响车道">{{ text(eventOutcome.affectedLanes) }}</el-descriptions-item>
+                    <el-descriptions-item label="涉及车辆">{{ eventOutcome.vehicleCount ?? '—' }}</el-descriptions-item>
+                    <el-descriptions-item label="通行费减免/损失">
+                      {{ eventOutcome.tollLoss == null ? '—' : `${eventOutcome.tollLoss} 万元` }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="研判原因 / 认定原因" :span="3">
+                      {{ text(eventOutcome.causeJudged) }} / {{ text(eventOutcome.causeInvestigated) }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="态势预判 / 实际态势" :span="3">
+                      {{ text(eventOutcome.trendForecast) }} / {{ text(eventOutcome.trendActual) }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="次生灾害预判 / 实际" :span="2">
+                      {{ text(eventOutcome.secondaryForecast) }} / {{ text(eventOutcome.secondaryActual) }}
+                    </el-descriptions-item>
+                    <el-descriptions-item label="事前预警 / 事中监控">
+                      {{ eventOutcome.monitoredBefore === 1 ? '有预警' : eventOutcome.monitoredBefore === 0 ? '无预警' : '—' }}
+                      / {{ text(eventOutcome.monitoredDuring) }}
+                    </el-descriptions-item>
+                    <el-descriptions-item v-if="eventOutcome.disposalSummary" label="处置复盘摘要" :span="3">
+                      {{ eventOutcome.disposalSummary }}
                     </el-descriptions-item>
                   </el-descriptions>
                 </template>
@@ -1634,6 +1663,27 @@ function templateName(id?: number) {
                 </div>
               </div>
             </div>
+
+            <template v-if="directCompare.rows?.length">
+              <div class="compare-band-head">差异项明细对照</div>
+              <el-table :data="directCompare.rows" size="small" border>
+                <el-table-column prop="dimension" label="维度" width="110" />
+                <el-table-column prop="planValue" label="预案要求" min-width="180" show-overflow-tooltip />
+                <el-table-column prop="actualValue" label="案例实际" min-width="180" show-overflow-tooltip />
+                <el-table-column label="差异判定" width="120" align="center">
+                  <template #default="{ row }">
+                    <el-tag
+                      v-if="row.diff"
+                      size="small"
+                      :type="row.diff.includes('一致') || row.diff.includes('符合') ? 'success' : 'warning'"
+                    >
+                      {{ row.diff }}
+                    </el-tag>
+                    <span v-else class="muted">—</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </template>
           </template>
           <AppEmptyState
             v-else

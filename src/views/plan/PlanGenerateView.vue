@@ -198,6 +198,7 @@ const stepActive = computed(() => {
       // 已定级（级别与影响程度齐备）进入第 2 步，否则停留在接报定级
       return needConfirm.value ? 0 : 1
     case 'GENERATED':
+      return 1
     case 'PUSHED':
     case 'HANDLING':
       return 2
@@ -501,6 +502,7 @@ function goTrace() {
             @push="doPush"
             @save-adjust="submitAdjust"
             @view-payload="openPushPayload"
+            @feedback-saved="currentEvent?.eventId && loadDetail(currentEvent.eventId)"
           />
 
           <PlanGenerateOutcomeSection

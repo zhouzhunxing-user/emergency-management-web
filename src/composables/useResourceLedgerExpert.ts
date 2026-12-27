@@ -71,10 +71,12 @@ export function useResourceLedgerExpert() {
     }
   }
 
-  async function exportExperts() {
+  async function exportExperts(format: 'CSV' | 'EXCEL' | 'WORD' | 'PDF' = 'EXCEL') {
     try {
-      const blob = await exportExpertDirectory()
-      downloadBlob(blob, '应急专家通讯录.csv')
+      const blob = await exportExpertDirectory(format)
+      const ext =
+        format === 'EXCEL' ? 'xlsx' : format === 'WORD' ? 'docx' : format === 'PDF' ? 'pdf' : 'csv'
+      downloadBlob(blob, `应急专家通讯录.${ext}`)
     } catch {
       /* request 层提示 */
     }

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import { Download, Upload } from '@element-plus/icons-vue'
+import { Download, Upload, View } from '@element-plus/icons-vue'
 import {
   deletePlanAttachment,
   downloadPlanAttachment,
   listPlanAttachments,
+  previewPlanAttachment,
   uploadPlanAttachment,
 } from '@/api/plan'
 import { useAuthStore } from '@/stores/auth'
@@ -103,6 +104,55 @@ async function download(row: PlanAttachment) {
   }
 }
 
+const previewVisible = ref(false)
+const previewUrl = ref('')
+const previewName = ref('')
+const previewText = ref('')
+const previewKind = ref<'image' | 'pdf' | 'video' | 'text' | 'other'>('other')
+
+function clearPreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
+  previewText.value = ''
+}
+
+function detectPreviewKind(name: string, mime?: string) {
+  const lower = name.toLowerCase()
+  const type = (mime || '').toLowerCase()
+  if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(lower)) return 'image'
+  if (type === 'application/pdf' || lower.endsWith('.pdf')) return 'pdf'
+  if (type.startsWith('video/') || /\.(mp4|webm|ogg|mov)$/.test(lower)) return 'video'
+  if (type.startsWith('text/') || /\.(txt|md|json|csv|log|xml)$/.test(lower)) return 'text'
+  return 'other'
+}
+
+async function preview(row: PlanAttachment) {
+  try {
+    const blob = await previewPlanAttachment(row.attachmentId)
+    clearPreview()
+    const kind = detectPreviewKind(row.fileName, blob.type)
+    previewKind.value = kind
+    previewName.value = row.fileName
+    if (kind === 'text') {
+      previewText.value = await blob.text()
+    } else {
+      previewUrl.value = URL.createObjectURL(blob)
+    }
+    previewVisible.value = true
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+function closePreview() {
+  previewVisible.value = false
+  clearPreview()
+}
+
+onBeforeUnmount(clearPreview)
+
 async function remove(row: PlanAttachment) {
   const confirmed = await ElMessageBox.confirm(`确认删除附件「${row.fileName}」？`, '删除附件', {
     type: 'warning',
@@ -152,14 +202,34 @@ function sizeText(size: number) {
       <el-table-column label="上传时间" width="160">
         <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="130" fixed="right" align="center">
+      <el-table-column label="操作" width="180" fixed="right" align="center">
         <template #default="{ row }">
+          <el-button link type="primary" :icon="View" @click="preview(row)">在线查看</el-button>
           <el-button link type="primary" :icon="Download" @click="download(row)">下载</el-button>
           <el-button v-if="canUpload && row.canDelete !== false" link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
   </el-drawer>
+
+  <el-dialog
+    v-model="previewVisible"
+    :title="`在线查看 · ${previewName}`"
+    width="760px"
+    append-to-body
+    @closed="clearPreview"
+  >
+    <div class="preview-body">
+      <img v-if="previewKind === 'image' && previewUrl" :src="previewUrl" :alt="previewName" class="preview-media" />
+      <iframe v-else-if="previewKind === 'pdf' && previewUrl" :src="previewUrl" class="preview-iframe" title="附件预览" />
+      <video v-else-if="previewKind === 'video' && previewUrl" :src="previewUrl" controls class="preview-media" />
+      <pre v-else-if="previewKind === 'text'" class="preview-text">{{ previewText }}</pre>
+      <div v-else class="muted">当前文件格式暂不支持内嵌预览，请点击“下载”查看。</div>
+    </div>
+    <template #footer>
+      <el-button @click="closePreview">关闭</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -178,5 +248,33 @@ function sizeText(size: number) {
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.preview-body {
+  display: flex;
+  min-height: 240px;
+  align-items: center;
+  justify-content: center;
+}
+.preview-media {
+  max-width: 100%;
+  max-height: 65vh;
+  border-radius: 4px;
+}
+.preview-iframe {
+  width: 100%;
+  height: 65vh;
+  border: 1px solid var(--border-subtle, #e5e7eb);
+  border-radius: 4px;
+}
+.preview-text {
+  width: 100%;
+  max-height: 65vh;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  background: var(--bg-subtle, #f8fafc);
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: pre-wrap;
 }
 </style>

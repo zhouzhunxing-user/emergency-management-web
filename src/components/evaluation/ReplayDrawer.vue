@@ -30,7 +30,7 @@ import {
   downloadCommonAttachment,
   listCommonAttachments,
   uploadCommonAttachment,
-} from '@/api/resource'
+} from '@/api/attachment'
 import type { CommonAttachment } from '@/types/resource'
 import type {
   EvalReplayDetail,
@@ -97,6 +97,24 @@ const keyCount = computed(() => nodes.value.filter((node) => node.isKey).length)
 const totalMinutes = computed(() =>
   nodes.value.reduce((sum, node) => sum + (node.durationMinutes ?? 0), 0),
 )
+const stageDurations = computed(() => {
+  const buckets = new Map<string, number>()
+  for (const node of nodes.value) {
+    const mins = Math.max(0, Number(node.durationMinutes ?? 0))
+    if (mins <= 0) continue
+    buckets.set(node.stage, (buckets.get(node.stage) ?? 0) + mins)
+  }
+  const total = Array.from(buckets.values()).reduce((sum, v) => sum + v, 0) || 1
+  return STAGE_OPTIONS.map((opt) => {
+    const minutes = buckets.get(opt.value) ?? 0
+    return {
+      stage: opt.value,
+      label: opt.label,
+      minutes,
+      percent: Math.round((minutes / total) * 100),
+    }
+  }).filter((item) => item.minutes > 0)
+})
 const filteredNodes = computed(() =>
   nodes.value
     .filter((node) => (stageFilter.value ? node.stage === stageFilter.value : true))
@@ -528,7 +546,7 @@ function sizeText(size: number) {
       </div>
 
       <div v-if="editable && !isConfirmed" class="replay-hint">
-        完成再现后，评估任务才能确认结果；关键节点将组成事件大事记。
+        可随时保存并完成过程再现，关键节点将组成事件大事记作为复盘与报告依据。
       </div>
 
       <div v-loading="loading" class="replay-body">
@@ -559,6 +577,17 @@ function sizeText(size: number) {
               />
             </el-select>
             <span class="muted">按时间排序，可标记关键节点组成大事记</span>
+          </div>
+
+          <div v-if="stageDurations.length" class="stage-bars">
+            <div class="stage-bars__title">各处置阶段耗时分布（总计 {{ totalMinutes }} 分钟）</div>
+            <div v-for="item in stageDurations" :key="item.stage" class="stage-bar-row">
+              <span class="stage-bar-label">{{ item.label }}</span>
+              <div class="stage-bar-track">
+                <div class="stage-bar-fill" :style="{ width: `${Math.max(4, item.percent)}%` }" />
+              </div>
+              <span class="stage-bar-val">{{ item.minutes }} 分钟（{{ item.percent }}%）</span>
+            </div>
           </div>
 
           <el-timeline v-if="filteredNodes.length" class="replay-timeline">
@@ -616,6 +645,19 @@ function sizeText(size: number) {
                   <span>展示形式：{{ mediaLabel(node.mediaType) }}</span>
                 </div>
                 <p v-if="node.detail" class="node-detail">{{ node.detail }}</p>
+                <div v-if="node.mediaType === 'CHART'" class="node-chart-preview">
+                  <div class="node-chart-preview__head">图表指标预览</div>
+                  <div class="node-chart-preview__bar">
+                    <span class="node-chart-preview__label">节点耗时</span>
+                    <div class="stage-bar-track">
+                      <div
+                        class="stage-bar-fill"
+                        :style="{ width: `${Math.min(100, Math.max(8, Math.round(((node.durationMinutes ?? 0) / (totalMinutes || 1)) * 100)))}%` }"
+                      />
+                    </div>
+                    <span class="stage-bar-val">{{ node.durationMinutes ?? 0 }} 分钟</span>
+                  </div>
+                </div>
                 <div class="node-attachments">
                   <span class="muted">材料 {{ attachmentCount(node) }} 个</span>
                   <el-button link type="primary" size="small" @click="openAttachments(node)">
@@ -909,6 +951,80 @@ function sizeText(size: number) {
   align-items: center;
   gap: 12px;
   margin-top: 8px;
+}
+
+.stage-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+}
+
+.stage-bars__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stage-bar-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 112px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.stage-bar-label {
+  color: var(--text-regular);
+}
+
+.stage-bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.stage-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--primary);
+}
+
+.stage-bar-val {
+  color: var(--text-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.node-chart-preview {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-default);
+}
+
+.node-chart-preview__head {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.node-chart-preview__bar {
+  display: grid;
+  grid-template-columns: 56px 1fr 72px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.node-chart-preview__label {
+  color: var(--text-regular);
 }
 
 .muted {

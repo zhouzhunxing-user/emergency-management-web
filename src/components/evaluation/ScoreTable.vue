@@ -119,7 +119,7 @@ function setScore(indicator: EvalIndicatorNode, value: number | undefined | null
 
 function setText(
   indicator: EvalIndicatorNode,
-  field: 'remark' | 'naReason' | 'overrideReason',
+  field: 'remark' | 'naReason' | 'overrideReason' | 'targetText' | 'actualText' | 'diffText',
   value: string,
 ) {
   ensureScore(indicator)[field] = value
@@ -266,11 +266,42 @@ function openEvidence(indicator: EvalIndicatorNode) {
               </div>
               <div v-if="row.standardDesc" class="row-desc">{{ row.standardDesc }}</div>
               <div v-if="showTarget" class="target-strip">
-                <span class="target-chip"><em>目标</em>{{ row.score?.targetText || '—' }}</span>
-                <span class="target-chip"><em>实际</em>{{ row.score?.actualText || '—' }}</span>
-                <span class="target-chip target-chip--diff"
-                  ><em>差异</em>{{ row.score?.diffText || '—' }}</span
-                >
+                <template v-if="props.editable">
+                  <el-input
+                    :model-value="row.score?.targetText || ''"
+                    size="small"
+                    placeholder="预判 / 目标"
+                    class="target-edit"
+                    @update:model-value="(val: string) => setText(row, 'targetText', val)"
+                  >
+                    <template #prepend>目标</template>
+                  </el-input>
+                  <el-input
+                    :model-value="row.score?.actualText || ''"
+                    size="small"
+                    placeholder="实际 / 调查结论"
+                    class="target-edit"
+                    @update:model-value="(val: string) => setText(row, 'actualText', val)"
+                  >
+                    <template #prepend>实际</template>
+                  </el-input>
+                  <el-input
+                    :model-value="row.score?.diffText || ''"
+                    size="small"
+                    placeholder="差异结论（留空自动判定）"
+                    class="target-edit"
+                    @update:model-value="(val: string) => setText(row, 'diffText', val)"
+                  >
+                    <template #prepend>差异</template>
+                  </el-input>
+                </template>
+                <template v-else>
+                  <span class="target-chip"><em>目标</em>{{ row.score?.targetText || '—' }}</span>
+                  <span class="target-chip"><em>实际</em>{{ row.score?.actualText || '—' }}</span>
+                  <span class="target-chip target-chip--diff"
+                    ><em>差异</em>{{ row.score?.diffText || '—' }}</span
+                  >
+                </template>
               </div>
             </div>
 

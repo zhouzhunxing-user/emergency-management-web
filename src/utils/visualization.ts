@@ -14,6 +14,7 @@ export const RANGE_OPTIONS: Array<{ label: string; value: StatRange }> = [
   { label: '指定年度', value: 'YEAR' },
   { label: '本季度', value: 'THIS_QUARTER' },
   { label: '近六个月', value: 'LAST_6_MONTHS' },
+  { label: '自定义区间', value: 'CUSTOM' },
   { label: '全部', value: 'ALL' },
 ]
 
@@ -40,7 +41,10 @@ export const GROUP_BY_OPTIONS: Array<{
 export const REPORT_TYPE_LABELS: Record<string, string> = {
   EVAL_SYSTEM: '应急体系评估报告',
   EVAL_CAPABILITY: '应急能力评估报告',
+  EVAL_TEAM: '应急队伍评估报告',
   EVAL_RESOURCE: '应急资源评估报告',
+  EVAL_EQUIPMENT: '应急装备评估报告',
+  EVAL_TECH: '应急技术评估报告',
   EVAL_PLAN: '预案评估报告',
   EVAL_EFFECT: '处置效果评估报告',
   EVAL_LOSS: '灾害损失评估报告',
@@ -129,6 +133,14 @@ export function resolvePeriod(filter: StatFilter): { from: string; to: string } 
     }
     case 'ALL':
       return { from: '2000-01-01 00:00:00', to: todayEnd() }
+    case 'CUSTOM':
+      if (filter.customRange && filter.customRange[0] && filter.customRange[1]) {
+        return {
+          from: `${filter.customRange[0]} 00:00:00`,
+          to: `${filter.customRange[1]} 23:59:59`,
+        }
+      }
+      return { from: `${now.getFullYear()}-01-01 00:00:00`, to: todayEnd() }
     default: {
       const start = new Date(now.getFullYear(), now.getMonth() - 11, 1)
       return { from: startOfDay(start), to: todayEnd() }
@@ -147,6 +159,7 @@ export function toStatQuery(filter: StatFilter, extra: Partial<EventStatQuery> =
     category: filter.category || undefined,
     level: filter.level || undefined,
     region: filter.region || undefined,
+    road: filter.road || undefined,
     includeHistory: true,
     ...extra,
   }

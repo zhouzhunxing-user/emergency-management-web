@@ -585,8 +585,12 @@ function setViewMode(mode: '2D' | '3D') {
   }
 
   if (heatLayer) {
-    heatLayer.setHeightScale?.(mode === '3D' ? 18000 : 0)
-    heatLayer.setLighting?.(mode === '3D')
+    try {
+      heatLayer.setHeightScale?.(mode === '3D' ? 18000 : 0)
+      heatLayer.setLighting?.(mode === '3D')
+    } catch {
+      // 视角动画切换期间忽略热力层瞬态异常
+    }
   }
 }
 
@@ -858,27 +862,37 @@ function renderHeat() {
       },
     }))
   if (!features.length) return
-  const source = new amap3d.visual.GeoJSONSource({
-    data: {
-      type: 'FeatureCollection',
-      features,
-    },
-  })
-  heatLayer = new amap3d.visual.HeatMapLayer({
-    source,
-    weightField: 'weight',
-    style: {
-      radius: 36000,
-      resolution: 256,
-      surfaceResolution: 192,
-      max: 'auto',
-      scaleMode: 'sqrt',
-      heightScale: currentViewMode.value === '3D' ? 18000 : 0,
-      lighting: currentViewMode.value === '3D',
-      opacity: 0.78,
-    },
-  })
-  heatLayer.addTo(map)
+  try {
+    const source = new amap3d.visual.GeoJSONSource({
+      data: {
+        type: 'FeatureCollection',
+        features,
+      },
+    })
+    heatLayer = new amap3d.visual.HeatMapLayer({
+      source,
+      weightField: 'weight',
+      style: {
+        radius: 36000,
+        resolution: 256,
+        surfaceResolution: 192,
+        max: 'auto',
+        scaleMode: 'sqrt',
+        heightScale: currentViewMode.value === '3D' ? 18000 : 0,
+        lighting: currentViewMode.value === '3D',
+        opacity: 0.78,
+        colorStops: [
+          { stop: 0.0, color: '#22c55e' },
+          { stop: 0.45, color: '#facc15' },
+          { stop: 0.75, color: '#f97316' },
+          { stop: 1.0, color: '#ef4444' },
+        ],
+      },
+    })
+    heatLayer.addTo(map)
+  } catch {
+    heatLayer = null
+  }
 }
 
 function showMarkerTooltip(instance: any, marker: BaseMapMarker) {

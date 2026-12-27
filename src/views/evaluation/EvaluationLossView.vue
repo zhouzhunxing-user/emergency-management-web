@@ -22,6 +22,8 @@ import {
   getEvalLossLogs,
   getEvalObjects,
   getEvalReport,
+  exportEvalRewardArchive,
+  listEvalRewardArchive,
   listEvalRewardLogs,
   listEvalLossStandards,
   pageEvalTasks,
@@ -108,9 +110,15 @@ const loading = ref(false)
 const tasks = ref<EvalTask[]>([])
 const selectedId = ref<number>()
 const detail = ref<EvalLossDetail | null>(null)
-const activeTab = ref<'cost' | 'loss' | 'reward'>('cost')
+const activeTab = ref<'cost' | 'loss' | 'reward' | 'archive'>('cost')
 const costRows = ref<CostRow[]>([])
 const lossRows = ref<LossRow[]>([])
+const costDirty = ref(false)
+const lossDirty = ref(false)
+let hydrating = false
+const archiveLoading = ref(false)
+const archiveRows = ref<Array<Record<string, unknown>>>([])
+const archiveFilter = reactive({ kind: '', targetType: '', status: '', keyword: '' })
 const standards = ref<EvalLossStandard[]>([])
 const saving = ref(false)
 const prefilling = ref(false)
@@ -300,13 +308,76 @@ async function loadDetail(taskId?: number) {
 
 /** 详情统一回填：成本/损失明细行、结论问题建议一次同步，避免只换 detail 漏刷表单。 */
 function applyDetail(data: EvalLossDetail) {
+  hydrating = true
   detail.value = data
   costRows.value = data.costItems.map(mapCost)
   lossRows.value = data.lossItems.map(mapLoss)
+  costDirty.value = false
+  lossDirty.value = false
   conclusion.value = data.task.conclusion ?? ''
   problems.value = data.task.problems ?? ''
   suggestions.value = data.task.suggestions ?? ''
+  void Promise.resolve().then(() => {
+    hydrating = false
+  })
 }
+
+watch(
+  costRows,
+  () => {
+    if (!hydrating && costEditable.value) costDirty.value = true
+  },
+  { deep: true },
+)
+
+watch(
+  lossRows,
+  () => {
+    if (!hydrating && lossEditable.value) lossDirty.value = true
+  },
+  { deep: true },
+)
+
+async function loadArchive() {
+  archiveLoading.value = true
+  try {
+    archiveRows.value = await listEvalRewardArchive({
+      kind: archiveFilter.kind || undefined,
+      targetType: archiveFilter.targetType || undefined,
+      status: archiveFilter.status || undefined,
+      keyword: archiveFilter.keyword.trim() || undefined,
+    })
+  } catch {
+    archiveRows.value = []
+  } finally {
+    archiveLoading.value = false
+  }
+}
+
+async function exportArchive() {
+  try {
+    const blob = await exportEvalRewardArchive({
+      kind: archiveFilter.kind || undefined,
+      targetType: archiveFilter.targetType || undefined,
+      status: archiveFilter.status || undefined,
+      keyword: archiveFilter.keyword.trim() || undefined,
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '奖惩评估档案.csv'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } catch {
+    /* request 层提示 */
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'archive') void loadArchive()
+})
 
 // ------------------------------------------------------------------ 处置效果摘要与辅助建议
 const effectSummary = ref<EvalEffectSummary | null>(null)
@@ -332,7 +403,7 @@ async function openSuggestDrafts() {
   try {
     const drafts = await suggestEvalRewards(selectedId.value)
     if (!drafts.length) {
-      ElMessage.info('当前没有可用的处置效果评估结论，暂无法辅助生成建议')
+      ElMessage.info('当前事件暂无可自动提取的奖惩建议（请先完成处置效果评估或补充处置方案参与人员），可手工新增')
       return
     }
     rewardDrafts.value = drafts
@@ -438,10 +509,10 @@ function nullableText(value?: string | null) {
   return value && value.trim() ? value : null
 }
 
-async function saveCost() {
-  if (!selectedId.value) return
+async function saveCost(): Promise<boolean> {
+  if (!selectedId.value) return false
   const reason = await costReason()
-  if (reason === null && detail.value?.costStatus === 'CONFIRMED') return
+  if (reason === null && detail.value?.costStatus === 'CONFIRMED') return false
   saving.value = true
   try {
     await saveEvalCost(selectedId.value, {
@@ -461,10 +532,13 @@ async function saveCost() {
       })),
       reason,
     })
+    costDirty.value = false
     ElMessage.success('处置成本已保存')
     await loadDetail()
+    return true
   } catch {
     /* request 层提示 */
+    return false
   } finally {
     saving.value = false
   }
@@ -472,12 +546,23 @@ async function saveCost() {
 
 async function confirmCost() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm(
-    '核定后作为事件评估和报告的依据，确认核定处置成本？',
-    '确认核定',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
+  if (costDirty.value) {
+    const saveFirst = await ElMessageBox.confirm(
+      '检测到处置成本明细有未保存修改，将先保存修改再核定，是否继续？',
+      '存在未保存修改',
+      { type: 'warning', confirmButtonText: '保存并核定', cancelButtonText: '取消' },
+    ).catch(() => false)
+    if (!saveFirst) return
+    const saved = await saveCost()
+    if (!saved) return
+  } else {
+    const confirmed = await ElMessageBox.confirm(
+      '核定后作为事件评估和报告的依据，确认核定处置成本？',
+      '确认核定',
+      { type: 'warning' },
+    ).catch(() => false)
+    if (!confirmed) return
+  }
   try {
     await confirmEvalCost(selectedId.value)
     ElMessage.success('处置成本已核定')
@@ -578,14 +663,14 @@ function removeLossRow(index: number) {
   lossRows.value.splice(index, 1)
 }
 
-async function saveLoss() {
-  if (!selectedId.value) return
+async function saveLoss(): Promise<boolean> {
+  if (!selectedId.value) return false
   let reason: string | null = null
   if (detail.value?.lossStatus === 'CONFIRMED') {
     const result = await ElMessageBox.prompt('损失已核定，修改明细必须填写说明', '修改说明', {
       inputValidator: (value) => (value && value.trim() ? true : '请填写修改说明'),
     }).catch(() => null)
-    if (!result) return
+    if (!result) return false
     reason = result.value.trim()
   }
   saving.value = true
@@ -605,10 +690,13 @@ async function saveLoss() {
       })),
       reason,
     })
+    lossDirty.value = false
     ElMessage.success('灾害损失已保存')
     await loadDetail()
+    return true
   } catch {
     /* request 层提示 */
+    return false
   } finally {
     saving.value = false
   }
@@ -616,12 +704,23 @@ async function saveLoss() {
 
 async function confirmLoss() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm(
-    '核定后作为事件评估和报告的依据，确认核定灾害损失？',
-    '确认核定',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
+  if (lossDirty.value) {
+    const saveFirst = await ElMessageBox.confirm(
+      '检测到灾害损失明细有未保存修改，将先保存修改再核定，是否继续？',
+      '存在未保存修改',
+      { type: 'warning', confirmButtonText: '保存并核定', cancelButtonText: '取消' },
+    ).catch(() => false)
+    if (!saveFirst) return
+    const saved = await saveLoss()
+    if (!saved) return
+  } else {
+    const confirmed = await ElMessageBox.confirm(
+      '核定后作为事件评估和报告的依据，确认核定灾害损失？',
+      '确认核定',
+      { type: 'warning' },
+    ).catch(() => false)
+    if (!confirmed) return
+  }
   try {
     await confirmEvalLoss(selectedId.value)
     ElMessage.success('灾害损失已核定')
@@ -668,12 +767,23 @@ async function saveConclusion() {
 
 async function confirmTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm(
-    '确认前请确保成本与损失均已核定，确认后评分与结论将冻结，是否继续？',
-    '确认评估结果',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
+  if (costDirty.value || lossDirty.value) {
+    const saveFirst = await ElMessageBox.confirm(
+      '检测到成本或损失明细有未保存修改，将先自动保存后再确认评估结果，是否继续？',
+      '存在未保存修改',
+      { type: 'warning', confirmButtonText: '保存并确认', cancelButtonText: '取消' },
+    ).catch(() => false)
+    if (!saveFirst) return
+    if (costDirty.value && !(await saveCost())) return
+    if (lossDirty.value && !(await saveLoss())) return
+  } else {
+    const confirmed = await ElMessageBox.confirm(
+      '确认前请确保成本与损失均已核定，确认后评分与结论将冻结，是否继续？',
+      '确认评估结果',
+      { type: 'warning' },
+    ).catch(() => false)
+    if (!confirmed) return
+  }
   try {
     await confirmEvalTask(selectedId.value)
     ElMessage.success('评估结果已确认')
@@ -1595,6 +1705,65 @@ function handleLossMore(command: string) {
                 <AppEmptyState v-if="!group.items.length" description="暂无记录" />
               </div>
             </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="奖惩评估档案" name="archive">
+            <div class="tab-toolbar">
+              <el-select v-model="archiveFilter.kind" clearable placeholder="奖惩类型" style="width: 120px" @change="loadArchive">
+                <el-option label="奖励" value="REWARD" />
+                <el-option label="责任" value="DUTY" />
+              </el-select>
+              <el-select v-model="archiveFilter.targetType" clearable placeholder="对象类型" style="width: 120px" @change="loadArchive">
+                <el-option label="单位" value="UNIT" />
+                <el-option label="个人" value="PERSON" />
+              </el-select>
+              <el-select v-model="archiveFilter.status" clearable placeholder="状态" style="width: 120px" @change="loadArchive">
+                <el-option label="待确认" value="PENDING" />
+                <el-option label="已确认" value="CONFIRMED" />
+                <el-option label="已调整" value="ADJUSTED" />
+                <el-option label="已撤销" value="REVOKED" />
+              </el-select>
+              <el-input
+                v-model="archiveFilter.keyword"
+                clearable
+                placeholder="搜索事件 / 对象 / 事迹 / 依据"
+                style="width: 240px"
+                @keyup.enter="loadArchive"
+              />
+              <el-button type="primary" :loading="archiveLoading" @click="loadArchive">查询</el-button>
+              <el-button :icon="Download" @click="exportArchive">导出档案</el-button>
+            </div>
+            <el-table v-loading="archiveLoading" :data="archiveRows" size="small">
+              <template #empty>
+                <AppEmptyState compact description="暂无奖惩评估档案记录" />
+              </template>
+              <el-table-column prop="orgName" label="所属机构" min-width="120" show-overflow-tooltip />
+              <el-table-column prop="eventTitle" label="关联事件" min-width="160" show-overflow-tooltip />
+              <el-table-column label="类型" width="76" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.kind === 'REWARD' ? 'success' : 'danger'">
+                    {{ row.kind === 'REWARD' ? '奖励' : '责任' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="对象类型" width="84" align="center">
+                <template #default="{ row }">{{ row.targetType === 'PERSON' ? '个人' : '单位' }}</template>
+              </el-table-column>
+              <el-table-column prop="targetName" label="对象名称" min-width="120" show-overflow-tooltip />
+              <el-table-column prop="deed" label="主要事迹或问题" min-width="180" show-overflow-tooltip />
+              <el-table-column prop="measure" label="建议措施" min-width="140" show-overflow-tooltip />
+              <el-table-column label="状态" width="86" align="center">
+                <template #default="{ row }">
+                  <AppStatusTag
+                    :status="REWARD_STATUS_LABELS[String(row.status)] || String(row.status)"
+                    :type="statusTone(String(row.status))"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="确认时间" width="150" align="center">
+                <template #default="{ row }">{{ formatDateTime(row.confirmedAt as string | undefined) }}</template>
+              </el-table-column>
+            </el-table>
           </el-tab-pane>
         </el-tabs>
 

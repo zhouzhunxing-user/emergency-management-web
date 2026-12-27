@@ -13,6 +13,7 @@ import {
   markKnowledgeDownload,
   saveKnowledgeDoc,
   submitKnowledgeDoc,
+  syncIndustryKnowledgeDocs,
   uploadCommonAttachment,
 } from '@/api/resource'
 import { getApprovalByBiz } from '@/api/approval'
@@ -32,7 +33,21 @@ import { downloadBlob } from '@/utils/download'
 const authStore = useAuthStore()
 const route = useRoute()
 const loading = ref(false)
+const syncing = ref(false)
 const submitting = ref(false)
+
+async function syncIndustryDocs() {
+  syncing.value = true
+  try {
+    const result = await syncIndustryKnowledgeDocs()
+    ElMessage.success(`已完成行业知识同步：新增 ${result.synced ?? 0} 条，共检测 ${result.total ?? 0} 条`)
+    await loadDocs()
+  } catch {
+    /* request 层提示 */
+  } finally {
+    syncing.value = false
+  }
+}
 const uploading = ref(false)
 
 const can = (permission: string) => authStore.hasPermission(permission)
@@ -394,6 +409,9 @@ function docStatusLabel(status: string) {
   <section class="resource-page app-page--fixed">
     <AppPageHeader title="知识文献">
       <template #actions>
+        <el-button v-if="canCreate" :icon="Refresh" :loading="syncing" @click="syncIndustryDocs">
+          同步行业知识
+        </el-button>
         <el-button v-if="canCreate" type="primary" :icon="Plus" @click="openDoc()">新建文献</el-button>
       </template>
     </AppPageHeader>

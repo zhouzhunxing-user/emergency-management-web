@@ -443,17 +443,13 @@ defineExpose({ load })
                 >立即执行</el-button
               >
               <el-button link size="small" @click="openRuns(row)">执行记录</el-button>
-              <el-dropdown v-if="!readOnly && canEdit" trigger="click">
+              <el-dropdown v-if="!readOnly && canEdit && row.scopeType === 'ORG' && row.customized" trigger="click">
                 <el-button link type="primary" size="small"
                   >更多<el-icon aria-hidden="true"><ArrowDown /></el-icon
                 ></el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
-                    <el-dropdown-item
-                      v-if="row.scopeType === 'ORG' && row.customized"
-                      @click="resetJob(row)"
-                      >恢复默认</el-dropdown-item
-                    >
+                    <el-dropdown-item @click="resetJob(row)">恢复默认</el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>

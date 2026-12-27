@@ -40,7 +40,16 @@ const router = useRouter()
 const loading = ref(false)
 const shareTab = ref<'export' | 'records' | 'rules'>('export')
 const recordDirection = ref<'OUTBOUND' | 'INBOUND'>('OUTBOUND')
+const recordKeyword = ref('')
+const recordStatus = ref('')
+const recordDetailVisible = ref(false)
+const recordDetail = ref<ResourceShareRecord | null>(null)
 const currentOrgId = computed(() => authStore.userInfo?.currentOrgId)
+
+function openRecordDetail(row: ResourceShareRecord) {
+  recordDetail.value = row
+  recordDetailVisible.value = true
+}
 
 const readOnly = computed(() => authStore.readOnly)
 const canShare = computed(
@@ -282,7 +291,11 @@ async function loadMaterials() {
 
 async function loadRecords() {
   try {
-    records.value = await listShareRecords(recordDirection.value)
+    records.value = await listShareRecords(
+      recordDirection.value,
+      recordKeyword.value.trim() || undefined,
+      recordStatus.value || undefined,
+    )
   } catch {
     records.value = []
   }
@@ -572,6 +585,27 @@ async function submitTarget() {
               <el-radio-button value="INBOUND">我收到的</el-radio-button>
             </el-radio-group>
             <span class="muted">共 {{ records.length }} 条共享记录</span>
+            <el-input
+              v-model="recordKeyword"
+              clearable
+              size="small"
+              placeholder="搜索接收方/来源/内容"
+              style="width: 190px"
+              @keyup.enter="loadRecords"
+            />
+            <el-select
+              v-model="recordStatus"
+              clearable
+              size="small"
+              placeholder="状态"
+              style="width: 110px"
+              @change="loadRecords"
+            >
+              <el-option label="已发送" value="SENT" />
+              <el-option label="已确认接收" value="ACKED" />
+              <el-option label="发送失败" value="FAILED" />
+            </el-select>
+            <el-button size="small" :icon="Search" @click="loadRecords">查询</el-button>
           </template>
         </AppTableToolbar>
         <div class="pane-table">
@@ -612,11 +646,12 @@ async function submitTarget() {
             <el-table-column
               v-if="recordDirection === 'INBOUND'"
               label="操作"
-              width="140"
+              width="200"
               fixed="right"
               align="center"
             >
               <template #default="{ row }">
+                <el-button link type="primary" @click="openRecordDetail(row)">查看明细</el-button>
                 <el-button
                   v-if="canAckRecord(row)"
                   link
@@ -681,6 +716,24 @@ async function submitTarget() {
     </AppWorkspaceCard>
 
     <ResourceShareRuleDialog v-model="ruleDialog" :rule="editingRule" @saved="onRuleSaved" />
+
+    <el-drawer v-model="recordDetailVisible" title="共享记录明细" size="var(--drawer-sm)">
+      <el-descriptions v-if="recordDetail" :column="1" border size="small">
+        <el-descriptions-item label="来源机构">
+          {{ recordDetail.orgName || recordDetail.target || '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="接收方">{{ recordDetail.target || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="共享渠道">{{ recordDetail.channel || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="共享方式">{{ shareModeLabel(recordDetail.shareMode || '') }}</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ shareStatusLabel(recordDetail.recordStatus || '') }}</el-descriptions-item>
+        <el-descriptions-item label="操作人">{{ recordDetail.operator || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="共享时间">{{ formatDateTime(recordDetail.shareTime) }}</el-descriptions-item>
+        <el-descriptions-item label="确认时间">{{ formatDateTime(recordDetail.ackTime) }}</el-descriptions-item>
+        <el-descriptions-item label="共享内容">
+          <div style="white-space: pre-wrap">{{ recordDetail.scope || '—' }}</div>
+        </el-descriptions-item>
+      </el-descriptions>
+    </el-drawer>
 
     <el-dialog v-model="shareDialog" title="群消息文本" width="560px">
       <el-input v-model="shareTextContent" type="textarea" :rows="10" readonly />

@@ -264,8 +264,8 @@ export function deleteExpert(id: number) {
   return request.delete<void>(`/emgResourceLedger/experts/${id}`)
 }
 
-export function exportExpertDirectory() {
-  return request.download('/emgResourceLedger/experts/export')
+export function exportExpertDirectory(format: 'CSV' | 'EXCEL' | 'WORD' | 'PDF' = 'CSV') {
+  return request.download(`/emgResourceLedger/experts/export?format=${encodeURIComponent(format)}`)
 }
 
 // ------------------------------------------------------------------ 运力
@@ -695,6 +695,13 @@ export function auditKnowledgeDoc(id: number, data: AuditPayload) {
   return request.post<void>(`/emgResourceKnowledge/docs/${id}/audit`, data)
 }
 
+export function syncIndustryKnowledgeDocs() {
+  return request.post<{ synced: number; total: number; skipped?: number }>(
+    '/emgResourceKnowledge/docs/sync-industry',
+    {},
+  )
+}
+
 export function markKnowledgeDownload(id: number) {
   return request.post<void>(`/emgResourceKnowledge/docs/${id}/download`)
 }
@@ -713,9 +720,15 @@ export function deleteShareRule(id: number) {
   return request.delete<void>(`/emgResourceKnowledge/share/rules/${id}`)
 }
 
-export function listShareRecords(direction?: 'OUTBOUND' | 'INBOUND' | 'ALL') {
+export function listShareRecords(
+  direction?: 'OUTBOUND' | 'INBOUND' | 'ALL',
+  keyword?: string,
+  status?: string,
+) {
   const query = new URLSearchParams()
   if (direction) query.set('direction', direction)
+  if (keyword?.trim()) query.set('keyword', keyword.trim())
+  if (status?.trim()) query.set('status', status.trim())
   return request.get<ResourceShareRecord[]>(`/emgResourceKnowledge/share/records${qs(query)}`)
 }
 

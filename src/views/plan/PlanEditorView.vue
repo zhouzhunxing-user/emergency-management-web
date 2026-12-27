@@ -562,9 +562,14 @@ async function savePlan(withSubmit: boolean) {
       }
       await submitPlanDoc(planId)
       ElMessage.success('预案已提交审核')
+      dirty.value = false
+      router.push('/plan/library')
+      return
     }
     dirty.value = false
-    router.push('/plan/library')
+    if (planId && String(route.query.planId || '') !== String(planId)) {
+      await router.replace({ path: '/plan/editor', query: { planId: String(planId) } })
+    }
   } catch {
     /* request 层提示 */
   } finally {
@@ -573,6 +578,38 @@ async function savePlan(withSubmit: boolean) {
 }
 
 // ------------------------------------------------------------------ 模板生成
+
+const templateVarValues = reactive<Record<string, string>>({})
+
+const selectedTemplateObj = computed(() =>
+  templates.value.find((item) => item.templateId === templateForm.templateId),
+)
+
+const templatePlaceholders = computed(() => {
+  const tpl = selectedTemplateObj.value
+  if (!tpl) return [] as string[]
+  const hay = [
+    tpl.description || '',
+    JSON.stringify(tpl.nodes || []),
+    JSON.stringify(tpl.tasks || []),
+    JSON.stringify(tpl.resources || []),
+  ].join(' ')
+  const found = new Set<string>()
+  const re = /\{\{\s*([^{}\s]+)\s*\}\}/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(hay)) !== null) {
+    if (m[1]) found.add(m[1])
+  }
+  return Array.from(found)
+})
+
+watch(templatePlaceholders, (keys) => {
+  for (const key of keys) {
+    if (templateVarValues[key] === undefined) {
+      templateVarValues[key] = ''
+    }
+  }
+})
 
 async function generateFromTemplate() {
   if (!canCreate.value) {
@@ -585,7 +622,12 @@ async function generateFromTemplate() {
   }
   submitting.value = true
   try {
-    const payload: PlanDoc = {
+    const vars: Record<string, string> = {}
+    for (const key of templatePlaceholders.value) {
+      const val = (templateVarValues[key] || '').trim()
+      if (val) vars[key] = val
+    }
+    const payload: PlanDoc & { variableValues?: Record<string, string> } = {
       planName: templateForm.planName.trim(),
       category: '',
       eventType: '',
@@ -595,6 +637,7 @@ async function generateFromTemplate() {
       direction: templateForm.direction || undefined,
       region: templateForm.region.trim(),
       templateId: templateForm.templateId,
+      variableValues: Object.keys(vars).length ? vars : undefined,
     }
     const planId = await createPlanFromTemplate(payload)
     ElMessage.success('已基于模板生成预案初稿，请继续补全并提交审核')
@@ -1290,6 +1333,16 @@ const summaryRows = computed(() => [
                   <el-input v-model="templateForm.region" placeholder="留空则沿用模板区域" />
                 </el-form-item>
               </el-col>
+              <template v-if="templatePlaceholders.length">
+                <el-col v-for="varKey in templatePlaceholders" :key="varKey" :span="8">
+                  <el-form-item :label="`模板变量：${varKey}`">
+                    <el-input
+                      v-model="templateVarValues[varKey]"
+                      :placeholder="`填写「${varKey}」替换值`"
+                    />
+                  </el-form-item>
+                </el-col>
+              </template>
             </el-row>
             <div class="form-actions">
               <el-button

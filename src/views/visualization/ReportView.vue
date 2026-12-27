@@ -22,8 +22,10 @@ import {
   exportStatReport,
   generateReport,
   getReport,
+  getVisualStatOptions,
   pageReports,
   previewStatReport,
+  replaceExternalReportFile,
   resyncReport,
   revokeReport,
   submitReport,
@@ -100,6 +102,11 @@ const statYear = ref(String(currentYear))
 const statRange = ref<[string, string]>([`${currentYear}-01-01`, formatDate(new Date())])
 const customDimension = ref('TYPE')
 const customMetrics = ref<string[]>(['eventCount', 'majorCount', 'directLoss'])
+const customRegion = ref('')
+const customCategory = ref('')
+const statFormat = ref<'EXCEL' | 'WORD' | 'PDF'>('EXCEL')
+const statRegions = ref<string[]>([])
+const statCategories = ref<string[]>([])
 const preview = ref<StatReportPreview | null>(null)
 /** 最近一次成功预览的请求快照：导出、打印与文件名必须与所见结果同源 */
 const previewRequest = ref<StatReportRequest | null>(null)
@@ -137,7 +144,10 @@ function statRequest(): StatReportRequest | null {
   if (template.value === 'STAT_CUSTOM') {
     request.dimension = customDimension.value
     request.metrics = customMetrics.value
+    if (customRegion.value) request.region = customRegion.value
+    if (customCategory.value) request.category = customCategory.value
   }
+  request.format = statFormat.value
   return request
 }
 
@@ -169,8 +179,10 @@ async function exportStat() {
   }
   statExporting.value = true
   try {
-    const blob = await exportStatReport(previewRequest.value)
-    saveBlob(blob, `${preview.value.title || '统计报表'}-${formatDate(new Date())}.xlsx`)
+    const req: StatReportRequest = { ...previewRequest.value, format: statFormat.value }
+    const blob = await exportStatReport(req)
+    const ext = statFormat.value === 'WORD' ? 'docx' : statFormat.value === 'PDF' ? 'pdf' : 'xlsx'
+    saveBlob(blob, `${preview.value.title || '统计报表'}-${formatDate(new Date())}.${ext}`)
   } finally {
     statExporting.value = false
   }
@@ -214,9 +226,9 @@ const canResyncDraft = computed(
     (selected.value?.relatedType === 'EVAL_TASK' || selected.value?.relatedType === 'EVAL_REPLAY'),
 )
 
-/** 生成弹窗可选报告类型：只列 6 类评估报告（排除无任务可生成的资源评估），统计报表与外部报告不在此生成 */
+/** 生成弹窗可选报告类型：全部评估报告与能力专项报告 */
 const GENERATE_TYPE_OPTIONS = Object.entries(REPORT_TYPE_LABELS)
-  .filter(([value]) => value.startsWith('EVAL_') && value !== 'EVAL_RESOURCE')
+  .filter(([value]) => value.startsWith('EVAL_'))
   .map(([value, label]) => ({ value, label }))
 /** 列表筛选类型：去掉不能存库的 STAT_* 与外部上传 */
 const FILTER_TYPE_OPTIONS = Object.entries(REPORT_TYPE_LABELS)
@@ -273,11 +285,14 @@ const uploadTitle = ref('')
 const uploadFile = ref<File | null>(null)
 const uploadRef = ref<{ clearFiles: () => void }>()
 const uploadReportType = ref('EXTERNAL')
-/** 外部报告可归档的类型：6 类评估报告 + EXTERNAL */
+/** 外部报告可归档的类型：全部评估与专项报告 + EXTERNAL */
 const UPLOAD_TYPE_OPTIONS = [
   'EVAL_SYSTEM',
   'EVAL_CAPABILITY',
+  'EVAL_TEAM',
   'EVAL_RESOURCE',
+  'EVAL_EQUIPMENT',
+  'EVAL_TECH',
   'EVAL_PLAN',
   'EVAL_EFFECT',
   'EVAL_LOSS',
@@ -285,6 +300,55 @@ const UPLOAD_TYPE_OPTIONS = [
 ]
 const versionVisible = ref(false)
 const activeVersion = ref<ReportVersion | null>(null)
+const diffVisible = ref(false)
+const diffCurrent = ref<ReportVersion | null>(null)
+const diffPrev = ref<ReportVersion | null>(null)
+const replacingFile = ref(false)
+
+function openVersionDiff(version: ReportVersion, index: number) {
+  const list = selected.value?.versions || []
+  const prev = list[index + 1] || null
+  diffCurrent.value = version
+  diffPrev.value = prev
+  diffVisible.value = true
+}
+
+function diffLines(currText: string, prevText: string) {
+  const c = currText.trim()
+  const p = prevText.trim()
+  if (c === p) return { kind: 'same' as const, label: '未变更', curr: c || '—', prev: p || '—' }
+  if (!p && c) return { kind: 'add' as const, label: '新增', curr: c, prev: '（无）' }
+  if (p && !c) return { kind: 'del' as const, label: '删除', curr: '（已清空）', prev: p }
+  return { kind: 'mod' as const, label: '变更', curr: c, prev: p }
+}
+
+const versionDiffRows = computed(() => {
+  if (!diffCurrent.value) return []
+  const cContent = parseReportContent(diffCurrent.value.contentJson || null)
+  const pContent = parseReportContent(diffPrev.value?.contentJson || null)
+  const fields = [
+    { name: '报告标题', curr: diffCurrent.value.title || '', prev: diffPrev.value?.title || '' },
+    { name: '报告摘要', curr: diffCurrent.value.summary || '', prev: diffPrev.value?.summary || '' },
+    { name: '评估结论', curr: cContent.conclusion.join('\n'), prev: pContent.conclusion.join('\n') },
+    { name: '主要问题', curr: cContent.problems.join('\n'), prev: pContent.problems.join('\n') },
+    { name: '工作建议', curr: cContent.suggestions.join('\n'), prev: pContent.suggestions.join('\n') },
+  ]
+  return fields.map((f) => ({ name: f.name, ...diffLines(f.curr, f.prev) }))
+})
+
+async function handleReplaceFile(options: { file: File }) {
+  if (!selected.value?.reportId) return
+  replacingFile.value = true
+  try {
+    await replaceExternalReportFile(selected.value.reportId, options.file)
+    ElMessage.success('原件已替换')
+    selected.value = await getReport(selected.value.reportId)
+  } catch {
+    /* request 层提示 */
+  } finally {
+    replacingFile.value = false
+  }
+}
 
 const parsedSelected = computed(() => parseReportContent(selected.value?.contentJson || null))
 const selectedStatus = computed(() => selected.value?.status || '')
@@ -309,6 +373,12 @@ onMounted(async () => {
   await loadReports()
   if (canViewStatReport.value) {
     void loadPreview()
+    void getVisualStatOptions()
+      .then((opts) => {
+        statRegions.value = opts.regions || []
+        statCategories.value = opts.categories || []
+      })
+      .catch(() => {})
   }
 })
 
@@ -405,6 +475,10 @@ async function openReportDetail(row: Report) {
 const TYPE_TO_EVAL: Record<string, string> = {
   EVAL_SYSTEM: 'SYSTEM',
   EVAL_CAPABILITY: 'CAPABILITY',
+  EVAL_TEAM: 'CAPABILITY',
+  EVAL_RESOURCE: 'CAPABILITY',
+  EVAL_EQUIPMENT: 'CAPABILITY',
+  EVAL_TECH: 'CAPABILITY',
   EVAL_PLAN: 'PLAN',
   EVAL_EFFECT: 'EFFECT',
   EVAL_LOSS: 'LOSS',
@@ -452,8 +526,10 @@ async function loadGenerateTasks() {
       request.evalType = evalType
     }
     const page = await pageEvalTasks(request)
-    confirmedTasks.value = page.records.filter((task) =>
-      ['CONFIRMED', 'REPORTED'].includes(task.status),
+    confirmedTasks.value = page.records.filter(
+      (task) =>
+        ['CONFIRMED', 'REPORTED'].includes(task.status) &&
+        (task as EvalTask & { isHistory?: number }).isHistory !== 1,
     )
   } catch {
     confirmedTasks.value = []
@@ -885,6 +961,29 @@ function changePageSize(value: number) {
                 <el-select v-if="template === 'STAT_CUSTOM'" v-model="customDimension">
                   <el-option v-for="item in DIMENSION_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
                 </el-select>
+                <el-select
+                  v-if="template === 'STAT_CUSTOM' && statRegions.length"
+                  v-model="customRegion"
+                  clearable
+                  placeholder="全部区域"
+                  style="width: 140px"
+                >
+                  <el-option v-for="item in statRegions" :key="item" :label="item" :value="item" />
+                </el-select>
+                <el-select
+                  v-if="template === 'STAT_CUSTOM' && statCategories.length"
+                  v-model="customCategory"
+                  clearable
+                  placeholder="全部事件类别"
+                  style="width: 150px"
+                >
+                  <el-option v-for="item in statCategories" :key="item" :label="item" :value="item" />
+                </el-select>
+                <el-select v-model="statFormat" style="width: 112px" aria-label="导出格式">
+                  <el-option label="Excel" value="EXCEL" />
+                  <el-option label="Word" value="WORD" />
+                  <el-option label="PDF" value="PDF" />
+                </el-select>
                 <template #actions>
                   <el-button type="primary" :icon="Search" :loading="statLoading" @click="loadPreview">查询</el-button>
                   <el-button :icon="Refresh" circle title="刷新" aria-label="刷新" :loading="statLoading" @click="loadPreview" />
@@ -936,7 +1035,7 @@ function changePageSize(value: number) {
               <el-input
                 v-model="reportFilter.keyword"
                 class="app-filter-keyword"
-                placeholder="报告标题或编号"
+                placeholder="报告标题 / 编号 / 摘要 / 正文关键词"
                 clearable
                 @keyup.enter="searchReports"
               />
@@ -1027,7 +1126,16 @@ function changePageSize(value: number) {
 
                 <div class="detail-actions">
                   <template v-if="selectedStatus === 'DRAFT'">
-                    <el-button v-if="canEdit && !readOnly" size="small" @click="openEdit">编辑</el-button>
+                    <el-button v-if="canEdit && !readOnly && !isUploaded" size="small" @click="openEdit">编辑</el-button>
+                    <el-upload
+                      v-if="(canEdit || canUpload) && !readOnly && isUploaded"
+                      :show-file-list="false"
+                      :http-request="handleReplaceFile"
+                      :disabled="replacingFile"
+                      style="display: inline-block"
+                    >
+                      <el-button size="small" :loading="replacingFile">替换原件</el-button>
+                    </el-upload>
                     <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" type="primary" @click="submitForApproval">提交审批</el-button>
                     <el-dropdown
                       v-if="!readOnly && (canConfirm || canResyncDraft || canManageDraft)"
@@ -1153,11 +1261,19 @@ function changePageSize(value: number) {
                   <h3>变更记录</h3>
                   <el-timeline v-if="selected.versions?.length">
                     <el-timeline-item
-                      v-for="version in selected.versions"
+                      v-for="(version, index) in selected.versions"
                       :key="version.versionId"
                       :timestamp="`v${version.versionNo} · ${version.editorName || ''} · ${version.editedAt || ''}`"
                     >
                       <el-button link type="primary" @click="openVersion(version)">查看版本内容</el-button>
+                      <el-button
+                        v-if="index < selected.versions.length - 1"
+                        link
+                        type="primary"
+                        @click="openVersionDiff(version, index)"
+                      >
+                        与上一版对比
+                      </el-button>
                       <span class="muted version-note">{{ version.changeNote || '' }}</span>
                     </el-timeline-item>
                   </el-timeline>
@@ -1414,6 +1530,42 @@ function changePageSize(value: number) {
         <el-button @click="versionVisible = false">关闭</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="diffVisible" title="版本差异对比" width="760px" append-to-body>
+      <div v-if="diffCurrent" class="muted" style="margin-bottom: 10px">
+        对比：v{{ diffPrev?.versionNo ?? '—' }} → v{{ diffCurrent.versionNo }}
+      </div>
+      <el-table :data="versionDiffRows" size="small" border>
+        <el-table-column prop="name" label="字段" width="96" />
+        <el-table-column label="变化" width="78" align="center">
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.kind === 'add' ? 'success' : row.kind === 'del' ? 'danger' : row.kind === 'mod' ? 'warning' : 'info'"
+            >
+              {{ row.label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="上一版本" min-width="220">
+          <template #default="{ row }">
+            <div style="white-space: pre-wrap" :class="`diff-cell--${row.kind === 'del' ? 'del' : row.kind === 'mod' ? 'old' : 'plain'}`">
+              {{ row.prev }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="当前版本" min-width="220">
+          <template #default="{ row }">
+            <div style="white-space: pre-wrap" :class="`diff-cell--${row.kind === 'add' ? 'add' : row.kind === 'mod' ? 'new' : 'plain'}`">
+              {{ row.curr }}
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="diffVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -1426,6 +1578,20 @@ function changePageSize(value: number) {
 
 .page-card--inner {
   padding: 12px 20px;
+}
+
+.diff-cell--add,
+.diff-cell--new {
+  background: rgba(34, 197, 94, 0.12);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.diff-cell--del,
+.diff-cell--old {
+  background: rgba(239, 68, 68, 0.1);
+  padding: 2px 6px;
+  border-radius: 4px;
 }
 
 .stat-layout {

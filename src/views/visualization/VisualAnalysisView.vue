@@ -33,6 +33,7 @@ const result = ref<AnalysisResult | null>(null)
 
 const dimensionOptions: Array<{ label: string; value: AnalysisRequest['dimension'] }> = [
   { label: '事件类型', value: 'TYPE' },
+  { label: '时间周期', value: 'TIME' },
   { label: '地域', value: 'REGION' },
   { label: '事件等级', value: 'LEVEL' },
   { label: '责任单位（下级机构）', value: 'ORG' },
@@ -290,6 +291,30 @@ function exportAnalysis() {
       '',
     ]),
   )
+  if (result.value.shortTermForecast) {
+    rows.push([])
+    rows.push(['短期高发预测项', '内容', '', '', '', ''])
+    const stf = result.value.shortTermForecast
+    rows.push(['预测窗口', String(stf.horizon ?? '未来1-3个月'), '', '', '', ''])
+    rows.push(['预计总量', String(stf.forecastTotal ?? '—'), '', '', '', ''])
+    rows.push(['高发事件类型', Array.isArray(stf.topCategories) ? stf.topCategories.join('、') : '—', '', '', '', ''])
+    rows.push(['高发区域', Array.isArray(stf.topRegions) ? stf.topRegions.join('、') : '—', '', '', '', ''])
+    rows.push(['高发时段', Array.isArray(stf.peakHours) ? stf.peakHours.join('、') : '—', '', '', '', ''])
+  }
+  if (result.value.spatialDiffusion?.length) {
+    rows.push([])
+    rows.push(['空间扩散区域', '本期起数', '基准期起数', '本期占比', '趋势判定', '应对建议'])
+    result.value.spatialDiffusion.forEach((item) =>
+      rows.push([
+        item.region,
+        item.currentCount,
+        item.baselineCount,
+        item.currentShare == null ? '—' : `${item.currentShare}%`,
+        item.status,
+        item.advice,
+      ]),
+    )
+  }
   exportCsvFile(
     ['对比指标', '本期', '基准期', '差值', '变化率', '新增'],
     rows,
@@ -351,7 +376,7 @@ function exportAnalysis() {
     <div class="page-card">
       <div class="section-head">
         <span>趋势与预测</span>
-        <span class="muted">基于历史事件走势自动推演</span>
+        <span class="muted">{{ result?.forecastMethod || '基于历史事件走势自动推演' }}</span>
       </div>
       <ChartPanel
         v-if="result?.trend?.some((item) => item.actual !== null)"
@@ -367,8 +392,75 @@ function exportAnalysis() {
         class="chart-note regression-note"
       >
         趋势研判：{{ result.regression.direction }}（近 {{ result.regression.sampleMonths }} 个月月均变化
-        {{ result.regression.slope > 0 ? '+' : '' }}{{ result.regression.slope }} 起）
+        {{ result.regression.slope > 0 ? '+' : '' }}{{ result.regression.slope }} 起，拟合度 R² =
+        {{ result.regression.r2 }}）
       </p>
+    </div>
+
+    <div v-if="result?.shortTermForecast || result?.spatialDiffusion?.length" class="two-column">
+      <div v-if="result.shortTermForecast" class="page-card">
+        <div class="section-head">
+          <span>短期高发预测</span>
+          <span class="muted">{{ String(result.shortTermForecast.horizon || '未来 1-3 个月') }}</span>
+        </div>
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="预计总起数">
+            {{ result.shortTermForecast.forecastTotal ?? '—' }} 起
+          </el-descriptions-item>
+          <el-descriptions-item label="风险等级">
+            {{ result.shortTermForecast.riskLevel || '平稳' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="高发事件类型" :span="2">
+            {{
+              Array.isArray(result.shortTermForecast.topCategories) && result.shortTermForecast.topCategories.length
+                ? result.shortTermForecast.topCategories.join('、')
+                : '暂无明显集中类型'
+            }}
+          </el-descriptions-item>
+          <el-descriptions-item label="高发区域" :span="2">
+            {{
+              Array.isArray(result.shortTermForecast.topRegions) && result.shortTermForecast.topRegions.length
+                ? result.shortTermForecast.topRegions.join('、')
+                : '暂无明显集中区域'
+            }}
+          </el-descriptions-item>
+          <el-descriptions-item label="高发时段" :span="2">
+            {{
+              Array.isArray(result.shortTermForecast.peakHours) && result.shortTermForecast.peakHours.length
+                ? result.shortTermForecast.peakHours.join('、')
+                : '分布相对均衡'
+            }}
+          </el-descriptions-item>
+        </el-descriptions>
+      </div>
+
+      <div v-if="result.spatialDiffusion?.length" class="page-card">
+        <div class="section-head">
+          <span>空间区域扩散趋势</span>
+          <span class="muted">占比变动与应对提示</span>
+        </div>
+        <el-table :data="result.spatialDiffusion" size="small">
+          <el-table-column prop="region" label="区域" min-width="96" />
+          <el-table-column prop="currentCount" label="本期" width="66" align="right" />
+          <el-table-column prop="baselineCount" label="基准" width="66" align="right" />
+          <el-table-column label="占比变动" width="90" align="right">
+            <template #default="{ row }">
+              {{ row.shareChange == null ? '—' : `${row.shareChange > 0 ? '+' : ''}${row.shareChange}%` }}
+            </template>
+          </el-table-column>
+          <el-table-column label="态势" width="88" align="center">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="row.status?.includes('扩散') || row.status?.includes('集中') ? 'warning' : 'info'"
+              >
+                {{ row.status }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="advice" label="提示" min-width="140" show-overflow-tooltip />
+        </el-table>
+      </div>
     </div>
 
     <div v-if="result" class="two-column">

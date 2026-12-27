@@ -219,6 +219,7 @@ export function listPlanDocs(params: {
   eventType?: string
   level?: string
   status?: string
+  reviewDueOnly?: boolean
 } = {}) {
   const query = new URLSearchParams()
   if (params.keyword) query.set('keyword', params.keyword)
@@ -226,6 +227,7 @@ export function listPlanDocs(params: {
   if (params.eventType) query.set('eventType', params.eventType)
   if (params.level) query.set('level', params.level)
   if (params.status) query.set('status', params.status)
+  if (params.reviewDueOnly) query.set('reviewDueOnly', 'true')
   return request.get<PlanDoc[]>(`/emgPlanDoc/list${qs(query)}`)
 }
 
@@ -610,6 +612,10 @@ export function uploadPlanAttachment(
 
 export function downloadPlanAttachment(id: number) {
   return request.download(`/emgPlanAttachment/${id}/download`)
+}
+
+export function previewPlanAttachment(id: number) {
+  return request.download(`/emgPlanAttachment/${id}/preview`)
 }
 
 export function deletePlanAttachment(id: number) {

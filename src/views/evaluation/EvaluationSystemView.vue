@@ -801,6 +801,17 @@ function switchTab(name: string | number | boolean | undefined) {
               >
                 生成再现报告
               </el-button>
+              <el-button
+                v-if="replayTask.replayReportId && canViewReport"
+                @click="
+                  router.push({
+                    path: '/visualization/reports',
+                    query: { tab: 'report', reportId: String(replayTask.replayReportId) },
+                  })
+                "
+              >
+                查看再现报告
+              </el-button>
             </div>
           </div>
           <AppEmptyState v-else description="请选择事件" />

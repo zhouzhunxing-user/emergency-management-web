@@ -403,7 +403,17 @@ function onDriverSaved() {
           </template>
         </template>
         <template v-else-if="tab === 'expert'">
-          <el-button v-if="canExpertExport" :icon="Download" @click="exportExperts">通讯录</el-button>
+          <el-dropdown v-if="canExpertExport" trigger="click" @command="exportExperts">
+            <el-button :icon="Download">导出通讯录</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="EXCEL">Excel（.xlsx）</el-dropdown-item>
+                <el-dropdown-item command="WORD">Word（.docx）</el-dropdown-item>
+                <el-dropdown-item command="PDF">PDF（.pdf）</el-dropdown-item>
+                <el-dropdown-item command="CSV">CSV（.csv）</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-button v-if="canExpertCreate" type="primary" :icon="Plus" @click="openExpert()"
             >新增专家</el-button
           >

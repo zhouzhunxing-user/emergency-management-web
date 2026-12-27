@@ -338,12 +338,49 @@ export function listEvalOutcome(eventId: number) {
 
 // ------------------------------------------------------------------ 评估策略
 
-export function listEvalStrategies(params: { status?: string; keyword?: string } = {}) {
+export function listEvalStrategies(params: {
+  status?: string
+  keyword?: string
+  scenarioCategory?: string
+} = {}) {
   const query = new URLSearchParams()
   if (params.status) query.set('status', params.status)
   if (params.keyword) query.set('keyword', params.keyword)
+  if (params.scenarioCategory) query.set('scenarioCategory', params.scenarioCategory)
   const text = query.toString()
   return request.get<EvalStrategy[]>(`/emgEvalStrategy/list${text ? `?${text}` : ''}`)
+}
+
+export function listEvalRewardArchive(params: {
+  kind?: string
+  targetType?: string
+  status?: string
+  keyword?: string
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.kind) query.set('kind', params.kind)
+  if (params.targetType) query.set('targetType', params.targetType)
+  if (params.status) query.set('status', params.status)
+  if (params.keyword) query.set('keyword', params.keyword)
+  const text = query.toString()
+  return request.get<Array<Record<string, unknown>>>(
+    `/emgEvalLoss/rewards/archive${text ? `?${text}` : ''}`,
+  )
+}
+
+export function exportEvalRewardArchive(params: {
+  kind?: string
+  targetType?: string
+  status?: string
+  keyword?: string
+} = {}) {
+  const query = new URLSearchParams()
+  if (params.kind) query.set('kind', params.kind)
+  if (params.targetType) query.set('targetType', params.targetType)
+  if (params.status) query.set('status', params.status)
+  if (params.keyword) query.set('keyword', params.keyword)
+  const text = query.toString()
+  return request.download(`/emgEvalLoss/rewards/archive/export${text ? `?${text}` : ''}`)
 }
 
 export function getEvalStrategyDiff(id: number) {

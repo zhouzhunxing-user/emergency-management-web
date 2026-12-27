@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDateTime } from '@/utils/format'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import AppApprovalPanel from '@/components/common/AppApprovalPanel.vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Clock, Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
@@ -129,6 +130,17 @@ async function load() {
     total.value = result.total
   } finally { loading.value = false }
 }
+async function onApprovalChanged() {
+  if (detail.value?.task.taskId) {
+    try {
+      detail.value = await getDutyTransfer(detail.value.task.taskId)
+    } catch {
+      /* ignore */
+    }
+  }
+  await load()
+}
+
 function search() { keyword.value = keywordInput.value.trim(); page.value = 1; void load() }
 function resetFilters() { status.value = ''; keywordInput.value = ''; mine.value = false; search() }
 function resetCreate() {
@@ -428,6 +440,15 @@ defineExpose({ openCreate, refresh: load })
             <h4 class="app-drawer-section__title">客户反馈 · {{ detail.task.satisfaction }} 分</h4>
           </div>
           <div class="note-box"><p>{{ detail.task.customerFeedback }}</p></div>
+        </section>
+        <section class="app-drawer-section">
+          <div class="app-drawer-section__head"><h4 class="app-drawer-section__title">统一审批进度</h4></div>
+          <AppApprovalPanel
+            biz-type="DUTY_TRANSFER"
+            :biz-id="detail.task.taskId"
+            :show-actions="!auth.readOnly"
+            @changed="onApprovalChanged"
+          />
         </section>
         <section class="app-drawer-section">
           <div class="app-drawer-section__head">

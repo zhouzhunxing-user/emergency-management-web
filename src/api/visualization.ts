@@ -155,6 +155,12 @@ export function uploadExternalReport(data: FormData) {
   return request.upload<number>('/emgReport/upload', data)
 }
 
+export function replaceExternalReportFile(id: number, file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.upload<void>(`/emgReport/${id}/replace-file`, form)
+}
+
 export function downloadAttachment(attachmentId: number) {
   return request.download(`/emgAttachment/${attachmentId}/download`)
 }

@@ -34,6 +34,7 @@ import {
   submitPlanDoc,
   withdrawPlanDoc,
 } from '@/api/plan'
+import { getEvalPlanScore } from '@/api/evaluation'
 import { getApprovalByBiz } from '@/api/approval'
 import { refreshApprovalTodoCount } from '@/composables/useApprovalBadge'
 import { useAuthStore } from '@/stores/auth'
@@ -120,6 +121,8 @@ const docCategory = ref('')
 const docEventType = ref('')
 const docLevel = ref('')
 const docStatus = ref('')
+const docReviewDueOnly = ref(false)
+const detailEvalScore = ref<number | null>(null)
 const docs = ref<PlanDoc[]>([])
 const planPage = ref(1)
 const planPageSize = ref(20)
@@ -261,13 +264,21 @@ function resetDocs() {
   docEventType.value = ''
   docLevel.value = ''
   docStatus.value = ''
+  docReviewDueOnly.value = false
   planPage.value = 1
   void loadDocs()
 }
 
 // 预案库筛选变化后回到第一页
 watch(
-  () => [docKeyword.value, docCategory.value, docEventType.value, docLevel.value, docStatus.value],
+  () => [
+    docKeyword.value,
+    docCategory.value,
+    docEventType.value,
+    docLevel.value,
+    docStatus.value,
+    docReviewDueOnly.value,
+  ],
   () => {
     planPage.value = 1
   },
@@ -282,6 +293,7 @@ async function loadDocs() {
       eventType: docEventType.value,
       level: docLevel.value,
       status: docStatus.value,
+      reviewDueOnly: docReviewDueOnly.value || undefined,
     })
   } catch {
     docs.value = []
@@ -336,10 +348,16 @@ async function openDetailById(planId: number) {
   detailLoading.value = true
   detailDoc.value = undefined
   detailVersions.value = []
+  detailEvalScore.value = null
   try {
-    const [doc, versions] = await Promise.all([getPlanDoc(planId), listPlanVersions(planId)])
+    const [doc, versions, evalScore] = await Promise.all([
+      getPlanDoc(planId),
+      listPlanVersions(planId),
+      getEvalPlanScore(planId).catch(() => null),
+    ])
     detailDoc.value = doc
     detailVersions.value = versions
+    detailEvalScore.value = evalScore ?? null
     detailGuidances.value = []
     if (doc.guidances?.length) {
       detailGuidances.value = doc.guidances as PlanGuidance[]
@@ -743,7 +761,9 @@ function openAttachments(
 // ------------------------------------------------------------------ 预案匹配
 const matchVisible = ref(false)
 const matchLoading = ref(false)
-const matchRows = ref<Array<{ plan: PlanDoc; score: number }>>([])
+const matchRows = ref<
+  Array<{ sourceType?: 'PLAN' | 'TEMPLATE'; templateId?: number; plan: PlanDoc; score: number }>
+>([])
 const matchForm = reactive({
   category: '',
   level: '',
@@ -883,6 +903,9 @@ function text(value?: string | number | null) {
               <el-option label="已发布" value="PUBLISHED" />
               <el-option label="已废止" value="ABOLISHED" />
             </el-select>
+            <el-checkbox v-model="docReviewDueOnly" border @change="loadDocs">
+              仅待复审 ({{ summary.plan.reviewDue }})
+            </el-checkbox>
             <template #actions>
               <el-button v-if="canDocExport" :icon="Download" @click="exportDocs">导出</el-button>
               <el-button type="primary" :icon="Search" :loading="docsLoading" @click="loadDocs"
@@ -918,6 +941,9 @@ function text(value?: string | number | null) {
               </template>
             </el-table-column>
             <el-table-column prop="category" label="类型" width="80" />
+            <el-table-column prop="orgName" label="所属单位" min-width="110" show-overflow-tooltip>
+              <template #default="{ row }">{{ text(row.orgName) }}</template>
+            </el-table-column>
             <el-table-column prop="eventType" label="事件类别" width="88" />
             <el-table-column label="级别 / 影响" width="110" show-overflow-tooltip>
               <template #default="{ row }">{{ text(row.levels) }}｜{{ text(row.impacts) }}</template>
@@ -1106,6 +1132,11 @@ function text(value?: string | number | null) {
             <el-descriptions-item label="状态">{{
               docStatusLabel(detailDoc.status)
             }}</el-descriptions-item>
+            <el-descriptions-item label="所属单位">{{ text(detailDoc.orgName) }}</el-descriptions-item>
+            <el-descriptions-item label="最近评估得分">
+              <span v-if="detailEvalScore !== null">{{ detailEvalScore }} 分</span>
+              <span v-else class="muted">暂无评估记录</span>
+            </el-descriptions-item>
             <el-descriptions-item label="适用级别">{{ text(detailDoc.levels) }}</el-descriptions-item>
             <el-descriptions-item label="影响程度">{{ text(detailDoc.impacts) }}</el-descriptions-item>
             <el-descriptions-item label="影响范围">{{
@@ -1496,26 +1527,58 @@ function text(value?: string | number | null) {
         <el-button type="primary" :loading="matchLoading" :icon="Search" @click="runMatch"
           >开始匹配</el-button
         >
-        <span class="muted">按事件类别、级别、影响程度、影响范围、路段和关键字在已发布预案中匹配。</span>
+        <span class="muted">按事件类别、级别、影响程度、影响范围、路段和关键字在已发布预案与已发布模板中联合匹配。</span>
       </div>
       <el-table v-loading="matchLoading" :data="matchRows" size="small">
         <template #empty>
           <AppEmptyState compact description="暂无匹配结果" />
         </template>
-        <el-table-column label="预案" min-width="220">
+        <el-table-column label="来源" width="76" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.sourceType === 'TEMPLATE' ? 'warning' : 'primary'">
+              {{ row.sourceType === 'TEMPLATE' ? '模板' : '预案' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="预案 / 模板" min-width="200">
           <template #default="{ row }">
             <b>{{ row.plan.planName }}</b>
             <div class="muted">{{ row.plan.planCode }} · {{ row.plan.version }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="plan.category" label="类型" width="110" />
-        <el-table-column prop="plan.eventType" label="事件类别" width="100" />
-        <el-table-column prop="plan.levels" label="适用级别" width="130" />
-        <el-table-column prop="plan.impactScope" label="影响范围" width="90" />
-        <el-table-column prop="plan.roads" label="适用路段" min-width="150" show-overflow-tooltip />
-        <el-table-column label="匹配分值" width="90">
+        <el-table-column prop="plan.category" label="类型" width="100" />
+        <el-table-column prop="plan.eventType" label="事件类别" width="96" />
+        <el-table-column prop="plan.levels" label="适用级别" width="120" />
+        <el-table-column prop="plan.roads" label="适用路段" min-width="140" show-overflow-tooltip />
+        <el-table-column label="匹配分值" width="84" align="center">
           <template #default="{ row }">
             <el-tag :type="row.score >= 50 ? 'success' : 'info'">{{ row.score }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="120" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.sourceType === 'TEMPLATE'"
+              link
+              type="primary"
+              @click="
+                matchVisible = false;
+                router.push({ path: '/plan/editor', query: { templateId: String(row.templateId || row.plan.planId) } })
+              "
+            >
+              用此模板编制
+            </el-button>
+            <el-button
+              v-else
+              link
+              type="primary"
+              @click="
+                matchVisible = false;
+                openDetailById(row.plan.planId!)
+              "
+            >
+              查看详情
+            </el-button>
           </template>
         </el-table-column>
       </el-table>

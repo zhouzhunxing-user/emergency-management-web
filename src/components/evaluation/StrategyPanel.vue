@@ -34,6 +34,7 @@ const canEdit = computed(() => !authStore.readOnly && authStore.hasPermission('e
 
 const loading = ref(false)
 const saving = ref(false)
+const filterScenario = ref('')
 const strategies = ref<EvalStrategy[]>([])
 const selectedId = ref<number>()
 const diff = ref<EvalStrategyDiff | null>(null)
@@ -78,7 +79,9 @@ async function loadPlans() {
 async function load() {
   loading.value = true
   try {
-    strategies.value = await listEvalStrategies()
+    strategies.value = await listEvalStrategies({
+      scenarioCategory: filterScenario.value || undefined,
+    })
     if (!strategies.value.length) {
       newStrategy()
       return
@@ -234,6 +237,23 @@ async function remove() {
       </el-button>
     </template>
     <template #list>
+      <div class="strategy-filter">
+        <el-select
+          v-model="filterScenario"
+          clearable
+          size="small"
+          placeholder="按适用场景筛选"
+          style="width: 100%"
+          @change="load"
+        >
+          <el-option
+            v-for="item in SCENARIO_OPTIONS"
+            :key="item"
+            :label="item"
+            :value="item"
+          />
+        </el-select>
+      </div>
       <div
         v-for="item in strategies"
         :key="item.strategyId"
@@ -344,7 +364,15 @@ async function remove() {
       </el-form>
 
       <div class="diff-section">
-        <div class="section-title">效果差异分析</div>
+        <div class="diff-head">
+          <div class="section-title">效果差异分析</div>
+          <div v-if="selected?.activatedAt || diff?.matchMode" class="diff-meta">
+            <span v-if="selected?.activatedAt">生效时间：{{ selected.activatedAt }}</span>
+            <span v-if="diff?.matchMode">
+              匹配方式：{{ diff.matchMode === 'SCENARIO' ? '按适用场景' : '按关联预案' }}
+            </span>
+          </div>
+        </div>
         <el-alert
           v-if="diff?.message"
           type="info"
@@ -447,6 +475,25 @@ async function remove() {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.diff-meta {
+  display: flex;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.strategy-filter {
+  padding: 0 0 8px;
 }
 
 .diff-alert {

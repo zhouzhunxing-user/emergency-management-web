@@ -94,6 +94,7 @@ function resultText(result: string | null) {
 function sourceText(source: string | null | undefined) {
   if (source === 'IMPORT') return '手工导入'
   if (source === 'PUSH') return '外部推送'
+  if (source === 'SIMULATED') return '站内闭环'
   return '—'
 }
 
@@ -321,7 +322,11 @@ defineExpose({ load })
         <el-table-column prop="batchNo" label="同步批次" min-width="180" show-overflow-tooltip />
         <el-table-column label="来源" width="90" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.source === 'IMPORT' ? 'primary' : 'success'" size="small" effect="plain">
+            <el-tag
+              :type="row.source === 'IMPORT' ? 'primary' : row.source === 'SIMULATED' ? 'warning' : 'success'"
+              size="small"
+              effect="plain"
+            >
               {{ sourceText(row.source) }}
             </el-tag>
           </template>

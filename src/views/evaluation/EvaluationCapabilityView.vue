@@ -19,6 +19,7 @@ import {
   revokeEvalTask,
   saveEvalScores,
 } from '@/api/evaluation'
+import { generateReport as createSpecialtyReport } from '@/api/visualization'
 import { useAuthStore } from '@/stores/auth'
 import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
@@ -478,6 +479,28 @@ async function generateReport() {
   }
 }
 
+async function generateSpecialtyReport(reportType: string) {
+  if (!selectedId.value) return
+  try {
+    const reportId =
+      reportType === 'EVAL_CAPABILITY'
+        ? await generateEvalReport(selectedId.value)
+        : await createSpecialtyReport({ taskId: selectedId.value, reportType })
+    const report = await getEvalReport(reportId)
+    lastReportId.value = reportId
+    ElMessage.success(`报告草稿 ${report.reportNo} 已生成`)
+    await loadTasks()
+    if (canViewReport.value) {
+      void router.push({
+        path: '/visualization/reports',
+        query: { tab: 'report', reportId: String(reportId) },
+      })
+    }
+  } catch {
+    /* request 层提示 */
+  }
+}
+
 /** 跳转报告管理并定位该报告 */
 function viewReport() {
   const reportId = currentReportId.value
@@ -549,6 +572,24 @@ function handleMore(command: string) {
                 >
                   删除评估任务
                 </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-dropdown
+            v-if="canReport && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            trigger="click"
+            @command="generateSpecialtyReport"
+          >
+            <el-button>
+              生成专项报告<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="EVAL_CAPABILITY">综合能力评估报告</el-dropdown-item>
+                <el-dropdown-item command="EVAL_TEAM">应急队伍专项报告</el-dropdown-item>
+                <el-dropdown-item command="EVAL_RESOURCE">应急资源专项报告</el-dropdown-item>
+                <el-dropdown-item command="EVAL_EQUIPMENT">应急装备专项报告</el-dropdown-item>
+                <el-dropdown-item command="EVAL_TECH">应急技术专项报告</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>

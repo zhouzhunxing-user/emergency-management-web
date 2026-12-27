@@ -25,6 +25,7 @@ const currentYear = new Date().getFullYear()
 const yearOptions = [currentYear, currentYear - 1, currentYear - 2, currentYear - 3]
 
 const showYear = computed(() => props.modelValue.range === 'YEAR')
+const showCustom = computed(() => props.modelValue.range === 'CUSTOM')
 
 async function loadOptions() {
   try {
@@ -61,6 +62,16 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
     >
       <el-option v-for="year in yearOptions" :key="year" :label="`${year} 年`" :value="year" />
     </el-select>
+    <el-date-picker
+      v-if="showCustom"
+      :model-value="modelValue.customRange || undefined"
+      type="daterange"
+      value-format="YYYY-MM-DD"
+      start-placeholder="开始日期"
+      end-placeholder="结束日期"
+      style="width: 240px"
+      @update:model-value="(value: [string, string] | null) => update('customRange', value || null)"
+    />
     <el-select
       :model-value="modelValue.category"
       placeholder="事件类别"
@@ -84,6 +95,15 @@ function update<K extends keyof StatFilter>(key: K, value: StatFilter[K]) {
       @update:model-value="(value: string) => update('region', value || '')"
     >
       <el-option v-for="item in options.regions" :key="item" :label="item" :value="item" />
+    </el-select>
+    <el-select
+      v-if="options.roads?.length"
+      :model-value="modelValue.road || ''"
+      placeholder="路线"
+      clearable
+      @update:model-value="(value: string) => update('road', value || '')"
+    >
+      <el-option v-for="item in options.roads" :key="item" :label="item" :value="item" />
     </el-select>
     <slot name="extra" />
     <template #actions>
