@@ -230,6 +230,7 @@ export const approvalActionLabels: Record<string, string> = {
   REJECT: '退回',
   WITHDRAW: '撤回',
   CANCEL: '取消',
+  ARCHIVE: '归档',
 }
 
 /** 通用业务/审批状态中文映射（避免审批留痕里直接露出英文状态码） */

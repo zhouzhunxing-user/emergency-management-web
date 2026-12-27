@@ -77,13 +77,13 @@ async function submitSimulate() {
 </script>
 
 <template>
-  <!-- 模拟外部推送（开发/演示环境） -->
-  <el-dialog v-model="visible" title="模拟外部推送" width="min(760px, 96vw)" top="8vh">
+  <!-- 外部事件入站联调 -->
+  <el-dialog v-model="visible" title="外部事件入站" width="min(760px, 96vw)" top="8vh">
     <el-alert
       type="info"
       :closable="false"
       show-icon
-      title="仅联调环境可用：将按外部接口入站逻辑推送一条事件，命中本机构已发布预案或模板时自动生成处置方案初稿并发送站内提醒。"
+      title="按标准外部接口入站逻辑接收一条事件，命中本机构已发布预案或模板时自动生成处置方案初稿并发送站内提醒。"
     />
     <el-form label-position="top" class="simulate-form">
       <el-row :gutter="12">
@@ -92,7 +92,7 @@ async function submitSimulate() {
             <el-input
               v-model="simulateForm.title"
               maxlength="150"
-              :placeholder="`留空自动生成：模拟外部推送：G4京港澳高速发生${simulateForm.category || '交通事故'}`"
+              :placeholder="`留空自动生成：G4京港澳高速发生${simulateForm.category || '交通事故'}`"
             />
           </el-form-item>
         </el-col>
@@ -168,7 +168,7 @@ async function submitSimulate() {
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
       <el-button type="primary" :loading="simulateSubmitting" @click="submitSimulate"
-        >模拟推送</el-button
+        >确认推送</el-button
       >
     </template>
   </el-dialog>

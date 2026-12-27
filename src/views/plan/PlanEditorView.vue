@@ -357,9 +357,6 @@ function reloadTemplates() {
   void loadTemplates()
 }
 
-/** 仅本机构已取得有效使用授权的模板可用于编制与批量生成 */
-const authorizedTemplates = computed(() => templates.value.filter((item) => item.canUse === true))
-const canViewTemplateList = computed(() => can('plan:template:list'))
 const TEMPLATE_UNAVAILABLE_LABEL: Record<string, string> = {
   NONE: '未申请授权',
   PENDING: '审批中',
@@ -1242,25 +1239,8 @@ const summaryRows = computed(() => [
             type="info"
             :closable="false"
             show-icon
-            title="选择已发布模板并填写适用路段、方向与区域，系统将带入模板流程、任务、物资与人员规则生成初稿。"
+            title="选择本机构已发布模板并填写适用路段、方向与区域，系统将带入模板流程、任务、物资与人员规则生成初稿。"
           />
-          <el-alert
-            v-if="!templateLoading && authorizedTemplates.length === 0"
-            type="warning"
-            :closable="false"
-            show-icon
-            class="no-auth-alert"
-            title="当前暂无有效授权的预案模板，请先前往「预案模板」提交使用申请并等待审批通过"
-          >
-            <el-button
-              v-if="canViewTemplateList"
-              size="small"
-              type="primary"
-              plain
-              @click="router.push('/plan/templates')"
-              >前往预案模板</el-button
-            >
-          </el-alert>
           <el-form label-position="top" class="panel-form">
             <el-row :gutter="12">
               <el-col :span="12">
@@ -1269,7 +1249,7 @@ const summaryRows = computed(() => [
                     v-model="templateForm.templateId"
                     filterable
                     :loading="templateLoading"
-                    placeholder="选择已发布且已授权的模板"
+                    placeholder="选择本机构已发布模板"
                     style="width: 100%"
                   >
                     <el-option
@@ -1335,23 +1315,6 @@ const summaryRows = computed(() => [
             show-icon
             title="按路段与方向组合批量生成草稿，已存在的同名同路段同方向预案会自动跳过。"
           />
-          <el-alert
-            v-if="!templateLoading && authorizedTemplates.length === 0"
-            type="warning"
-            :closable="false"
-            show-icon
-            class="no-auth-alert"
-            title="当前暂无有效授权的预案模板，请先前往「预案模板」提交使用申请并等待审批通过"
-          >
-            <el-button
-              v-if="canViewTemplateList"
-              size="small"
-              type="primary"
-              plain
-              @click="router.push('/plan/templates')"
-              >前往预案模板</el-button
-            >
-          </el-alert>
           <el-form label-position="top" class="panel-form">
             <el-row :gutter="12">
               <el-col :span="12">
@@ -1360,7 +1323,7 @@ const summaryRows = computed(() => [
                     v-model="batchForm.templateId"
                     filterable
                     :loading="templateLoading"
-                    placeholder="选择已发布且已授权的模板"
+                    placeholder="选择本机构已发布模板"
                     style="width: 100%"
                   >
                     <el-option

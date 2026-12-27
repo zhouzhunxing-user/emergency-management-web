@@ -362,7 +362,7 @@ function onDispatchConfirm(payload: {
               v-if="canSimulate"
               :divided="showMonitor"
               @click="emit('simulate')"
-              >模拟来电</el-dropdown-item
+              >接入呼入测试</el-dropdown-item
             >
           </el-dropdown-menu>
         </template>

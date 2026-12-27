@@ -55,6 +55,8 @@ export const useAuthStore = defineStore('auth', () => {
     const data = await switchOrg(orgId, includeChildren)
     setToken(data.token)
     await fetchUserInfo()
+    const { refreshDynamicRoutes } = await import('@/router')
+    refreshDynamicRoutes()
     clearDictOptionsCache()
     scopeVersion.value += 1
   }
@@ -76,6 +78,7 @@ export const useAuthStore = defineStore('auth', () => {
     userInfo.value = undefined
     localStorage.removeItem(TOKEN_KEY)
     clearDictOptionsCache()
+    void import('@/router').then((m) => m.resetDynamicRoutes()).catch(() => undefined)
   }
 
   return {

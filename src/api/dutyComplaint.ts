@@ -36,7 +36,7 @@ export type ComplaintSource = keyof typeof complaintSources
 /** 外部客服回写状态 */
 export const callbackStatuses = {
   NONE: '—',
-  SIMULATED: '已模拟回写',
+  SIMULATED: '已登记回写',
   SYNCED: '已同步',
   FAILED: '失败',
 } as const

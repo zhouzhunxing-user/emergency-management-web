@@ -59,9 +59,26 @@ const router = createRouter({
 })
 
 let dynamicRoutesReady = false
+const registeredDynamicRouteNames = new Set<string>()
 
+/** 移除已注册的动态菜单路由与兜底路由，供切换机构、修改菜单或退出登录时重建。 */
+export function resetDynamicRoutes() {
+  for (const name of registeredDynamicRouteNames) {
+    if (router.hasRoute(name)) {
+      router.removeRoute(name)
+    }
+  }
+  registeredDynamicRouteNames.clear()
+  dynamicRoutesReady = false
+}
 
-/** 按登录用户菜单注册动态路由；无排班菜单时补一条仅需登录的兜底路由（F-01）。 */
+/** 立即重置并按当前会话菜单重新注册动态路由。 */
+export function refreshDynamicRoutes() {
+  resetDynamicRoutes()
+  registerDynamicRoutes()
+}
+
+/** 按登录用户菜单注册动态路由；无对应菜单时补仅需登录的兜底路由，避免直达链接落到 /403。 */
 export function registerDynamicRoutes() {
   if (dynamicRoutesReady) {
     return
@@ -73,9 +90,10 @@ export function registerDynamicRoutes() {
     if (!node.route) {
       return
     }
+    const routeName = `Menu_${node.menuId}`
     router.addRoute('RootLayout', {
       path: node.route.replace(/^\//, ''),
-      name: `Menu_${node.menuId}`,
+      name: routeName,
       component: resolveView(node.component),
       meta: {
         title: node.menuName,
@@ -88,6 +106,7 @@ export function registerDynamicRoutes() {
         menuId: node.menuId,
       },
     })
+    registeredDynamicRouteNames.add(routeName)
   })
   // F-01：普通值班员没有「排班管理」菜单权限，但「我的值班」与站内信链接仍需可达，
   // 因此菜单未注册该路径时补一条仅需登录的兜底路由，避免直接落到 /403。
@@ -98,6 +117,7 @@ export function registerDynamicRoutes() {
       component: () => import('@/views/duty/ScheduleView.vue'),
       meta: { title: '我的值班', module: '应急值守' },
     })
+    registeredDynamicRouteNames.add('DutyScheduleFallback')
   }
   // 收发文/转接咨诉抽屉挂在信息记录页，菜单未注册该路径时同样补兜底，
   // 否则从工作台待办点 /duty/records?transfers=1 会直接落到 /403。
@@ -108,6 +128,7 @@ export function registerDynamicRoutes() {
       component: () => import('@/views/duty/DutyRecordList.vue'),
       meta: { title: '信息记录', module: '应急值守' },
     })
+    registeredDynamicRouteNames.add('DutyRecordsFallback')
   }
   // 通信受理同样承担工作台待办的落地页，菜单未注册时补兜底，避免 /duty/communications 落到 /403
   if (!pages.some(({ node }) => node.route === '/duty/communications')) {
@@ -117,6 +138,17 @@ export function registerDynamicRoutes() {
       component: () => import('@/views/duty/CommunicationView.vue'),
       meta: { title: '通信受理', module: '应急值守' },
     })
+    registeredDynamicRouteNames.add('DutyCommunicationsFallback')
+  }
+  // 审批中心与评估消息会直达 /visualization/reports?tab=report&reportId=xxx，无报表菜单权限时补兜底避免 /403
+  if (!pages.some(({ node }) => node.route === '/visualization/reports')) {
+    router.addRoute('RootLayout', {
+      path: 'visualization/reports',
+      name: 'VisualizationReportsFallback',
+      component: () => import('@/views/visualization/ReportView.vue'),
+      meta: { title: '评估报告', module: '应急评估' },
+    })
+    registeredDynamicRouteNames.add('VisualizationReportsFallback')
   }
   dynamicRoutesReady = true
 }

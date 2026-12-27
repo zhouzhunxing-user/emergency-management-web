@@ -198,6 +198,9 @@ const canConfirm = computed(() => authStore.hasPermission('visual:report:confirm
 const canArchive = computed(() => authStore.hasPermission('visual:report:archive'))
 const canUpload = computed(() => authStore.hasPermission('visual:report:upload'))
 const canExportReport = computed(() => authStore.hasPermission('visual:report:export'))
+const canViewStatReport = computed(
+  () => authStore.hasPermission('visual:report:list') || authStore.hasPermission('emg:visual:report:list'),
+)
 /** 草稿重同步与删除：报告编辑权或评估报告生成权任一即可 */
 const canManageDraft = computed(
   () => authStore.hasPermission('visual:report:edit') || authStore.hasPermission('eval:report:generate'),
@@ -297,12 +300,16 @@ const dataStatuses = computed(() => {
 onMounted(async () => {
   const rawTab = route.query.tab
   const tabValue = String(Array.isArray(rawTab) ? rawTab[0] : rawTab || '')
-  if (tabValue === 'report' || tabValue === 'stat') {
+  if (!canViewStatReport.value) {
+    activeTab.value = 'report'
+  } else if (tabValue === 'report' || tabValue === 'stat') {
     activeTab.value = tabValue
   }
   await openFromQuery()
   await loadReports()
-  void loadPreview()
+  if (canViewStatReport.value) {
+    void loadPreview()
+  }
 })
 
 /** 从其它页面带 ?reportId= 跳转：切到报告页签并打开详情抽屉 */
@@ -812,8 +819,8 @@ function changePageSize(value: number) {
 
 <template>
   <section class="report-page app-page--scroll">
-    <AppPageHeader title="报表与报告">
-      <template #tabs>
+    <AppPageHeader :title="canViewStatReport ? '报表与报告' : '评估报告'">
+      <template v-if="canViewStatReport" #tabs>
         <el-radio-group v-model="activeTab" aria-label="报表视图">
           <el-radio-button value="stat">统计报表</el-radio-button>
           <el-radio-button value="report">评估报告</el-radio-button>

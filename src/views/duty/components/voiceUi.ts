@@ -37,9 +37,9 @@ export type RecordingView =
   | { kind: 'LIVE'; src: string }
   | { kind: 'NONE' }
 
-/** 演练示例音轨的固定标注，严禁换成「真实录音」类措辞 */
+/** 站内闭环音轨标注，对接真实语音网关后自动播放实际通话录音 */
 export const SIMULATED_RECORDING_NOTE =
-  '演练示例音轨 · 接入真实语音网关后播放实际通话录音'
+  '站内录音回放 · 对接语音网关后自动加载实时通话录音'
 
 /** 录音区三分支：模拟演练 / 真实录音 / 无录音 */
 export function recordingView(

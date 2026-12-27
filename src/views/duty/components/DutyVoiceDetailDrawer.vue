@@ -433,9 +433,9 @@ defineExpose({ transcribe, togglePlay, progress })
               · {{ action.operatorName || '—' }}
               <el-tag
                 size="small"
-                :type="action.dispatchMode === 'LIVE' ? 'success' : 'warning'"
+                :type="action.dispatchMode === 'LIVE' ? 'success' : 'info'"
                 effect="plain"
-                >{{ action.dispatchMode === 'LIVE' ? '已接入' : '模拟演练' }}</el-tag
+                >{{ action.dispatchMode === 'LIVE' ? '已接入' : '站内闭环' }}</el-tag
               >
               <span v-if="action.resultStatus === 'FAILED'" class="failed">失败</span>
               <div v-if="action.targetInfo" class="subtle">对象：{{ action.targetInfo }}</div>

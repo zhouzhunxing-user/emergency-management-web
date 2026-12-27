@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { Download, FolderOpened, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -8,6 +8,7 @@ import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import { formatDateTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -53,6 +54,14 @@ const query = reactive({
 onMounted(() => {
   void loadLogs()
 })
+
+watch(
+  () => authStore.scopeVersion,
+  () => {
+    query.pageNum = 1
+    void loadLogs()
+  },
+)
 
 function defaultDateRange(): string[] {
   const end = new Date()
@@ -194,7 +203,7 @@ async function confirmArchive() {
     <AppPageHeader title="审计日志">
       <template #actions>
         <el-button
-          v-if="!authStore.readOnly"
+          v-if="!authStore.isTenantReadOnly"
           v-permission="'sys:audit:archive'"
           :icon="FolderOpened"
           @click="openArchive"
@@ -202,6 +211,8 @@ async function confirmArchive() {
         >
       </template>
     </AppPageHeader>
+
+    <ReadOnlyAlert v-if="authStore.isTenantReadOnly" />
 
     <div class="app-page__body">
     <AppWorkspaceCard :padded="false">

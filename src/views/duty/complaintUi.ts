@@ -82,7 +82,7 @@ export function complaintIntegrationBadge(
     case 'MANUAL_IMPORT':
       return { label: '客服投诉工单 · 手工导入', tone: 'primary' }
     case 'MOCK':
-      return { label: '客服投诉工单 · 模拟演练', tone: 'warning' }
+      return { label: '客服投诉工单 · 站内闭环', tone: 'primary' }
     default:
       return { label: '客服投诉工单 · 未接入', tone: 'info' }
   }

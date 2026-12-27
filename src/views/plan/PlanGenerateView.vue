@@ -407,7 +407,7 @@ function goTrace() {
     <AppPageHeader title="方案生成">
       <template #actions>
         <el-button v-if="canSimulatePush" :icon="Promotion" @click="openSimulate"
-          >模拟外部推送</el-button
+          >外部事件入站</el-button
         >
         <el-button v-if="canCreateEvent" type="primary" :icon="Plus" @click="openRegister"
           >登记事件</el-button

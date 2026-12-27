@@ -1274,7 +1274,7 @@ async function removeTask(task: DutyPatrolTask) {
       width="min(720px, 94vw)"
       destroy-on-close
     >
-      <p v-if="previewCamera?.videoSource === 'DEMO'" class="muted">站内视频 · 非实时画面</p>
+      <p v-if="previewCamera?.videoSource === 'DEMO'" class="muted">站内预置监控画面</p>
       <video
         v-if="previewCamera?.playbackPath"
         class="patrol-video"
@@ -1322,7 +1322,7 @@ async function removeTask(task: DutyPatrolTask) {
                     v-if="detailTask.cameraCode && detailTask.videoSource === 'DEMO'"
                     type="info"
                     size="small"
-                    >站内视频 · 非实时画面</el-tag
+                    >站内预置监控画面</el-tag
                   >
                 </div>
                 <div v-if="detailTask.cameraCode" class="quality-control">

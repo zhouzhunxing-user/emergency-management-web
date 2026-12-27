@@ -231,6 +231,30 @@ defineExpose({ form, submit, fillForm })
             <el-input v-model="form.phone" maxlength="30" />
           </el-form-item>
         </el-col>
+        <el-col :span="12">
+          <el-form-item label="仓库总面积（㎡）">
+            <el-input-number
+              v-model="form.area"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              placeholder="如 1200.00"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="已用面积（㎡）">
+            <el-input-number
+              v-model="form.usedArea"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              placeholder="如 450.00"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </el-col>
         <el-col :span="24">
           <el-form-item label="地址">
             <el-input v-model="form.address" maxlength="200" />

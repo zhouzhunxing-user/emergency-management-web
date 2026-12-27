@@ -152,6 +152,9 @@ const activeViewTab = ref<'templates' | 'apply' | 'rules' | 'backups'>('template
 /** 独立全量可读模板下拉（用于备份筛选）与本级模板下拉（用于手动备份） */
 const allReadableTemplates = ref<PlanTemplate[]>([])
 const allLocalTemplates = ref<PlanTemplate[]>([])
+const publishedLocalTemplates = computed(() =>
+  allLocalTemplates.value.filter((item) => item.status === 'PUBLISHED'),
+)
 
 /** 行内直通编制：跳到预案编辑器并自动进入模板模式、回填该模板 */
 function composeFromTemplate(row: { templateId?: number }) {
@@ -819,6 +822,7 @@ const applyDialogVisible = ref(false)
 const applySubmitting = ref(false)
 const applyTargetTemplate = ref<PlanTemplate>()
 const applyForm = reactive({
+  templateId: undefined as number | undefined,
   applicantUnit: '',
   usageScene: '',
   validUntil: '',
@@ -895,8 +899,9 @@ async function loadApplyStats() {
   }
 }
 
-function openApplyDialog(row: PlanTemplate) {
+function openApplyDialog(row?: PlanTemplate) {
   applyTargetTemplate.value = row
+  applyForm.templateId = row?.templateId ?? publishedLocalTemplates.value[0]?.templateId
   applyForm.applicantUnit = authStore.currentOrg?.orgName || ''
   applyForm.usageScene = ''
   applyForm.validUntil = defaultValidUntil()
@@ -904,7 +909,11 @@ function openApplyDialog(row: PlanTemplate) {
 }
 
 async function submitApply() {
-  if (!applyTargetTemplate.value?.templateId) return
+  const targetTemplateId = applyTargetTemplate.value?.templateId || applyForm.templateId
+  if (!targetTemplateId) {
+    ElMessage.warning('请选择要申请使用的已发布模板')
+    return
+  }
   if (!applyForm.validUntil) {
     ElMessage.warning('请选择使用有效期')
     return
@@ -912,7 +921,7 @@ async function submitApply() {
   applySubmitting.value = true
   try {
     await createPlanTemplateApply({
-      templateId: applyTargetTemplate.value.templateId,
+      templateId: targetTemplateId,
       applicantUnit: applyForm.applicantUnit.trim(),
       usageScene: applyForm.usageScene.trim(),
       validUntil: applyForm.validUntil,
@@ -1258,6 +1267,13 @@ defineExpose({ RULE_TYPE_OPTIONS })
           >新建模板</el-button
         >
         <el-button
+          v-if="activeViewTab === 'apply' && canApply"
+          type="primary"
+          :icon="Plus"
+          @click="openApplyDialog()"
+          >发起使用申请</el-button
+        >
+        <el-button
           v-if="activeViewTab === 'rules' && canManageRules"
           type="primary"
           :icon="Plus"
@@ -1385,27 +1401,6 @@ defineExpose({ RULE_TYPE_OPTIONS })
               @click="composeFromTemplate(row)"
               >用此模板编制</el-button
             >
-            <el-button
-              v-else-if="
-                isLocalRow(row) &&
-                row.status === 'PUBLISHED' &&
-                !row.canUse &&
-                row.applyStatus === 'PENDING'
-              "
-              link
-              type="warning"
-              @click="row.applyId && openApplyDetailById(row.applyId)"
-              >查看审批</el-button
-            >
-            <el-button
-              v-else-if="
-                isLocalRow(row) && row.status === 'PUBLISHED' && !row.canUse && canApply
-              "
-              link
-              type="primary"
-              @click="openApplyDialog(row)"
-              >{{ row.applyStatus === 'EXPIRED' ? '重新申请' : '申请使用' }}</el-button
-            >
             <el-button v-if="canEdit && isLocalRow(row)" link type="primary" @click="openTemplate(row)"
               >编辑</el-button
             >
@@ -1413,6 +1408,16 @@ defineExpose({ RULE_TYPE_OPTIONS })
               <el-button link type="primary">更多<el-icon aria-hidden="true"><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-if="isLocalRow(row) && row.status === 'PUBLISHED' && row.applyStatus === 'PENDING' && row.applyId"
+                    @click="openApplyDetailById(row.applyId)"
+                    >查看使用审批</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="isLocalRow(row) && row.status === 'PUBLISHED' && row.applyStatus !== 'PENDING' && canApply"
+                    @click="openApplyDialog(row)"
+                    >{{ row.applyStatus === 'EXPIRED' ? '重新申请使用' : '申请使用留痕' }}</el-dropdown-item
+                  >
                   <el-dropdown-item @click="openValidate(row)">合规校验</el-dropdown-item>
                   <el-dropdown-item
                     v-if="(canGovern || canEdit || canPublish) && isLocalRow(row)"
@@ -2460,8 +2465,26 @@ defineExpose({ RULE_TYPE_OPTIONS })
     <!-- 提交模板使用申请弹窗 -->
     <el-dialog v-model="applyDialogVisible" title="申请使用预案模板" width="520px">
       <el-form label-position="top">
-        <el-form-item label="申请模板">
-          <el-input :model-value="applyTargetTemplate?.templateName" readonly />
+        <el-form-item label="申请模板" required>
+          <el-input
+            v-if="applyTargetTemplate"
+            :model-value="applyTargetTemplate.templateName"
+            readonly
+          />
+          <el-select
+            v-else
+            v-model="applyForm.templateId"
+            filterable
+            placeholder="请选择本机构已发布模板"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in publishedLocalTemplates"
+              :key="item.templateId"
+              :label="`${item.templateName}（${item.templateCode || item.version || ''}）`"
+              :value="item.templateId"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="申请单位">
           <el-input

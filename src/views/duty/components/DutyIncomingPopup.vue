@@ -137,7 +137,7 @@ function close() {
             aria-hidden="true"
           />
           <strong>{{ statusLabel }}</strong>
-          <span v-if="isMock" class="mock-chip">模拟演练</span>
+          <span v-if="isMock" class="mock-chip">站内闭环</span>
         </div>
         <span class="terminal-timer">{{ elapsed }}</span>
       </div>

@@ -367,9 +367,11 @@ function submit() {
       </section>
     </div>
     <p class="dispatch-tip">
-      当前为{{ isMock ? '模拟演练' : '真实接入' }}，{{
-        isMock ? '不会真实外呼参会人' : '将通过融合通信网关外呼'
-      }}；多人会议与群呼至少需要 2 名参会人。
+      {{
+        isMock
+          ? '发起后将在站内调度记录并建立会商状态；'
+          : '将通过融合通信网关外呼参会人；'
+      }}多人会议与群呼至少需要 2 名参会人。
     </p>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>

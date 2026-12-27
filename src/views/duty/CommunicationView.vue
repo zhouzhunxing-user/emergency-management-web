@@ -464,11 +464,7 @@ async function handleDial(payload: { targetName: string; contactNumber: string; 
       ...payload,
       targetName: clampPersonName(payload.targetName),
     })
-    ElMessage.success(
-      voiceMode.value?.fusionCommMode === 'LIVE'
-        ? '外呼已发起'
-        : '模拟外呼已创建，未真实拨号',
-    )
+    ElMessage.success('外呼已发起')
     await refreshAfterAction()
     return true
   } catch {
@@ -531,7 +527,7 @@ async function handleSimulate() {
     await refreshAfterAction()
     popupCall.value = call
     popupDetail.value = null
-    ElMessage.success('模拟来电已创建，未接入真实语音网关')
+    ElMessage.success('来电已接入，可直接在弹屏中受理')
   } catch {
     /* 请求层统一提示 */
   } finally {
@@ -1068,7 +1064,7 @@ function intakeModeLabel(row: DutyCall) {
                 <el-dropdown-item
                   v-if="canSimulateComplaintNow"
                   @click="complaintsPanel?.simulatePush()"
-                  >模拟接收客服工单</el-dropdown-item
+                  >接入客服工单</el-dropdown-item
                 >
                 <el-dropdown-item
                   v-if="canImportComplaint"

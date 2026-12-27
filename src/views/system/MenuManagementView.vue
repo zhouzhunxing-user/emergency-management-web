@@ -311,9 +311,11 @@ function handleTypeChange(type: MenuNode['menuType']) {
 }
 
 async function refreshSessionMenus() {
-  // 菜单增删改后立即刷新当前会话菜单，让侧栏、面包屑、页头与浏览器标题无需整页刷新即可同步
+  // 菜单增删改后立即刷新当前会话菜单与动态路由，让侧栏、面包屑、页头与页面直达无需整页刷新即可同步
   try {
     await authStore.fetchUserInfo()
+    const { refreshDynamicRoutes } = await import('@/router')
+    refreshDynamicRoutes()
   } catch {
     /* 会话刷新失败不阻断保存提示 */
   }

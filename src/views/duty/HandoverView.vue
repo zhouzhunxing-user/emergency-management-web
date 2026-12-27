@@ -984,7 +984,7 @@ function isAssignable(item: DutyHandoverItem) {
     return ['ASSIGNED', 'IN_PROGRESS'].includes(item.currentRecordStatus || '')
   }
   if (item.source === 'COMPLAINT') {
-    return ['NEW', 'ASSIGNED', 'IN_PROGRESS'].includes(item.currentRecordStatus || '')
+    return ['ACCEPTED', 'ASSIGNED', 'INVESTIGATING'].includes(item.currentRecordStatus || '')
   }
   return (
     item.manualFlag ||

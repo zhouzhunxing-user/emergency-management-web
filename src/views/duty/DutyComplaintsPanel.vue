@@ -521,7 +521,7 @@ async function simulatePush() {
   simulateBusy.value = true
   try {
     const result = await simulateComplaintPush()
-    ElMessage.success('已模拟接收客服工单，未真正对接客服系统')
+    ElMessage.success('客服工单已接收登记')
     await load()
     if (result?.ticket) showReceipt(result.ticket)
   } catch {

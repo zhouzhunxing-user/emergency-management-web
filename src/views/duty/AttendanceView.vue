@@ -816,7 +816,7 @@ function exportCurrent() {
         <el-table-column label="来源" width="90">
           <template #default="{ row }">{{
             row.source === 'DEMO'
-              ? '模拟同步'
+              ? '站内同步'
               : row.source === 'IMPORT'
                 ? '手工导入'
                 : '外部同步'
