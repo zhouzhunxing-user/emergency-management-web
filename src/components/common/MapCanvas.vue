@@ -27,12 +27,12 @@ export interface MapHeatPoint {
 
 const DEFAULT_AMAP3D_CDN_BASE = 'https://a.amap.com/yunjing/static/web/amap3d/v1.0.0'
 const DEFAULT_CENTER: [number, number] = [115.7, 39.1]
-const DEFAULT_ZOOM = 7
-const DEFAULT_3D_PITCH = -65
+const DEFAULT_ZOOM = 6.8
+const DEFAULT_3D_PITCH = -60
 const AMAP_TILE_SUBDOMAINS = ['1', '2', '3', '4']
-/** 高德标准浅色电子地图（含完整中文地名与路网注记，显式 HTTPS 避免本地 HTTP 协议降级） */
+/** 高德标准浅色大字版电子地图（style=7&scl=1：高分屏下兼顾清晰度与舒适字号，显式 HTTPS） */
 const AMAP_RASTER_URL =
-  'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}'
+  'https://wprd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&style=7&scl=1&x={x}&y={y}&z={z}'
 /** 高德卫星影像底图 */
 const AMAP_SATELLITE_URL =
   'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
@@ -78,7 +78,7 @@ const props = withDefaults(
     customControls: true,
     fitPadding: () => [24, 24, 24, 24],
     pickCoordinate: false,
-    defaultViewMode: '3D',
+    defaultViewMode: '2D',
     defaultBaseMap: 'raster',
     showModeControls: true,
   },
@@ -141,21 +141,21 @@ let hoveringMarker = false
 
 const RISK_STYLE = {
   light: {
-    high: { color: '#e5484d', alpha: 0.28, stroke: '#dc5a52' },
-    mid: { color: '#f59e0b', alpha: 0.26, stroke: '#d98b2b' },
-    low: { color: '#2f9e7a', alpha: 0.22, stroke: '#2f9e7a' },
-    none: { color: '#94a3b8', alpha: 0.05, stroke: '#94a3b8' },
+    high: { color: '#e5484d', alpha: 0.22, stroke: '#dc5a52' },
+    mid: { color: '#f59e0b', alpha: 0.20, stroke: '#d98b2b' },
+    low: { color: '#2f9e7a', alpha: 0.18, stroke: '#2f9e7a' },
+    none: { color: '#94a3b8', alpha: 0.02, stroke: '#cbd5e1' },
   },
   dark: {
-    high: { color: '#e5484d', alpha: 0.36, stroke: '#f87171' },
-    mid: { color: '#f59e0b', alpha: 0.32, stroke: '#fbbf24' },
-    low: { color: '#2f9e7a', alpha: 0.28, stroke: '#34d399' },
-    none: { color: '#38bdf8', alpha: 0.06, stroke: '#38bdf8' },
+    high: { color: '#e5484d', alpha: 0.34, stroke: '#f87171' },
+    mid: { color: '#f59e0b', alpha: 0.30, stroke: '#fbbf24' },
+    low: { color: '#2f9e7a', alpha: 0.26, stroke: '#34d399' },
+    none: { color: '#38bdf8', alpha: 0.04, stroke: '#38bdf8' },
   },
 }
 
 const PROVINCE_STROKE = {
-  raster: '#1668e3',
+  raster: '#3b82f6',
   satellite: '#7fd4ff',
 }
 
@@ -400,8 +400,8 @@ function applyRenderSharpness() {
   }
   const scene = viewer.scene
   if (scene?.globe) {
-    // 默认 2 会拉取低一级瓦片并放大拉伸；降至 1 后按 1:1 屏幕像素加载高清瓦片
-    scene.globe.maximumScreenSpaceError = 1
+    // 搭配大字版 style=7 瓦片与 1.35 * dpr 误差阈值：既维持超采样清晰度，又保持标准高德地图的舒适字号
+    scene.globe.maximumScreenSpaceError = Number((1.35 * dpr).toFixed(2))
     scene.globe.tileCacheSize = 200
   }
   if (scene?.postProcessStages?.fxaa) {
@@ -553,7 +553,7 @@ function renderProvinceOutline() {
       positions: ring,
       style: {
         color,
-        width: 2.2,
+        width: 1.8,
         clampToGround: true,
       },
     })
@@ -566,7 +566,7 @@ function restyleProvinceOutline() {
   if (!provinceOverlays.length) return
   const color = PROVINCE_STROKE[currentBaseMap.value]
   for (const line of provinceOverlays) {
-    line?.setStyle?.({ color, width: 2.2, clampToGround: true })
+    line?.setStyle?.({ color, width: 1.8, clampToGround: true })
   }
 }
 
@@ -583,11 +583,11 @@ function cityStyleFor(name: string, hovered = false) {
   if (hovered && !active) {
     return {
       fill: true,
-      material: paletteKey === 'dark' ? '#38bdf8' : '#1668e3',
-      opacity: paletteKey === 'dark' ? 0.28 : 0.18,
+      material: paletteKey === 'dark' ? '#38bdf8' : '#2563eb',
+      opacity: paletteKey === 'dark' ? 0.22 : 0.1,
       outline: true,
-      outlineColor: paletteKey === 'dark' ? '#7fd4ff' : '#1668e3',
-      outlineWidth: 2,
+      outlineColor: paletteKey === 'dark' ? '#7fd4ff' : '#3b82f6',
+      outlineWidth: 1.5,
     }
   }
   const opacity = dim ? Number((risk.alpha * 0.55).toFixed(2)) : risk.alpha
@@ -596,8 +596,8 @@ function cityStyleFor(name: string, hovered = false) {
     material: risk.color,
     opacity,
     outline: true,
-    outlineColor: active ? (paletteKey === 'dark' ? '#7fd4ff' : '#1668e3') : risk.stroke,
-    outlineWidth: active ? 2.5 : 1.2,
+    outlineColor: active ? (paletteKey === 'dark' ? '#7fd4ff' : '#2563eb') : risk.stroke,
+    outlineWidth: active ? 2 : 1,
   }
 }
 
@@ -897,7 +897,7 @@ function fit() {
   if (!map) return
   const avoid = toAmapAvoidPadding(props.fitPadding)
   if (provinceOverlays.length) {
-    map.setFitView?.(provinceOverlays, true, avoid, 8.5)
+    map.setFitView?.(provinceOverlays, true, avoid, 7.2)
     return
   }
   if (markerInstances.length) {
@@ -931,7 +931,7 @@ function resetView() {
   if (!map) return
   const avoid = toAmapAvoidPadding(props.fitPadding)
   if (provinceOverlays.length) {
-    map.setFitView?.(provinceOverlays, false, avoid, 8.5)
+    map.setFitView?.(provinceOverlays, false, avoid, 7.2)
     return
   }
   map.setCenter?.(DEFAULT_CENTER)
