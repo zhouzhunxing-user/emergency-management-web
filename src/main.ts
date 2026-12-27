@@ -17,4 +17,7 @@ const app = createApp(App)
 app.use(createPinia()).use(router)
 app.directive('permission', vPermission)
 installGlobalErrorHandlers(app, router)
-app.mount('#app')
+// 等待首屏路由（含用户信息拉取与动态菜单注册）就绪后再挂载，避免刷新过渡期出现纯白屏闪烁
+void router.isReady().finally(() => {
+  app.mount('#app')
+})

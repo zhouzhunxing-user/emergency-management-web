@@ -1,11 +1,23 @@
 import vue from '@vitejs/plugin-vue'
+import fs from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import Components from 'unplugin-vue-components/vite'
 import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-export default defineConfig(({ mode }) => {
+/** 收集 Element Plus 全部按需样式入口，供开发期一次性预构建，避免切菜单时运行期 re-optimize 触发 504/白屏 */
+function collectElementPlusStyleEntries(): string[] {
+  const dir = fileURLToPath(new URL('./node_modules/element-plus/es/components', import.meta.url))
+  if (!fs.existsSync(dir)) return []
+  return fs
+    .readdirSync(dir)
+    .filter((name) => fs.existsSync(path.join(dir, name, 'style', 'css.mjs')))
+    .map((name) => `element-plus/es/components/${name}/style/css`)
+}
+
+export default defineConfig(({ command, mode }) => {
   // 读取 .env.[mode]：测试环境在 .env.test 指定 VITE_PROXY_TARGET，dev 环境缺省走本机 8080
   const env = loadEnv(mode, process.cwd(), '')
   return {
@@ -17,6 +29,24 @@ export default defineConfig(({ mode }) => {
         dts: false,
       }),
     ],
+    // 仅作用于 pnpm dev 预热，不影响 pnpm build 生产按需分包体积
+    optimizeDeps:
+      command === 'serve' && !process.env.VITEST
+        ? {
+            include: [
+              'element-plus',
+              'element-plus/es',
+              'element-plus/es/locale/lang/zh-cn',
+              '@element-plus/icons-vue',
+              'axios',
+              'echarts/core',
+              'echarts/charts',
+              'echarts/components',
+              'echarts/renderers',
+              ...collectElementPlusStyleEntries(),
+            ],
+          }
+        : undefined,
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
