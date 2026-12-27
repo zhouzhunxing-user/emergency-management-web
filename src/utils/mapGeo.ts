@@ -194,3 +194,87 @@ export function parseAmapLngLat(raw: unknown): { lng: number; lat: number } | nu
   }
   return null
 }
+
+const MERCATOR_RADIUS = 6378137
+const MERCATOR_WORLD = 2 * Math.PI * MERCATOR_RADIUS
+const MAX_MERCATOR_LAT = 85.05112878
+
+function lngToMercX(lng: number): number {
+  return ((lng * Math.PI) / 180) * MERCATOR_RADIUS
+}
+
+function latToMercY(lat: number): number {
+  const clamped = Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat))
+  return Math.log(Math.tan(Math.PI / 4 + ((clamped * Math.PI) / 180) / 2)) * MERCATOR_RADIUS
+}
+
+function mercXToLng(x: number): number {
+  return (x / MERCATOR_RADIUS) * (180 / Math.PI)
+}
+
+function mercYToLat(y: number): number {
+  return (2 * Math.atan(Math.exp(y / MERCATOR_RADIUS)) - Math.PI / 2) * (180 / Math.PI)
+}
+
+/** 合并多组坐标点或外环为一个总外包矩形 */
+export function computeRingsBounds(rings: LngLatTuple[][]): GeoBounds | null {
+  let minLng = Infinity
+  let minLat = Infinity
+  let maxLng = -Infinity
+  let maxLat = -Infinity
+  for (const ring of rings) {
+    for (const [lng, lat] of ring) {
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue
+      if (lng < minLng) minLng = lng
+      if (lng > maxLng) maxLng = lng
+      if (lat < minLat) minLat = lat
+      if (lat > maxLat) maxLat = lat
+    }
+  }
+  if (!Number.isFinite(minLng)) return null
+  return { minLng, minLat, maxLng, maxLat }
+}
+
+/**
+ * 2D 正射（WebMercator）精确视野求解：
+ * AMap3D 内置 setFitView 按 3D 透视 frustum 求解，在 SCENE2D 下会放大过头并裁切南北边缘；
+ * 此处按 WebMercator 精确计算避让上下左右浮层后的居中坐标、缩放级别与 Cesium 2D 相机高度。
+ */
+export function solveMercatorFitView(
+  bounds: GeoBounds,
+  viewportWidth: number,
+  viewportHeight: number,
+  fitPadding: [number, number, number, number],
+  maxZoom = 10,
+  minZoom = 5,
+): { center: [number, number]; zoom: number; height2D: number } {
+  const width = Math.max(240, viewportWidth || 960)
+  const height = Math.max(200, viewportHeight || 600)
+  const [padTop, padRight, padBottom, padLeft] = fitPadding
+  const safeW = Math.max(120, width - padLeft - padRight)
+  const safeH = Math.max(120, height - padTop - padBottom)
+
+  const minX = lngToMercX(bounds.minLng)
+  const maxX = lngToMercX(bounds.maxLng)
+  const minY = latToMercY(bounds.minLat)
+  const maxY = latToMercY(bounds.maxLat)
+
+  // 预留 10% 呼吸边距，避免省界紧贴浮层卡片
+  const spanX = Math.max(1, (maxX - minX) * 1.1)
+  const spanY = Math.max(1, (maxY - minY) * 1.1)
+
+  const minMpp = MERCATOR_WORLD / (256 * Math.pow(2, maxZoom))
+  const maxMpp = MERCATOR_WORLD / (256 * Math.pow(2, minZoom))
+  const mpp = Math.min(maxMpp, Math.max(minMpp, spanX / safeW, spanY / safeH))
+
+  // 补偿左右与上下不对称浮层，使目标区域精确落在可见安全区正中心
+  const centerMercX = (minX + maxX) / 2 + ((padRight - padLeft) / 2) * mpp
+  const centerMercY = (minY + maxY) / 2 + ((padTop - padBottom) / 2) * mpp
+
+  const zoom = Math.max(minZoom, Math.min(maxZoom, Math.log2(MERCATOR_WORLD / (256 * mpp))))
+  return {
+    center: [mercXToLng(centerMercX), mercYToLat(centerMercY)],
+    zoom,
+    height2D: mpp * width,
+  }
+}

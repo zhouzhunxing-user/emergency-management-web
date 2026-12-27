@@ -3,11 +3,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Aim, FullScreen, Minus, Plus } from '@element-plus/icons-vue'
 import {
+  computeRingsBounds,
   extractOutlineRings,
   findCityByLngLat,
   indexCityGeometries,
   parseAmapLngLat,
+  solveMercatorFitView,
   toAmapAvoidPadding,
+  type GeoBounds,
   type IndexedCityGeometry,
 } from '@/utils/mapGeo'
 import type { BaseMapMarker } from '@/types/visualization'
@@ -136,6 +139,7 @@ let morphTimer: number | undefined
 
 let baseLayers: any[] = []
 let provinceOverlays: any[] = []
+let provinceBounds: GeoBounds | null = null
 let markerInstances: any[] = []
 let heatLayer: any = null
 let scaleControl: any = null
@@ -594,12 +598,14 @@ function clearProvinceOutline() {
     line?.remove?.()
   }
   provinceOverlays = []
+  provinceBounds = null
 }
 
 function renderProvinceOutline() {
   clearProvinceOutline()
   if (!map || !amap3d?.overlay?.Polyline || !window.HEBEI_GEO?.province) return
   const rings = extractOutlineRings(window.HEBEI_GEO.province)
+  provinceBounds = computeRingsBounds(rings)
   const color = PROVINCE_STROKE[currentBaseMap.value]
   for (const ring of rings) {
     const polyline = new amap3d.overlay.Polyline({
@@ -949,13 +955,48 @@ function escapeHtml(value: string) {
     .replaceAll('"', '&quot;')
 }
 
+function fitBounds2D(bounds: GeoBounds, maxZoom: number, immediately: boolean): boolean {
+  if (!map || currentViewMode.value !== '2D') return false
+  const el = container.value
+  const viewer = map.getViewer?.()
+  const Cesium = amap3d?.Cesium
+  if (!el || !viewer?.camera || !Cesium?.Cartesian3?.fromDegrees) return false
+  const width = el.clientWidth || viewer.scene?.canvas?.clientWidth || 0
+  const height = el.clientHeight || viewer.scene?.canvas?.clientHeight || 0
+  if (width < 100 || height < 100) return false
+  const solved = solveMercatorFitView(bounds, width, height, props.fitPadding, maxZoom, MIN_ZOOM)
+  const destination = Cesium.Cartesian3.fromDegrees(solved.center[0], solved.center[1], solved.height2D)
+  const orientation = { heading: 0, pitch: -Math.PI / 2, roll: 0 }
+  if (immediately) {
+    viewer.camera.setView?.({ destination, orientation })
+  } else if (viewer.camera.flyTo) {
+    viewer.camera.flyTo({ destination, orientation, duration: 0.65 })
+  } else {
+    viewer.camera.setView?.({ destination, orientation })
+  }
+  return true
+}
+
+function markersBounds(): GeoBounds | null {
+  const pts: Array<[number, number]> = []
+  for (const marker of props.markers) {
+    const lng = Number(marker.lng)
+    const lat = Number(marker.lat)
+    if (Number.isFinite(lng) && Number.isFinite(lat)) pts.push([lng, lat])
+  }
+  return pts.length ? computeRingsBounds([pts]) : null
+}
+
 function fit() {
   if (!map) return
+  if (provinceBounds && fitBounds2D(provinceBounds, 8.5, true)) return
   const avoid = toAmapAvoidPadding(props.fitPadding)
   if (provinceOverlays.length) {
     map.setFitView?.(provinceOverlays, true, avoid, 7.2)
     return
   }
+  const mBounds = markersBounds()
+  if (mBounds && fitBounds2D(mBounds, 10, true)) return
   if (markerInstances.length) {
     map.setFitView?.(markerInstances, true, avoid, 10)
     return
@@ -990,12 +1031,13 @@ function flyTo(lng: number, lat: number, zoom = 10) {
 
 function focusCity(name: string, zoom = 8.8) {
   if (!map) return
+  const city = indexedCities.find((item) => item.name === name)
+  if (city?.bounds && fitBounds2D(city.bounds, zoom, false)) return
   const polys = cityOverlayMap.get(name)
   if (polys?.length) {
     map.setFitView?.(polys, false, toAmapAvoidPadding(props.fitPadding), zoom)
     return
   }
-  const city = indexedCities.find((item) => item.name === name)
   if (city?.center) {
     flyTo(city.center[0], city.center[1], zoom)
   }
@@ -1003,6 +1045,7 @@ function focusCity(name: string, zoom = 8.8) {
 
 function resetView() {
   if (!map) return
+  if (provinceBounds && fitBounds2D(provinceBounds, 8.5, false)) return
   // 复位时同步归正正北方向，避免 3D 旋转后视野歪斜
   const camera = map.getViewer?.()?.camera
   if (camera && typeof camera.setView === 'function' && camera.heading) {

@@ -557,7 +557,7 @@ function escapeHtml(value: string) {
         :active-marker-id="activeMarkerId"
         :heat-points="heatPoints"
         :show-heat="layers.heat"
-        :fit-padding="[78, 366, 40, 208]"
+        :fit-padding="[78, 366, 92, 208]"
         height="100%"
         fit-on-render
         @select="onMarkerSelect"
