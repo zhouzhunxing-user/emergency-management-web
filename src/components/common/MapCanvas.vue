@@ -29,6 +29,16 @@ const DEFAULT_AMAP3D_CDN_BASE = 'https://a.amap.com/yunjing/static/web/amap3d/v1
 const DEFAULT_CENTER: [number, number] = [115.7, 39.1]
 const DEFAULT_ZOOM = 7
 const DEFAULT_3D_PITCH = -65
+const AMAP_TILE_SUBDOMAINS = ['1', '2', '3', '4']
+/** 高德标准浅色电子地图（含完整中文地名与路网注记，显式 HTTPS 避免本地 HTTP 协议降级） */
+const AMAP_RASTER_URL =
+  'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}'
+/** 高德卫星影像底图 */
+const AMAP_SATELLITE_URL =
+  'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
+/** 高德卫星图叠加路网与中文标注 */
+const AMAP_ROADNET_URL =
+  'https://wprd0{s}.is.autonavi.com/appmaptile?x={x}&y={y}&z={z}&lang=zh_cn&size=1&scl=1&style=8&ltype=11'
 
 const props = withDefaults(
   defineProps<{
@@ -131,16 +141,16 @@ let hoveringMarker = false
 
 const RISK_STYLE = {
   light: {
-    high: { fill: 'rgba(229, 72, 77, 0.30)', stroke: '#dc5a52' },
-    mid: { fill: 'rgba(245, 158, 11, 0.28)', stroke: '#d98b2b' },
-    low: { fill: 'rgba(47, 158, 122, 0.24)', stroke: '#2f9e7a' },
-    none: { fill: 'rgba(148, 163, 184, 0.10)', stroke: '#94a3b8' },
+    high: { color: '#e5484d', alpha: 0.28, stroke: '#dc5a52' },
+    mid: { color: '#f59e0b', alpha: 0.26, stroke: '#d98b2b' },
+    low: { color: '#2f9e7a', alpha: 0.22, stroke: '#2f9e7a' },
+    none: { color: '#94a3b8', alpha: 0.05, stroke: '#94a3b8' },
   },
   dark: {
-    high: { fill: 'rgba(229, 72, 77, 0.40)', stroke: '#f87171' },
-    mid: { fill: 'rgba(245, 158, 11, 0.36)', stroke: '#fbbf24' },
-    low: { fill: 'rgba(47, 158, 122, 0.34)', stroke: '#34d399' },
-    none: { fill: 'rgba(56, 189, 248, 0.10)', stroke: '#38bdf8' },
+    high: { color: '#e5484d', alpha: 0.36, stroke: '#f87171' },
+    mid: { color: '#f59e0b', alpha: 0.32, stroke: '#fbbf24' },
+    low: { color: '#2f9e7a', alpha: 0.28, stroke: '#34d399' },
+    none: { color: '#38bdf8', alpha: 0.06, stroke: '#38bdf8' },
   },
 }
 
@@ -225,7 +235,10 @@ watch(
 
 watch(
   () => props.theme,
-  () => restyleCityPolygons(),
+  () => {
+    applySceneBackdrop()
+    restyleCityPolygons()
+  },
 )
 
 onBeforeUnmount(() => {
@@ -312,22 +325,119 @@ function loadScript(src: string, dataKey: string, isLoaded: () => boolean) {
   })
 }
 
+function createXyzLayer(url: string) {
+  const Cesium = amap3d?.Cesium
+  // 优先直接构建 Cesium.ImageryLayer 以开启 8x 各向异性过滤，显著改善 3D 俯仰角下文字与路网清晰度
+  if (Cesium?.ImageryLayer && Cesium?.UrlTemplateImageryProvider) {
+    const providerOptions: Record<string, any> = {
+      url,
+      subdomains: AMAP_TILE_SUBDOMAINS,
+      minimumLevel: 1,
+      maximumLevel: 18,
+      tileWidth: 256,
+      tileHeight: 256,
+    }
+    if (Cesium.WebMercatorTilingScheme) {
+      providerOptions.tilingScheme = new Cesium.WebMercatorTilingScheme()
+    }
+    return new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider(providerOptions), {
+      maximumAnisotropy: 8,
+    })
+  }
+  if (amap3d?.layer?.XyzLayer) {
+    return new amap3d.layer.XyzLayer({
+      url,
+      subdomains: AMAP_TILE_SUBDOMAINS,
+      minimumLevel: 1,
+      maximumLevel: 18,
+    })
+  }
+  return null
+}
+
+function buildBaseLayers(type: 'raster' | 'satellite'): any[] {
+  if (type === 'satellite') {
+    const layers: any[] = []
+    const sat = createXyzLayer(AMAP_SATELLITE_URL)
+    if (sat) layers.push(sat)
+    const roadNet = createXyzLayer(AMAP_ROADNET_URL)
+    if (roadNet) layers.push(roadNet)
+    return layers
+  }
+  const raster = createXyzLayer(AMAP_RASTER_URL)
+  return raster ? [raster] : []
+}
+
+function applySceneBackdrop() {
+  const scene = map?.getViewer?.()?.scene
+  const Color = amap3d?.Cesium?.Color
+  if (!scene || !Color?.fromCssColorString) return
+  const isDarkScene = currentBaseMap.value === 'satellite' || props.theme === 'dark'
+  const bg = Color.fromCssColorString(isDarkScene ? '#0b192c' : '#e9eef5')
+  if (scene.globe) {
+    scene.globe.baseColor = bg
+    if ('showGroundAtmosphere' in scene.globe) {
+      scene.globe.showGroundAtmosphere = isDarkScene
+    }
+  }
+  scene.backgroundColor = bg
+  if (scene.skyAtmosphere) {
+    scene.skyAtmosphere.show = isDarkScene
+  }
+}
+
+function applyRenderSharpness() {
+  const viewer = map?.getViewer?.()
+  if (!viewer) return
+  // Cesium 默认 useBrowserRecommendedResolution=true 会锁定 pixelRatio=1，在 Windows 高分屏/缩放下会发虚；
+  // 保持该项为 true 并用 resolutionScale 精确对齐设备 DPR（上限 2x），既清晰又不浪费显存
+  const dpr = Math.min(Math.max(Number(window.devicePixelRatio) || 1, 1), 2)
+  if ('useBrowserRecommendedResolution' in viewer) {
+    viewer.useBrowserRecommendedResolution = true
+  }
+  if ('resolutionScale' in viewer) {
+    viewer.resolutionScale = dpr
+  }
+  const scene = viewer.scene
+  if (scene?.globe) {
+    // 默认 2 会拉取低一级瓦片并放大拉伸；降至 1 后按 1:1 屏幕像素加载高清瓦片
+    scene.globe.maximumScreenSpaceError = 1
+    scene.globe.tileCacheSize = 200
+  }
+  if (scene?.postProcessStages?.fxaa) {
+    // 关闭 FXAA 后处理，避免把地图上的细小中文标注抹糊（矢量边界由原生 MSAA 抗锯齿）
+    scene.postProcessStages.fxaa.enabled = false
+  }
+}
+
 function initMap(el: HTMLDivElement) {
   const is2D = currentViewMode.value === '2D'
+  const initialLayers = buildBaseLayers(currentBaseMap.value)
   map = new amap3d.Map(el, {
     center: DEFAULT_CENTER,
     zoom: DEFAULT_ZOOM,
     viewMode: currentViewMode.value,
     pitch: is2D ? -90 : DEFAULT_3D_PITCH,
     terrain: null,
-    baseLayer: false,
-    viewerOptions: {
-      requestRenderMode: false,
-      maximumRenderTimeChange: 0,
-    },
+    baseLayer: initialLayers[0] || false,
   })
 
-  applyBaseMap(currentBaseMap.value)
+  baseLayers = []
+  if (initialLayers[0]) {
+    baseLayers.push(initialLayers[0])
+  }
+  const imageryLayers = map.getViewer?.()?.imageryLayers
+  for (let i = 1; i < initialLayers.length; i += 1) {
+    if (imageryLayers?.add) {
+      imageryLayers.add(initialLayers[i])
+    } else {
+      initialLayers[i]?.addTo?.(map)
+    }
+    baseLayers.push(initialLayers[i])
+  }
+
+  applyRenderSharpness()
+  applySceneBackdrop()
 
   if (amap3d.control?.Scale) {
     scaleControl = new amap3d.control.Scale()
@@ -344,30 +454,32 @@ function initMap(el: HTMLDivElement) {
 }
 
 function clearBaseLayers() {
+  const imageryLayers = map?.getViewer?.()?.imageryLayers
   for (const layer of baseLayers) {
-    layer?.remove?.()
+    if (imageryLayers?.remove) {
+      imageryLayers.remove(layer, true)
+    } else {
+      layer?.remove?.()
+    }
   }
   baseLayers = []
 }
 
 function applyBaseMap(type: 'raster' | 'satellite') {
-  if (!map || !amap3d?.layer) return
+  if (!map) return
   clearBaseLayers()
-  if (type === 'satellite') {
-    const sat = new amap3d.layer.AMapSatelliteLayer()
-    sat.addTo(map)
-    baseLayers.push(sat)
-    if (amap3d.layer.AMapRoadNet) {
-      const roadNet = new amap3d.layer.AMapRoadNet()
-      roadNet.addTo(map)
-      baseLayers.push(roadNet)
+  const imageryLayers = map.getViewer?.()?.imageryLayers
+  const nextLayers = buildBaseLayers(type)
+  for (const layer of nextLayers) {
+    if (imageryLayers?.add) {
+      imageryLayers.add(layer)
+    } else {
+      layer?.addTo?.(map)
     }
-  } else {
-    const raster = new amap3d.layer.AMapRasterLayer()
-    raster.addTo(map)
-    baseLayers.push(raster)
+    baseLayers.push(layer)
   }
   currentBaseMap.value = type
+  applySceneBackdrop()
   restyleProvinceOutline()
   restyleCityPolygons()
   map.getViewer?.()?.scene?.requestRender?.()
@@ -471,17 +583,18 @@ function cityStyleFor(name: string, hovered = false) {
   if (hovered && !active) {
     return {
       fill: true,
-      material: paletteKey === 'dark' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(22, 104, 227, 0.22)',
-      opacity: 1,
+      material: paletteKey === 'dark' ? '#38bdf8' : '#1668e3',
+      opacity: paletteKey === 'dark' ? 0.28 : 0.18,
       outline: true,
       outlineColor: paletteKey === 'dark' ? '#7fd4ff' : '#1668e3',
       outlineWidth: 2,
     }
   }
+  const opacity = dim ? Number((risk.alpha * 0.55).toFixed(2)) : risk.alpha
   return {
     fill: true,
-    material: risk.fill,
-    opacity: dim ? 0.45 : 1,
+    material: risk.color,
+    opacity,
     outline: true,
     outlineColor: active ? (paletteKey === 'dark' ? '#7fd4ff' : '#1668e3') : risk.stroke,
     outlineWidth: active ? 2.5 : 1.2,
