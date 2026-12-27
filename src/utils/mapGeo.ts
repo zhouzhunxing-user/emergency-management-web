@@ -259,9 +259,9 @@ export function solveMercatorFitView(
   const minY = latToMercY(bounds.minLat)
   const maxY = latToMercY(bounds.maxLat)
 
-  // 预留 10% 呼吸边距，避免省界紧贴浮层卡片
-  const spanX = Math.max(1, (maxX - minX) * 1.1)
-  const spanY = Math.max(1, (maxY - minY) * 1.1)
+  // 预留 6% 呼吸边距，既不紧贴浮层卡片，又避免把视野拉得过远导致字号发小
+  const spanX = Math.max(1, (maxX - minX) * 1.06)
+  const spanY = Math.max(1, (maxY - minY) * 1.06)
 
   const minMpp = MERCATOR_WORLD / (256 * Math.pow(2, maxZoom))
   const maxMpp = MERCATOR_WORLD / (256 * Math.pow(2, minZoom))

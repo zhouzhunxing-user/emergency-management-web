@@ -725,7 +725,7 @@ function iotTag(status: string) {
 }
 .res-map-stage {
   position: relative;
-  height: 600px;
+  height: max(680px, calc(100vh - 190px));
 }
 .res-map-stage :deep(.map-canvas) {
   height: 100%;

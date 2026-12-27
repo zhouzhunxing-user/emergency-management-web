@@ -64,7 +64,7 @@ function onSelect(marker: BaseMapMarker) {
 }
 
 function fit() {
-  mapRef.value?.fit()
+  mapRef.value?.resetView()
 }
 
 function focus(lng: number, lat: number, zoom = 9) {
@@ -88,7 +88,7 @@ defineExpose({ fit, focus })
     theme="light"
     :markers="markers"
     height="100%"
-    :fit-padding="[76, 350, 36, 206]"
+    :fit-padding="[68, 384, 34, 204]"
     fit-on-render
     @select="onSelect"
   />

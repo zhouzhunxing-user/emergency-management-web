@@ -413,9 +413,9 @@ function applyRenderSharpness() {
   }
   const scene = viewer.scene
   if (scene?.globe) {
-    // Cesium 内部计算屏幕误差时已执行 l /= pixelRatio（已是 CSS 像素单位），绝不能再乘 dpr；
-    // 设为 1.4（默认 2.0）可让当前视野直接加载更清一级瓦片，同时保持桌面端舒适字号
-    scene.globe.maximumScreenSpaceError = 1.4
+    // Cesium 内部已执行 l /= pixelRatio（按 CSS 像素判定）；1.15 保证一张图与资源总览
+    // 都稳定落在清晰 7 级瓦片上（既不回落到模糊发大的 6 级，也不跳进过小的 8 级）
+    scene.globe.maximumScreenSpaceError = 1.15
     scene.globe.tileCacheSize = 200
     scene.globe.preloadAncestors = true
     scene.globe.preloadSiblings = true
