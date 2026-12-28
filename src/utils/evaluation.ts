@@ -9,9 +9,42 @@ export const EVAL_TYPE_LABELS: Record<string, string> = {
 export const EVAL_STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
   CONFIRMED: '已确认',
-  REPORTED: '已生成报告',
+  REPORTED: '已出报告',
   ARCHIVED: '已归档',
   CANCELLED: '已取消',
+}
+
+/** 评估状态筛选候选（统一 4 态，不含已下线的已取消状态） */
+export const EVAL_STATUS_OPTIONS = [
+  { label: '草稿', value: 'DRAFT' },
+  { label: '已确认', value: 'CONFIRMED' },
+  { label: '已出报告', value: 'REPORTED' },
+  { label: '已归档', value: 'ARCHIVED' },
+] as const
+
+export const EVAL_DELETE_DRAFT_CONFIRM =
+  '删除后将清除当前草稿及未确认数据，可随时重新发起评估，确定删除吗？'
+
+export const EVAL_REVOKE_CONFIRM =
+  '撤回后任务将退回「草稿」状态，可重新修改或删除草稿，确认撤回？'
+
+/** 仅本机构非只读且处于草稿态，具备评分/编辑或确认权限任一即可删除草稿 */
+export function canDeleteEvalDraft(
+  status: string | undefined,
+  readOnly: boolean,
+  hasWriteOrConfirm: boolean,
+) {
+  return !readOnly && hasWriteOrConfirm && status === 'DRAFT'
+}
+
+/** 已确认 / 已出报告且具备确认权限时可撤回确认 */
+export function canRevokeEvalTask(status: string | undefined, canConfirm: boolean) {
+  return canConfirm && (status === 'CONFIRMED' || status === 'REPORTED')
+}
+
+/** 草稿且具备确认权限时可确认结果 */
+export function canConfirmEvalTask(status: string | undefined, canConfirm: boolean) {
+  return canConfirm && status === 'DRAFT'
 }
 
 export const REPLAY_STATUS_LABELS: Record<string, string> = {

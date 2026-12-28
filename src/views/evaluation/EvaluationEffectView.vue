@@ -8,12 +8,10 @@ import {
   Plus,
   Refresh,
   Search,
-  WarningFilled,
 } from '@element-plus/icons-vue'
 import {
   addEvalTask,
   calculateEvalTask,
-  cancelEvalTask,
   confirmEvalTask,
   deleteEvalTask,
   downloadEvalTask,
@@ -40,7 +38,17 @@ import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
-import { EVAL_STATUS_LABELS, REPLAY_STATUS_LABELS, scoreText, statusTone } from '@/utils/evaluation'
+import {
+  EVAL_DELETE_DRAFT_CONFIRM,
+  EVAL_REVOKE_CONFIRM,
+  EVAL_STATUS_LABELS,
+  EVAL_STATUS_OPTIONS,
+  canConfirmEvalTask,
+  canDeleteEvalDraft,
+  canRevokeEvalTask,
+  scoreText,
+  statusTone,
+} from '@/utils/evaluation'
 import type { EvalObject, EvalOutcome, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 import { downloadBlob } from '@/utils/download'
 
@@ -72,6 +80,16 @@ const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const canDeleteDraft = computed(() =>
+  canDeleteEvalDraft(detail.value?.task.status, readOnly.value, canScore.value || canConfirm.value),
+)
+const hasMoreActions = computed(
+  () =>
+    (canScore.value && editable.value) ||
+    canExport.value ||
+    (canReport.value && ['CONFIRMED', 'REPORTED'].includes(detail.value?.task.status || '')) ||
+    canDeleteDraft.value,
+)
 const canViewReport = computed(
   () =>
     authStore.hasPermission('visual:report:list') ||
@@ -82,7 +100,6 @@ const currentReportId = computed(
   () => lastReportId.value ?? detail.value?.task.reportId ?? undefined,
 )
 const improvementVisible = ref(false)
-const replayDone = computed(() => detail.value?.task.replayStatus === 'REPLAYED')
 
 onMounted(async () => {
   await loadTasks()
@@ -90,7 +107,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => route.query.taskId,
+  () => [route.query.taskId, route.query.eventId],
   () => void locateFromRoute(),
 )
 
@@ -104,16 +121,32 @@ watch(
   },
 )
 
-/** 站内信/总览带 taskId 进入时定位任务；列表没拉到就直接按 ID 加载详情并完整回填表单。 */
+/** 站内信/总览带 taskId 或灾害损失页带 eventId 进入时定位任务。 */
 async function locateFromRoute() {
   const taskId = Number(route.query.taskId)
-  if (!taskId || selectedId.value === taskId) return
-  const target = tasks.value.find((item) => item.taskId === taskId)
+  if (taskId && selectedId.value !== taskId) {
+    const target = tasks.value.find((item) => item.taskId === taskId)
+    if (target) {
+      await selectTask(target, true)
+      return
+    }
+    await loadDetail(taskId)
+    return
+  }
+  const eventId = Number(route.query.eventId)
+  if (!eventId || detail.value?.task.eventId === eventId) return
+  const target = tasks.value.find((item) => item.eventId === eventId)
   if (target) {
     await selectTask(target, true)
     return
   }
-  await loadDetail(taskId)
+  try {
+    const result = await pageEvalTasks({ page: 1, pageSize: 200, evalType: 'EFFECT' })
+    const matched = result.records.find((item) => item.eventId === eventId)
+    if (matched?.taskId) await loadDetail(matched.taskId)
+  } catch {
+    /* request 层提示 */
+  }
 }
 
 async function loadTasks() {
@@ -259,7 +292,7 @@ async function confirm() {
 
 async function revoke() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('撤回后任务回到草稿状态，可继续修改，确认撤回？', '撤回确认', {
+  const confirmed = await ElMessageBox.confirm(EVAL_REVOKE_CONFIRM, '撤回确认', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -273,25 +306,9 @@ async function revoke() {
   }
 }
 
-async function cancel() {
-  if (!selectedId.value) return
-  const result = await ElMessageBox.prompt('请填写取消原因', '取消评估任务', {
-    inputValidator: (value) => (value && value.trim() ? true : '请填写取消原因'),
-  }).catch(() => null)
-  if (!result) return
-  try {
-    await cancelEvalTask(selectedId.value, result.value.trim())
-    lastReportId.value = undefined
-    ElMessage.success('评估任务已取消')
-    await loadTasks()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm(EVAL_DELETE_DRAFT_CONFIRM, '删除草稿', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -300,7 +317,7 @@ async function removeTask() {
     selectedId.value = undefined
     detail.value = null
     lastReportId.value = undefined
-    ElMessage.success('评估任务已删除')
+    ElMessage.success('草稿已删除')
     await loadTasks()
   } catch {
     /* request 层提示 */
@@ -317,20 +334,9 @@ async function exportTask() {
   }
 }
 
-const canOpenLoss = computed(() => authStore.hasPermission('emg:evaluation:loss:list'))
-
 /** 转办成功后无需额外刷新，占位避免事件未声明告警。 */
 function noop() {
   /* intentionally empty */
-}
-
-function viewLoss() {
-  if (!canOpenLoss.value) {
-    ElMessage.warning('没有灾害损失评估页面的访问权限')
-    return
-  }
-  if (!detail.value?.task.eventId) return
-  void router.push({ path: '/evaluation/loss', query: { eventId: String(detail.value.task.eventId) } })
 }
 
 async function generateReport() {
@@ -368,9 +374,7 @@ async function replayChanged() {
 }
 
 function handleMore(command: string) {
-  if (command === 'loss') viewLoss()
-  else if (command === 'cancel') void cancel()
-  else if (command === 'delete') void removeTask()
+  if (command === 'delete') void removeTask()
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
   else if (command === 'calculate') void recalculate()
@@ -424,7 +428,7 @@ async function submitCreateEventTask() {
     <AppPageHeader title="处置效果评估">
       <template #actions>
         <template v-if="detail">
-          <el-dropdown trigger="click" @command="handleMore">
+          <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -434,7 +438,6 @@ async function submitCreateEventTask() {
                 >
                   重新计算
                 </el-dropdown-item>
-                <el-dropdown-item v-if="canOpenLoss" command="loss">查看灾害损失</el-dropdown-item>
                 <el-dropdown-item v-if="canExport" command="export" :icon="Download">
                   导出评估数据
                 </el-dropdown-item>
@@ -444,32 +447,22 @@ async function submitCreateEventTask() {
                 >
                   生成报告
                 </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && detail.task.status === 'DRAFT'"
-                  command="cancel"
-                  divided
-                >
-                  取消评估任务
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
-                  command="delete"
-                  divided
-                >
-                  删除评估任务
+                <el-dropdown-item v-if="canDeleteDraft" command="delete" class="is-danger" divided>
+                  删除草稿
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <el-button @click="openReplay">过程再现</el-button>
           <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            v-if="canRevokeEvalTask(detail.task.status, canConfirm)"
             @click="revoke"
           >
             撤回确认
           </el-button>
           <el-button
-            v-if="canConfirm && detail.task.status === 'DRAFT'"
+            v-if="canConfirmEvalTask(detail.task.status, canConfirm)"
             :disabled="!editable"
             @click="confirm"
           >
@@ -491,11 +484,12 @@ async function submitCreateEventTask() {
       <template #toolbar>
         <AppFilterBar actions-end>
           <el-select v-model="filter.status" placeholder="状态" clearable>
-            <el-option label="草稿" value="DRAFT" />
-            <el-option label="已确认" value="CONFIRMED" />
-            <el-option label="已生成报告" value="REPORTED" />
-            <el-option label="已归档" value="ARCHIVED" />
-            <el-option label="已取消" value="CANCELLED" />
+            <el-option
+              v-for="item in EVAL_STATUS_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
           <el-input
             v-model="filter.keyword"
@@ -566,10 +560,6 @@ async function submitCreateEventTask() {
                     :status="EVAL_STATUS_LABELS[detail.task.status] || detail.task.status"
                     :type="statusTone(detail.task.status)"
                   />
-                  <AppStatusTag
-                    :status="REPLAY_STATUS_LABELS[detail.task.replayStatus || ''] || '未再现'"
-                    :type="replayDone ? 'success' : 'warning'"
-                  />
                 </div>
                 <div class="summary-meta">
                   <span>发生时间：{{ formatDateTime(detail.task.eventOccurredAt) }}</span>
@@ -583,15 +573,6 @@ async function submitCreateEventTask() {
                 <div><span>总分</span><strong>{{ scoreText(detail.task.totalScore) }}</strong></div>
                 <div><span>等级</span><strong>{{ detail.task.grade || '—' }}</strong></div>
               </div>
-            </div>
-
-            <div v-if="!replayDone" class="replay-gate">
-              <el-icon class="replay-gate__icon" aria-hidden="true"><WarningFilled /></el-icon>
-              <div class="replay-gate__text">
-                <strong>尚未完成事件过程再现</strong>
-                <span>可直接填写指标评分并确认结果，也可先补充事件过程再现作为复盘依据。</span>
-              </div>
-              <el-button type="primary" plain @click="openReplay">去完成再现</el-button>
             </div>
 
             <ScoreTable :dimensions="detail.dimensions" :editable="editable && canScore" show-target @change="markDirty" />
@@ -814,35 +795,6 @@ async function submitCreateEventTask() {
 
 .text-danger {
   color: var(--danger);
-}
-
-.replay-gate {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 20px;
-  border: 1px solid var(--primary-line);
-  border-radius: var(--r-card);
-  background: var(--primary-soft);
-}
-
-.replay-gate__icon {
-  color: var(--primary);
-  font-size: 26px;
-}
-
-.replay-gate__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--text-regular);
-  font-size: 14px;
-}
-
-.replay-gate__text span {
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 .conclusion {

@@ -7,7 +7,6 @@ import type { EChartsOption } from 'echarts'
 import {
   addEvalTask,
   calculateEvalTask,
-  cancelEvalTask,
   confirmEvalTask,
   deleteEvalTask,
   downloadEvalTask,
@@ -32,7 +31,18 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
-import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
+import {
+  EVAL_DELETE_DRAFT_CONFIRM,
+  EVAL_REVOKE_CONFIRM,
+  EVAL_STATUS_LABELS,
+  EVAL_STATUS_OPTIONS,
+  canConfirmEvalTask,
+  canDeleteEvalDraft,
+  canRevokeEvalTask,
+  periodText,
+  scoreText,
+  statusTone,
+} from '@/utils/evaluation'
 import { buildEvalPeriodOptions, defaultEvalPeriod } from '@/utils/evalPeriod'
 import type {
   EvalIndicatorNode,
@@ -67,6 +77,16 @@ const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const canDeleteDraft = computed(() =>
+  canDeleteEvalDraft(detail.value?.task.status, readOnly.value, canScore.value || canConfirm.value),
+)
+const hasMoreActions = computed(
+  () =>
+    (canScore.value && editable.value) ||
+    canExport.value ||
+    (canReport.value && ['CONFIRMED', 'REPORTED'].includes(detail.value?.task.status || '')) ||
+    canDeleteDraft.value,
+)
 const canViewReport = computed(
   () =>
     authStore.hasPermission('visual:report:list') ||
@@ -408,7 +428,7 @@ async function confirm() {
 
 async function revoke() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('撤回后任务回到草稿状态，可继续修改，确认撤回？', '撤回确认', {
+  const confirmed = await ElMessageBox.confirm(EVAL_REVOKE_CONFIRM, '撤回确认', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -422,25 +442,9 @@ async function revoke() {
   }
 }
 
-async function cancel() {
-  if (!selectedId.value) return
-  const result = await ElMessageBox.prompt('请填写取消原因', '取消评估任务', {
-    inputValidator: (value) => (value && value.trim() ? true : '请填写取消原因'),
-  }).catch(() => null)
-  if (!result) return
-  try {
-    await cancelEvalTask(selectedId.value, result.value.trim())
-    lastReportId.value = undefined
-    ElMessage.success('评估任务已取消')
-    await loadTasks()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm(EVAL_DELETE_DRAFT_CONFIRM, '删除草稿', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -449,7 +453,7 @@ async function removeTask() {
     selectedId.value = undefined
     detail.value = null
     lastReportId.value = undefined
-    ElMessage.success('评估任务已删除')
+    ElMessage.success('草稿已删除')
     await loadTasks()
   } catch {
     /* request 层提示 */
@@ -530,7 +534,6 @@ async function createTask() {
 
 function handleMore(command: string) {
   if (command === 'calculate') void calculate()
-  else if (command === 'cancel') void cancel()
   else if (command === 'delete') void removeTask()
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
@@ -542,7 +545,7 @@ function handleMore(command: string) {
     <AppPageHeader title="能力评估">
       <template #actions>
         <template v-if="detail">
-          <el-dropdown trigger="click" @command="handleMore">
+          <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -558,19 +561,8 @@ function handleMore(command: string) {
                 >
                   生成报告
                 </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && detail.task.status === 'DRAFT'"
-                  command="cancel"
-                  divided
-                >
-                  取消评估任务
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
-                  command="delete"
-                  divided
-                >
-                  删除评估任务
+                <el-dropdown-item v-if="canDeleteDraft" command="delete" class="is-danger" divided>
+                  删除草稿
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -595,13 +587,13 @@ function handleMore(command: string) {
           </el-dropdown>
           <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            v-if="canRevokeEvalTask(detail.task.status, canConfirm)"
             @click="revoke"
           >
             撤回确认
           </el-button>
           <el-button
-            v-if="canConfirm && detail.task.status === 'DRAFT'"
+            v-if="canConfirmEvalTask(detail.task.status, canConfirm)"
             :disabled="!editable"
             @click="confirm"
           >
@@ -640,11 +632,12 @@ function handleMore(command: string) {
             />
           </el-select>
           <el-select v-model="filter.status" placeholder="状态" clearable>
-            <el-option label="草稿" value="DRAFT" />
-            <el-option label="已确认" value="CONFIRMED" />
-            <el-option label="已生成报告" value="REPORTED" />
-            <el-option label="已归档" value="ARCHIVED" />
-            <el-option label="已取消" value="CANCELLED" />
+            <el-option
+              v-for="item in EVAL_STATUS_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
           <el-input
             v-model="filter.keyword"

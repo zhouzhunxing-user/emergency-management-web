@@ -1,29 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
-import {
-  CircleCheck,
-  Close,
-  Delete,
-  Download,
-  Edit,
-  Plus,
-  Refresh,
-  Star,
-  Upload,
-} from '@element-plus/icons-vue'
+import { Close, Delete, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import AppEmptyState from '@/components/common/AppEmptyState.vue'
-import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
   addEvalReplayNode,
-  confirmEvalReplay,
   confirmEvalReplayExtract,
   deleteEvalReplayNode,
   editEvalReplayNode,
-  extractEvalReplay,
+  generateReplayReport,
   getEvalReplay,
-  reopenEvalReplay,
+  getEvalReport,
 } from '@/api/evaluation'
 import {
   deleteCommonAttachment,
@@ -73,27 +62,32 @@ const visible = computed({
 })
 
 const loading = ref(false)
-const extracting = ref(false)
-const confirming = ref(false)
+const syncing = ref(false)
 const detail = ref<EvalReplayDetail | null>(null)
-const stageFilter = ref('')
-/** 仅看大事记：isKey=1 的关键节点 */
-const keyOnly = ref(false)
 
 const nodes = computed(() => detail.value?.nodes ?? [])
 const authStore = useAuthStore()
-// 只读视图或缺少再现编辑权时，节点行与材料删除按钮一律不出现
+const router = useRouter()
+const generatingReport = ref(false)
+const canReport = computed(
+  () => !authStore.readOnly && authStore.hasPermission('eval:report:generate'),
+)
+const canViewReport = computed(
+  () =>
+    authStore.hasPermission('visual:report:list') ||
+    authStore.hasPermission('emg:visual:report:list'),
+)
+const replayReportId = computed(
+  () => detail.value?.replay?.reportId ?? detail.value?.task?.replayReportId ?? undefined,
+)
+// 只读视图或缺少再现编辑权时，节点增改删与材料上传删除按钮一律不出现
 const canEditReplay = computed(
   () => !authStore.readOnly && authStore.hasPermission('eval:replay:edit'),
 )
 const editable = computed(
   () => props.editable !== false && detail.value?.editable === true && canEditReplay.value,
 )
-const isConfirmed = computed(() => detail.value?.replay?.status === 'CONFIRMED')
-// 已确认态必须先「重新打开」，编辑/上传/删除一律锁定
-const canMutate = computed(() => editable.value && !isConfirmed.value)
 const lockedByTask = computed(() => detail.value?.lockedByTask === true)
-const keyCount = computed(() => nodes.value.filter((node) => node.isKey).length)
 const totalMinutes = computed(() =>
   nodes.value.reduce((sum, node) => sum + (node.durationMinutes ?? 0), 0),
 )
@@ -115,19 +109,6 @@ const stageDurations = computed(() => {
     }
   }).filter((item) => item.minutes > 0)
 })
-const filteredNodes = computed(() =>
-  nodes.value
-    .filter((node) => (stageFilter.value ? node.stage === stageFilter.value : true))
-    .filter((node) => (keyOnly.value ? node.isKey === 1 : true)),
-)
-const statusText = computed(() => {
-  if (!detail.value?.replay) return '未提取'
-  return isConfirmed.value ? '已完成' : '已提取'
-})
-const statusType = computed(() => {
-  if (!detail.value?.replay) return 'info'
-  return isConfirmed.value ? 'success' : 'primary'
-})
 
 watch(
   () => [props.modelValue, props.taskId],
@@ -136,6 +117,7 @@ watch(
   },
 )
 
+/** 打开即呈现：尚未落库且当前可编辑时，自动静默同步一次系统记录。 */
 async function load() {
   if (!props.taskId) {
     detail.value = null
@@ -144,7 +126,10 @@ async function load() {
   loading.value = true
   try {
     detail.value = await getEvalReplay(props.taskId)
-    if (!detail.value.replay) stageFilter.value = ''
+    if (detail.value && !detail.value.replay && editable.value) {
+      detail.value = await confirmEvalReplayExtract(props.taskId)
+      emit('changed')
+    }
   } catch {
     detail.value = null
   } finally {
@@ -184,24 +169,26 @@ function nodePayload(
   }
 }
 
-// ------------------------------------------------------------------ 自动提取（一步写入再现草稿，免二次预览弹窗）
-
-async function doExtract() {
+// ------------------------------------------------------------------ 同步系统记录
+async function syncLatest() {
   if (!props.taskId) return
-  extracting.value = true
+  syncing.value = true
   try {
-    const rows = await extractEvalReplay(props.taskId)
     detail.value = await confirmEvalReplayExtract(props.taskId)
-    ElMessage.success(rows.length ? `已自动提取 ${rows.length} 个过程节点` : '已同步事件过程节点')
+    ElMessage.success(
+      detail.value?.nodes?.length
+        ? `已同步最新流程记录（共 ${detail.value.nodes.length} 个节点）`
+        : '已同步最新流程记录',
+    )
     emit('changed')
   } catch {
     /* request 层提示 */
   } finally {
-    extracting.value = false
+    syncing.value = false
   }
 }
 
-// ------------------------------------------------------------------ 节点维护
+// ------------------------------------------------------------------ 补录/编辑节点
 const nodeFormVisible = ref(false)
 const nodeFormMode = ref<'create' | 'edit'>('create')
 const editingNodeId = ref<number | null>(null)
@@ -213,7 +200,7 @@ const nodeForm = reactive({
   detail: '',
   actor: '',
   mediaType: 'TEXT' as EvalReplayMediaType,
-  isKey: 0,
+  isKey: 1,
   // 编辑文本时必须透传，否则已挂接的附件会被清空
   attachmentIds: '' as string | null,
 })
@@ -225,7 +212,7 @@ function resetForm() {
   nodeForm.detail = ''
   nodeForm.actor = ''
   nodeForm.mediaType = 'TEXT'
-  nodeForm.isKey = 0
+  nodeForm.isKey = 1
   nodeForm.attachmentIds = null
 }
 
@@ -246,7 +233,7 @@ function openEdit(node: EvalReplayNode) {
   nodeForm.detail = node.detail ?? ''
   nodeForm.actor = node.actor ?? ''
   nodeForm.mediaType = node.mediaType ?? 'TEXT'
-  nodeForm.isKey = node.isKey
+  nodeForm.isKey = 1
   nodeForm.attachmentIds = node.attachmentIds ?? null
   nodeFormVisible.value = true
 }
@@ -270,33 +257,23 @@ async function saveNode() {
       detail: nodeForm.detail || null,
       actor: nodeForm.actor || null,
       mediaType: nodeForm.mediaType,
-      isKey: nodeForm.isKey,
+      isKey: 1,
       attachmentIds: nodeForm.attachmentIds ?? null,
     }
     if (nodeFormMode.value === 'create') {
       await addEvalReplayNode(payload)
-      ElMessage.success('节点已新增')
+      ElMessage.success('节点已补录')
     } else if (editingNodeId.value) {
       await editEvalReplayNode(editingNodeId.value, payload)
       ElMessage.success('节点已保存')
     }
     nodeFormVisible.value = false
     await load()
+    emit('changed')
   } catch {
     /* request 层提示 */
   } finally {
     savingNode.value = false
-  }
-}
-
-async function toggleKey(node: EvalReplayNode) {
-  if (!node.nodeId) return
-  try {
-    await editEvalReplayNode(node.nodeId, nodePayload(node, { isKey: node.isKey ? 0 : 1 }))
-    ElMessage.success(node.isKey ? '已取消关键节点' : '已设为关键节点')
-    await load()
-  } catch {
-    /* request 层提示 */
   }
 }
 
@@ -310,41 +287,6 @@ async function removeNode(node: EvalReplayNode) {
     await deleteEvalReplayNode(node.nodeId)
     ElMessage.success('节点已删除')
     await load()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
-// ------------------------------------------------------------------ 完成与重新打开
-async function doConfirm() {
-  if (!props.taskId) return
-  const confirmed = await ElMessageBox.confirm(
-    '完成后本事件的处置效果与灾害损失评估任务即可确认结果，确认完成再现？',
-    '完成再现',
-    { type: 'warning' },
-  ).catch(() => false)
-  if (!confirmed) return
-  confirming.value = true
-  try {
-    detail.value = await confirmEvalReplay(props.taskId)
-    ElMessage.success('过程再现已完成')
-    emit('changed')
-  } catch {
-    /* request 层提示 */
-  } finally {
-    confirming.value = false
-  }
-}
-
-async function doReopen() {
-  if (!props.taskId) return
-  const confirmed = await ElMessageBox.confirm('重新打开后评估任务将回到未再现状态，确认继续？', '重新打开', {
-    type: 'warning',
-  }).catch(() => false)
-  if (!confirmed) return
-  try {
-    detail.value = await reopenEvalReplay(props.taskId)
-    ElMessage.success('已重新打开，可补充节点后再次完成')
     emit('changed')
   } catch {
     /* request 层提示 */
@@ -359,6 +301,7 @@ const attachmentLoading = ref(false)
 const attachmentUploading = ref(false)
 
 async function openAttachments(node: EvalReplayNode) {
+  if (!node.nodeId) return
   attachmentNode.value = node
   attachmentVisible.value = true
   await loadAttachments()
@@ -438,7 +381,6 @@ const mediaPreviewUrl = ref('')
 const mediaPreviewKind = ref<'IMAGE' | 'AUDIO' | 'VIDEO'>('IMAGE')
 const mediaPreviewName = ref('')
 
-/** 节点展示形式为 IMAGE/AUDIO/VIDEO 时，材料支持弹层在线预览 */
 function canPreviewMedia() {
   const media = attachmentNode.value?.mediaType
   return media === 'IMAGE' || media === 'AUDIO' || media === 'VIDEO'
@@ -478,6 +420,39 @@ function sizeText(size: number) {
     ? `${(size / 1024 / 1024).toFixed(1)} MB`
     : `${Math.max(1, Math.round(size / 1024))} KB`
 }
+
+// ------------------------------------------------------------------ 再现报告
+async function generateReplayReportAction() {
+  if (!props.taskId) return
+  generatingReport.value = true
+  try {
+    if (!detail.value?.replay && editable.value) {
+      detail.value = await confirmEvalReplayExtract(props.taskId)
+    }
+    const reportId = await generateReplayReport(props.taskId)
+    const report = await getEvalReport(reportId)
+    ElMessage.success(`再现报告草稿 ${report.reportNo} 已生成`)
+    await load()
+    emit('changed')
+  } catch {
+    /* request 层提示 */
+  } finally {
+    generatingReport.value = false
+  }
+}
+
+function viewReplayReport() {
+  if (!replayReportId.value) return
+  if (!canViewReport.value) {
+    ElMessage.warning('没有报告管理页面的访问权限，请联系管理员授权')
+    return
+  }
+  visible.value = false
+  void router.push({
+    path: '/visualization/reports',
+    query: { tab: 'report', reportId: String(replayReportId.value) },
+  })
+}
 </script>
 
 <template>
@@ -489,9 +464,10 @@ function sizeText(size: number) {
           <h2>{{ detail?.event?.title || '事件过程再现' }}</h2>
           <div class="replay-head__meta">
             <span v-if="detail?.event?.eventNo">事件编号：{{ detail.event.eventNo }}</span>
-            <el-tag v-if="detail?.event?.level" size="small" effect="light">{{ detail.event.level }}</el-tag>
+            <el-tag v-if="detail?.event?.level" size="small" effect="light">
+              {{ detail.event.level }}
+            </el-tag>
             <span v-if="detail?.task?.taskNo">任务编号：{{ detail.task.taskNo }}</span>
-            <AppStatusTag :status="statusText" :type="statusType" />
           </div>
         </div>
         <el-button link :icon="Close" title="关闭" aria-label="关闭" @click="visible = false" />
@@ -502,83 +478,59 @@ function sizeText(size: number) {
         type="warning"
         :closable="false"
         show-icon
-        title="同事件已有已确认或归档的评估任务，共享过程再现已锁定，如需修改请先撤回对应评估任务"
+        title="同事件已有已确认或归档的评估任务，过程再现已锁定只读，如需补录请先撤回对应评估任务"
         class="replay-lock-alert"
       />
 
       <div class="replay-toolbar">
         <div class="replay-stats">
-          <span>节点 <strong>{{ nodes.length }}</strong> 个</span>
-          <span>关键节点 <strong>{{ keyCount }}</strong> 个</span>
+          <span>共 <strong>{{ nodes.length }}</strong> 个节点</span>
           <span v-if="nodes.length">全程 <strong>{{ totalMinutes }}</strong> 分钟</span>
         </div>
         <div class="replay-actions">
           <el-button
-            v-if="canMutate"
+            v-if="editable"
             v-permission="'eval:replay:edit'"
             :icon="Refresh"
-            :loading="extracting"
-            @click="doExtract"
+            :loading="syncing"
+            @click="syncLatest"
           >
-            自动提取
-          </el-button>
-          <el-button v-if="canMutate" v-permission="'eval:replay:edit'" :icon="Plus" @click="openCreate">
-            新增节点
+            同步最新记录
           </el-button>
           <el-button
-            v-if="editable && isConfirmed"
+            v-if="editable"
             v-permission="'eval:replay:edit'"
-            @click="doReopen"
+            :icon="Plus"
+            @click="openCreate"
           >
-            重新打开
+            补录节点
           </el-button>
           <el-button
-            v-if="canMutate"
-            v-permission="'eval:replay:edit'"
-            type="primary"
-            :icon="CircleCheck"
-            :loading="confirming"
-            @click="doConfirm"
+            v-if="nodes.length && canReport"
+            :loading="generatingReport"
+            @click="generateReplayReportAction"
           >
-            完成再现
+            生成再现报告
+          </el-button>
+          <el-button v-if="replayReportId && canViewReport" @click="viewReplayReport">
+            查看再现报告
           </el-button>
         </div>
       </div>
 
-      <div v-if="editable && !isConfirmed" class="replay-hint">
-        可随时保存并完成过程再现，关键节点将组成事件大事记作为复盘与报告依据。
-      </div>
-
       <div v-loading="loading" class="replay-body">
-        <AppEmptyState v-if="!loading && !detail?.replay" description="尚未提取事件过程节点">
+        <AppEmptyState v-if="!loading && !nodes.length" description="暂无事件过程节点">
           <el-button
-            v-if="canMutate"
+            v-if="editable"
             v-permission="'eval:replay:edit'"
-            type="primary"
             :icon="Refresh"
-            @click="doExtract"
+            :loading="syncing"
+            @click="syncLatest"
           >
-            自动提取
+            同步最新记录
           </el-button>
         </AppEmptyState>
         <template v-else>
-          <div class="replay-filter">
-            <el-radio-group v-model="keyOnly" size="small" aria-label="节点筛选">
-              <el-radio-button :value="false">全部节点</el-radio-button>
-              <el-radio-button :value="true">仅看大事记</el-radio-button>
-            </el-radio-group>
-            <el-select v-model="stageFilter" size="small" style="width: 140px">
-              <el-option label="全部阶段" value="" />
-              <el-option
-                v-for="item in STAGE_OPTIONS"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
-            <span class="muted">按时间排序，可标记关键节点组成大事记</span>
-          </div>
-
           <div v-if="stageDurations.length" class="stage-bars">
             <div class="stage-bars__title">各处置阶段耗时分布（总计 {{ totalMinutes }} 分钟）</div>
             <div v-for="item in stageDurations" :key="item.stage" class="stage-bar-row">
@@ -590,33 +542,24 @@ function sizeText(size: number) {
             </div>
           </div>
 
-          <el-timeline v-if="filteredNodes.length" class="replay-timeline">
+          <el-timeline class="replay-timeline">
             <el-timeline-item
-              v-for="node in filteredNodes"
-              :key="node.nodeId"
+              v-for="(node, idx) in nodes"
+              :key="node.nodeId ?? `${node.stage}-${node.nodeTime}-${idx}`"
               :timestamp="node.nodeTime"
               placement="top"
-              :type="node.isKey ? 'primary' : undefined"
             >
-              <div class="node-card" :class="{ 'node-card--key': node.isKey }">
+              <div class="node-card">
                 <div class="node-head">
                   <div class="node-title">
                     <el-tag size="small" effect="plain">{{ stageLabel(node.stage) }}</el-tag>
                     <strong>{{ node.title }}</strong>
-                    <el-tag v-if="node.isKey" size="small" type="warning" effect="light">
-                      <el-icon><Star /></el-icon>
-                      关键节点
-                    </el-tag>
                     <el-tag v-if="node.sourceType === 'MANUAL'" size="small" type="info" effect="plain">
-                      人工
+                      人工补录
                     </el-tag>
                   </div>
-                  <div v-if="canMutate" class="node-actions">
-                    <el-button link type="primary" size="small" @click="toggleKey(node)">
-                      {{ node.isKey ? '取消关键' : '设为关键' }}
-                    </el-button>
+                  <div v-if="editable && node.sourceType === 'MANUAL'" class="node-actions">
                     <el-button
-                      v-if="node.sourceType === 'MANUAL'"
                       link
                       type="primary"
                       size="small"
@@ -626,7 +569,6 @@ function sizeText(size: number) {
                       编辑
                     </el-button>
                     <el-button
-                      v-if="node.sourceType === 'MANUAL'"
                       link
                       type="danger"
                       size="small"
@@ -652,29 +594,30 @@ function sizeText(size: number) {
                     <div class="stage-bar-track">
                       <div
                         class="stage-bar-fill"
-                        :style="{ width: `${Math.min(100, Math.max(8, Math.round(((node.durationMinutes ?? 0) / (totalMinutes || 1)) * 100)))}%` }"
+                        :style="{
+                          width: `${Math.min(100, Math.max(8, Math.round(((node.durationMinutes ?? 0) / (totalMinutes || 1)) * 100)))}%`,
+                        }"
                       />
                     </div>
                     <span class="stage-bar-val">{{ node.durationMinutes ?? 0 }} 分钟</span>
                   </div>
                 </div>
-                <div class="node-attachments">
+                <div v-if="node.nodeId" class="node-attachments">
                   <span class="muted">材料 {{ attachmentCount(node) }} 个</span>
                   <el-button link type="primary" size="small" @click="openAttachments(node)">
-                    {{ canMutate ? '查看/上传材料' : '查看材料' }}
+                    {{ editable ? '查看/上传材料' : '查看材料' }}
                   </el-button>
                 </div>
               </div>
             </el-timeline-item>
           </el-timeline>
-          <AppEmptyState v-else description="当前筛选条件下没有节点" />
         </template>
       </div>
     </div>
 
     <el-dialog
       v-model="nodeFormVisible"
-      :title="nodeFormMode === 'create' ? '新增再现节点' : '编辑再现节点'"
+      :title="nodeFormMode === 'create' ? '补录节点' : '编辑节点'"
       width="640px"
       append-to-body
       destroy-on-close
@@ -727,10 +670,6 @@ function sizeText(size: number) {
             placeholder="填写节点详情"
           />
         </el-form-item>
-        <el-form-item label="关键节点">
-          <el-switch v-model="nodeForm.isKey" :active-value="1" :inactive-value="0" />
-          <span class="muted switch-note">关键节点组成事件大事记</span>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="nodeFormVisible = false">取消</el-button>
@@ -742,7 +681,7 @@ function sizeText(size: number) {
       <div class="attachment-toolbar">
         <span class="muted">支持视频片段、轨迹、指令文件等，单个不超过 10MB</span>
         <el-upload
-          v-if="canMutate"
+          v-if="editable"
           v-permission="'eval:replay:edit'"
           :show-file-list="false"
           :http-request="uploadAttachment"
@@ -751,11 +690,7 @@ function sizeText(size: number) {
           <el-button :icon="Upload" size="small" :loading="attachmentUploading">上传材料</el-button>
         </el-upload>
       </div>
-      <el-table
-        v-loading="attachmentLoading"
-        :data="attachmentRows"
-        size="small"
-      >
+      <el-table v-loading="attachmentLoading" :data="attachmentRows" size="small">
         <template #empty>
           <AppEmptyState compact description="暂无材料" />
         </template>
@@ -778,7 +713,7 @@ function sizeText(size: number) {
             <el-button link type="primary" :icon="Download" @click="downloadAttachment(row)">
               下载
             </el-button>
-            <el-button v-if="canMutate" link type="danger" @click="removeAttachment(row)">
+            <el-button v-if="editable" link type="danger" @click="removeAttachment(row)">
               删除
             </el-button>
           </template>
@@ -837,7 +772,7 @@ function sizeText(size: number) {
 }
 
 .replay-lock-alert {
-  margin-bottom: 10px;
+  margin-top: 10px;
 }
 
 .replay-toolbar {
@@ -868,26 +803,9 @@ function sizeText(size: number) {
   gap: 8px;
 }
 
-.replay-hint {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--primary-line);
-  border-radius: var(--r-sm);
-  background: var(--primary-soft);
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
 .replay-body {
   min-height: 200px;
   margin-top: 12px;
-}
-
-.replay-filter {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
 }
 
 .replay-timeline {
@@ -900,11 +818,6 @@ function sizeText(size: number) {
   border-radius: var(--r-card);
   background: var(--bg-card);
   box-shadow: var(--shadow-card);
-}
-
-.node-card--key {
-  border-color: var(--primary-line);
-  background: var(--primary-soft);
 }
 
 .node-head {
@@ -1036,10 +949,6 @@ function sizeText(size: number) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 16px;
-}
-
-.switch-note {
-  margin-left: 10px;
 }
 
 .attachment-toolbar {

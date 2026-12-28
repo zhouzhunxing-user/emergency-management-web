@@ -896,3 +896,13 @@
 .el-divider {
   border-color: var(--line-2);
 }
+
+.el-dropdown-menu__item.is-danger {
+  color: var(--danger);
+}
+
+.el-dropdown-menu__item.is-danger:not(.is-disabled):hover,
+.el-dropdown-menu__item.is-danger:not(.is-disabled):focus {
+  background: var(--danger-bg);
+  color: var(--danger);
+}

@@ -166,10 +166,6 @@ export function revokeEvalTask(id: number) {
   return request.post<void>(`/emgEvalTask/${id}/revoke`)
 }
 
-export function cancelEvalTask(id: number, reason: string) {
-  return request.post<void>(`/emgEvalTask/${id}/cancel`, { reason })
-}
-
 export function deleteEvalTask(id: number) {
   return request.delete<void>(`/emgEvalTask/${id}`)
 }
@@ -186,7 +182,9 @@ export function getEvalPlanScore(planId: number) {
   return request.get<number | null>(`/emgEvalTask/plan-score?planId=${planId}`)
 }
 
-export function listEvalPlanEvents(planId: number) {
+export function listEvalPlanEvents(planId: number, period?: string) {
+  const query = new URLSearchParams({ planId: String(planId) })
+  if (period) query.set('period', period)
   return request.get<
     Array<{
       eventId: number
@@ -196,7 +194,7 @@ export function listEvalPlanEvents(planId: number) {
       closedAt: string | null
       status: string
     }>
-  >(`/emgEvalTask/plan-events?planId=${planId}`)
+  >(`/emgEvalTask/plan-events?${query.toString()}`)
 }
 
 export function transferEvalImprovements(

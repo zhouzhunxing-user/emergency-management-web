@@ -6,14 +6,11 @@ import { ArrowDown, Download, Plus, Refresh, Search } from '@element-plus/icons-
 import {
   addEvalTask,
   calculateEvalTask,
-  cancelEvalTask,
   confirmEvalTask,
   deleteEvalTask,
   downloadEvalTask,
   generateEvalReport,
-  generateReplayReport,
   getEvalReport,
-  getEvalReplay,
   getEvalTaskDetail,
   getPreviousEvalTask,
   pageEvalTasks,
@@ -24,25 +21,27 @@ import { useAuthStore } from '@/stores/auth'
 import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import AppFilterBar from '@/components/common/AppFilterBar.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
-import { formatDateTime } from '@/utils/format'
 import AppPagination from '@/components/common/AppPagination.vue'
 import AppStatusTag from '@/components/common/AppStatusTag.vue'
 import AppWorkspaceCard from '@/components/common/AppWorkspaceCard.vue'
 import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
-import ReplayDrawer from '@/components/evaluation/ReplayDrawer.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
 import StrategyPanel from '@/components/evaluation/StrategyPanel.vue'
 import {
+  EVAL_DELETE_DRAFT_CONFIRM,
+  EVAL_REVOKE_CONFIRM,
   EVAL_STATUS_LABELS,
-  REPLAY_STATUS_LABELS,
+  EVAL_STATUS_OPTIONS,
+  canConfirmEvalTask,
+  canDeleteEvalDraft,
+  canRevokeEvalTask,
   periodText,
   scoreText,
   statusTone,
 } from '@/utils/evaluation'
 import type {
-  EvalReplayDetail,
   EvalScoreInput,
   EvalTask,
   EvalTaskDetail,
@@ -54,20 +53,11 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const readOnly = computed(() => authStore.readOnly)
-const activeTab = ref<'system' | 'replay' | 'strategy'>('system')
+const activeTab = ref<'system' | 'strategy'>('system')
 
 const hasAny = (permissions: string[]) =>
   permissions.some((permission) => authStore.hasPermission(permission))
-/** 专题页签按权限显隐：无评估类读取权限的角色只看组织体系评估 */
-const canViewReplay = computed(() =>
-  hasAny([
-    'eval:task:view',
-    'emg:evaluation:overview:list',
-    'emg:evaluation:effect:list',
-    'emg:evaluation:loss:list',
-    'eval:replay:edit',
-  ]),
-)
+/** 策略页签按权限显隐：无评估类读取权限的角色只看组织体系评估 */
 const canViewStrategy = computed(() =>
   hasAny(['eval:task:view', 'emg:evaluation:overview:list', 'eval:strategy:edit']),
 )
@@ -101,6 +91,16 @@ const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const canDeleteDraft = computed(() =>
+  canDeleteEvalDraft(detail.value?.task.status, readOnly.value, canScore.value || canConfirm.value),
+)
+const hasMoreActions = computed(
+  () =>
+    (canScore.value && editable.value) ||
+    canExport.value ||
+    (canReport.value && ['CONFIRMED', 'REPORTED'].includes(detail.value?.task.status || '')) ||
+    canDeleteDraft.value,
+)
 const improvementVisible = ref(false)
 
 const changeText = computed(() => {
@@ -137,11 +137,7 @@ watch(
     selectedId.value = undefined
     detail.value = null
     lastReportId.value = undefined
-    replayTasks.value = []
-    replayTask.value = null
-    replayDetail.value = null
     void loadTasks()
-    if (activeTab.value === 'replay') void loadReplayTasks()
   },
 )
 
@@ -313,7 +309,7 @@ async function confirm() {
 
 async function revoke() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('撤回后任务回到草稿状态，可继续修改，确认撤回？', '撤回确认', {
+  const confirmed = await ElMessageBox.confirm(EVAL_REVOKE_CONFIRM, '撤回确认', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -327,25 +323,9 @@ async function revoke() {
   }
 }
 
-async function cancel() {
-  if (!selectedId.value) return
-  const result = await ElMessageBox.prompt('请填写取消原因', '取消评估任务', {
-    inputValidator: (value) => (value && value.trim() ? true : '请填写取消原因'),
-  }).catch(() => null)
-  if (!result) return
-  try {
-    await cancelEvalTask(selectedId.value, result.value.trim())
-    lastReportId.value = undefined
-    ElMessage.success('评估任务已取消')
-    await reloadCurrent()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 async function removeTask() {
   if (!selectedId.value) return
-  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm(EVAL_DELETE_DRAFT_CONFIRM, '删除草稿', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -354,7 +334,7 @@ async function removeTask() {
     selectedId.value = undefined
     detail.value = null
     lastReportId.value = undefined
-    ElMessage.success('评估任务已删除')
+    ElMessage.success('草稿已删除')
     await reloadCurrent()
   } catch {
     /* request 层提示 */
@@ -395,18 +375,6 @@ function viewReport() {
   void router.push({ path: '/visualization/reports', query: { tab: 'report', reportId: String(reportId) } })
 }
 
-async function generateReplayReportAction() {
-  if (!replayTask.value?.taskId) return
-  try {
-    const reportId = await generateReplayReport(replayTask.value.taskId)
-    const report = await getEvalReport(reportId)
-    ElMessage.success(`再现报告草稿 ${report.reportNo} 已生成`)
-    await replayChanged()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 async function reloadCurrent() {
   if (selectedId.value) {
     const task = tasks.value.find((item) => item.taskId === selectedId.value)
@@ -435,73 +403,13 @@ async function createTask() {
 
 function handleMore(command: string) {
   if (command === 'calculate') void calculate()
-  else if (command === 'cancel') void cancel()
   else if (command === 'delete') void removeTask()
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
 }
 
-// ------------------------------------------------------------------ 再现页签
-const replayTasks = ref<EvalTask[]>([])
-const replayLoading = ref(false)
-const replayTask = ref<EvalTask | null>(null)
-const replayDetail = ref<EvalReplayDetail | null>(null)
-const replayVisible = ref(false)
-
-async function loadReplayTasks() {
-  // 每次切入都重新拉取：原来的「有缓存直接 return」会让新闭环事件永远出不来
-  replayLoading.value = true
-  try {
-    const [effectPage, lossPage] = await Promise.all([
-      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'EFFECT' }),
-      pageEvalTasks({ page: 1, pageSize: 100, evalType: 'LOSS' }),
-    ])
-    const merged = new Map<number, EvalTask>()
-    // 同一事件优先用处置效果任务代表，纯损失事件单独保留，不遗漏也不重复
-    for (const task of [...effectPage.records, ...lossPage.records]) {
-      // 已取消任务不进再现列表，也不能按 eventId 把同事件的有效任务顶掉
-      if (task.status === 'CANCELLED') continue
-      const key = task.eventId ?? task.taskId ?? 0
-      if (!merged.has(key)) merged.set(key, task)
-    }
-    replayTasks.value = [...merged.values()]
-    const keep = replayTasks.value.find((item) => item.taskId === replayTask.value?.taskId)
-    await selectReplay(keep ?? replayTasks.value[0])
-  } catch {
-    replayTasks.value = []
-  } finally {
-    replayLoading.value = false
-  }
-}
-
-async function selectReplay(task?: EvalTask) {
-  if (!task) {
-    replayTask.value = null
-    replayDetail.value = null
-    return
-  }
-  replayTask.value = task
-  try {
-    replayDetail.value = await getEvalReplay(task.taskId!)
-  } catch {
-    replayDetail.value = null
-  }
-}
-
-function openReplay() {
-  if (!replayTask.value?.taskId) return
-  replayVisible.value = true
-}
-
-async function replayChanged() {
-  if (!replayTask.value?.taskId) return
-  // 重新拉取列表并保持当前事件选中，同步刷新状态标签与「生成再现报告」按钮
-  await loadReplayTasks()
-}
-
 function switchTab(name: string | number | boolean | undefined) {
-  activeTab.value = String(name) as 'system' | 'replay' | 'strategy'
-  if (name === 'replay') void loadReplayTasks()
+  activeTab.value = String(name) === 'strategy' ? 'strategy' : 'system'
 }
 </script>
 
@@ -511,21 +419,21 @@ function switchTab(name: string | number | boolean | undefined) {
       <template #tabs>
         <el-radio-group :model-value="activeTab" aria-label="体系评估视图" @update:model-value="switchTab">
           <el-radio-button value="system">组织体系评估</el-radio-button>
-          <el-radio-button v-if="canViewReplay" value="replay">应急流程再现</el-radio-button>
           <el-radio-button v-if="canViewStrategy" value="strategy">策略效果评估</el-radio-button>
         </el-radio-group>
       </template>
       <template #actions>
         <el-button
+          v-if="activeTab === 'system'"
           :icon="Refresh"
           :loading="loading"
           circle
           title="刷新"
           aria-label="刷新"
-          @click="activeTab === 'replay' ? loadReplayTasks() : loadTasks()"
+          @click="loadTasks"
         />
         <template v-if="activeTab === 'system' && selectedTask">
-          <el-dropdown trigger="click" @command="handleMore">
+          <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -541,32 +449,21 @@ function switchTab(name: string | number | boolean | undefined) {
                 >
                   生成报告
                 </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && detail?.task.status === 'DRAFT'"
-                  command="cancel"
-                  divided
-                >
-                  取消评估任务
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail?.task.status || '')"
-                  command="delete"
-                  divided
-                >
-                  删除评估任务
+                <el-dropdown-item v-if="canDeleteDraft" command="delete" class="is-danger" divided>
+                  删除草稿
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
           <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail?.task.status || '')"
+            v-if="canRevokeEvalTask(detail?.task.status, canConfirm)"
             @click="revoke"
           >
             撤回确认
           </el-button>
           <el-button
-            v-if="canConfirm && detail?.task.status === 'DRAFT'"
+            v-if="canConfirmEvalTask(detail?.task.status, canConfirm)"
             :disabled="!editable"
             @click="confirm"
           >
@@ -610,11 +507,12 @@ function switchTab(name: string | number | boolean | undefined) {
             />
           </el-select>
           <el-select v-model="filter.status" placeholder="状态" clearable>
-            <el-option label="草稿" value="DRAFT" />
-            <el-option label="已确认" value="CONFIRMED" />
-            <el-option label="已生成报告" value="REPORTED" />
-            <el-option label="已归档" value="ARCHIVED" />
-            <el-option label="已取消" value="CANCELLED" />
+            <el-option
+              v-for="item in EVAL_STATUS_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
           <el-input
             v-model="filter.keyword"
@@ -755,79 +653,10 @@ function switchTab(name: string | number | boolean | undefined) {
         </EvaluationWorkspace>
       </div>
 
-      <div v-else-if="activeTab === 'replay'" class="card-body">
-        <EvaluationWorkspace aside-title="需再现的事件" :loading="replayLoading" flat>
-          <template #list>
-            <div
-              v-for="task in replayTasks"
-              :key="task.taskId"
-              class="task-item"
-              :class="{ 'is-active': task.taskId === replayTask?.taskId }"
-              @click="selectReplay(task)"
-            >
-              <div class="task-item__title">
-                <span>{{ task.objectName || task.title }}</span>
-                <AppStatusTag
-                  :status="REPLAY_STATUS_LABELS[task.replayStatus || ''] || '未再现'"
-                  :type="task.replayStatus === 'REPLAYED' ? 'success' : 'info'"
-                />
-              </div>
-              <div class="task-item__meta">
-                <span>{{ task.eventLevel || '—' }}</span>
-                <span>{{ formatDateTime(task.eventClosedAt) }}</span>
-              </div>
-            </div>
-            <AppEmptyState v-if="!replayLoading && !replayTasks.length" description="暂无可再现事件" />
-          </template>
-
-          <div v-if="replayTask" class="replay-panel">
-            <div class="summary-title">{{ replayTask.objectName || replayTask.title }}</div>
-            <div class="summary-meta">
-              <span>事件级别：{{ replayTask.eventLevel || '—' }}</span>
-              <span>发生时间：{{ formatDateTime(replayTask.eventOccurredAt) }}</span>
-              <span>结束时间：{{ formatDateTime(replayTask.eventClosedAt) }}</span>
-              <span>再现状态：{{ REPLAY_STATUS_LABELS[replayTask.replayStatus || ''] || '未再现' }}</span>
-            </div>
-            <div class="replay-stats">
-              <div><span>节点</span><strong>{{ replayDetail?.nodes?.length ?? 0 }}</strong></div>
-              <div><span>关键节点</span><strong>{{ replayDetail?.nodes?.filter((node) => node.isKey).length ?? 0 }}</strong></div>
-              <div><span>提取时间</span><strong>{{ formatDateTime(replayDetail?.replay?.extractedAt) }}</strong></div>
-            </div>
-            <div>
-              <el-button type="primary" @click="openReplay">打开过程再现</el-button>
-              <el-button
-                v-if="canReport && replayTask.replayStatus === 'REPLAYED'"
-                @click="generateReplayReportAction"
-              >
-                生成再现报告
-              </el-button>
-              <el-button
-                v-if="replayTask.replayReportId && canViewReport"
-                @click="
-                  router.push({
-                    path: '/visualization/reports',
-                    query: { tab: 'report', reportId: String(replayTask.replayReportId) },
-                  })
-                "
-              >
-                查看再现报告
-              </el-button>
-            </div>
-          </div>
-          <AppEmptyState v-else description="请选择事件" />
-        </EvaluationWorkspace>
-      </div>
-
       <div v-else class="card-body strategy-body">
         <StrategyPanel />
       </div>
     </AppWorkspaceCard>
-
-    <ReplayDrawer
-      v-model="replayVisible"
-      :task-id="replayTask?.taskId"
-      @changed="replayChanged"
-    />
 
     <ImprovementDialog
       v-model="improvementVisible"
@@ -1016,39 +845,6 @@ function switchTab(name: string | number | boolean | undefined) {
 .conclusion-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.replay-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.replay-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 32px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--r-card);
-  background: var(--bg-subtle);
-}
-
-.replay-stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.replay-stats span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.replay-stats strong {
-  color: var(--text-primary);
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
 }
 
 .strategy-body {

@@ -6,7 +6,6 @@ import { ArrowDown, Download, Plus, Refresh } from '@element-plus/icons-vue'
 import {
   addEvalTask,
   calculateEvalTask,
-  cancelEvalTask,
   confirmEvalTask,
   deleteEvalTask,
   downloadEvalTask,
@@ -30,7 +29,17 @@ import ReadOnlyAlert from '@/components/common/ReadOnlyAlert.vue'
 import EvaluationWorkspace from '@/components/evaluation/EvaluationWorkspace.vue'
 import ImprovementDialog from '@/components/evaluation/ImprovementDialog.vue'
 import ScoreTable from '@/components/evaluation/ScoreTable.vue'
-import { EVAL_STATUS_LABELS, periodText, scoreText, statusTone } from '@/utils/evaluation'
+import {
+  EVAL_DELETE_DRAFT_CONFIRM,
+  EVAL_REVOKE_CONFIRM,
+  EVAL_STATUS_LABELS,
+  canConfirmEvalTask,
+  canDeleteEvalDraft,
+  canRevokeEvalTask,
+  periodText,
+  scoreText,
+  statusTone,
+} from '@/utils/evaluation'
 import { buildEvalPeriodOptions, defaultEvalPeriod } from '@/utils/evalPeriod'
 import type { EvalIndicatorNode, EvalObject, EvalScoreInput, EvalTask, EvalTaskDetail } from '@/types/evaluation'
 import type { PlanDoc } from '@/types/plan'
@@ -57,6 +66,16 @@ const canScore = computed(() => !readOnly.value && authStore.hasPermission('eval
 const canConfirm = computed(() => !readOnly.value && authStore.hasPermission('eval:task:confirm'))
 const canExport = computed(() => authStore.hasPermission('eval:export'))
 const canReport = computed(() => !readOnly.value && authStore.hasPermission('eval:report:generate'))
+const canDeleteDraft = computed(() =>
+  canDeleteEvalDraft(detail.value?.task.status, readOnly.value, canScore.value || canConfirm.value),
+)
+const hasMoreActions = computed(
+  () =>
+    (canScore.value && editable.value) ||
+    canExport.value ||
+    (canReport.value && ['CONFIRMED', 'REPORTED'].includes(detail.value?.task.status || '')) ||
+    canDeleteDraft.value,
+)
 const canViewReport = computed(
   () =>
     authStore.hasPermission('visual:report:list') ||
@@ -130,11 +149,6 @@ async function locateTask(taskId: number) {
     } catch {
       planDoc.value = null
     }
-    try {
-      relatedEvents.value = await listEvalPlanEvents(planId)
-    } catch {
-      relatedEvents.value = []
-    }
   }
   await loadDetail(taskId)
 }
@@ -169,14 +183,6 @@ function scoreToneColor(val?: number | null) {
 function progressWidth(val?: number | null) {
   if (val === null || val === undefined) return '0%'
   return `${Math.max(0, Math.min(100, Number(val)))}%`
-}
-
-const PLAN_EVAL_STATUS_LABELS: Record<string, string> = {
-  DRAFT: '评估草稿',
-  CONFIRMED: '已评估',
-  REPORTED: '已出报告',
-  ARCHIVED: '已归档',
-  CANCELLED: '已取消',
 }
 
 const periodDialogVisible = ref(false)
@@ -234,6 +240,18 @@ function latestTask(planId?: number) {
     .sort((a, b) => Number(b.taskId) - Number(a.taskId))[0]
 }
 
+async function loadRelatedEvents(planId?: number, period?: string) {
+  if (!planId) {
+    relatedEvents.value = []
+    return
+  }
+  try {
+    relatedEvents.value = await listEvalPlanEvents(planId, period)
+  } catch {
+    relatedEvents.value = []
+  }
+}
+
 async function selectPlan(plan: EvalObject, preferredTaskId?: number) {
   if (dirty.value) {
     const leave = await ElMessageBox.confirm('当前评估有未保存内容，确认切换预案？', '未保存提示', {
@@ -249,11 +267,6 @@ async function selectPlan(plan: EvalObject, preferredTaskId?: number) {
   } catch {
     planDoc.value = null
   }
-  try {
-    relatedEvents.value = await listEvalPlanEvents(plan.objectId)
-  } catch {
-    relatedEvents.value = []
-  }
   const task = preferredTaskId
     ? tasks.value.find((item) => item.taskId === preferredTaskId)
     : latestTask(plan.objectId)
@@ -264,6 +277,7 @@ async function selectPlan(plan: EvalObject, preferredTaskId?: number) {
     conclusion.value = ''
     problems.value = ''
     suggestions.value = ''
+    await loadRelatedEvents(plan.objectId)
   }
 }
 
@@ -275,8 +289,13 @@ async function loadDetail(taskId: number) {
     problems.value = detail.value.task.problems ?? ''
     suggestions.value = detail.value.task.suggestions ?? ''
     dirty.value = false
+    await loadRelatedEvents(
+      detail.value.task.planId ?? detail.value.task.objectId ?? selectedPlanId.value,
+      detail.value.task.period ?? undefined,
+    )
   } catch {
     detail.value = null
+    relatedEvents.value = []
   }
 }
 
@@ -358,7 +377,7 @@ async function confirm() {
 
 async function revoke() {
   if (!detail.value?.task.taskId) return
-  const confirmed = await ElMessageBox.confirm('撤回后任务回到草稿状态，可继续修改，确认撤回？', '撤回确认', {
+  const confirmed = await ElMessageBox.confirm(EVAL_REVOKE_CONFIRM, '撤回确认', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -372,25 +391,9 @@ async function revoke() {
   }
 }
 
-async function cancel() {
-  if (!detail.value?.task.taskId) return
-  const result = await ElMessageBox.prompt('请填写取消原因', '取消评估任务', {
-    inputValidator: (value) => (value && value.trim() ? true : '请填写取消原因'),
-  }).catch(() => null)
-  if (!result) return
-  try {
-    await cancelEvalTask(detail.value.task.taskId, result.value.trim())
-    lastReportId.value = undefined
-    ElMessage.success('评估任务已取消')
-    await loadAll()
-  } catch {
-    /* request 层提示 */
-  }
-}
-
 async function removeTask() {
   if (!detail.value?.task.taskId) return
-  const confirmed = await ElMessageBox.confirm('删除后该任务将从列表移除，确定删除吗？', '删除评估任务', {
+  const confirmed = await ElMessageBox.confirm(EVAL_DELETE_DRAFT_CONFIRM, '删除草稿', {
     type: 'warning',
   }).catch(() => false)
   if (!confirmed) return
@@ -398,7 +401,7 @@ async function removeTask() {
     await deleteEvalTask(detail.value.task.taskId)
     detail.value = null
     lastReportId.value = undefined
-    ElMessage.success('评估任务已删除')
+    ElMessage.success('草稿已删除')
     await loadAll()
   } catch {
     /* request 层提示 */
@@ -440,8 +443,7 @@ function viewReport() {
 }
 
 function handleMore(command: string) {
-  if (command === 'cancel') void cancel()
-  else if (command === 'delete') void removeTask()
+  if (command === 'delete') void removeTask()
   else if (command === 'export') void exportTask()
   else if (command === 'report') void generateReport()
   else if (command === 'calculate') void recalculate()
@@ -465,7 +467,7 @@ async function recalculate() {
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" circle title="刷新" aria-label="刷新" @click="loadAll" />
         <template v-if="detail">
-          <el-dropdown trigger="click" @command="handleMore">
+          <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMore">
             <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -484,32 +486,21 @@ async function recalculate() {
                 >
                   生成报告
                 </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && detail.task.status === 'DRAFT'"
-                  command="cancel"
-                  divided
-                >
-                  取消评估任务
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canConfirm && !readOnly && ['DRAFT', 'CANCELLED'].includes(detail.task.status)"
-                  command="delete"
-                  divided
-                >
-                  删除评估任务
+                <el-dropdown-item v-if="canDeleteDraft" command="delete" class="is-danger" divided>
+                  删除草稿
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
           <el-button v-if="currentReportId && canViewReport" @click="viewReport">查看报告</el-button>
           <el-button
-            v-if="canConfirm && ['CONFIRMED', 'REPORTED'].includes(detail.task.status)"
+            v-if="canRevokeEvalTask(detail.task.status, canConfirm)"
             @click="revoke"
           >
             撤回确认
           </el-button>
           <el-button
-            v-if="canConfirm && detail.task.status === 'DRAFT'"
+            v-if="canConfirmEvalTask(detail.task.status, canConfirm)"
             :disabled="!editable"
             @click="confirm"
           >
@@ -570,7 +561,7 @@ async function recalculate() {
                 <span>{{ plan.name }}</span>
                 <AppStatusTag
                   v-if="latestTask(plan.objectId)"
-                  :status="PLAN_EVAL_STATUS_LABELS[latestTask(plan.objectId)?.status || ''] || '评估中'"
+                  :status="EVAL_STATUS_LABELS[latestTask(plan.objectId)?.status || ''] || '草稿'"
                   :type="statusTone(latestTask(plan.objectId)?.status || '')"
                 />
               </div>
@@ -684,10 +675,17 @@ async function recalculate() {
             </div>
 
             <div class="related">
-              <div class="section-title">关联事件</div>
+              <div class="section-title">关联事件{{ detail?.task.period ? `（${detail.task.period}）` : '' }}</div>
               <el-table :data="relatedEvents" size="small">
                 <template #empty>
-                  <AppEmptyState compact description="评估期间内没有使用该预案的事件" />
+                  <AppEmptyState
+                    compact
+                    :description="
+                      detail?.task.period
+                        ? `评估期间（${detail.task.period}）内没有使用该预案的事件`
+                        : '暂无使用该预案的历史事件'
+                    "
+                  />
                 </template>
                 <el-table-column prop="title" label="事件" min-width="220" show-overflow-tooltip />
                 <el-table-column prop="level" label="级别" width="80" />
