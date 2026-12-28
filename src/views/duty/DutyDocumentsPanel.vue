@@ -7,7 +7,6 @@ import {
   acknowledgeDocument,
   acknowledgeOrgDocument,
   archiveDocument,
-  cancelDocument,
   createDocument,
   deleteDocument,
   distributeDocument,
@@ -125,7 +124,7 @@ const statusLabels: Record<string, string> = {
   APPROVED: '已审批',
   DISTRIBUTED: '已分发',
   ARCHIVED: '已归档',
-  CANCELLED: '已撤销',
+  CANCELLED: '已取消',
 }
 
 const confidentialityLabels: Record<string, string> = {
@@ -145,7 +144,7 @@ const actionLabels: Record<string, string> = {
   ACKNOWLEDGE: '确认签收',
   ACKNOWLEDGE_ORG: '确认跨机构签收',
   ARCHIVE: '归档',
-  CANCEL: '撤销',
+  CANCEL: '取消',
 }
 
 function statusTagType(status: string): 'info' | 'warning' | 'danger' | 'success' | 'primary' {
@@ -350,25 +349,6 @@ async function handleSubmit(doc: DutyDocument) {
     if (active.value?.documentId === doc.documentId) {
       active.value = updated
       await approvalPanelRef.value?.refresh()
-    }
-  } finally {
-    acting.value = false
-  }
-}
-
-async function handleCancel(doc: DutyDocument) {
-  await ElMessageBox.confirm(`确认撤销「${doc.title}」？撤销后将释放原红头文号。`, '撤销收发文', {
-    type: 'warning',
-    confirmButtonText: '确认撤销',
-    cancelButtonText: '取消',
-  })
-  acting.value = true
-  try {
-    const updated = await cancelDocument(doc.documentId, doc.version)
-    ElMessage.success('收发文已撤销')
-    await load(false)
-    if (active.value?.documentId === doc.documentId) {
-      active.value = updated
     }
   } finally {
     acting.value = false
@@ -687,7 +667,7 @@ onMounted(async () => {
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-if="canEditDoc(row)" command="submit">提交</el-dropdown-item>
-                <el-dropdown-item v-if="canDeleteDoc(row)" command="delete" divided>删除</el-dropdown-item>
+                <el-dropdown-item v-if="canDeleteDoc(row)" command="delete" :divided="canEditDoc(row)">删除</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -765,15 +745,6 @@ onMounted(async () => {
                 @click="handleArchive(active)"
               >
                 归档
-              </el-button>
-              <el-button
-                v-if="canEditDoc(active) && active.status === 'RETURNED'"
-                type="warning"
-                plain
-                size="small"
-                @click="handleCancel(active)"
-              >
-                撤销
               </el-button>
               <el-button
                 v-if="canDeleteDoc(active)"

@@ -56,6 +56,13 @@ function openRecord(id?: number | null) {
 function canDeleteTask(task: DutyTransferTask) {
   return canDelete.value && ['PENDING_APPROVAL', 'RETURNED', 'CANCELLED'].includes(task.status)
 }
+function canCancelTask(task: DutyTransferTask) {
+  return (
+    !auth.readOnly &&
+    ['ASSIGNED', 'IN_PROGRESS'].includes(task.status) &&
+    (isRequester(task) || canApprove.value)
+  )
+}
 async function removeTask(task: DutyTransferTask) {
   if (actionLoading.value) return
   try {
@@ -90,7 +97,7 @@ const isAssignee = computed(() => !!detail.value && detail.value.task.assigneeId
 const isRequester = (task: DutyTransferTask) => task.requesterId != null && task.requesterId === currentUserId.value
 const form = reactive({ taskType: 'CONSULTATION', title: '', description: '', priority: 'NORMAL', dueAt: '', assigneeId: undefined as number | undefined, callId: undefined as number | undefined })
 const typeLabels: Record<string, string> = { CONSULTATION: '咨询转办', COORDINATION: '工作协调', TRANSFER: '事项转接' }
-const statusLabels: Record<DutyTransferStatus, string> = { PENDING_APPROVAL: '待审批', RETURNED: '已退回', ASSIGNED: '待办理', IN_PROGRESS: '办理中', RESOLVED: '待反馈', CLOSED: '已办结', CANCELLED: '已撤回' }
+const statusLabels: Record<DutyTransferStatus, string> = { PENDING_APPROVAL: '待审批', RETURNED: '已退回', ASSIGNED: '待办理', IN_PROGRESS: '办理中', RESOLVED: '待反馈', CLOSED: '已办结', CANCELLED: '已取消' }
 const priorityLabels: Record<string, string> = { LOW: '低', NORMAL: '普通', HIGH: '高', URGENT: '紧急' }
 const statusType: Record<string, string> = { PENDING_APPROVAL: 'warning', RETURNED: 'danger', ASSIGNED: 'info', IN_PROGRESS: 'primary', RESOLVED: 'success', CLOSED: 'info', CANCELLED: 'info' }
 const actionTitle: Record<string, string> = { APPROVE: '审批通过', RETURN: '退回', RESUBMIT: '修正后重新提交', START: '开始办理', PROGRESS: '记录进展', RESOLVE: '提交处理结果', CLOSE: '完成回访并办结', CANCEL: '取消转办', REASSIGN: '改派承办人' }
@@ -193,13 +200,8 @@ function availableActions(task: DutyTransferTask) {
   if (['ASSIGNED', 'IN_PROGRESS'].includes(task.status) && canDispatch.value) actions.push('REASSIGN')
   // 已办结但客户不满意可退回重办
   if (task.status === 'RESOLVED' && canDispatch.value) actions.push('CLOSE', 'RETURN')
-  // 发起人可取消未闭环任务，有审批权限的人员也可代为取消
-  if (
-    !auth.readOnly &&
-    ['PENDING_APPROVAL', 'RETURNED', 'ASSIGNED', 'IN_PROGRESS'].includes(task.status) &&
-    (isRequester(task) || canApprove.value)
-  )
-    actions.push('CANCEL')
+  // 发起人可取消已分派或办理中的任务，有审批权限的人员也可代为取消
+  if (canCancelTask(task)) actions.push('CANCEL')
   return actions
 }
 async function openAction(action: string) {
@@ -267,7 +269,7 @@ async function cancelTask(task: DutyTransferTask) {
   if (!result) return
   const remark = result.value?.trim() || defaultRemark
   await actDutyTransfer(task.taskId, { action: 'CANCEL', version: task.version, remark })
-  ElMessage.success('任务已撤回')
+  ElMessage.success('任务已取消')
   await load()
   if (detailVisible.value && detail.value?.task.taskId === task.taskId) {
     try { detail.value = await getDutyTransfer(task.taskId) } catch { detailVisible.value = false; detail.value = undefined }
@@ -364,28 +366,15 @@ defineExpose({ openCreate, refresh: load })
           <el-button link type="primary" @click.stop="openDetail(row)">查看</el-button>
           <el-button v-if="row.recordId && canViewRecord" link type="primary" @click.stop="openRecord(row.recordId)">查看记录</el-button>
           <el-dropdown
-            v-if="
-              (!auth.readOnly &&
-                ['PENDING_APPROVAL', 'RETURNED', 'ASSIGNED', 'IN_PROGRESS'].includes(row.status) &&
-                (isRequester(row) || canApprove)) ||
-              canDeleteTask(row)
-            "
+            v-if="canCancelTask(row) || canDeleteTask(row)"
             trigger="click"
             @command="(command: string) => handleMoreCommand(command, row)"
           >
             <el-button link type="primary">更多<el-icon class="el-icon--right" aria-hidden="true"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item
-                  v-if="
-                    !auth.readOnly &&
-                    ['PENDING_APPROVAL', 'RETURNED', 'ASSIGNED', 'IN_PROGRESS'].includes(row.status) &&
-                    (isRequester(row) || canApprove)
-                  "
-                  command="cancel"
-                  >取消</el-dropdown-item
-                >
-                <el-dropdown-item v-if="canDeleteTask(row)" command="delete" divided
+                <el-dropdown-item v-if="canCancelTask(row)" command="cancel">取消</el-dropdown-item>
+                <el-dropdown-item v-if="canDeleteTask(row)" command="delete" :divided="canCancelTask(row)"
                   >删除</el-dropdown-item
                 >
               </el-dropdown-menu>

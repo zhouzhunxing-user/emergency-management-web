@@ -420,7 +420,7 @@ function canEdit(task: DutyAssuranceTask) {
 }
 
 function canCancel(task: DutyAssuranceTask) {
-  return canAssign.value && !['COMPLETED', 'CANCELLED'].includes(task.status)
+  return canAssign.value && ['IN_PROGRESS', 'RETURNED', 'PENDING_ACCEPT'].includes(task.status)
 }
 
 function canDeleteTask(task: DutyAssuranceTask) {
@@ -869,7 +869,12 @@ function canUploadAttachment(task: DutyAssuranceTask) {
                     >提交验收</el-dropdown-item
                   >
                   <el-dropdown-item v-if="canCancel(row)" command="cancel">取消任务</el-dropdown-item>
-                  <el-dropdown-item v-if="canDeleteTask(row)" command="delete" divided>删除</el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="canDeleteTask(row)"
+                    command="delete"
+                    :divided="canReassign(row) || canEdit(row) || (canSubmitResolve(row) && canUpdateProgress(row)) || canCancel(row)"
+                    >删除</el-dropdown-item
+                  >
                 </el-dropdown-menu>
               </template>
             </el-dropdown>

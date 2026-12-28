@@ -93,7 +93,7 @@ const COMPLAINT_STATUS_LABELS: Record<string, string> = {
   INVESTIGATING: '核查中',
   RESOLVED: '待反馈',
   CLOSED: '已闭环',
-  CANCELLED: '已作废',
+  CANCELLED: '已取消',
 }
 const DOCUMENT_STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
@@ -1334,6 +1334,14 @@ function formatFileSize(size: number) {
             </template>
             <template #right>
               <div class="toolbar-actions">
+                <el-button
+                  v-if="canSign && active.items.length"
+                  size="small"
+                  type="primary"
+                  plain
+                  @click="toggleCheckAll(!allChecked)"
+                  >{{ allChecked ? '取消全选' : '一键全选已核对' }}</el-button
+                >
                 <el-button v-if="canEdit" size="small" :icon="Plus" @click="openManual"
                   >手工补充</el-button
                 >
@@ -1936,9 +1944,19 @@ function formatFileSize(size: number) {
             show-word-limit
           />
         </el-form-item>
-        <p class="confirm-tip">
-          已核对 {{ checkedIds.length }} / {{ active?.items.length || 0 }} 项
-        </p>
+        <div class="confirm-tip-row">
+          <p class="confirm-tip">
+            已核对 {{ checkedIds.length }} / {{ active?.items.length || 0 }} 项
+          </p>
+          <el-button
+            v-if="(active?.items.length || 0) > 0 && !allChecked"
+            link
+            type="primary"
+            @click="toggleCheckAll(true)"
+          >
+            一键全选已核对
+          </el-button>
+        </div>
       </el-form>
       <template #footer>
         <el-button @click="confirmVisible = false">取消</el-button>
@@ -2507,6 +2525,13 @@ function formatFileSize(size: number) {
 
 .dialog-alert {
   margin-bottom: 12px;
+}
+
+.confirm-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .confirm-tip {

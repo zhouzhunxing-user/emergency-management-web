@@ -6,7 +6,7 @@ export const complaintStatuses = {
   INVESTIGATING: '调查中',
   RESOLVED: '待反馈',
   CLOSED: '已反馈',
-  CANCELLED: '已作废',
+  CANCELLED: '已取消',
 } as const
 export type ComplaintStatus = keyof typeof complaintStatuses
 export const complaintActions = {
@@ -17,7 +17,7 @@ export const complaintActions = {
   RESOLVE: '提交处理结果',
   FEEDBACK: '登记对外反馈',
   RETURN: '退回重查',
-  CANCEL: '作废工单',
+  CANCEL: '取消工单',
   ISSUE_LOOKUP: '签发查询码',
   RESYNC_CALLBACK: '重试回写',
   REVISIT: '满意度回访',

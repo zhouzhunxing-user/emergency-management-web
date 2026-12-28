@@ -168,6 +168,7 @@ const statusMeta: Record<
   ACCEPTED: { label: '已验收', type: 'success' },
   UNAVAILABLE: { label: '台账不可用', type: 'info' },
 }
+const filterStatusOptions = Object.entries(statusMeta).filter(([code]) => code !== 'UNAVAILABLE')
 const statusFilter = ref<DutyPatrolStatus | 'PLAN_PENDING' | 'PLAN_RETURNED'>()
 const priorityMeta = {
   LOW: { label: '低', type: 'info' },
@@ -1085,7 +1086,7 @@ async function removeTask(task: DutyPatrolTask) {
             <el-option label="待审批" value="PLAN_PENDING" />
             <el-option label="待修改" value="PLAN_RETURNED" />
             <el-option
-              v-for="(status, code) in statusMeta"
+              v-for="[code, status] in filterStatusOptions"
               :key="code"
               :label="status.label"
               :value="code"

@@ -209,7 +209,7 @@ const availableActions = computed<ComplaintAction[]>(() => {
   if (
     canDispatch.value &&
     state &&
-    ['ACCEPTED', 'ASSIGNED', 'INVESTIGATING', 'RESOLVED'].includes(state)
+    ['ASSIGNED', 'INVESTIGATING', 'RESOLVED'].includes(state)
   )
     actions.push('CANCEL')
   return actions
@@ -233,7 +233,7 @@ const noteLabel = computed(() => {
   if (action.value === 'PROGRESS') return '调查进展'
   if (action.value === 'RESOLVE') return '内部处理结果'
   if (action.value === 'RETURN') return '退回重查原因'
-  if (action.value === 'CANCEL') return '作废原因'
+  if (action.value === 'CANCEL') return '取消原因'
   return '对投诉人的反馈'
 })
 
@@ -379,9 +379,9 @@ async function submit(next = action.value) {
     try {
       await ElMessageBox.confirm(
         next === 'CANCEL'
-          ? '作废后工单将不再进入办理且不可恢复，确认作废？'
+          ? '取消后工单将不再进入办理且不可恢复，确认取消？'
           : '确认已完成对外反馈并办结该工单？',
-        next === 'CANCEL' ? '作废确认' : '办结确认',
+        next === 'CANCEL' ? '取消确认' : '办结确认',
         { type: 'warning' },
       )
     } catch {
