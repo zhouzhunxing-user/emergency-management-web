@@ -9,12 +9,10 @@ defineProps<{
   outcome?: EventOutcome
   canEditOutcome: boolean
   canClose: boolean
-  outcomeSaving: boolean
   submitting: boolean
 }>()
 const emit = defineEmits<{
   'open-outcome': []
-  'confirm-outcome': []
   close: []
 }>()
 </script>
@@ -25,12 +23,7 @@ const emit = defineEmits<{
     <div class="section-head">
       <span>处置结果</span>
       <div class="section-actions">
-        <AppStatusTag
-          v-if="outcome?.confirmed === 1"
-          status="已确认"
-          type="success"
-        />
-        <AppStatusTag v-else-if="outcome" status="草稿待确认" type="warning" />
+        <AppStatusTag v-if="outcome" status="已登记" type="success" />
         <AppStatusTag v-else status="未登记" type="info" />
         <el-button
           v-if="canEditOutcome && event.status !== 'CANCELED'"
@@ -39,20 +32,6 @@ const emit = defineEmits<{
           plain
           @click="emit('open-outcome')"
           >{{ outcome ? '编辑处置结果' : '登记处置结果' }}</el-button
-        >
-        <el-button
-          v-if="
-            canEditOutcome &&
-            (!canClose || event.status === 'CLOSED') &&
-            outcome &&
-            outcome.confirmed !== 1 &&
-            event.status !== 'CANCELED'
-          "
-          size="small"
-          type="success"
-          :loading="outcomeSaving"
-          @click="emit('confirm-outcome')"
-          >确认处置结果</el-button
         >
         <el-button
           v-if="canClose && (event.status === 'PUSHED' || event.status === 'HANDLING')"

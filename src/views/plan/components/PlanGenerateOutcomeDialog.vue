@@ -268,9 +268,9 @@ async function submitOutcome() {
             />
           </el-form-item>
         </el-col>
-        <el-col v-if="outcome?.confirmed === 1 || event?.status === 'CLOSED'" :span="24">
+        <el-col v-if="outcome && event?.status === 'CLOSED'" :span="24">
           <el-form-item
-            label="修改说明（结果已确认或事件已闭环后修改关键时间、伤亡损失或预判指标必填）"
+            label="修改说明（事件闭环后修改关键时间、伤亡损失或预判指标必填）"
           >
             <el-input v-model="outcomeForm.remark" type="textarea" :rows="2" />
           </el-form-item>

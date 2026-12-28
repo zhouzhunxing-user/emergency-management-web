@@ -33,7 +33,6 @@ export function usePlanGenerateActions(options: {
   selectedCandidateKey: Ref<string | undefined>
   selectedCandidate: ComputedRef<PlanMatchCandidate | undefined>
   disposal: ComputedRef<PlanDisposal | undefined>
-  canEditOutcome: ComputedRef<boolean>
   submitting: Ref<boolean>
   adjustNote: Ref<string>
   adjustDialogVisible: Ref<boolean>
@@ -53,7 +52,6 @@ export function usePlanGenerateActions(options: {
     selectedCandidateKey,
     selectedCandidate,
     disposal,
-    canEditOutcome,
     submitting,
     adjustNote,
     adjustDialogVisible,
@@ -269,16 +267,19 @@ export function usePlanGenerateActions(options: {
     const event = currentEvent.value
     const eventId = event?.eventId
     if (!eventId) return
+    const isCanceled = event.status === 'CANCELED'
     const confirmed = await ElMessageBox.confirm(
-      `确认删除已作废事件「${event.title}」？删除后将不再在列表中显示。`,
-      '删除已作废事件',
+      isCanceled
+        ? `确认删除已作废事件「${event.title}」？删除后将不再在列表中显示。`
+        : `确认删除事件「${event.title}」？删除后不可恢复。`,
+      isCanceled ? '删除已作废事件' : '删除事件',
       { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
     ).catch(() => false)
     if (!confirmed) return
     submitting.value = true
     try {
       await deletePlanEvent(eventId)
-      ElMessage.success('已作废事件已删除')
+      ElMessage.success(isCanceled ? '已作废事件已删除' : '事件已删除')
       currentEvent.value = undefined
       detail.value = undefined
       matches.value = undefined
@@ -297,20 +298,17 @@ export function usePlanGenerateActions(options: {
   async function doClose() {
     const eventId = currentEvent.value?.eventId
     if (!eventId) return
-    const needAutoConfirm = !!outcome.value && outcome.value.confirmed !== 1 && canEditOutcome.value
     const message = !outcome.value
       ? '当前尚未登记处置结果，闭环后仍可随时补填。确认立即闭环该事件？'
-      : needAutoConfirm
-        ? '将同步确认当前处置结果并完成事件闭环（闭环后自动触发评估并计入统计），是否继续？'
-        : '确认事件处置完成并闭环？闭环后将触发评估任务并可沉淀历史案例或预案模板。'
+      : '确认事件处置完成并闭环？闭环后将触发评估任务并可沉淀历史案例或预案模板。'
     const confirmed = await ElMessageBox.confirm(message, '事件闭环', { type: 'warning' }).catch(
       () => false,
     )
     if (!confirmed) return
     submitting.value = true
     try {
-      await closePlanEvent(eventId, needAutoConfirm)
-      ElMessage.success(needAutoConfirm ? '已确认处置结果并完成事件闭环' : '事件已闭环')
+      await closePlanEvent(eventId, false)
+      ElMessage.success('事件已闭环')
       await loadDetail(eventId)
       await loadEvents()
       await loadKpi()

@@ -28,7 +28,6 @@ import {
   replaceExternalReportFile,
   resyncReport,
   revokeReport,
-  submitReport,
   updateReport,
   uploadExternalReport,
 } from '@/api/visualization'
@@ -115,6 +114,13 @@ const statExporting = ref(false)
 
 const canExport = computed(
   () => authStore.hasPermission('visual:export') || authStore.hasPermission('visual:report:export'),
+)
+const statExportLabel = computed(() =>
+  statFormat.value === 'WORD'
+    ? '导出 Word'
+    : statFormat.value === 'PDF'
+      ? '导出 PDF'
+      : '导出 Excel',
 )
 
 function statRequest(): StatReportRequest | null {
@@ -279,7 +285,6 @@ const editForm = reactive({
 
 const confirmVisible = ref(false)
 const confirmNote = ref('')
-const confirmArchiveNow = ref(false)
 const uploadVisible = ref(false)
 const uploadTitle = ref('')
 const uploadFile = ref<File | null>(null)
@@ -683,23 +688,6 @@ async function saveEdit() {
   }
 }
 
-async function submitForApproval() {
-  if (!selected.value) return
-  try {
-    await ElMessageBox.confirm('提交后报告将进入统一审批流程，确定提交审批吗？', '提交审批', {
-      type: 'info',
-    })
-    const target = selected.value
-    await submitReport(target.reportId)
-    await selectReport(target)
-    await approvalPanelRef.value?.refresh()
-    await loadReports()
-    ElMessage.success(selected.value?.status === 'CONFIRMED' ? '已免审通过并确认' : '已提交审批')
-  } catch {
-    // 取消或请求错误
-  }
-}
-
 async function onApprovalChanged() {
   await loadReports()
   if (selected.value) {
@@ -709,17 +697,15 @@ async function onApprovalChanged() {
 
 function openConfirm() {
   confirmNote.value = ''
-  confirmArchiveNow.value = false
   confirmVisible.value = true
 }
 
 async function submitConfirm() {
   if (!selected.value || confirming.value) return
-  const archiveNow = confirmArchiveNow.value && canArchive.value
   const target = selected.value
   confirming.value = true
   try {
-    await confirmReport(target.reportId, confirmNote.value.trim() || '同意', archiveNow)
+    await confirmReport(target.reportId, confirmNote.value.trim() || '同意', true)
     confirmVisible.value = false
     await selectReport(target)
     await approvalPanelRef.value?.refresh()
@@ -727,10 +713,8 @@ async function submitConfirm() {
     const nextStatus = selected.value?.status
     if (nextStatus === 'PENDING') {
       ElMessage.success('当前节点已通过，已流转至下一审批节点')
-    } else if (nextStatus === 'ARCHIVED') {
-      ElMessage.success('报告已确认并归档')
     } else {
-      ElMessage.success('报告已确认')
+      ElMessage.success('报告已确认归档')
     }
   } catch {
     // 错误提示由请求层处理
@@ -742,17 +726,20 @@ async function submitConfirm() {
 async function revoke() {
   if (!selected.value) return
   const isPending = selected.value.status === 'PENDING'
+  const isArchived = selected.value.status === 'ARCHIVED'
   try {
     await ElMessageBox.confirm(
       isPending
         ? '撤回后审批流程将中止，报告回到草稿状态，确定撤回吗？'
-        : '撤回后报告回到草稿状态，需要重新确认，确定撤回吗？',
-      isPending ? '撤回审批' : '撤回确认',
+        : isArchived
+          ? '撤回归档后报告将回到草稿状态并解除锁定，确定撤回吗？'
+          : '撤回后报告回到草稿状态，需要重新确认归档，确定撤回吗？',
+      isPending ? '撤回审批' : isArchived ? '撤回归档' : '撤回确认',
       { type: 'warning' },
     )
     const target = selected.value
     await revokeReport(target.reportId)
-    ElMessage.success(isPending ? '已撤回审批' : '已撤回确认')
+    ElMessage.success(isPending ? '已撤回审批' : isArchived ? '已撤回归档' : '已撤回确认')
     await selectReport(target)
     await approvalPanelRef.value?.refresh()
     await loadReports()
@@ -904,7 +891,7 @@ function changePageSize(value: number) {
       </template>
       <template #actions>
         <template v-if="activeTab === 'stat'">
-          <el-button :loading="statExporting" :disabled="!canExport || !preview" @click="exportStat">导出 Excel</el-button>
+          <el-button :loading="statExporting" :disabled="!canExport || !preview" @click="exportStat">{{ statExportLabel }}</el-button>
           <el-button :disabled="!preview" @click="printStat">打印</el-button>
         </template>
         <template v-else>
@@ -1049,8 +1036,6 @@ function changePageSize(value: number) {
               </el-select>
               <el-select v-model="reportFilter.status" placeholder="状态" clearable @change="searchReports">
                 <el-option label="草稿" value="DRAFT" />
-                <el-option label="待审批" value="PENDING" />
-                <el-option label="已确认" value="CONFIRMED" />
                 <el-option label="已归档" value="ARCHIVED" />
               </el-select>
               <template #actions>
@@ -1136,28 +1121,42 @@ function changePageSize(value: number) {
                     >
                       <el-button size="small" :loading="replacingFile">替换原件</el-button>
                     </el-upload>
-                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" type="primary" @click="submitForApproval">提交审批</el-button>
+                    <el-button
+                      v-if="(canConfirm || canArchive) && !readOnly"
+                      size="small"
+                      type="primary"
+                      @click="openConfirm"
+                      >确认归档</el-button
+                    >
                     <el-dropdown
-                      v-if="!readOnly && (canConfirm || canResyncDraft || canManageDraft)"
+                      v-if="!readOnly && (canResyncDraft || canManageDraft)"
                       trigger="click"
-                      @command="(cmd: string) => cmd === 'confirm' ? openConfirm() : cmd === 'resync' ? resyncDraft() : removeDraft()"
+                      @command="(cmd: string) => cmd === 'resync' ? resyncDraft() : removeDraft()"
                     >
                       <el-button size="small">更多操作</el-button>
                       <template #dropdown>
                         <el-dropdown-menu>
-                          <el-dropdown-item v-if="canConfirm" command="confirm">直接审核确认</el-dropdown-item>
                           <el-dropdown-item v-if="canResyncDraft" command="resync" :disabled="resyncing">刷新评估数据</el-dropdown-item>
-                          <el-dropdown-item v-if="canManageDraft" command="delete" divided>删除草稿</el-dropdown-item>
+                          <el-dropdown-item
+                            v-if="canManageDraft"
+                            command="delete"
+                            class="is-danger"
+                            :divided="canResyncDraft"
+                            >删除草稿</el-dropdown-item
+                          >
                         </el-dropdown-menu>
                       </template>
                     </el-dropdown>
                   </template>
                   <template v-else-if="selectedStatus === 'PENDING'">
-                    <el-button v-if="(canEdit || canConfirm) && !readOnly" size="small" @click="revoke">撤回审批</el-button>
+                    <el-button v-if="(canEdit || canConfirm || canArchive) && !readOnly" size="small" @click="revoke">撤回审批</el-button>
                   </template>
                   <template v-else-if="selectedStatus === 'CONFIRMED'">
-                    <el-button v-if="canConfirm && !readOnly" size="small" @click="revoke">撤回确认</el-button>
-                    <el-button v-if="canArchive && !readOnly" size="small" type="primary" @click="archive">归档</el-button>
+                    <el-button v-if="(canConfirm || canArchive) && !readOnly" size="small" @click="revoke">撤回确认</el-button>
+                    <el-button v-if="(canConfirm || canArchive) && !readOnly" size="small" type="primary" @click="archive">确认归档</el-button>
+                  </template>
+                  <template v-else-if="selectedStatus === 'ARCHIVED'">
+                    <el-button v-if="(canConfirm || canArchive) && !readOnly" size="small" @click="revoke">撤回归档</el-button>
                   </template>
                   <el-button v-if="isUploaded" size="small" type="primary" @click="downloadOrigin">下载原件</el-button>
                   <template v-else>
@@ -1285,7 +1284,7 @@ function changePageSize(value: number) {
                   <p class="detail-text">{{ selected.confirmNote }}</p>
                 </div>
 
-                <el-collapse v-model="approvalCollapse" class="approval-collapse">
+                <el-collapse v-if="selectedStatus === 'PENDING'" v-model="approvalCollapse" class="approval-collapse">
                   <el-collapse-item title="审批进度与记录" name="approval">
                     <AppApprovalPanel
                       ref="approvalPanelRef"
@@ -1415,23 +1414,18 @@ function changePageSize(value: number) {
       </template>
     </el-drawer>
 
-    <el-dialog v-model="confirmVisible" title="审核确认" width="480px">
+    <el-dialog v-model="confirmVisible" title="确认归档" width="480px">
       <el-form label-position="top">
         <el-form-item label="确认意见（选填，留空默认“同意”）">
           <el-input v-model="confirmNote" type="textarea" :rows="4" maxlength="500" placeholder="可留空，默认填“同意”" />
         </el-form-item>
-        <el-form-item v-if="canArchive">
-          <el-checkbox v-model="confirmArchiveNow">审核确认后直接归档</el-checkbox>
-          <div style="width: 100%; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.4">
-            归档后报告将锁定，不可再撤回或修改
-          </div>
-        </el-form-item>
+        <div style="font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.5">
+          确认后报告将正式归档并锁定，如需修改可点击“撤回归档”退回草稿。
+        </div>
       </el-form>
       <template #footer>
         <el-button @click="confirmVisible = false">取消</el-button>
-        <el-button type="primary" :loading="confirming" @click="submitConfirm">
-          {{ confirmArchiveNow && canArchive ? '确认并归档' : '确认' }}
-        </el-button>
+        <el-button type="primary" :loading="confirming" @click="submitConfirm">确认归档</el-button>
       </template>
     </el-dialog>
 

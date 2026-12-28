@@ -21,7 +21,6 @@ const level = defineModel<string>('level', { required: true })
 const impact = defineModel<string>('impact', { required: true })
 const emit = defineEmits<{
   'edit-event': []
-  'open-level-dialog': []
   'cancel-event': []
   'delete-event': []
   'open-attachment': []
@@ -73,14 +72,8 @@ const emit = defineEmits<{
           >编辑事件</el-button
         >
         <el-button
-          v-if="canConfirm && event.status !== 'CLOSED' && event.status !== 'CANCELED'"
-          size="small"
-          @click="emit('open-level-dialog')"
-          >调整级别</el-button
-        >
-        <el-button
           v-if="
-            canCancelEvent && event.status !== 'CLOSED' && event.status !== 'CANCELED'
+            canCancelEvent && ['PUSHED', 'HANDLING'].includes(event.status || '')
           "
           size="small"
           type="danger"
@@ -90,7 +83,10 @@ const emit = defineEmits<{
           >误报作废</el-button
         >
         <el-button
-          v-if="canCancelEvent && event.status === 'CANCELED'"
+          v-if="
+            canCancelEvent &&
+            ['PENDING', 'GENERATED', 'CANCELED'].includes(event.status || '')
+          "
           size="small"
           type="danger"
           plain

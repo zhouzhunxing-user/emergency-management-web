@@ -848,9 +848,6 @@ function text(value?: string | number | null) {
         { label: '待审核待发布', value: `${summary.plan.pending} 个`, tone: 'warning' },
         { label: '草稿', value: `${summary.plan.drafts} 个` },
         { label: '待复审', value: `${summary.plan.reviewDue} 个`, tone: 'warning' },
-        { label: '模板已发布', value: `${summary.templatePublished} 个` },
-        { label: '事件待生成', value: `${summary.event.pending} 起`, tone: 'warning' },
-        { label: '演练待办', value: `${summary.drillPlanned} 项`, tone: 'warning' },
       ]"
     />
 

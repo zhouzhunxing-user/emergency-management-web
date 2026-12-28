@@ -33,7 +33,6 @@ import PlanGenerateDisposalSection from './components/PlanGenerateDisposalSectio
 import PlanGenerateEventDialog from './components/PlanGenerateEventDialog.vue'
 import PlanGenerateEventInfo from './components/PlanGenerateEventInfo.vue'
 import PlanGenerateEventList from './components/PlanGenerateEventList.vue'
-import PlanGenerateLevelDialog from './components/PlanGenerateLevelDialog.vue'
 import PlanGenerateMatchSection from './components/PlanGenerateMatchSection.vue'
 import PlanGenerateOutcomeDialog from './components/PlanGenerateOutcomeDialog.vue'
 import PlanGenerateOutcomeSection from './components/PlanGenerateOutcomeSection.vue'
@@ -119,13 +118,11 @@ const { matches, matchesLoading, selectedCandidateKey, selectedCandidate, loadMa
 const {
   outcome,
   outcomeDialog,
-  outcomeSaving,
   loadOutcome,
   openOutcome,
-  confirmOutcome,
   onOutcomeSaved,
 } = usePlanGenerateOutcome({ currentEvent, loadDetail, loadEvents })
-const { openLevelDialog, submitConfirm } = usePlanGenerateConfirm({
+const { submitConfirm } = usePlanGenerateConfirm({
   currentEvent,
   confirmForm,
   submitting,
@@ -166,7 +163,6 @@ const {
   selectedCandidateKey,
   selectedCandidate,
   disposal,
-  canEditOutcome,
   submitting,
   adjustNote,
   adjustDialogVisible,
@@ -464,7 +460,6 @@ function goTrace() {
             :levels="LEVELS"
             :impacts="IMPACTS"
             @edit-event="openEditEvent"
-            @open-level-dialog="openLevelDialog"
             @cancel-event="doCancelEvent"
             @delete-event="doDeleteEvent"
             @open-attachment="attachmentVisible = true"
@@ -511,10 +506,8 @@ function goTrace() {
             :outcome="outcome"
             :can-edit-outcome="canEditOutcome"
             :can-close="canClose"
-            :outcome-saving="outcomeSaving"
             :submitting="submitting"
             @open-outcome="openOutcome"
-            @confirm-outcome="confirmOutcome"
             @close="doClose"
           />
 
@@ -578,16 +571,6 @@ function goTrace() {
       :event="currentEvent"
       :outcome="outcome"
       @saved="onOutcomeSaved"
-    />
-
-    <PlanGenerateLevelDialog
-      v-model="levelDialogVisible"
-      v-model:level="confirmForm.level"
-      v-model:impact="confirmForm.impactDegree"
-      :levels="LEVELS"
-      :impacts="IMPACTS"
-      :submitting="submitting"
-      @confirm="submitConfirm"
     />
 
     <!-- 过程附件：现场视频、调度指令、轨迹等过程材料 -->
